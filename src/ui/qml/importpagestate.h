@@ -59,6 +59,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(bool canImportPointTable READ canImportPointTable NOTIFY projectChanged)
     Q_PROPERTY(bool canImportCime READ canImportCime NOTIFY projectChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QUrl importFolder READ importFolder NOTIFY importFolderChanged)
     Q_PROPERTY(bool awaitingConfirmation READ awaitingConfirmation NOTIFY previewChanged)
     Q_PROPERTY(int pendingType READ pendingType NOTIFY previewChanged)
     Q_PROPERTY(QVariantList iedChoices READ iedChoices NOTIFY previewChanged)
@@ -96,6 +97,8 @@ public:
     bool canImportCime() const;
     bool canImportPointTable() const;
     QString status() const { return m_status; }
+    QUrl importFolder() const { return m_importFolder; }
+    void rememberImportSource(const QUrl &sourceFile);
     bool awaitingConfirmation() const { return m_awaitingConfirmation; }
     int pendingType() const { return m_preview.fileType; }
     QVariantList iedChoices() const;
@@ -122,6 +125,8 @@ signals:
     void projectOpened(const QString &directory);
     void errorChanged();
     void statusChanged();
+    void importFolderChanged();
+    void importSucceeded(const QString &details);
     void previewChanged();
     void workflowNavigationChanged();
 private:
@@ -150,6 +155,8 @@ private:
     ProjectImportOverview m_overview;
     QString m_error;
     QString m_status;
+    QUrl m_importFolder;
+    QString m_pendingCreatedProject;
     bool m_busy = false;
     bool m_importing = false;
     bool m_awaitingConfirmation = false;

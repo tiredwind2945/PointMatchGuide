@@ -63,6 +63,11 @@ ApplicationWindow {
     Connections {
         target: window.imports
         function onProjectChanged() { window.syncProjectEntry() }
+        function onImportSucceeded(details) {
+            message.title = "导入成功"
+            messageText.text = details
+            message.open()
+        }
     }
     Connections {
         target: window.imports.accounts

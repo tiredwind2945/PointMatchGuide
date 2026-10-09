@@ -240,7 +240,9 @@ private slots:
         state.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(!state.busy());
         const QString source = fixture.fileFor(type);
+        QSignalSpy importSuccess(&state, &ImportPageState::importSucceeded);
         state.prepareImport(type, QUrl::fromLocalFile(source));
+        QCOMPARE(state.importFolder(), QUrl::fromLocalFile(QFileInfo(source).absolutePath()));
         QTRY_VERIFY(state.awaitingConfirmation());
         auto *dialog = engine.rootObjects().first()->findChild<QObject *>("dlg_import_preparation");
         QVERIFY(dialog); QTRY_VERIFY(dialog->property("visible").toBool());
@@ -254,6 +256,7 @@ private slots:
         }
         QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
         QTRY_VERIFY(!state.busy());
+        QCOMPARE(importSuccess.size(), 0);
         QVERIFY(!state.awaitingConfirmation());
         state.prepareImport(type, QUrl::fromLocalFile(source));
         QTRY_VERIFY(state.awaitingConfirmation());
@@ -278,6 +281,13 @@ private slots:
         }
         QTRY_VERIFY(!state.busy());
         QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
+        QTRY_COMPARE(importSuccess.size(), 1);
+        QVERIFY(importSuccess.first().first().toString().contains("导入成功"));
+        auto *successDialog = engine.rootObjects().first()->findChild<QObject *>("dlg_workflow_message");
+        QVERIFY(successDialog);
+        QTRY_VERIFY(successDialog->property("visible").toBool());
+        QCOMPARE(successDialog->property("title").toString(), QString("导入成功"));
+        QVERIFY(QMetaObject::invokeMethod(successDialog, "close"));
         QVERIFY(!dialog->property("visible").toBool());
         QVERIFY(!state.awaitingConfirmation());
         QCoreApplication::processEvents();

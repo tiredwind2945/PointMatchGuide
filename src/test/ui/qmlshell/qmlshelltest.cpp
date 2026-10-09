@@ -1138,6 +1138,11 @@ private slots:
         QCOMPARE(unavailable->property("text").toString(), transfer->unavailableReason());
         QTRY_VERIFY(!imports.busy());
         QVERIFY2(imports.error().isEmpty(), qPrintable(imports.error()));
+        auto *successDialog = window->findChild<QObject *>(QStringLiteral("dlg_workflow_message"));
+        QVERIFY(successDialog);
+        QTRY_VERIFY(successDialog->property("visible").toBool());
+        QCOMPARE(successDialog->property("title").toString(), QStringLiteral("导入成功"));
+        QVERIFY(QMetaObject::invokeMethod(successDialog, "close"));
         QTRY_VERIFY(transfer->canTransfer() && start->isEnabled());
         QTRY_VERIFY(!unavailable->isVisible());
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
@@ -1582,9 +1587,11 @@ private slots:
         QVERIFY(!CimeImportTask::run(directory.path(), path).committed);
         lock.unlock();
         ImportPageState state;
+        QSignalSpy importSuccess(&state, &ImportPageState::importSucceeded);
         state.importCime(QUrl::fromLocalFile(path));
         QVERIFY(!state.busy());
         QVERIFY(!state.error().isEmpty());
+        QCOMPARE(importSuccess.size(), 0);
         state.openProject(QUrl::fromLocalFile(directory.path()));
         QTRY_VERIFY(!state.busy());
         QVERIFY(state.canImportCime());
@@ -1597,7 +1604,9 @@ private slots:
         QTRY_VERIFY(!state.busy());
         QVERIFY(!state.importing());
         QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
-        QVERIFY(!state.status().isEmpty());
+        QCOMPARE(importSuccess.size(), 1);
+        QVERIFY(state.status().contains(QStringLiteral("CIME 导入成功")));
+        QCOMPARE(state.importFolder(), QUrl::fromLocalFile(source.path()));
         QVERIFY(state.files().at(3).toMap().value(QStringLiteral("loaded")).toBool());
         QCOMPARE(state.files().at(3).toMap().value(QStringLiteral("version")).toString(), QStringLiteral("1"));
         const auto oldFiles = state.files();
@@ -1605,6 +1614,7 @@ private slots:
         QTRY_VERIFY(!state.busy());
         QVERIFY(!state.error().isEmpty());
         QCOMPARE(state.files(), oldFiles);
+        QCOMPARE(importSuccess.size(), 1);
         const auto connections = QSqlDatabase::connectionNames();
         {
             ImportPageState finishing;

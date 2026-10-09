@@ -220,7 +220,7 @@ ColumnLayout {
                                 enabled: page.imports.accounts.canOperate && page.imports.hasProject && !page.imports.busy && (card.modelData.fileType === 1 || (card.modelData.fileType === 3 ? page.imports.canImportCime : page.imports.canImportPointTable))
                                 ToolTip.visible: hovered
                                 ToolTip.text: card.modelData.title + " 导入"
-                                onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.open() }
+                                onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.currentFolder = page.imports.importFolder; fileDialog.open() }
                             }
                             Ui.Button {
                                 colors: page.colors

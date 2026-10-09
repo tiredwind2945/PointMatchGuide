@@ -3,10 +3,10 @@
 #include "platform/network/common/networkinterfacequery.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "platform/network/common/iec61850networkvalidation.h"
 #include <QtConcurrentRun>
 #include <QFileInfo>
 #include <QNetworkInterface>
-#include <QHostAddress>
 #include <QSet>
 
 using Client104 = PowerComm::Iec104::Iec104Client;
@@ -198,7 +198,8 @@ void NetworkPageState::reload()
     m_serverStartupPending = false;
     if (m_loading) { emit changed(); return; }
     m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
-    m_receivers = Iec61850ReceiverConfigPolicy::defaults();
+    m_receivers = Iec61850ReceiverConfigPolicy::defaults(
+        !ProjectMode::uiPolicy(projectMode()).masterStationPointMatch);
     if (!m_imports->hasProject()) { emit changed(); return; }
     m_loading = true; m_loadGeneration = m_generation;
     const auto path = m_imports->projectDirectory();
@@ -230,7 +231,10 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
             m_channelCount = qMax(m_channelCount, i + 1);
     QStringList names; for (const auto &ied : snapshot.ieds) names << ied.value("name").toString();
     m_selectedIeds = Iec61850DualNetworkPolicy::resolveSelectedIeds(names, snapshot.server.selectedIeds);
-    m_receivers = Iec61850ReceiverConfigPolicy::defaults();
+    const bool includeMonitoringBackend = !ProjectMode::uiPolicy(projectMode()).masterStationPointMatch
+        || (snapshot.server.receiverNetworkJson.isEmpty()
+            && !snapshot.server.monitoringBackendClientIp.trimmed().isEmpty());
+    m_receivers = Iec61850ReceiverConfigPolicy::defaults(includeMonitoringBackend);
     if (!snapshot.server.receiverNetworkJson.isEmpty()
         && !Iec61850ReceiverConfigPolicy::decode(snapshot.server.receiverNetworkJson, &m_receivers)) {
         setLoadMessage(QStringLiteral("接收方配置损坏，请在原界面修复后重试。")); return;
@@ -238,8 +242,9 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     if (m_receivers.directLink) setMessage(true, QStringLiteral("当前为历史直连接入配置；本页保存后将使用交换机接入。"));
     m_receivers.directLink = false;
     if (snapshot.server.receiverNetworkJson.isEmpty()) {
-        m_receivers.receivers[0].ip = snapshot.server.remoteDeviceClientIp;
-        m_receivers.receivers[1].ip = snapshot.server.monitoringBackendClientIp;
+        for (auto &receiver : m_receivers.receivers)
+            receiver.ip = receiver.role == QLatin1String("remote")
+                ? snapshot.server.remoteDeviceClientIp : snapshot.server.monitoringBackendClientIp;
     }
     m_ready = true;
     if (m_config.server.netcard.isEmpty() && !m_interfaces.isEmpty()) setField("netcard", m_interfaces.first().toMap().value("name"));
@@ -314,6 +319,21 @@ void NetworkPageState::refreshRecovery()
     if (m_busy || m_network.busy()) return;
     m_recovery = m_recoveryReader();
     emit changed();
+}
+QString NetworkPageState::addressInputError(const QString &kind, const QString &text) const
+{
+    if (kind == QLatin1String("mask"))
+        return Iec61850NetworkValidation::validateSubnetMask(text, QStringLiteral("子网掩码"));
+    const QString label = kind == QLatin1String("104")
+        ? (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+            ? QStringLiteral("主站对点模块 IP") : QStringLiteral("远动机 IP"))
+        : kind == QLatin1String("ip") ? QStringLiteral("服务地址")
+        : kind == QLatin1String("sntpIp") ? QStringLiteral("对时 IP")
+        : kind == QLatin1String("receiver") ? QStringLiteral("接收方源 IP") : QString();
+    if (label.isEmpty()) return {};
+    const auto error = Iec61850NetworkValidation::validateIpv4Address(text, label);
+    if (!error.isEmpty() || kind == QLatin1String("104")) return error;
+    return Iec61850NetworkValidation::validateClientAddress(text, label);
 }
 void NetworkPageState::setField(const QString &key, const QVariant &value)
 {
@@ -427,9 +447,11 @@ QString NetworkPageState::validate104() const
         return QStringLiteral("请检查端口、公共地址（CA）、命令确认超时（100–60000 ms）及命令格式。");
     QSet<QString> used;
     for (const auto &channel : c.channels) if (channel.enabled) {
-        const QHostAddress address(channel.remoteIp);
-        if (channel.remoteIp.split('.').size() != 4 || address.protocol() != QAbstractSocket::IPv4Protocol)
-            return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch)?QStringLiteral("主站对点模块"):QStringLiteral("远动机"));
+        const auto error = addressInputError(QStringLiteral("104"), channel.remoteIp);
+        if (!error.isEmpty())
+            return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(
+                projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+                    ? QStringLiteral("主站对点模块") : QStringLiteral("远动机"));
         if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }

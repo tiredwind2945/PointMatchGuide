@@ -1,0 +1,534 @@
+#include "test/projectdata/qmlimportfixture.h"
+#include "store/configuration/channelconfigstore.h"
+#include "ui/qml/importpagestate.h"
+#include "ui/qml/networkpagestate.h"
+#include "ui/qml/workflowstate.h"
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <QStandardPaths>
+
+namespace {
+QQuickItem *find(QQuickItem *root, const QString &name)
+{
+    if (root->objectName() == name) return root;
+    for (auto *child : root->childItems())
+        if (auto *item = find(child, name)) return item;
+    return nullptr;
+}
+
+struct NetworkInputPage
+{
+    ProjectFixture fixture;
+    ImportPageState imports;
+    WorkflowState workflow;
+    QList<QQmlError> warnings;
+    QQmlApplicationEngine engine;
+    NetworkPageState *network = nullptr;
+    QQuickWindow *window = nullptr;
+
+    bool open(const QString &mode, int width = 1800, int height = 1000)
+    {
+        if (!fixture.init() || !fixture.importScd()) return false;
+        ChannelConfigStore store;
+        store.setDatabase(fixture.db); store.createTables();
+        QSqlQuery query(fixture.db);
+        query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode);
+        if (!query.exec()) return false;
+        if (!query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)")) return false;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        network = qobject_cast<NetworkPageState *>(imports.network());
+        if (!network || !QTest::qWaitFor([&] { return network->ready() && !imports.busy(); })) return false;
+        if (network->channel104Supported()) network->setChannel(0, true, "");
+        if (network->serverSupported()) {
+            network->setField("ip", "192.0.2.10"); network->setField("mask", "255.255.255.0");
+            network->setField("ipB", "198.51.100.10"); network->setField("maskB", "255.255.255.0");
+            network->setField("sntpIp", "");
+            network->setReceiver(0, "ip", ""); network->setReceiver(0, "ipB", "");
+        }
+        workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
+        QObject::connect(&engine, &QQmlApplicationEngine::warnings, &engine,
+                         [&](const QList<QQmlError> &items) { warnings += items; });
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
+                                     {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        if (engine.rootObjects().isEmpty()) return false;
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        if (!window) return false;
+        window->resize(width, height);
+        return QTest::qWaitFor([&] { return item("scv_network_page") && item("scv_network_page")->height() > 0; });
+    }
+
+    QQuickItem *item(const QString &name) const { return find(window->contentItem(), name); }
+
+    bool reveal(QQuickItem *input)
+    {
+        if (!input || !input->isVisible()) return false;
+        QCoreApplication::processEvents();
+        // Inner forms and the narrow page each have their own scrolling viewport.
+        for (auto *ancestor = input->parentItem(); ancestor; ancestor = ancestor->parentItem()) {
+            if (ancestor->metaObject()->indexOfProperty("contentY") < 0
+                || ancestor->metaObject()->indexOfProperty("contentHeight") < 0) continue;
+            const auto top = ancestor->mapFromScene(input->mapToScene(QPointF())).y()
+                + ancestor->property("contentY").toReal();
+            const auto maximum = qMax<qreal>(0, ancestor->property("contentHeight").toReal() - ancestor->height());
+            if (!ancestor->setProperty("contentY", qBound<qreal>(0, top - 8, maximum))) return false;
+            QCoreApplication::processEvents();
+        }
+        const QRectF bounds(input->mapToScene(QPointF()), QSizeF(input->width(), input->height()));
+        return input->width() > 0 && input->height() > 0 && bounds.top() >= 0
+            && bounds.left() >= 0 && bounds.bottom() <= window->height() && bounds.right() <= window->width();
+    }
+
+    bool focus(QQuickItem *input)
+    {
+        if (!input || !input->isEnabled() || !QTest::qWaitFor([&] { return reveal(input); })) return false;
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint());
+        return QTest::qWaitFor([&] { return input->hasActiveFocus(); });
+    }
+
+    bool type(QQuickItem *input, const QString &text)
+    {
+        if (!focus(input)) return false;
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        for (const auto character : text) QTest::keyClick(window, character.toLatin1());
+        return true;
+    }
+
+    bool paste(QQuickItem *input, const QString &text)
+    {
+        if (!focus(input)) return false;
+        QGuiApplication::clipboard()->setText(text);
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+        return true;
+    }
+
+    QString draft(QQuickItem *input) const
+    {
+        const auto name = input->objectName();
+        if (name.startsWith("le_network_104_"))
+            return network->channels().at(name.mid(QString("le_network_104_").size()).toInt()).toMap().value("ip").toString();
+        for (const auto &leg : {QString("a"), QString("b")}) {
+            const QString prefix = "le_network_receiver_" + leg + "_";
+            if (name.startsWith(prefix))
+                return network->receivers().at(name.mid(prefix.size()).toInt()).toMap().value(leg == "a" ? "ip" : "ipB").toString();
+        }
+        return network->fields().value(name.mid(QString("le_network_").size())).toString();
+    }
+
+    bool capture(const QString &suffix)
+    {
+        const auto directory = qEnvironmentVariable("PMG_QML_NETWORK_INPUT_CAPTURE_DIR");
+        if (directory.isEmpty()) return true;
+        return QDir().mkpath(directory)
+            && window->grabWindow().save(QDir(directory).filePath(network->projectMode() + suffix + ".png"));
+    }
+};
+
+QString error(QQuickItem *input) { return input->property("validationError").toString(); }
+}
+
+class QmlNetworkInputTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Basic");
+    }
+
+    void addressSemantics_data()
+    {
+        QTest::addColumn<QString>("kind"); QTest::addColumn<QString>("text"); QTest::addColumn<bool>("valid");
+        for (const auto &kind : {QString("104"), QString("ip"), QString("mask"), QString("sntpIp"), QString("receiver")}) {
+            for (const auto &value : {QString(), QString("192.0"), QString("192.0.2.999"), QString("192.00.2.1"),
+                                     QString("station.example"), QString("::1"), QString("1.2.3.4.5")})
+                QTest::newRow(qPrintable(kind + ":invalid:" + value)) << kind << value << false;
+            if (kind == "mask") {
+                for (const auto &value : {QString("255.255.255.0"), QString("255.255.255.255")})
+                    QTest::newRow(qPrintable(kind + ":valid:" + value)) << kind << value << true;
+                for (const auto &value : {QString("0.0.0.0"), QString("255.0.255.0")})
+                    QTest::newRow(qPrintable(kind + ":invalid:" + value)) << kind << value << false;
+            } else {
+                for (const auto &value : {QString("192.0.2.10"), QString("192.0.2.0"), QString("192.0.2.255")})
+                    QTest::newRow(qPrintable(kind + ":valid:" + value)) << kind << value << true;
+                QTest::newRow(qPrintable(kind + ":loopback")) << kind << QString("127.0.0.1") << (kind == "104");
+                if (kind != "104")
+                    for (const auto &value : {QString("0.0.0.0"), QString("224.0.0.1"), QString("255.255.255.255")})
+                        QTest::newRow(qPrintable(kind + ":invalid:" + value)) << kind << value << false;
+            }
+        }
+    }
+
+    void addressSemantics()
+    {
+        QFETCH(QString, kind); QFETCH(QString, text); QFETCH(bool, valid);
+        ImportPageState imports;
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        const auto message = network->addressInputError(kind, text);
+        QCOMPARE(message.isEmpty(), valid);
+        if (!valid) QVERIFY(!message.trimmed().isEmpty());
+    }
+
+    void lexicalRestrictions()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        auto *input = page.item("le_network_104_0"); QVERIFY(input);
+        const auto originalClipboard = QGuiApplication::clipboard()->text();
+        const auto restoreClipboard = qScopeGuard([&] { QGuiApplication::clipboard()->setText(originalClipboard); });
+        QCOMPARE(input->property("maximumLength").toInt(), 15);
+        QVERIFY(page.type(input, "192.0.2.10")); QCOMPARE(page.draft(input), QString("192.0.2.10"));
+        for (const auto character : QString("abc /:-")) QTest::keyClick(page.window, character.toLatin1());
+        QCOMPARE(input->property("text").toString(), QString("192.0.2.10"));
+        QCOMPARE(page.draft(input), QString("192.0.2.10"));
+        for (const auto &invalid : {QString("1234.1.1.1"), QString("1.2.3.4.5"), QString("192.0.2.1a"),
+                                   QString("192.0.2.1/24"), QString("192.0.2.1:104"), QString("192.0.2.1\n"),
+                                   QString::fromUtf8("１９２.0.2.1")}) {
+            QVERIFY(page.paste(input, invalid));
+            QCOMPARE(input->property("text").toString(), QString("192.0.2.10"));
+            QCOMPARE(page.draft(input), QString("192.0.2.10"));
+        }
+        QVERIFY(page.type(input, "123.123.123.123"));
+        QCOMPARE(input->property("text").toString().size(), 15);
+        QTest::keyClick(page.window, Qt::Key_4);
+        QCOMPARE(input->property("text").toString(), QString("123.123.123.123"));
+        QCOMPARE(page.draft(input), QString("123.123.123.123"));
+        QVERIFY(page.paste(input, "203.0.113.42"));
+        QCOMPARE(input->property("text").toString(), QString("203.0.113.42"));
+        QCOMPARE(page.draft(input), QString("203.0.113.42"));
+        QVERIFY(page.type(input, "192.0.2.999")); QVERIFY(error(input).isEmpty());
+        QTest::keyClick(page.window, Qt::Key_Tab);
+        QTRY_VERIFY(!input->hasActiveFocus()); QTRY_VERIFY(!error(input).isEmpty());
+        QVERIFY(page.focus(input)); QVERIFY(!error(input).isEmpty());
+        QVERIFY(page.type(input, "203.0.113.42")); QTRY_VERIFY(error(input).isEmpty());
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void modeFields_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<int>("width");
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_point_match"),
+                                 QString("master_station_simulation"), QString("sequence_forwarding")})
+            for (const int width : {1800, 820})
+                QTest::newRow(qPrintable(mode + ":" + QString::number(width))) << mode << width;
+    }
+
+    void modeFields()
+    {
+        QFETCH(QString, mode); QFETCH(int, width);
+        NetworkInputPage page; QVERIFY(page.open(mode, width, width == 820 ? 600 : 1000));
+        QStringList names;
+        if (page.network->channel104Supported()) {
+            names << "le_network_104_0";
+            auto *input = page.item(names.first()); QVERIFY(input);
+            QVERIFY(input->property("text").toString().isEmpty()); QVERIFY(error(input).isEmpty());
+            QVERIFY(!page.item("lbl_le_network_104_0_error")->isVisible());
+            if (page.network->max104Channels() > 1) {
+                page.network->addChannel();
+                QTRY_VERIFY(page.item("le_network_104_1")); names << "le_network_104_1";
+            }
+        }
+        if (page.network->serverSupported()) {
+            page.network->setField("dual", true); page.network->setField("sync", true);
+            QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+            QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
+            names << "le_network_ip" << "le_network_mask" << "le_network_ipB" << "le_network_maskB"
+                  << "le_network_sntpIp" << "le_network_receiver_a_0" << "le_network_receiver_b_0";
+            auto *receiver = page.item("le_network_receiver_a_0"); QVERIFY(receiver);
+            QVERIFY(receiver->property("text").toString().isEmpty()); QVERIFY(error(receiver).isEmpty());
+        }
+        for (const auto &name : names) {
+            auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
+            auto *label = page.item("lbl_" + name + "_error"); QVERIFY(label);
+            const auto kind = name.contains("receiver") ? QString("receiver") : name.contains("104") ? QString("104")
+                : name.contains("mask") ? QString("mask") : name.endsWith("sntpIp") ? QString("sntpIp") : QString("ip");
+            QCOMPARE(input->property("addressKind").toString(), kind);
+            QCOMPARE(input->property("maximumLength").toInt(), 15);
+            const auto invalid = kind == "mask" ? QString("255.0.255.0") : QString("192.0.2.999");
+            const auto valid = kind == "mask" ? QString("255.255.255.0") : QString("192.0.2.23");
+            QTRY_VERIFY(input->isVisible() && input->isEnabled() && input->width() > 0);
+            const bool previouslyValidated = input->property("validationRequested").toBool();
+            QVERIFY2(page.type(input, invalid), qPrintable(name));
+            QCOMPARE(input->property("text").toString(), invalid); QCOMPARE(page.draft(input), invalid);
+            QCOMPARE(error(input), previouslyValidated ? page.network->addressInputError(kind, invalid) : QString());
+            QCOMPARE(label->isVisible(), previouslyValidated);
+            QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+            QTRY_COMPARE(error(input), page.network->addressInputError(kind, invalid));
+            QVERIFY(!error(input).isEmpty()); QTRY_VERIFY(label->isVisible());
+            QCOMPARE(label->property("text").toString(), error(input));
+            QTRY_VERIFY(page.reveal(label));
+            QTRY_VERIFY2(label->mapToScene(QPointF()).y() >= input->mapToScene(QPointF(0, input->height())).y(),
+                         qPrintable(QString("%1: input bottom=%2, error top=%3, error size=%4x%5")
+                             .arg(name).arg(input->mapToScene(QPointF(0, input->height())).y())
+                             .arg(label->mapToScene(QPointF()).y()).arg(label->width()).arg(label->height())));
+            QTRY_VERIFY(label->property("contentWidth").toReal() <= label->width() + 1);
+            QTRY_VERIFY(label->property("contentHeight").toReal() <= label->height() + 1);
+            QVERIFY(page.focus(input)); QVERIFY(!error(input).isEmpty());
+            QVERIFY(page.type(input, valid)); QCOMPARE(page.draft(input), valid);
+            QTRY_VERIFY(error(input).isEmpty()); QVERIFY(!label->isVisible());
+            QVERIFY(page.type(input, "192.0")); QCOMPARE(page.draft(input), QString("192.0"));
+            QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+            QTRY_VERIFY(!error(input).isEmpty());
+            QVERIFY(page.type(input, "")); QCOMPARE(page.draft(input), QString());
+            QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+            QTRY_VERIFY(!error(input).isEmpty());
+            QVERIFY(page.type(input, valid)); QTRY_VERIFY(error(input).isEmpty());
+            QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+            if (name == "le_network_104_0" || name == "le_network_ip") {
+                QVERIFY(page.type(input, invalid));
+                QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+                QTRY_VERIFY(page.reveal(label));
+                QVERIFY(page.capture(".input." + kind + "." + QString::number(width)));
+                QVERIFY(page.type(input, valid)); QTRY_VERIFY(error(input).isEmpty());
+                QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+            }
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void suppressedValidation()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        auto *ip = page.item("le_network_ip"); auto *ipB = page.item("le_network_ipB");
+        auto *sntp = page.item("le_network_sntpIp"); auto *receiver = page.item("le_network_receiver_a_0");
+        auto *channel = page.item("le_network_104_0");
+        QVERIFY(ip); QVERIFY(ipB); QVERIFY(sntp); QVERIFY(receiver); QVERIFY(channel);
+        page.network->setField("ip", "192.0.2.999");
+        QVERIFY(!ip->isVisible()); QVERIFY(error(ip).isEmpty());
+        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        QTRY_VERIFY(!error(ip).isEmpty());
+        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", false));
+        QTRY_VERIFY(error(ip).isEmpty()); QVERIFY(!page.item("lbl_le_network_ip_error")->isVisible());
+        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        QTRY_VERIFY(!error(ip).isEmpty());
+        page.network->setField("ipB", "198.51.100.999");
+        QVERIFY(!ipB->isVisible()); QVERIFY(error(ipB).isEmpty());
+        page.network->setField("dual", true); QTRY_VERIFY(!error(ipB).isEmpty());
+        page.network->setField("dual", false); QTRY_VERIFY(error(ipB).isEmpty());
+        page.network->setReceiver(0, "ip", "192.0.2.999"); QTRY_VERIFY(!error(receiver).isEmpty());
+        page.network->setReceiver(0, "enabled", "false"); QTRY_VERIFY(!receiver->isEnabled());
+        QVERIFY(error(receiver).isEmpty()); QVERIFY(!page.item("lbl_le_network_receiver_a_0_error")->isVisible());
+        page.network->setReceiver(0, "enabled", "true"); QTRY_VERIFY(!error(receiver).isEmpty());
+        page.network->setField("sntpIp", "192.0.2.999");
+        QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
+        QVERIFY(!sntp->isEnabled()); QVERIFY(error(sntp).isEmpty());
+        page.network->setField("sync", true); QTRY_VERIFY(!error(sntp).isEmpty());
+        page.network->setField("sync", false); QTRY_VERIFY(error(sntp).isEmpty());
+        page.network->setChannel(0, true, "192.0.2.999"); QTRY_VERIFY(!error(channel).isEmpty());
+        page.network->setChannel(0, false, "192.0.2.999"); QTRY_VERIFY(!channel->isEnabled());
+        QVERIFY(error(channel).isEmpty()); QVERIFY(!page.item("lbl_le_network_104_0_error")->isVisible());
+        page.network->setChannel(0, true, "192.0.2.999"); QTRY_VERIFY(!error(channel).isEmpty());
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void legacyInvalidConfiguration()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        const QString saved = "legacy-invalid-address-that-must-not-be-truncated";
+        page.network->setChannel(0, true, saved); page.network->setField("ip", saved);
+        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip")}) {
+            auto *input = page.item(name); QVERIFY(input);
+            QTRY_COMPARE(input->property("text").toString(), saved);
+            QCOMPARE(input->property("maximumLength").toInt(), saved.size());
+            QTRY_VERIFY(!error(input).isEmpty());
+            QVERIFY(page.type(input, "192.0.2.10"));
+            QCOMPARE(input->property("text").toString(), QString("192.0.2.10"));
+            QCOMPARE(page.draft(input), QString("192.0.2.10"));
+            QTRY_COMPARE(input->property("maximumLength").toInt(), 15);
+            QVERIFY(error(input).isEmpty());
+            QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void clearedAddressRejected_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("server");
+        QTest::newRow("104") << QString("master_station_simulation") << false;
+        QTest::newRow("61850") << QString("sequence_forwarding") << true;
+    }
+
+    void clearedAddressRejected()
+    {
+        QFETCH(QString, mode); QFETCH(bool, server);
+        NetworkInputPage page; QVERIFY(page.open(mode));
+        if (server) {
+            page.network->setField("netcard", "eth0");
+            page.network->setField("ip", "192.0.2.10"); page.network->setField("mask", "255.255.255.0");
+            page.network->setReceiver(0, "ip", "192.0.2.21"); page.network->setReceiver(1, "ip", "203.0.113.30");
+            QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        } else page.network->setChannel(0, true, "192.0.2.10");
+        auto *input = page.item(server ? "le_network_ip" : "le_network_104_0"); QVERIFY(input);
+        auto *button = page.item(server ? "btn_network_start_server" : "btn_network_connect104"); QVERIFY(button);
+        const auto saved = page.fixture.rows(server ? "SELECT * FROM protocol_61850_config" : "SELECT * FROM iec104_config");
+        QVERIFY(page.type(input, "")); QCOMPARE(input->property("text").toString(), QString());
+        QCOMPARE(page.draft(input), QString()); QVERIFY(input->hasActiveFocus());
+        QSignalSpy clicked(button, SIGNAL(clicked())); QVERIFY(clicked.isValid());
+        QTRY_VERIFY(button->isEnabled() && page.reveal(button));
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        QTRY_COMPARE(clicked.size(), 1); QTRY_VERIFY(!input->hasActiveFocus());
+        QVERIFY(!page.draft(input).size()); QTRY_VERIFY(!error(input).isEmpty());
+        QVERIFY(!(server ? page.network->serverMessage() : page.network->clientMessage()).isEmpty());
+        QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104()); QVERIFY(!page.network->activeServer());
+        QVERIFY(page.network->preview().isEmpty());
+        QCOMPARE(page.fixture.rows(server ? "SELECT * FROM protocol_61850_config" : "SELECT * FROM iec104_config"), saved);
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void receiverDefaults_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<int>("count");
+        QTest::newRow("station") << QString("station_remote_check") << 2;
+        QTest::newRow("master-simulation") << QString("master_station_simulation") << 2;
+        QTest::newRow("master-match") << QString("master_station_point_match") << 1;
+        QTest::newRow("sequence") << QString("sequence_forwarding") << 2;
+    }
+
+    void receiverDefaults()
+    {
+        QFETCH(QString, mode); QFETCH(int, count);
+        NetworkInputPage page; QVERIFY(page.open(mode));
+        const auto rows = page.network->receivers(); QCOMPARE(rows.size(), count);
+        QCOMPARE(rows[0].toMap().value("role").toString(), QString("remote"));
+        QVERIFY(rows[0].toMap().value("enabled").toBool());
+        if (count == 2) {
+            QCOMPARE(rows[1].toMap().value("role").toString(), QString("backend"));
+            QVERIFY(rows[1].toMap().value("enabled").toBool());
+        } else QVERIFY(!page.item("le_network_receiver_a_1"));
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void masterDefaultSaveAndAddedBackend()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *network = page.network;
+        QCOMPARE(network->receivers().size(), 1);
+        QCOMPARE(network->receivers()[0].toMap().value("role").toString(), QString("remote"));
+        network->setField("netcard", "eth0"); network->setField("ip", "192.0.2.10");
+        network->setField("mask", "255.255.255.0"); network->setReceiver(0, "ip", "192.0.2.21");
+        auto *button = page.item("btn_network_start_server"); QVERIFY(button);
+        QSignalSpy clicked(button, SIGNAL(clicked())); QVERIFY(clicked.isValid());
+        QTRY_VERIFY(button->isEnabled() && page.reveal(button));
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        QTRY_COMPARE(clicked.size(), 1); QTRY_VERIFY(!network->busy());
+        QVERIFY2(!network->preview().isEmpty(), qPrintable(network->serverMessage()));
+        QVERIFY(network->serverMessage().contains("配置已保存")); QVERIFY(!network->activeServer());
+        auto saved = ChannelConfigRepository::read(page.fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        Iec61850ReceiverConfig config;
+        QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &config));
+        QCOMPARE(config.receivers.size(), 1); QCOMPARE(config.receivers[0].role, QString("remote"));
+        QCOMPARE(config.receivers[0].ip, QString("192.0.2.21"));
+        QVERIFY(saved.server.monitoringBackendClientIp.isEmpty());
+        network->confirmNetwork(false); QVERIFY(network->preview().isEmpty()); QVERIFY(!network->activeServer());
+        page.imports.closeProject(); QVERIFY(!page.imports.hasProject());
+        page.imports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(network->ready() && !page.imports.busy()); QCOMPARE(network->receivers().size(), 1);
+        QCOMPARE(network->receivers()[0].toMap().value("ip").toString(), QString("192.0.2.21"));
+        network->addReceiver(); QCOMPARE(network->receivers().size(), 2);
+        network->setReceiver(1, "role", "backend"); network->setReceiver(1, "ip", "203.0.113.30");
+        const auto customRows = network->receivers();
+        network->startServer(); QTRY_VERIFY(!network->busy());
+        QVERIFY2(!network->preview().isEmpty(), qPrintable(network->serverMessage()));
+        QVERIFY(!network->activeServer());
+        saved = ChannelConfigRepository::read(page.fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &config));
+        QCOMPARE(config.receivers.size(), 2); QCOMPARE(config.receivers[1].role, QString("backend"));
+        QCOMPARE(config.receivers[1].ip, QString("203.0.113.30"));
+        QCOMPARE(saved.server.monitoringBackendClientIp, QString("203.0.113.30"));
+        network->confirmNetwork(false); QVERIFY(network->preview().isEmpty()); QVERIFY(!network->activeServer());
+        page.imports.closeProject(); QVERIFY(!page.imports.hasProject());
+        page.imports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(network->ready() && !page.imports.busy()); QCOMPARE(network->receivers(), customRows);
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void savedReceiverConfigurations_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<int>("count");
+        QTest::newRow("master-single-backend") << QString("master_station_point_match") << 1;
+        QTest::newRow("master-multiple") << QString("master_station_point_match") << 3;
+        QTest::newRow("master-empty-list") << QString("master_station_point_match") << 0;
+        QTest::newRow("station-single-backend") << QString("station_remote_check") << 1;
+        QTest::newRow("sequence-empty-list") << QString("sequence_forwarding") << 0;
+    }
+
+    void savedReceiverConfigurations()
+    {
+        QFETCH(QString, mode); QFETCH(int, count);
+        NetworkInputPage page; QVERIFY(page.open(mode));
+        page.imports.closeProject(); QVERIFY(!page.imports.hasProject());
+        const auto snapshot = ChannelConfigRepository::read(page.fixture.directory.path()); QVERIFY(snapshot.error.isEmpty());
+        Iec61850ReceiverConfig config; config.switchInterface = "eth0";
+        QVariantList expected;
+        for (int i = 0; i < count; ++i) {
+            const auto name = QString("custom receiver %1").arg(i);
+            const QString role = i == 1 ? "remote" : "backend";
+            const auto ip = QString("192.0.2.%1").arg(30 + i), ipB = QString("198.51.100.%1").arg(30 + i);
+            const bool enabled = i != 2;
+            config.receivers.append({name, role, ip, ipB, {}, enabled});
+            expected.append(QVariantMap{{"name", name}, {"role", role}, {"ip", ip}, {"ipB", ipB}, {"enabled", enabled}});
+        }
+        auto server = snapshot.server;
+        server.netcard = "eth0"; server.localIp = "192.0.2.10"; server.localMask = "255.255.255.0";
+        server.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(config);
+        server.remoteDeviceClientIp = "192.0.2.201"; server.monitoringBackendClientIp = "203.0.113.202";
+        ChannelConfigStore store; store.setDatabase(page.fixture.db);
+        QString saveError; QVERIFY2(store.saveProtocol61850Config(1, server, &saveError), qPrintable(saveError));
+        page.imports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(page.network->ready() && !page.imports.busy());
+        QCOMPARE(page.network->receivers(), expected);
+        QCOMPARE(page.fixture.scalar("SELECT receiver_network_json FROM protocol_61850_config").toString(), server.receiverNetworkJson);
+        if (count == 0) {
+            page.network->startServer(); QVERIFY(page.network->serverMessage().contains("请至少启用一个接收方"));
+            QVERIFY(!page.network->busy()); QVERIFY(page.network->preview().isEmpty()); QVERIFY(!page.network->activeServer());
+            QCOMPARE(page.network->receivers(), expected);
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void legacyReceiverDefaults_data()
+    {
+        QTest::addColumn<QString>("backend"); QTest::addColumn<int>("count");
+        QTest::newRow("empty") << QString() << 1;
+        QTest::newRow("whitespace") << QString(" \t ") << 1;
+        QTest::newRow("explicit-backend") << QString("203.0.113.30") << 2;
+    }
+
+    void legacyReceiverDefaults()
+    {
+        QFETCH(QString, backend); QFETCH(int, count);
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        page.imports.closeProject(); QVERIFY(!page.imports.hasProject());
+        const auto snapshot = ChannelConfigRepository::read(page.fixture.directory.path()); QVERIFY(snapshot.error.isEmpty());
+        auto server = snapshot.server; server.receiverNetworkJson.clear();
+        server.remoteDeviceClientIp = "192.0.2.21"; server.monitoringBackendClientIp = backend;
+        ChannelConfigStore store; store.setDatabase(page.fixture.db);
+        QString saveError; QVERIFY2(store.saveProtocol61850Config(1, server, &saveError), qPrintable(saveError));
+        page.imports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(page.network->ready() && !page.imports.busy());
+        const auto rows = page.network->receivers(); QCOMPARE(rows.size(), count);
+        QCOMPARE(rows[0].toMap().value("role").toString(), QString("remote"));
+        QCOMPARE(rows[0].toMap().value("ip").toString(), QString("192.0.2.21"));
+        if (count == 2) {
+            QCOMPARE(rows[1].toMap().value("role").toString(), QString("backend"));
+            QCOMPARE(rows[1].toMap().value("ip").toString(), backend);
+        } else QVERIFY(!page.item("le_network_receiver_a_1"));
+        QVERIFY(page.fixture.scalar("SELECT receiver_network_json FROM protocol_61850_config").toString().isEmpty());
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+};
+
+QTEST_MAIN(QmlNetworkInputTest)
+#include "qmlnetworkinputtest.moc"

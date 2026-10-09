@@ -245,7 +245,7 @@ private slots:
         emit transport.yxReceived(7, true, 0, QDateTime::currentDateTime());
         emit transport.ycReceived(0x4008, 20, 0, QDateTime::currentDateTime());
         QTRY_COMPARE(transport.writes, 2);
-        QTRY_COMPARE(state->table()->data(state->table()->index(1, 9)).toString(), QStringLiteral("模型已更新"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(1, 10)).toString(), QStringLiteral("模型已更新"));
         QCOMPARE(transport.measurement, 10.0);
         state->pause();
         emit transport.yxReceived(7, false, 0, { });
@@ -269,6 +269,86 @@ private slots:
         transport.connected = false;
         emit transport.channelStateChanged();
         QVERIFY(!state->canStart());
+    }
+    void masterReferencesIncludeUnmappedAndUnknownPoints()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE rcd_point SET reference='RCD.Mapped.Unique' WHERE point_no=7"));
+        QVERIFY(query.exec("UPDATE rcd_point SET reference='' WHERE point_no=8"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        QVERIFY(points.saveRcdPoint(1, 3, 9, 1, "未映射引用", "", "", "RCD.Unmapped.Unique", 0, true, "") > 0);
+        QVERIFY(points.saveRcdPoint(1, 4, 10, 1, "未映射空引用", "", "", "", 0, true, "") > 0);
+        MappingStore mappings;
+        mappings.setDatabase(f.db);
+        QString scdReference;
+        for (const auto& mapping : mappings.loadPointMappings(1))
+            if (mapping.rcdPointNo == 7)
+                scdReference = mapping.scdReference;
+        QVERIFY(!scdReference.isEmpty());
+        QVERIFY(scdReference != "RCD.Mapped.Unique");
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        auto* model = state->table();
+        QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QCOMPARE(model->columnCount(), 13);
+        QCOMPARE(model->headerData(7, Qt::Horizontal).toString(), QString("RCD Reference"));
+        QCOMPARE(model->headerData(8, Qt::Horizontal).toString(), QString("SCD 61850 Reference"));
+        const auto cell = [&](int row, int column) { return model->data(model->index(row, column)).toString(); };
+        state->filter(1, "RCD.Mapped.Unique", false);
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
+        state->filter(1, scdReference, false);
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        state->filter(2, "RCD2", false);
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(cell(0, 7).isEmpty());
+        QVERIFY(!cell(0, 8).isEmpty());
+        state->filter(1, "RCD.Unmapped.Unique", false);
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(cell(0, 7), QString("RCD.Unmapped.Unique"));
+        QVERIFY(cell(0, 8).isEmpty());
+        QCOMPARE(cell(0, 10), QString("不可转发"));
+        state->filter(1, "未映射空引用", false);
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(cell(0, 7).isEmpty());
+        QVERIFY(cell(0, 8).isEmpty());
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        emit transport.initializationComplete();
+        const auto timestamp = QDateTime::currentDateTime();
+        emit transport.yxReceived(7, true, 0x80, timestamp);
+        emit transport.yxReceived(99, true, 0, timestamp);
+        QTRY_COMPARE(transport.writes, 1);
+        state->filter(1, "RCD.Mapped.Unique", false);
+        QTRY_COMPARE(cell(0, 10), QString("模型已更新"));
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
+        QCOMPARE(cell(0, 9), QString("0x80"));
+        QCOMPARE(cell(0, 12), timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz"));
+        state->filter(1, "未知 IOA 99", false);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QVERIFY(cell(0, 7).isEmpty());
+        QVERIFY(cell(0, 8).isEmpty());
+        QCOMPARE(cell(0, 9), QString("0x00"));
+        QVERIFY(!cell(0, 10).isEmpty());
+        QVERIFY(!cell(0, 11).isEmpty());
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        state->reload();
+        QTRY_VERIFY(state->ready());
+        state->filter(1, "RCD.Mapped.Unique", false);
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
+        QCOMPARE(cell(0, 10), QString("模型已更新"));
     }
     void masterFreshRunClearsRowsAndReloadsCounters()
     {
@@ -298,8 +378,8 @@ private slots:
         QVERIFY(state->counts().contains(QStringLiteral("正式接收 0")));
         for (int row = 0; row < state->table()->rowCount(); ++row)
         {
-            QCOMPARE(state->table()->data(state->table()->index(row, 9)).toString(), QStringLiteral("待接收"));
-            for (const int column : { 4, 5, 8, 11 })
+            QCOMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QStringLiteral("待接收"));
+            for (const int column : { 4, 5, 9, 12 })
                 QVERIFY(state->table()->data(state->table()->index(row, column)).toString().isEmpty());
         }
         state->stop();
@@ -752,7 +832,7 @@ private slots:
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 2);
         for (int row = 0; row < 2; ++row)
-            QTRY_COMPARE(state->table()->data(state->table()->index(row, 9)).toString(), QString("AMBIGUOUS"));
+            QTRY_COMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QString("AMBIGUOUS"));
         emit transport.ycReceived(99, 1, 0, { });
         emit transport.ycReceived(99, 2, 0, { });
         QTRY_COMPARE(state->table()->rowCount(), 3);
@@ -796,6 +876,11 @@ private slots:
         QFETCH(QString, mode);
         ProjectFixture f;
         QVERIFY(configure(f, mode));
+        if (mode == "master_station_point_match")
+        {
+            QSqlQuery query(f.db);
+            QVERIFY(query.exec("UPDATE rcd_point SET reference='RCD.Hidden.Search' WHERE point_no=7"));
+        }
         ModeTransport transport;
         ImportPageState imports(nullptr, &transport, &transport);
         WorkflowState workflow;
@@ -893,6 +978,32 @@ private slots:
             QMetaObject::invokeMethod(view, "itemAtCell", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(QPoint, QPoint(column, 0)));
             return cell;
         };
+        const QVariantMap defaults = mode == "master_station_point_match"
+            ? QVariantMap{ { "0", true }, { "1", true }, { "7", true }, { "8", true } } : QVariantMap{};
+        QCOMPARE(hidden(), defaults);
+        QCOMPARE(panel->property("visibleColumnCount").toInt(), columnCount - defaults.size());
+        const auto capture = [&](const QString& name) {
+            const auto directory = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
+            return directory.isEmpty() || window->grabWindow().save(QDir(directory).filePath(name));
+        };
+        if (mode == "master_station_point_match")
+        {
+            QCOMPARE(columnCount, 13);
+            for (const int column : { 0, 1, 7, 8 })
+                QTRY_VERIFY(!cellAt(table, column) || !cellAt(table, column)->isVisible());
+            QVERIFY(search->setProperty("text", QString("RCD.Hidden.Search")));
+            QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+            QCOMPARE(model->rowCount(), 1);
+            const auto scdReference = model->data(model->index(0, 8)).toString();
+            QVERIFY(!scdReference.isEmpty());
+            QVERIFY(search->setProperty("text", scdReference));
+            QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+            QCOMPARE(model->rowCount(), 1);
+            QCOMPARE(hidden(), defaults);
+            QVERIFY(search->setProperty("text", QString()));
+            QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+            QVERIFY(capture("master_columns.default.png"));
+        }
         const auto openColumnsMenu = [&] {
             QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
                 header->mapToScene(QPointF(20, header->height() / 2)).toPoint());
@@ -934,6 +1045,25 @@ private slots:
         auto* menu = panel->findChild<QObject*>("menu_mode_columns");
         QVERIFY(menu);
         QTRY_VERIFY(menu->property("opened").toBool());
+        if (mode == "master_station_point_match")
+        {
+            for (const int column : { 7, 8 })
+            {
+                auto* referenceColumn = panel->findChild<QObject*>("menu_mode_column_" + QString::number(column));
+                QVERIFY(referenceColumn);
+                QCOMPARE(referenceColumn->property("text").toString(),
+                    column == 7 ? QString("RCD Reference") : QString("SCD 61850 Reference"));
+                QVERIFY(!referenceColumn->property("checked").toBool());
+                QVERIFY(clickMenuItem(referenceColumn));
+                QTRY_VERIFY(!menu->property("visible").toBool());
+                QTRY_VERIFY(!hidden().value(QString::number(column)).toBool());
+                QTRY_VERIFY(cellAt(table, column) && cellAt(table, column)->isVisible());
+                openColumnsMenu();
+                QTRY_VERIFY(menu->property("opened").toBool());
+                QVERIFY(referenceColumn->property("checked").toBool());
+            }
+            QCOMPARE(panel->property("defaultHiddenColumns").value<QJSValue>().toVariant().toMap(), defaults);
+        }
         auto* nameColumn = panel->findChild<QObject*>("menu_mode_column_3");
         QVERIFY(nameColumn);
         QCOMPARE(nameColumn->property("text").toString(), model->headerData(3, Qt::Horizontal, Qt::DisplayRole).toString());
@@ -951,6 +1081,17 @@ private slots:
             master->filter(1, "RCD1", false);
         QCOMPARE(model->rowCount(), 1);
         QVERIFY(hidden().value("3").toBool());
+        const auto userVisibility = hidden();
+        if (mode == "sequence_forwarding")
+            sequence->reload();
+        else
+            master->reload();
+        QTRY_VERIFY(mode == "sequence_forwarding" ? sequence->ready() : master->ready());
+        QCOMPARE(hidden(), userVisibility);
+        // Reload briefly removes simulation prerequisites, so navigation returns to the import page.
+        workflow.setCurrentPage(3);
+        QTRY_COMPARE(workflow.currentPage(), 3);
+        QTRY_VERIFY(header->isVisible() && table->isVisible());
         if (mode == "sequence_forwarding")
             sequence->filter(1, "no matching point", false);
         else
@@ -971,8 +1112,9 @@ private slots:
         QTRY_VERIFY(cellAt(header, 3) && qAbs(cellAt(header, 3)->width() - resizedWidth) < 2);
 
         // Visibility changes presentation only; emitted columns retain model indices.
-        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(0))));
-        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(1))));
+        for (const int column : { 0, 1 })
+            if (!hidden().value(QString::number(column)).toBool())
+                QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(column))));
         QTRY_VERIFY(!cellAt(table, 0) || !cellAt(table, 0)->isVisible());
         QTRY_VERIFY(!cellAt(table, 1) || !cellAt(table, 1)->isVisible());
         QTRY_VERIFY(cellAt(table, 2));
@@ -992,6 +1134,13 @@ private slots:
         QVERIFY(clickMenuItem(allColumns));
         QTRY_VERIFY(!menu->property("visible").toBool());
         QVERIFY(hidden().isEmpty());
+        if (mode == "master_station_point_match")
+        {
+            QTRY_VERIFY(cellAt(header, 7) && cellAt(header, 8));
+            QTRY_VERIFY(cellAt(header, 8)->mapToItem(header, QPointF()).x()
+                > cellAt(header, 7)->mapToItem(header, QPointF()).x());
+            QVERIFY(capture("master_columns.all.png"));
+        }
         for (int column = 0; column < columnCount; ++column)
             if (column != 2)
                 QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(column))));
@@ -1011,6 +1160,17 @@ private slots:
         QVERIFY(hidden().isEmpty());
         QTRY_VERIFY(cellAt(table, 3) && qAbs(cellAt(table, 3)->width() - resizedWidth) < 2);
         QCOMPARE(model->columnCount(), columnCount);
+        PointMatchTableModel replacement;
+        QStringList replacementHeaders;
+        for (int column = 0; column < columnCount; ++column)
+            replacementHeaders.append(model->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString());
+        replacement.load(replacementHeaders, {});
+        QVERIFY(panel->setProperty("tableModel", QVariant::fromValue(&replacement)));
+        QTRY_COMPARE(hidden(), defaults);
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(3))));
+        QVERIFY(hidden().value("3").toBool());
+        QVERIFY(panel->setProperty("tableModel", QVariant::fromValue(model)));
+        QTRY_COMPARE(hidden(), defaults);
         QCOMPARE(warnings.size(), 0);
     }
     void masterTableFollowsRowsWithinViewport()
@@ -1178,17 +1338,17 @@ private slots:
         }
         QVERIFY(capture("master_table_compact.many.png"));
         QTRY_VERIFY(table->property("contentWidth").toReal() > table->width());
-        QVERIFY(positionCell(QPoint(11, 80), Qt::AlignRight | Qt::AlignBottom));
+        QVERIFY(positionCell(QPoint(12, 80), Qt::AlignRight | Qt::AlignBottom));
         QTest::qWait(100);
         qInfo() << "horizontal scroll" << scrollDiagnostic();
         QVERIFY(capture("master_table_compact.many.horizontal.png"));
         QTRY_VERIFY(table->property("contentX").toReal() > 0);
         QTRY_VERIFY(qAbs(header->property("contentX").toReal() - table->property("contentX").toReal()) < 2);
-        QTRY_VERIFY2(table->property("rightColumn").toInt() == 11
+        QTRY_VERIFY2(table->property("rightColumn").toInt() == 12
             && table->property("bottomRow").toInt() == 80, qPrintable(scrollDiagnostic()));
         QQuickItem* lastCell = nullptr;
         QTRY_VERIFY2(QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem*, lastCell),
-            Q_ARG(QPoint, QPoint(11, 80))) && lastCell, qPrintable(scrollDiagnostic()));
+            Q_ARG(QPoint, QPoint(12, 80))) && lastCell, qPrintable(scrollDiagnostic()));
         QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
             header->mapToScene(QPointF(20, header->height() / 2)).toPoint());
         auto* menu = panel->findChild<QObject*>("menu_mode_columns");
@@ -1196,12 +1356,12 @@ private slots:
         QTRY_VERIFY(menu->property("opened").toBool());
         QVERIFY(QMetaObject::invokeMethod(menu, "close"));
         QTRY_VERIFY(!menu->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(11))));
-        QTRY_VERIFY(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("11").toBool());
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(12))));
+        QTRY_VERIFY(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("12").toBool());
         QCOMPARE(state->table()->rowCount(), 81);
         QTRY_VERIFY(contentFits());
-        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(11))));
-        QTRY_VERIFY(!panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("11").toBool());
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(12))));
+        QTRY_VERIFY(!panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("12").toBool());
         QCOMPARE(warnings.size(), 0);
     }
     void masterActionLayoutAndSavedReport()

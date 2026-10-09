@@ -16,6 +16,11 @@ struct Iec61850NetworkSettings
 class Iec61850NetworkValidation
 {
 public:
+    /// 完整十进制 IPv4 语法；不限制地址用途，允许回环地址。
+    static QString validateIpv4Address(const QString &ip, const QString &label,
+                                       bool required = true);
+    /// 连续且非零的四段十进制子网掩码，允许 /32。
+    static QString validateSubnetMask(const QString &mask, const QString &label);
     /// Client 源地址使用完整十进制 IPv4；空值是否允许由调用方的路由模式决定。
     static QString validateClientAddress(const QString &ip, const QString &label,
                                          bool required = false);

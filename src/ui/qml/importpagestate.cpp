@@ -19,6 +19,8 @@
 #include <QDateTime>
 #include <QTimeZone>
 #include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
 #include "ui/context/workflowprerequisites.h"
 
 QObject *ImportPageState::fileContent() const { return m_fileContent; }
@@ -51,6 +53,12 @@ QObject *ImportPageState::validation() const { return m_validation; }
 
 ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)), m_sequenceManual(new SequenceManualState(this,sequenceTransport)), m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
 {
+    const QString savedFolder = QSettings().value(QStringLiteral("ImportDir")).toString();
+    const QString initialFolder = QFileInfo(savedFolder).isDir()
+        ? savedFolder : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    m_importFolder = QUrl::fromLocalFile(initialFolder);
+    connect(m_projects, &ProjectManagementState::projectCreated, this,
+            [this](const QString &directory) { m_pendingCreatedProject = directory; });
     connect(this, &ImportPageState::projectChanged, this, &ImportPageState::workflowNavigationChanged);
     connect(m_validation, &ValidationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
     connect(m_simulation, &SimulationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
@@ -77,6 +85,9 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     connect(m_fileContent, &FileContentState::changed, this, &ImportPageState::busyChanged);
     connect(&m_watcher, &QFutureWatcher<ProjectImportOverview>::finished, this, [this] {
         const auto result = m_watcher.result();
+        const bool createdProjectOpened = !m_discardResult && result.isValid()
+            && result.directory == m_pendingCreatedProject;
+        m_pendingCreatedProject.clear();
         if (!m_discardResult) {
             if (result.isValid()) {
                 m_overview = result;
@@ -88,15 +99,19 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
         }
         m_busy = false;
         emit busyChanged();
+        if (createdProjectOpened)
+            emit importSucceeded(QStringLiteral("SCD 导入成功，工程已创建并打开。"));
     });
     connect(&m_importWatcher, &QFutureWatcher<CimeImportCompletion>::finished, this, [this] {
         const auto completed = m_importWatcher.result();
+        bool showSuccess = false;
         setError({});
         if (completed.result.committed) {
-            m_status = QStringLiteral("CIME 导入完成，共 %1 条记录。").arg(completed.result.saved);
+            m_status = QStringLiteral("CIME 导入成功，共 %1 条记录。").arg(completed.result.saved);
             if (completed.overview.isValid()) {
                 m_overview = completed.overview;
                 emit projectChanged();
+                showSuccess = true;
             } else {
                 setError(QStringLiteral("导入已提交，但页面刷新失败：%1。请重新刷新工程。").arg(completed.overview.error));
             }
@@ -108,6 +123,7 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
         m_busy = false;
         emit statusChanged();
         emit busyChanged();
+        if (showSuccess) emit importSucceeded(m_status);
     });
     connect(&m_prepareWatcher, &QFutureWatcher<EngineeringImportPreview>::finished, this, [this] {
         m_preview = m_prepareWatcher.result();
@@ -125,13 +141,18 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     });
     connect(&m_commitWatcher, &QFutureWatcher<EngineeringImportCompletion>::finished, this, [this] {
         const auto completed = m_commitWatcher.result();
+        bool showSuccess = false;
         setError({});
         if (completed.result.committed) {
-            m_status = QStringLiteral("导入完成，已保存 %1 个%2。").arg(completed.result.saved)
+            const QString typeName = m_preview.fileType == 1 ? QStringLiteral("SCD")
+                : m_preview.fileType == 2 ? QStringLiteral("RCD") : QStringLiteral("主站点表");
+            m_status = QStringLiteral("%1 导入成功，已保存 %2 个%3。").arg(typeName)
+                .arg(completed.result.saved)
                 .arg(m_preview.fileType == 1 ? QStringLiteral("IED") : QStringLiteral("点位"));
             if (completed.overview.isValid()) {
                 m_overview = completed.overview;
                 emit projectChanged();
+                showSuccess = true;
             } else setError(QStringLiteral("导入已提交，但页面刷新失败：%1。请重新刷新。").arg(completed.overview.error));
         } else {
             m_status.clear();
@@ -142,6 +163,7 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
         emit previewChanged();
         emit statusChanged();
         emit busyChanged();
+        if (showSuccess) emit importSucceeded(m_status);
     });
 }
 
@@ -275,6 +297,16 @@ void ImportPageState::setError(const QString &error)
     emit errorChanged();
 }
 
+void ImportPageState::rememberImportSource(const QUrl &sourceFile)
+{
+    if (!sourceFile.isLocalFile() || !QFileInfo(sourceFile.toLocalFile()).isFile()) return;
+    const QUrl folder = QUrl::fromLocalFile(QFileInfo(sourceFile.toLocalFile()).absolutePath());
+    const bool changed = folder != m_importFolder;
+    m_importFolder = folder;
+    QSettings().setValue(QStringLiteral("ImportDir"), folder.toLocalFile());
+    if (changed) emit importFolderChanged();
+}
+
 void ImportPageState::openProject(const QUrl &directory) { readProject(directory, true); }
 
 bool ImportPageState::canManageProject() const
@@ -335,6 +367,7 @@ void ImportPageState::importCime(const QUrl &sourceFile)
         setError(QStringLiteral("请先导入 SCD 文件，再导入 CIME。"));
         return;
     }
+    rememberImportSource(sourceFile);
     setError({});
     m_status = QStringLiteral("正在导入 CIME：复制文件、解析并写入数据库…");
     m_importing = true;
@@ -386,6 +419,7 @@ void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
         setError(QStringLiteral("请打开工程并选择有效的 SCD、RCD 或主站点表文件。")); return;
     }
     if (type != 1 && !canImportPointTable()) { setError(QStringLiteral("请先导入 SCD 文件。")); return; }
+    rememberImportSource(sourceFile);
     setError({});
     m_busy = m_importing = true;
     m_status = QStringLiteral("正在创建稳定副本并解析文件…");

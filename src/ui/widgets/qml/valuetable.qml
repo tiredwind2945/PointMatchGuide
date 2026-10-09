@@ -9,7 +9,8 @@ ColumnLayout {
     property int choiceColumn: -1
     property bool editable: false
     property var widths: []
-    property var hiddenColumns: ({})
+    property var defaultHiddenColumns: ({})
+    property var hiddenColumns: Object.assign({}, defaultHiddenColumns)
     readonly property int rowHeight: 44
     readonly property real contentHeight: header.implicitHeight + Math.max(1, table.rows) * rowHeight + horizontalScrollBar.implicitHeight
     readonly property int visibleColumnCount: {
@@ -38,7 +39,8 @@ ColumnLayout {
         })
     }
     onHiddenColumnsChanged: updateColumnLayout()
-    onTableModelChanged: hiddenColumns = ({})
+    onDefaultHiddenColumnsChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
+    onTableModelChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
     Ui.Menu {
         id: columnMenu
         objectName: "menu_mode_columns"

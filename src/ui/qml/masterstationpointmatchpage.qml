@@ -130,7 +130,8 @@ ColumnLayout {
         Layout.preferredHeight: Math.min(pointTable.contentHeight, Math.max(96, viewport.availableHeight - page.fixedContentHeight))
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
-        widths: [70,80,100,240,110,110,130,280,90,150,300,220]
+        widths: [70,80,100,240,110,110,130,280,280,90,150,300,220]
+        defaultHiddenColumns: ({0: true, 1: true, 7: true, 8: true})
     }
     Label { id: statusMessage; objectName: "lbl_master_station_message"; visible: text.length > 0; Layout.fillWidth: true; text: page.state.message; wrapMode: Text.Wrap; color: page.colors.accent }
 }

@@ -220,7 +220,7 @@ Dialog {
                         RowLayout {
                             Layout.fillWidth: true
                             Ui.Field { colors: dialog.colors; Layout.fillWidth: true; readOnly: true; text: dialog.projects.scdInformation.source || ""; placeholderText: "必须选择 SCD 文件"; selectByMouse: true }
-                            Action { objectName: "btn_new_project_scd"; text: dialog.projects.scdBusy ? "正在读取…" : "选择 SCD…"; enabled: !dialog.projects.busy; onClicked: newScdFile.open() }
+                            Action { objectName: "btn_new_project_scd"; text: dialog.projects.scdBusy ? "正在读取…" : "选择 SCD…"; enabled: !dialog.projects.busy; onClicked: { newScdFile.currentFolder = dialog.imports.importFolder; newScdFile.open() } }
                         }
                         Label { Layout.fillWidth: true; visible: text.length > 0; text: dialog.projects.scdError; wrapMode: Text.Wrap; color: "#c65050" }
                         GridLayout {

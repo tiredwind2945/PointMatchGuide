@@ -20,6 +20,52 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
 
+    const QString addressLabel = QStringLiteral("测试 IP");
+    for (const QString &ip : QStringList{"0.0.0.0", "0.1.2.3", "127.0.0.1", "192.168.1.10",
+                                       "224.0.0.1", "255.255.255.255", " 192.168.1.10 "}) {
+        check(Iec61850NetworkValidation::validateIpv4Address(ip, addressLabel).isEmpty(),
+              qPrintable("valid IPv4 syntax without address-role restrictions: " + ip));
+    }
+    const QStringList invalidAddresses{
+        "", "  ", "192.168.1", "192.168.1.", "192.168.1.256", "256.0.0.1",
+        "192.168.001.10", "192.168.1.00", "00.1.2.3", "192.168..10", "192.168.1.10.1",
+        "192.168. 1.10", "192.168.1.-1", "+192.168.1.10", "192.168.1.10\n/24",
+        "1", "3232235786", "0xc0a8010a", "::1", "::ffff:192.168.1.10",
+        "192.168.1.10/24", "192.168.1.10:102", "host.local"};
+    for (const QString &ip : invalidAddresses) {
+        const QString error = Iec61850NetworkValidation::validateIpv4Address(ip, addressLabel);
+        check(!error.isEmpty() && error.startsWith(addressLabel),
+              qPrintable("reject invalid IPv4 syntax with field label: " + ip));
+    }
+    check(Iec61850NetworkValidation::validateIpv4Address("", addressLabel)
+              == addressLabel + QStringLiteral("不能为空。"), "required IPv4 uses generic empty error");
+    check(Iec61850NetworkValidation::validateIpv4Address("  ", addressLabel, false).isEmpty(),
+          "optional IPv4 can be empty");
+    check(!Iec61850NetworkValidation::validateIpv4Address("192.168.1.", addressLabel, false).isEmpty(),
+          "optional non-empty IPv4 still needs complete syntax");
+    check(Iec61850NetworkValidation::validateClientAddress("", addressLabel, true)
+              == addressLabel + QStringLiteral("不能为空（双直连需要两个接收方 IP）。"),
+          "required client address keeps existing empty error");
+
+    const QString maskLabel = QStringLiteral("测试掩码");
+    for (int prefix = 1; prefix <= 32; ++prefix) {
+        const quint32 mask = 0xffffffffU << (32 - prefix);
+        const QString text = QStringLiteral("%1.%2.%3.%4")
+            .arg(mask >> 24).arg((mask >> 16) & 0xffU).arg((mask >> 8) & 0xffU).arg(mask & 0xffU);
+        check(Iec61850NetworkValidation::validateSubnetMask(text, maskLabel).isEmpty(),
+              qPrintable("accept contiguous non-zero subnet mask: " + text));
+    }
+    for (const QString &mask : QStringList{"", "0.0.0.0", "255.0.255.0", "0.255.255.255",
+                                         "255.255.255.1", "255.255.255.256", "255.255.255",
+                                         "4294967040", "0xffffff00", "255.255.255.000",
+                                         "255.255.255.0/24", "/24", "not-a-mask"}) {
+        const QString error = Iec61850NetworkValidation::validateSubnetMask(mask, maskLabel);
+        check(!error.isEmpty() && error.startsWith(maskLabel),
+              qPrintable("reject invalid subnet mask with field label: " + mask));
+    }
+    check(Iec61850NetworkValidation::validateSubnetMask(" 255.255.255.0 ", maskLabel).isEmpty(),
+          "subnet mask permits surrounding whitespace");
+
     // 已有 DHCP/主地址排在前面时，辅助本机 IP 和 IED IP 齐全即可启动。
     const QStringList bound{"10.1.1.50", "172.16.0.100", "172.16.0.101"};
     check(Iec61850NetworkValidation::validateBoundServiceAddresses(
@@ -99,6 +145,16 @@ int main(int argc, char **argv)
     invalidMask.mask = QStringLiteral("255.0.255.0");
     check(!Iec61850NetworkValidation::validate(invalidMask).isEmpty(),
           "non-contiguous mask is rejected");
+    for (const QString &mask : QStringList{"4294967040", "0xffffff00", "255.255.255.000"}) {
+        invalidMask.mask = mask;
+        check(Iec61850NetworkValidation::validate(invalidMask)
+                  == QStringLiteral("请输入合法且连续的子网掩码。"),
+              qPrintable("static settings use strict subnet-mask syntax and keep error text: " + mask));
+    }
+    auto singleHost = noGateway;
+    singleHost.mask = QStringLiteral("255.255.255.255");
+    check(Iec61850NetworkValidation::validate(singleHost).isEmpty(),
+          "single-host /32 mask remains supported");
 
     Iec61850NetworkSettings broadcast = valid;
     broadcast.ip = QStringLiteral("192.168.10.255");

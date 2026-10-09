@@ -6,11 +6,12 @@
 #include <QJsonObject>
 #include <QSet>
 
-Iec61850ReceiverConfig Iec61850ReceiverConfigPolicy::defaults()
+Iec61850ReceiverConfig Iec61850ReceiverConfigPolicy::defaults(bool includeMonitoringBackend)
 {
     Iec61850ReceiverConfig config;
-    config.receivers = {{QStringLiteral("远动机1"), "remote", {}, {}, {}, true},
-                        {QStringLiteral("监控后台"), "backend", {}, {}, {}, true}};
+    config.receivers = {{QStringLiteral("远动机1"), "remote", {}, {}, {}, true}};
+    if (includeMonitoringBackend)
+        config.receivers.append({QStringLiteral("监控后台"), "backend", {}, {}, {}, true});
     return config;
 }
 

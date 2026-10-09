@@ -21,7 +21,8 @@ struct Iec61850ReceiverConfig {
 };
 
 namespace Iec61850ReceiverConfigPolicy {
-Iec61850ReceiverConfig defaults();
+/// 仅决定初始接收方，不过滤已保存配置或限制后续编辑。
+Iec61850ReceiverConfig defaults(bool includeMonitoringBackend = true);
 /// 双网仅允许交换机接入；单网仍保留原有直连能力。
 QString validate(const Iec61850ReceiverConfig &config, bool useB = false,
                  bool dualNetwork = false);

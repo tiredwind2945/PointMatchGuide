@@ -37,7 +37,8 @@ class QmlNetworkTest : public QObject
     static void fillServer(NetworkPageState *n)
     {
         n->setField("netcard", "eth0"); n->setField("ip", "192.0.2.10"); n->setField("mask", "255.255.255.0");
-        n->setReceiver(0, "ip", "192.0.2.21"); n->setReceiver(1, "ip", "203.0.113.30");
+        n->setReceiver(0, "ip", "192.0.2.21");
+        if (n->receivers().size() > 1) n->setReceiver(1, "ip", "203.0.113.30");
     }
     static QQuickItem *find(QQuickItem *root, const QString &name)
     {
@@ -1513,6 +1514,7 @@ private slots:
         auto *serverCard = find(window->contentItem(), "card_network_server"); QVERIFY(serverCard);
         auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
         auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
+        auto *serverDivider = find(window->contentItem(), "sep_network_server_footer"); QVERIFY(serverDivider);
         auto *pageScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(pageScroll);
         auto *pageFlick = qobject_cast<QQuickItem *>(pageScroll->property("contentItem").value<QObject *>()); QVERIFY(pageFlick);
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
@@ -1547,7 +1549,9 @@ private slots:
                 && feedback->property("contentHeight").toReal() <= feedback->height() + 1
                 && cardBounds.contains(bounds)
                 && cardBounds.contains(footerBounds)
-                && bounds.bottom() <= serverScroll->mapToScene(QPointF()).y();
+                && bounds.top() >= serverScroll->mapToScene(QPointF(0, serverScroll->height())).y()
+                && bounds.bottom() <= serverDivider->mapToScene(QPointF()).y()
+                && footerBounds.top() >= serverDivider->mapToScene(QPointF(0, serverDivider->height())).y();
         };
         const auto captureDir = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE_DIR");
         if (!captureDir.isEmpty()) QVERIFY(QDir().mkpath(captureDir));
@@ -1598,12 +1602,12 @@ private slots:
             ip->mapToScene(QPointF(ip->width() / 2, ip->height() / 2)).toPoint());
         QTRY_VERIFY(ip->hasActiveFocus());
         QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        for (const auto character : QString("not-an-ip")) QTest::keyClick(window, character.toLatin1());
-        QCOMPARE(ip->property("text").toString(), QString("not-an-ip"));
-        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.10"));
+        for (const auto character : QString("192.0.2.999")) QTest::keyClick(window, character.toLatin1());
+        QCOMPARE(ip->property("text").toString(), QString("192.0.2.999"));
+        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.999"));
         const int beforeInvalidClick = clicks.size(); QVERIFY(clickStart());
         QTRY_VERIFY(!edited.isEmpty()); QCOMPARE(clicks.size(), beforeInvalidClick + 1);
-        QCOMPARE(n->fields().value("ip").toString(), QString("not-an-ip"));
+        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.999"));
         QVERIFY(n->serverMessage().contains("本机 IPv4 地址"));
         QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
         QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
@@ -1625,13 +1629,15 @@ private slots:
         QTRY_VERIFY(start->isEnabled()); QTRY_VERIFY(feedbackFits());
         const auto saved = f.rows("SELECT * FROM protocol_61850_config"); QVERIFY(!saved.isEmpty());
 
-        QVERIFY(query.exec("CREATE TRIGGER reject_server_feedback BEFORE UPDATE ON protocol_61850_config "
-                           "BEGIN SELECT RAISE(ABORT,'injected_61850_save_failure'); END"));
+        const auto injectedError = QString("injected_61850_save_failure：测试保存失败，请检查工程目录写入权限和数据库状态，确认后重试。").repeated(4);
+        QVERIFY(query.exec(QString("CREATE TRIGGER reject_server_feedback BEFORE UPDATE ON protocol_61850_config "
+                           "BEGIN SELECT RAISE(ABORT,'%1'); END").arg(injectedError)));
         n->setField("ip", "192.0.2.12");
         const int beforeFailureSave = savingTransitions; QVERIFY(clickStart());
         QVERIFY(savingTransitions > beforeFailureSave); QVERIFY(savingControlsValid); QVERIFY(savingFeedbackValid);
         QTRY_VERIFY(!n->busy()); QVERIFY(n->serverMessage().contains("injected_61850_save_failure"));
         QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
+        QVERIFY(feedback->property("lineCount").toInt() > 1);
         QVERIFY(n->preview().isEmpty()); QVERIFY(!dialog->property("visible").toBool());
         QVERIFY(!n->activeServer()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
         QVERIFY(capture("save-failure.narrow")); QVERIFY(query.exec("DROP TRIGGER reject_server_feedback"));
@@ -1687,6 +1693,8 @@ private slots:
         auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
         auto *clientFooter = find(window->contentItem(), "footer_network_client"); QVERIFY(clientFooter);
         auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
+        auto *clientDivider = find(window->contentItem(), "sep_network_client_footer"); QVERIFY(clientDivider);
+        auto *serverDivider = find(window->contentItem(), "sep_network_server_footer"); QVERIFY(serverDivider);
         auto *pageScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(pageScroll);
         auto *pageFlick = qobject_cast<QQuickItem *>(pageScroll->property("contentItem").value<QObject *>()); QVERIFY(pageFlick);
         auto *clientFeedback = find(window->contentItem(), "lbl_network_message_104"); QVERIFY(clientFeedback);
@@ -1696,11 +1704,13 @@ private slots:
         QVERIFY(!clientFeedback->isVisible()); QVERIFY(!serverFeedback->isVisible());
         const qreal emptyClientFormTop = clientScroll->mapToScene(QPointF()).y();
         const qreal emptyServerFormTop = serverScroll->mapToScene(QPointF()).y();
+        const qreal emptyClientFormHeight = clientScroll->height(), emptyServerFormHeight = serverScroll->height();
         const auto feedbackFits = [&](QQuickItem *feedback, QQuickItem *card, QQuickItem *scroll) {
             if (!showNetworkCard(pageFlick, card)) return false;
             const QRectF bounds(feedback->mapToScene(QPointF()), QSizeF(feedback->width(), feedback->height()));
             const QRectF cardBounds(card->mapToScene(QPointF()), QSizeF(card->width(), card->height()));
             auto *footer = card == clientCard ? clientFooter : serverFooter;
+            auto *divider = card == clientCard ? clientDivider : serverDivider;
             const QRectF footerBounds(footer->mapToScene(QPointF()), QSizeF(footer->width(), footer->height()));
             return feedback->isVisible() && feedback->width() > 0 && feedback->height() > 0
                 && bounds.left() >= 0 && bounds.top() >= 0
@@ -1708,7 +1718,9 @@ private slots:
                 && feedback->property("contentWidth").toReal() <= feedback->width() + 1
                 && feedback->property("contentHeight").toReal() <= feedback->height() + 1
                 && cardBounds.contains(bounds) && cardBounds.contains(footerBounds)
-                && bounds.bottom() <= scroll->mapToScene(QPointF()).y();
+                && bounds.top() >= scroll->mapToScene(QPointF(0, scroll->height())).y()
+                && bounds.bottom() <= divider->mapToScene(QPointF()).y()
+                && footerBounds.top() >= divider->mapToScene(QPointF(0, divider->height())).y();
         };
 
         QString clientError;
@@ -1718,7 +1730,7 @@ private slots:
             QCOMPARE(n->message(), clientError); QVERIFY(n->serverMessage().isEmpty());
             QCOMPARE(clientFeedback->property("text").toString(), clientError);
             QTRY_VERIFY(feedbackFits(clientFeedback, clientCard, clientScroll));
-            QTRY_VERIFY(clientScroll->mapToScene(QPointF()).y() > emptyClientFormTop);
+            QCOMPARE(clientScroll->mapToScene(QPointF()).y(), emptyClientFormTop); QVERIFY(clientScroll->height() < emptyClientFormHeight);
             QVERIFY(!serverFeedback->isVisible());
             QVERIFY(!n->busy()); QVERIFY(!n->active104());
         }
@@ -1729,7 +1741,7 @@ private slots:
             QCOMPARE(n->message(), n->serverMessage()); QCOMPARE(n->clientMessage(), clientError);
             QCOMPARE(serverFeedback->property("text").toString(), n->serverMessage());
             QTRY_VERIFY(feedbackFits(serverFeedback, serverCard, serverScroll));
-            QTRY_VERIFY(serverScroll->mapToScene(QPointF()).y() > emptyServerFormTop);
+            QCOMPARE(serverScroll->mapToScene(QPointF()).y(), emptyServerFormTop); QVERIFY(serverScroll->height() < emptyServerFormHeight);
             QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
             if (client) QCOMPARE(clientFeedback->property("text").toString(), clientError);
             else QVERIFY(!clientFeedback->isVisible());
@@ -1749,7 +1761,7 @@ private slots:
             if (server) QCOMPARE(serverFeedback->property("text").toString(), retainedServerMessage);
             PowerComm::Error error;
             error.domain = PowerComm::ErrorDomain::Iec104; error.code = PowerComm::ErrorCode::Timeout;
-            error.message = "测试注入的 104 异步错误，61850 配置提示应保持不变。";
+            error.message = QString("测试注入的 104 异步错误，61850 配置提示应保持不变。").repeated(8);
             QVERIFY(QMetaObject::invokeMethod(n->currentClient(), "errorOccurred", Qt::QueuedConnection,
                 Q_ARG(PowerComm::Error, error)));
             QTRY_COMPARE(n->clientMessage(), QString("104 通道 1：") + error.message);
@@ -1769,6 +1781,7 @@ private slots:
             window->resize(size); QTest::qWait(50);
             if (client) {
                 QTRY_VERIFY(feedbackFits(clientFeedback, clientCard, clientScroll));
+                QVERIFY(clientFeedback->property("lineCount").toInt() > 1);
                 if (size.width() < 1000) QVERIFY(capture(".messages.104.narrow.png"));
             } else QVERIFY(!clientFeedback->isVisible());
             if (server) {
@@ -1787,10 +1800,12 @@ private slots:
         if (client) {
             QVERIFY(showNetworkCard(pageFlick, clientCard));
             QCOMPARE(clientScroll->mapToScene(QPointF()).y(), emptyClientFormTop);
+            QCOMPARE(clientScroll->height(), emptyClientFormHeight);
         }
         if (server) {
             QVERIFY(showNetworkCard(pageFlick, serverCard));
             QCOMPARE(serverScroll->mapToScene(QPointF()).y(), emptyServerFormTop);
+            QCOMPARE(serverScroll->height(), emptyServerFormHeight);
         }
 
         imports.closeProject(); QVERIFY(!imports.hasProject());
@@ -1878,15 +1893,30 @@ private slots:
         QCoreApplication::processEvents();
         auto *clientFlick = qobject_cast<QQuickItem *>(clientScroll->property("contentItem").value<QObject *>()); QVERIFY(clientFlick);
         auto *serverFlick = qobject_cast<QQuickItem *>(serverScroll->property("contentItem").value<QObject *>()); QVERIFY(serverFlick);
+        QTRY_VERIFY(!n->parametersFrozen()); n->setChannel(0, true, "999.0.2.1"); n->connect104();
+        n->toggleAllIeds(); n->startServer(); n->toggleAllIeds();
+        QVERIFY(n->clientMessage().contains("IPv4 地址")); QVERIFY(n->serverMessage().contains("请至少选择一个 IED"));
+        auto *clientFeedback = find(window->contentItem(), "lbl_network_message_104"); QVERIFY(clientFeedback);
+        auto *serverFeedback = find(window->contentItem(), "lbl_network_message_61850"); QVERIFY(serverFeedback);
+        QTRY_VERIFY(clientFeedback->isVisible() && serverFeedback->isVisible());
+        QTRY_VERIFY(clientFeedback->width() > 0 && clientFeedback->height() > 0
+                    && clientFeedback->mapToScene(QPointF()).y()
+                       >= clientScroll->mapToScene(QPointF(0, clientScroll->height())).y());
+        QTRY_VERIFY(serverFeedback->width() > 0 && serverFeedback->height() > 0
+                    && serverFeedback->mapToScene(QPointF()).y()
+                       >= serverScroll->mapToScene(QPointF(0, serverScroll->height())).y());
         QTRY_VERIFY(clientFlick->property("contentHeight").toReal() > clientFlick->height());
         QTRY_VERIFY(serverFlick->property("contentHeight").toReal() > serverFlick->height());
         const auto clientPosition = clientFooter->mapToScene(QPointF());
         const auto serverPosition = serverFooter->mapToScene(QPointF());
+        const auto clientFeedbackPosition = clientFeedback->mapToScene(QPointF()), serverFeedbackPosition = serverFeedback->mapToScene(QPointF());
         QVERIFY(clientFlick->setProperty("contentY", 80));
         QVERIFY(serverFlick->setProperty("contentY", 100));
         QCoreApplication::processEvents();
         QCOMPARE(clientFooter->mapToScene(QPointF()), clientPosition);
         QCOMPARE(serverFooter->mapToScene(QPointF()), serverPosition);
+        QCOMPARE(clientFeedback->mapToScene(QPointF()), clientFeedbackPosition);
+        QCOMPARE(serverFeedback->mapToScene(QPointF()), serverFeedbackPosition);
         QVERIFY(clientFooter->mapToScene(QPointF(0, clientFooter->height())).y() <= window->height());
         QVERIFY(serverFooter->mapToScene(QPointF(0, serverFooter->height())).y() <= window->height());
         QVERIFY(clientFooter->mapToScene(QPointF()).y() >= clientFlick->mapToScene(QPointF(0, clientFlick->height())).y());

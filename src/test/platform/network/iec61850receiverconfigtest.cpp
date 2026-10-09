@@ -25,6 +25,8 @@ class Iec61850ReceiverConfigTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void defaultsRespectMonitoringBackendSelection();
+    void singleReceiverDualAddressRoundTrip();
     void threeReceiversAndSingleReceiver();
     void invalidInputs_data();
     void invalidInputs();
@@ -32,6 +34,55 @@ private slots:
     void dualSwitchPlan();
     void timeSyncValidationAndCodec();
 };
+
+void Iec61850ReceiverConfigTest::defaultsRespectMonitoringBackendSelection()
+{
+    const auto legacy = Iec61850ReceiverConfigPolicy::defaults();
+    QCOMPARE(legacy.receivers.size(), 2);
+    QCOMPARE(legacy.receivers[0].name, QString("远动机1"));
+    QCOMPARE(legacy.receivers[0].role, QString("remote"));
+    QCOMPARE(legacy.receivers[1].name, QString("监控后台"));
+    QCOMPARE(legacy.receivers[1].role, QString("backend"));
+    QVERIFY(legacy.receivers[0].enabled); QVERIFY(legacy.receivers[1].enabled);
+    QCOMPARE(Iec61850ReceiverConfigPolicy::encode(Iec61850ReceiverConfigPolicy::defaults(true)),
+             Iec61850ReceiverConfigPolicy::encode(legacy));
+
+    const auto remoteOnly = Iec61850ReceiverConfigPolicy::defaults(false);
+    QCOMPARE(remoteOnly.receivers.size(), 1);
+    QCOMPARE(remoteOnly.receivers[0].name, QString("远动机1"));
+    QCOMPARE(remoteOnly.receivers[0].role, QString("remote"));
+    QVERIFY(remoteOnly.receivers[0].enabled);
+    QVERIFY(remoteOnly.receivers[0].ip.isEmpty()); QVERIFY(remoteOnly.receivers[0].ipB.isEmpty());
+    QVERIFY(!remoteOnly.directLink);
+}
+
+void Iec61850ReceiverConfigTest::singleReceiverDualAddressRoundTrip()
+{
+    auto config = Iec61850ReceiverConfigPolicy::defaults(false);
+    config.switchInterface = "eth0"; config.switchInterfaceB = "eth1";
+    config.receivers[0].ip = "172.16.0.1"; config.receivers[0].ipB = "172.17.0.1";
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate(config).isEmpty());
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate(config, false, true).isEmpty());
+    const QString encoded = Iec61850ReceiverConfigPolicy::encode(config);
+    Iec61850ReceiverConfig decoded;
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(encoded, &decoded));
+    QCOMPARE(decoded.receivers.size(), 1);
+    QCOMPARE(decoded.receivers[0].name, QString("远动机1"));
+    QCOMPARE(decoded.receivers[0].role, QString("remote"));
+    QCOMPARE(decoded.receivers[0].ip, QString("172.16.0.1"));
+    QCOMPARE(decoded.receivers[0].ipB, QString("172.17.0.1"));
+    QVERIFY(decoded.receivers[0].enabled);
+    QCOMPARE(Iec61850ReceiverConfigPolicy::encode(decoded), encoded);
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate(decoded, false, true).isEmpty());
+
+    config.receivers.append({QStringLiteral("监控后台"), "backend", "172.16.0.2", "172.17.0.2", {}, true});
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate(config, false, true).isEmpty());
+    decoded = Iec61850ReceiverConfigPolicy::defaults(false);
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(Iec61850ReceiverConfigPolicy::encode(config), &decoded));
+    QCOMPARE(decoded.receivers.size(), 2);
+    QCOMPARE(decoded.receivers[1].role, QString("backend"));
+    QCOMPARE(decoded.receivers[1].ipB, QString("172.17.0.2"));
+}
 
 void Iec61850ReceiverConfigTest::threeReceiversAndSingleReceiver()
 {

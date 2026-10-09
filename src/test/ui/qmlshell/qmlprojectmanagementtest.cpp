@@ -330,6 +330,25 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(created.directory));imports.closeProject();QTRY_VERIFY(!imports.busy());QVERIFY(!imports.hasProject());
         projects->refresh();QTRY_VERIFY(!projects->busy());QVERIFY(projects->recentProjects().isEmpty());
     }
+    void selectedScdFolderPersistsForLaterImports(){
+        ProjectFixture fixture;
+        const QString source = creationScd(fixture);
+        const QUrl expected = QUrl::fromLocalFile(QFileInfo(source).absolutePath());
+        {
+            ImportPageState imports;
+            auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+            QVERIFY(projects);
+            projects->prepareScd(QUrl::fromLocalFile(source));
+            QTRY_VERIFY(!projects->scdBusy());
+            QVERIFY(projects->scdReady());
+            QCOMPARE(imports.importFolder(), expected);
+            QCOMPARE(QSettings().value("ImportDir").toString(), expected.toLocalFile());
+            projects->prepareScd(QUrl::fromLocalFile(fixture.source.filePath("missing.scd")));
+            QCOMPARE(imports.importFolder(), expected);
+        }
+        ImportPageState reopened;
+        QCOMPARE(reopened.importFolder(), expected);
+    }
     void scdCreation_data(){
         QTest::addColumn<QString>("mode");
         for (const char *mode : {"station_remote_check", "master_station_simulation", "master_station_point_match", "sequence_forwarding"})
@@ -559,7 +578,14 @@ private slots:
         QCOMPARE(find(window,"le_new_project_station")->property("text").toString(),QString("大同"));
         QCOMPARE(find(window,"le_new_project_voltage")->property("text").toString(),QString("220kV"));
         if(!screenshot.isEmpty()) { QTest::qWait(50); QVERIFY(window->grabWindow().save(screenshot+".form.png")); }
+        QSignalSpy importSuccess(&imports, &ImportPageState::importSucceeded);
         nameField->setProperty("text","界面工程");mode->setProperty("currentIndex",1);QVERIFY(create->property("enabled").toBool());QVERIFY(QMetaObject::invokeMethod(create,"clicked"));QVERIFY(projects->creating());window->close();QVERIFY(window->isVisible());QTRY_COMPARE(imports.projectDirectory(),dir.filePath("界面工程"));QTRY_VERIFY(!projects->busy());QVERIFY(!dialog->property("visible").toBool());QCOMPARE(imports.projectMode(),QString("主站模拟预验收"));
+        QTRY_COMPARE(importSuccess.size(), 1);
+        QVERIFY(importSuccess.first().first().toString().contains("SCD 导入成功"));
+        auto *successDialog = find(window, "dlg_workflow_message"); QVERIFY(successDialog);
+        QTRY_VERIFY(successDialog->property("visible").toBool());
+        QCOMPARE(successDialog->property("title").toString(), QString("导入成功"));
+        QVERIFY(QMetaObject::invokeMethod(successDialog, "close"));
         for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);
         projects->selectProject(original);QTRY_VERIFY(!projects->previewBusy());
         auto *remove=find(window,"btn_remove_recent");QVERIFY(remove);

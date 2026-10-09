@@ -23,7 +23,7 @@ QString statusText(const QString& status)
     return status;
 }
 const QStringList headers = { "序号", "类型", "RCD点号", "RCD点名", "接收值", "转换值", "IED",
-    "61850 Reference", "104品质", "状态", "说明", "时间" };
+    "RCD Reference", "SCD 61850 Reference", "104品质", "状态", "说明", "时间" };
 }
 MasterStationPointMatchState::MasterStationPointMatchState(
     ImportPageState* imports, PointMatchTransport* transport)
@@ -292,7 +292,7 @@ void MasterStationPointMatchState::populate()
         row.type = p.pointType;
         row.status = executable ? "PENDING" : "UNMAPPED";
         row.cells = { QString::number(rows.size() + 1), pointTypeName(p.pointType),
-            QString::number(p.pointNo), p.name, "", "", m.iedName, m.scdReference, "",
+            QString::number(p.pointNo), p.name, "", "", m.iedName, p.reference, m.scdReference, "",
             executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
         rows.append(row);
     }
@@ -312,7 +312,7 @@ void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
             row.key = rowKey;
             row.type = r.pointType;
             row.cells = QStringList { "", pointTypeName(r.pointType), "",
-                QStringLiteral("未知 IOA %1").arg(r.ioa), "", "", "", "", "", "", "", "" };
+                QStringLiteral("未知 IOA %1").arg(r.ioa), "", "", "", "", "", "", "", "", "" };
         }
         row.status = r.status;
         row.cells[4] = r.receivedValue;
@@ -320,11 +320,11 @@ void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
         if (!r.iedName.isEmpty())
             row.cells[6] = r.iedName;
         if (!r.reference.isEmpty())
-            row.cells[7] = r.reference;
-        row.cells[8] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
-        row.cells[9] = statusText(r.status);
-        row.cells[10] = r.reason;
-        row.cells[11] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
+            row.cells[8] = r.reference;
+        row.cells[9] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
+        row.cells[10] = statusText(r.status);
+        row.cells[11] = r.reason;
+        row.cells[12] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
         m_model.apply(row);
     }
 }

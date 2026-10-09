@@ -73,7 +73,7 @@ ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject
         if(result.error.isEmpty()){
             m_message=QStringLiteral("工程已创建：%1").arg(result.directory);
             QSettings settings;settings.setValue("ProjectsDir",m_parentDirectory.toLocalFile());
-            emit changed();m_imports->openProject(QUrl::fromLocalFile(result.directory));emit projectCreated(result.directory);
+            emit changed();emit projectCreated(result.directory);m_imports->openProject(QUrl::fromLocalFile(result.directory));
         }else emit changed();
         if(m_pendingRefresh){m_pendingRefresh=false;refresh();}
     });
@@ -177,6 +177,7 @@ void ProjectManagementState::prepareScd(const QUrl &source)
     if (!source.isLocalFile()) {
         m_scd.error = QStringLiteral("请选择本机 SCD 文件。"); emit scdChanged(); return;
     }
+    m_imports->rememberImportSource(source);
     m_readScdGeneration = m_scdGeneration;
     m_scdBusy = true;
     emit scdChanged(); emit changed();

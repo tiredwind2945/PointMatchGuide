@@ -33,18 +33,41 @@ bool validContiguousMask(const QString &maskText, quint32 *maskValue = nullptr)
 
 } // namespace
 
-QString Iec61850NetworkValidation::validateClientAddress(
+QString Iec61850NetworkValidation::validateIpv4Address(
     const QString &ip, const QString &label, bool required)
 {
     const QString text = ip.trimmed();
     if (text.isEmpty())
-        return required ? label + QStringLiteral("不能为空（双直连需要两个接收方 IP）。") : QString();
+        return required ? label + QStringLiteral("不能为空。") : QString();
     // QHostAddress 会接受缩写、整数等形式，因此先限制为四段十进制格式。
     static const QRegularExpression pattern(QStringLiteral(
         "\\A(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
         "(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}\\z"));
     if (!pattern.match(text).hasMatch())
         return label + QStringLiteral("格式不合法，请填写四段 IPv4 地址，每段为 0～255。");
+    return {};
+}
+
+QString Iec61850NetworkValidation::validateSubnetMask(
+    const QString &mask, const QString &label)
+{
+    const QString error = validateIpv4Address(mask, label);
+    if (!error.isEmpty())
+        return error;
+    if (!validContiguousMask(mask))
+        return label + QStringLiteral("必须是连续且非零的子网掩码。");
+    return {};
+}
+
+QString Iec61850NetworkValidation::validateClientAddress(
+    const QString &ip, const QString &label, bool required)
+{
+    const QString text = ip.trimmed();
+    if (text.isEmpty())
+        return required ? label + QStringLiteral("不能为空（双直连需要两个接收方 IP）。") : QString();
+    const QString error = validateIpv4Address(text, label);
+    if (!error.isEmpty())
+        return error;
     const quint32 value = QHostAddress(text).toIPv4Address();
     const quint32 firstOctet = value >> 24;
     if (firstOctet == 0 || firstOctet == 127 || firstOctet >= 224)
@@ -80,7 +103,8 @@ QString Iec61850NetworkValidation::validate(const Iec61850NetworkSettings &setti
     if (!addressError.isEmpty() || !ipv4Value(settings.ip, &ip))
         return addressError.isEmpty()
             ? QStringLiteral("请输入合法的本机 IPv4 地址。") : addressError;
-    if (!validContiguousMask(settings.mask, &mask))
+    if (!validateSubnetMask(settings.mask, QStringLiteral("子网掩码")).isEmpty()
+        || !ipv4Value(settings.mask, &mask))
         return QStringLiteral("请输入合法且连续的子网掩码。");
     if (!settings.gateway.trimmed().isEmpty()) {
         quint32 gateway = 0;

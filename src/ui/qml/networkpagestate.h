@@ -76,6 +76,7 @@ public:
     QString preview() const { return m_preview; }
     bool recoveryPending() const { return m_recovery.needsRecovery(); }
     bool recoveryPreview() const { return m_restore && !m_preview.isEmpty(); }
+    Q_INVOKABLE QString addressInputError(const QString &kind, const QString &text) const;
     Q_INVOKABLE void setField(const QString &key, const QVariant &value);
     Q_INVOKABLE void addChannel();
     Q_INVOKABLE void removeChannel(int index);

@@ -19,13 +19,46 @@ ColumnLayout {
     component NetInput: Ui.Field {
         id: fieldControl
         property bool onCard: false
+        property string addressKind: ""
+        property string configuredAddress: ""
+        property bool validationRequested: false
+        property bool wasFocused: false
+        readonly property string validationError: addressKind.length > 0 && enabled && visible
+            && (validationRequested || (!activeFocus && text.length > 0))
+            ? page.network.addressInputError(addressKind, text) : ""
         colors: page.colors
+        // Text bindings also track this limit to restore saved text after it expands.
+        maximumLength: addressKind.length > 0 ? Math.max(15, configuredAddress.length) : 32767
+        inputMethodHints: addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
+        validator: addressKind.length > 0 ? addressShape : null
+        RegularExpressionValidator {
+            id: addressShape
+            regularExpression: /[0-9]{0,3}(\.[0-9]{0,3}){0,3}/
+        }
+        onActiveFocusChanged: {
+            if (activeFocus) wasFocused = true
+            else if (wasFocused) validationRequested = true
+        }
         background: Rectangle {
             radius: 6
             color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
-            border.color: fieldControl.activeFocus ? page.colors.accent : page.colors.edge
+            border.color: fieldControl.validationError.length > 0
+                ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                : fieldControl.activeFocus ? page.colors.accent : page.colors.edge
             border.width: fieldControl.activeFocus ? 2 : 1
         }
+    }
+    component AddressError: Label {
+        property var input
+        objectName: "lbl_" + input.objectName + "_error"
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 0
+        visible: text.length > 0
+        text: input.validationError
+        color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+        font.pixelSize: 12
+        wrapMode: Text.Wrap
     }
     component NetCombo: Ui.Combo {
         id: fieldControl
@@ -137,18 +170,28 @@ ColumnLayout {
         onClicked: expanded = !expanded
     }
     component Entry: ColumnLayout {
+        id: entry
         property string label
         property string field
         property bool numeric: false
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: parent.label; color: page.colors.muted; wrapMode: Text.Wrap }
         NetInput {
+            id: entryInput
+            objectName: "le_network_" + entry.field
             Layout.fillWidth: true
-            text: String(page.f[parent.field] ?? "")
-            inputMethodHints: parent.numeric ? Qt.ImhDigitsOnly : Qt.ImhNone
+            addressKind: entry.field === "mask" || entry.field === "maskB" ? "mask"
+                : entry.field === "ip" || entry.field === "ipB" ? "ip"
+                : entry.field === "sntpIp" ? "sntpIp" : ""
+            configuredAddress: String(page.f[entry.field] ?? "")
+            text: configuredAddress.substring(0, maximumLength)
+            inputMethodHints: entry.numeric ? Qt.ImhDigitsOnly
+                : addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
             selectByMouse: true
-            onEditingFinished: page.network.setField(parent.field, text)
+            onTextEdited: if (addressKind.length > 0) page.network.setField(entry.field, text)
+            onEditingFinished: if (addressKind.length === 0) page.network.setField(entry.field, text)
         }
+        AddressError { input: entryInput }
     }
     component CardSelect: NetCombo {
         property string field
@@ -206,10 +249,6 @@ ColumnLayout {
                     spacing: 0
                     PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
                     Divider {}
-                    ChannelFeedback {
-                        objectName: "lbl_network_message_104"
-                        text: page.network.clientMessage
-                    }
                     ScrollView {
                         id: clientScroll
                         objectName: "scv_network_client"
@@ -327,14 +366,18 @@ ColumnLayout {
                                                 }
                                             }
                                             NetInput {
+                                                id: channelInput
                                                 objectName: "le_network_104_" + index
                                                 Layout.fillWidth: true
                                                 enabled: page.edit104 && channel.enabled
-                                                text: channel.ip
+                                                addressKind: "104"
+                                                configuredAddress: channel.ip
+                                                text: configuredAddress.substring(0, maximumLength)
                                                 placeholderText: "填写" + page.remoteRole + " IP 地址"
                                                 selectByMouse: true
                                                 onTextEdited: page.network.setChannel(index, channel.enabled, text)
                                             }
+                                            AddressError { input: channelInput }
                                         }
                                     }
                                 }
@@ -377,7 +420,11 @@ ColumnLayout {
                             Item { Layout.fillHeight: true; Layout.minimumHeight: 12 }
                         }
                     }
-                    Divider {}
+                    ChannelFeedback {
+                        objectName: "lbl_network_message_104"
+                        text: page.network.clientMessage
+                    }
+                    Divider { objectName: "sep_network_client_footer" }
                     RowLayout {
                         objectName: "footer_network_client"
                         Layout.fillWidth: true; Layout.margins: 20
@@ -406,10 +453,6 @@ ColumnLayout {
                     spacing: 0
                     PanelHeader { title: "61850 服务端"; subtitle: "模拟 IED，向接收方提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg" }
                     Divider {}
-                    ChannelFeedback {
-                        objectName: "lbl_network_message_61850"
-                        text: page.network.serverMessage
-                    }
                     ScrollView {
                         id: serverScroll
                         objectName: "scv_network_server"
@@ -652,22 +695,32 @@ ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
                                                     Label { text: page.f.dual ? "源 IP 地址 A" : "源 IP 地址"; color: page.colors.muted; font.pixelSize: 13 }
                                                     NetInput {
+                                                        id: receiverInputA
+                                                        objectName: "le_network_receiver_a_" + index
                                                         onCard: true; implicitHeight: 34
                                                         Layout.fillWidth: true; implicitWidth: 100
-                                                        text: receiver.ip; placeholderText: "源 IP 地址 A"
+                                                        addressKind: "receiver"
+                                                        configuredAddress: receiver.ip
+                                                        text: configuredAddress.substring(0, maximumLength); placeholderText: "源 IP 地址 A"
                                                         onTextEdited: page.network.setReceiver(index, "ip", text)
                                                     }
+                                                    AddressError { input: receiverInputA }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
                                                     visible: page.f.dual
                                                     Label { text: page.f.dual ? "源 IP 地址 B" : "源 IP 地址"; color: page.colors.muted; font.pixelSize: 13 }
                                                     NetInput {
+                                                        id: receiverInputB
+                                                        objectName: "le_network_receiver_b_" + index
                                                         onCard: true; implicitHeight: 34
                                                         Layout.fillWidth: true; implicitWidth: 100
-                                                        text: receiver.ipB; placeholderText: "源 IP 地址 B"
+                                                        addressKind: "receiver"
+                                                        configuredAddress: receiver.ipB
+                                                        text: configuredAddress.substring(0, maximumLength); placeholderText: "源 IP 地址 B"
                                                         onTextEdited: page.network.setReceiver(index, "ipB", text)
                                                     }
+                                                    AddressError { input: receiverInputB }
                                                 }
                                             }
                                         }
@@ -677,7 +730,11 @@ ColumnLayout {
                             }
                         }
                     }
-                    Divider {}
+                    ChannelFeedback {
+                        objectName: "lbl_network_message_61850"
+                        text: page.network.serverMessage
+                    }
+                    Divider { objectName: "sep_network_server_footer" }
                     RowLayout {
                         objectName: "footer_network_server"
                         Layout.fillWidth: true; Layout.margins: 20

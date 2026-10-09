@@ -89,6 +89,13 @@ add_test(NAME qmlnetwork COMMAND pmg_qmlnetwork_test)
 set_tests_properties(qmlnetwork PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
+add_executable(pmg_qmlnetworkinput_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlnetworkinputtest.cpp)
+pmg_add_qml_workflow(pmg_qmlnetworkinput_test)
+target_link_libraries(pmg_qmlnetworkinput_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME qmlnetworkinput COMMAND pmg_qmlnetworkinput_test)
+set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
 add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlsimulationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlsimulation_test)
 target_link_libraries(pmg_qmlsimulation_test PRIVATE Qt6::Test QXlsx::QXlsx)
