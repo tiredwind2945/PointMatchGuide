@@ -34,8 +34,15 @@
 class MenuChoiceTableModel final : public QAbstractTableModel
 {
 public:
-    int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 1; }
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() || m_empty ? 0 : 1; }
     int columnCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 1; }
+    void setEmpty(bool empty)
+    {
+        if (m_empty == empty) return;
+        beginResetModel();
+        m_empty = empty;
+        endResetModel();
+    }
     QVariant data(const QModelIndex &index, int role) const override
     {
         if (!index.isValid() || index.row() != 0 || index.column() != 0) return {};
@@ -60,6 +67,8 @@ public:
         return section == 0 && orientation == Qt::Horizontal && role == Qt::DisplayRole
             ? QVariant(QStringLiteral("结果")) : QVariant();
     }
+private:
+    bool m_empty = false;
 };
 
 class QmlShellTest : public QObject
@@ -706,7 +715,6 @@ private slots:
                                                    Q_ARG(QString, topic)));
                 QVERIFY(opened);
                 QTRY_COMPARE(documentation->property("topicId").toString(), topic);
-                QTRY_VERIFY(body->flags().testFlag(QQuickItem::ItemObservesViewport));
                 QTest::qWait(100);
                 if (!captureDirectory.isEmpty())
                     QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/narrow-%1.png").arg(topic)));
@@ -893,6 +901,38 @@ private slots:
         auto *panel = findVisualItem(window->contentItem(), QStringLiteral("panel_shared_choices"));
         auto *table = findVisualItem(window->contentItem(), QStringLiteral("tbv_mode_points"));
         QVERIFY(panel && table);
+        auto *header = findVisualItem(window->contentItem(), QStringLiteral("header_mode_points"));
+        auto *columnMenu = window->findChild<QObject *>(QStringLiteral("menu_mode_columns"));
+        QVERIFY(header && columnMenu);
+        const auto openColumnMenu = [&] {
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                              header->mapToScene(QPointF(40, header->height() / 2)).toPoint());
+        };
+        openColumnMenu();
+        QTRY_VERIFY(columnMenu->property("opened").toBool());
+        QTRY_VERIFY(popupListItemAt(columnMenu, 0));
+        auto *onlyColumn = popupListItemAt(columnMenu, 0);
+        QCOMPARE(onlyColumn->property("text").toString(), QStringLiteral("结果"));
+        QVERIFY(onlyColumn->property("checked").toBool());
+        QVERIFY(!onlyColumn->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, 0)));
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, -1)));
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, 1)));
+        QCOMPARE(panel->property("visibleColumnCount").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!columnMenu->property("visible").toBool());
+
+        choices.setEmpty(true);
+        QTRY_COMPARE(table->property("rows").toInt(), 0);
+        openColumnMenu();
+        QTRY_VERIFY(columnMenu->property("opened").toBool());
+        QTRY_VERIFY(popupListItemAt(columnMenu, 0));
+        QCOMPARE(popupListItemAt(columnMenu, 0)->property("text").toString(), QStringLiteral("结果"));
+        QVERIFY(!popupListItemAt(columnMenu, 0)->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!columnMenu->property("visible").toBool());
+        choices.setEmpty(false);
+        QTRY_COMPARE(table->property("rows").toInt(), 1);
         QSignalSpy choiceSelected(panel, SIGNAL(choiceSelected(int,int)));
         QVERIFY(choiceSelected.isValid());
         QQuickItem *cell = nullptr;
@@ -912,6 +952,77 @@ private slots:
         QCOMPARE(choiceSelected.size(), 1);
         QCOMPARE(choiceSelected.at(0).at(0).toInt(), 0);
         QCOMPARE(choiceSelected.at(0).at(1).toInt(), 2);
+        QCOMPARE(warnings.size(), 0);
+    }
+    void sharedSegmentedSelection()
+    {
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.loadData(
+            "import QtQuick\n"
+            "import QtQuick.Controls\n"
+            "import \"qrc:/qml/controls\" as Ui\n"
+            "ApplicationWindow {\n"
+            "    width: 360; height: 180; visible: true; color: \"white\"\n"
+            "    QtObject {\n"
+            "        id: segmentedColors\n"
+            "        readonly property color surface: \"white\"\n"
+            "        readonly property color accent: \"#1677ff\"\n"
+            "        readonly property color muted: \"#7c8ba1\"\n"
+            "        function themeColor(standard, light, dark) { return light }\n"
+            "    }\n"
+            "    Ui.Segmented {\n"
+            "        objectName: \"tab_shared_type\"\n"
+            "        x: 20; y: 30; colors: segmentedColors\n"
+            "        model: [\"遥信\", \"遥测\"]\n"
+            "    }\n"
+            "}\n", QUrl(QStringLiteral("qrc:/qml/sharedsegmented.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *selector = findVisualItem(window->contentItem(), QStringLiteral("tab_shared_type"));
+        auto *yx = findVisualItem(window->contentItem(), QStringLiteral("tab_shared_type_0"));
+        auto *yc = findVisualItem(window->contentItem(), QStringLiteral("tab_shared_type_1"));
+        QVERIFY(selector && yx && yc);
+        QSignalSpy activated(selector, SIGNAL(activated(int)));
+        QVERIFY(activated.isValid());
+        QCOMPARE(selector->property("count").toInt(), 2);
+        QCOMPARE(selector->property("currentIndex").toInt(), 0);
+        QVERIFY(yx->property("checked").toBool());
+        QVERIFY(!yc->property("checked").toBool());
+        QCOMPARE(yx->property("text").toString(), QStringLiteral("遥信"));
+        QCOMPARE(yc->property("text").toString(), QStringLiteral("遥测"));
+        const QSizeF size(selector->width(), selector->height());
+        QVERIFY(clickItem(window, yc));
+        QCOMPARE(selector->property("currentIndex").toInt(), 1);
+        QVERIFY(!yx->property("checked").toBool());
+        QVERIFY(yc->property("checked").toBool());
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(activated.first().first().toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Left);
+        QCOMPARE(selector->property("currentIndex").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(selector->property("currentIndex").toInt(), 1);
+        QCOMPARE(QSizeF(selector->width(), selector->height()), size);
+        QVERIFY(QMetaObject::invokeMethod(selector, "activate", Q_ARG(QVariant, -1)));
+        QVERIFY(QMetaObject::invokeMethod(selector, "activate", Q_ARG(QVariant, 2)));
+        QCOMPARE(selector->property("currentIndex").toInt(), 1);
+        const int eventCount = activated.size();
+        selector->setEnabled(false);
+        QVERIFY(QMetaObject::invokeMethod(selector, "activate", Q_ARG(QVariant, 0)));
+        QCOMPARE(selector->property("currentIndex").toInt(), 1);
+        QCOMPARE(activated.size(), eventCount);
+        selector->setEnabled(true);
+        QVERIFY(clickItem(window, yx));
+        const auto capture = qEnvironmentVariable("PMG_QML_SEGMENTED_CAPTURE");
+        if (!capture.isEmpty()) {
+            const QRect bounds(selector->mapToScene(QPointF()).toPoint(), size.toSize());
+            QVERIFY(window->grabWindow().copy(bounds).save(capture));
+        }
+        QVERIFY(selector->setProperty("model", QVariantList{}));
+        QTRY_COMPARE(selector->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(selector, "activate", Q_ARG(QVariant, 0)));
+        QCOMPARE(activated.size(), eventCount + 1);
         QCOMPARE(warnings.size(), 0);
     }
     void servicesPopupAndTransferDialog()

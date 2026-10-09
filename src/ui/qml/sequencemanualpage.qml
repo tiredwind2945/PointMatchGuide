@@ -18,7 +18,7 @@ ColumnLayout {
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject colors: viewport.colors
     readonly property QtObject state: imports.sequenceManual
-    property int pointType: 1
+    readonly property int pointType: type.currentIndex + 1
     Component.onCompleted: applyFilter()
     spacing: viewport.availableHeight < 650 ? 8 : 16
     function applyFilter() { state.filter(pointType,search.text,failures.checked) }
@@ -36,17 +36,16 @@ ColumnLayout {
     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "先在通道配置中启动 61850 Server，再开始批次并双击“主站点名”单点转发。遥信按模型实时值反向变位，遥测成功后递增下一值。遥信与遥测共用本次批次。"; color: page.colors.muted }
     Label { Layout.fillWidth: true; text: page.state.counts; wrapMode: Text.Wrap; color: page.colors.ink }
     RowLayout {
-        Ui.Tab { colors: page.colors; text: "遥信转发"; checked: page.pointType===1; onClicked: {page.pointType=1;page.applyFilter()} }
-        Ui.Tab { colors: page.colors; text: "遥测转发"; checked: page.pointType===2; onClicked: {page.pointType=2;page.applyFilter()} }
+        Ui.Segmented { colors: page.colors; id: type; objectName: "tab_sequence_type"; model: ["遥信","遥测"]; onActivated: page.applyFilter() }
         Item { Layout.fillWidth: true }
         Label { text: "遥测偏移量"; color: page.colors.muted }
         Ui.Field { colors: page.colors; objectName: "le_sequence_offset"; text: String(page.state.offset); enabled: !page.state.busy && page.imports.accounts.canOperate; implicitWidth: 100; onEditingFinished: page.state.setOffset(Number(text)) }
     }
     RowLayout {
         Layout.fillWidth: true
-        Ui.Field { colors: page.colors; id: search; Layout.fillWidth: true; placeholderText: "搜索主站点名、RCD、IED 或原因"; onTextEdited: page.applyFilter() }
+        Ui.Field { colors: page.colors; id: search; objectName: "le_sequence_search"; Layout.fillWidth: true; placeholderText: "搜索主站点名、RCD、IED 或原因"; onTextEdited: page.applyFilter() }
         Ui.CheckBox { colors: page.colors; id: failures; text: "仅看异常"; onClicked: page.applyFilter() }
-        Ui.Button { colors: page.colors; text: "清除筛选"; onClicked: {search.clear();failures.checked=false;page.applyFilter()} }
+        Ui.Button { colors: page.colors; objectName: "btn_sequence_clearfilter"; text: "清除筛选"; onClicked: {search.clear();failures.checked=false;page.applyFilter()} }
     }
     Ui.ValueTable {
         colors: page.colors; tableModel: page.state.table; Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 180

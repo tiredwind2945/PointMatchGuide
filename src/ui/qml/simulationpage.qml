@@ -38,9 +38,10 @@ ColumnLayout {
             page.simulation.startAutoReset(strategyHold.value, strategyTimeout.value, resetDelay.value, resetTolerance.value, resetSkew.value, resume)
         else page.simulation.startSequence("YX", strategyHold.value, strategyTimeout.value, 0, 0)
     }
-    function applyFilter() { page.simulation.filter([1,2,3,4,0][type.currentIndex], ["ALL","AUTO","MANUAL","UNMAPPED","UNTESTED","FAILED"][scope.currentIndex], search.text, failed.checked) }
+    Component.onCompleted: page.applyFilter()
+    function applyFilter() { page.simulation.filter(type.currentIndex + 1, ["ALL","AUTO","MANUAL","UNMAPPED","UNTESTED","FAILED"][scope.currentIndex], search.text, failed.checked) }
     function clearFilters() {
-        scope.currentIndex = 0; type.currentIndex = 4; search.text = ""; failed.checked = false
+        scope.currentIndex = 0; search.text = ""; failed.checked = false
         page.simulation.clearColumnFilters()
         page.applyFilter()
     }
@@ -151,7 +152,7 @@ ColumnLayout {
                     spacing: 14
                     enabled: !page.simulation.running
                     Column { spacing: 6; Label { height: 20; text: "关联 / 结果范围"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: scope; height: simulationToolbar.controlHeight; model: ["全部关联状态","仅自动关联","仅人工关联","仅未关联","仅未测","仅失败 / 超时"]; onActivated: page.applyFilter() } }
-                    Column { spacing: 6; Label { height: 20; text: "类型"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: type; objectName: "cmb_simulation_type"; height: simulationToolbar.controlHeight; model: ["遥信","遥测","遥控","遥调","全部类型"]; onActivated: page.applyFilter() } }
+                    Column { spacing: 6; Label { height: 20; text: "类型"; color: page.colors.muted } Ui.Segmented { colors: page.colors; id: type; objectName: "tab_simulation_type"; height: simulationToolbar.controlHeight; model: ["遥信","遥测"]; onActivated: page.applyFilter() } }
                     Column { visible: page.simulation.requiresTestValue; spacing: 6; Label { height: 20; text: "测试值"; color: page.colors.muted } Field { id: testValue; objectName: "le_simulation_testvalue"; Accessible.name: "遥测一次值 / 遥调设定值"; width: 110; height: simulationToolbar.controlHeight; text: "50" } }
                     Column { spacing: 6; Label { height: 20; text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; width: 110; height: simulationToolbar.controlHeight; from: 10; to: 300000; value: 400; stepSize: 10; editable: true } }
                 }

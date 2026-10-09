@@ -6,6 +6,7 @@
 #include <powercomm/iec104/iec104client.h>
 #include <powercomm/iec61850/iec61850server.h>
 #include <QFutureWatcher>
+#include <QDateTime>
 #include <QVariantList>
 #include <array>
 #include <QMap>
@@ -28,11 +29,16 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
     Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
     Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
+    Q_PROPERTY(int max104Channels READ max104Channels NOTIFY changed)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
     Q_PROPERTY(QVariantList ieds READ ieds NOTIFY changed)
     Q_PROPERTY(QVariantList receivers READ receivers NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString clientMessage READ clientMessage NOTIFY changed)
+    Q_PROPERTY(QString serverMessage READ serverMessage NOTIFY changed)
+    Q_PROPERTY(QString serverConnectionStatus READ serverConnectionStatus NOTIFY changed)
+    Q_PROPERTY(QString serverConnectionPhase READ serverConnectionPhase NOTIFY changed)
     Q_PROPERTY(QString serverStatus READ serverStatus NOTIFY changed)
     Q_PROPERTY(QString timeSyncStatus READ timeSyncStatus NOTIFY changed)
     Q_PROPERTY(QString preview READ preview NOTIFY changed)
@@ -55,11 +61,16 @@ public:
     bool protectsProject() const { return m_busy || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
+    int max104Channels() const;
     QVariantList channels() const;
     QVariantList interfaces() const { return m_interfaces; }
     QVariantList ieds() const;
     QVariantList receivers() const;
     QString message() const { return m_message; }
+    QString clientMessage() const { return m_clientMessage; }
+    QString serverMessage() const { return m_serverMessage; }
+    QString serverConnectionStatus() const;
+    QString serverConnectionPhase() const;
     QString serverStatus() const { return m_serverStatus; }
     QString timeSyncStatus() const { return m_timeSyncStatus; }
     QString preview() const { return m_preview; }
@@ -67,6 +78,7 @@ public:
     bool recoveryPreview() const { return m_restore && !m_preview.isEmpty(); }
     Q_INVOKABLE void setField(const QString &key, const QVariant &value);
     Q_INVOKABLE void addChannel();
+    Q_INVOKABLE void removeChannel(int index);
     Q_INVOKABLE void setChannel(int index, bool enabled, const QString &ip);
     Q_INVOKABLE void setReceiver(int index, const QString &key, const QString &value);
     Q_INVOKABLE void addReceiver();
@@ -110,6 +122,8 @@ private:
     void launchServer(qintptr socket);
     void applySnapshot(const ChannelConfigSnapshot &snapshot);
     bool editable(bool serverSection) const;
+    void setMessage(bool serverSection, const QString &message);
+    void setLoadMessage(const QString &message);
     ImportPageState *m_imports;
     ChannelConfigSnapshot m_config;
     Iec61850ReceiverConfig m_receivers;
@@ -121,15 +135,19 @@ private:
     QFutureWatcher<ChannelConfigSnapshot> m_loader;
     QFutureWatcher<QString> m_saver;
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
+    std::array<QDateTime, 4> m_connectedAt{};
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
     QMap<quint64,QVariantMap> m_sessions;
     QHash<quint64,QHash<QString,bool>> m_reportControls;
     QStringList m_selectedIeds;
     QString m_message, m_preview;
+    QString m_clientMessage, m_serverMessage;
     QString m_serverStatus = QStringLiteral("服务端未启动");
     QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
     bool m_lastFrozen=false;
+    bool m_serverStartupFailed = false;
+    bool m_serverStartupPending = false;
     bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
     int m_channelCount = 1;
     quint64 m_generation = 0, m_loadGeneration = 0;

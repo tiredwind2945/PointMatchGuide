@@ -20,6 +20,7 @@ struct UiPolicy
     bool channelBackend = false;
     bool masterStationPointMatch = false;   ///< 接收 104 点位并映射转发到 IEC 61850
     bool sequenceForwarding = false;        ///< 按 RCD 类型内顺序转发遥信或遥测
+    int max104Channels = 0;                 ///< 本模式最多可配置和连接的 104 对端数
 };
 
 /// 站内远动校核（默认）：单机闭环全功能（主站模拟、装置模拟、自动对点、后台验证）

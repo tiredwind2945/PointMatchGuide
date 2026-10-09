@@ -1,5 +1,6 @@
 #include "ui/widgets/markdowndocumentstyle.h"
 
+#include <QDir>
 #include <QImage>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -121,7 +122,7 @@ private slots:
         QCOMPARE(textFormat(*document, "链接").anchorHref(), QString("guide.md"));
     }
 
-    void nativeTopicChangesContinueObservingViewport()
+    void nativeTopicChangesKeepVisibleText()
     {
         QQmlEngine engine;
         QQmlComponent component(&engine);
@@ -130,6 +131,7 @@ private slots:
             import QtQuick.Controls.Basic as C
             C.ApplicationWindow {
                 width: 760; height: 720; visible: true
+                color: "white"
                 Flickable {
                     objectName: "viewport"
                     width: 500; height: 570; clip: true
@@ -138,6 +140,7 @@ private slots:
                         id: body; objectName: "body"
                         width: 500; height: implicitHeight; padding: 18
                         font.pixelSize: 22; font.weight: Font.Normal
+                        color: Qt.rgba(32 / 255, 48 / 255, 71 / 255, 1); background: null
                         textFormat: TextEdit.MarkdownText
                         readOnly: true; wrapMode: TextEdit.Wrap
                     }
@@ -154,6 +157,43 @@ private slots:
         auto *quickDocument = body->property("textDocument").value<QQuickTextDocument *>();
         QVERIFY(quickDocument);
         MarkdownDocumentStyle helper;
+        const auto hasVisibleText = [&](const QString &text, const QString &captureName) {
+            const auto cursor = quickDocument->textDocument()->find(text);
+            if (cursor.isNull())
+                return false;
+            QRectF location;
+            if (!QMetaObject::invokeMethod(body, "positionToRectangle", Q_RETURN_ARG(QRectF, location),
+                                           Q_ARG(int, cursor.selectionStart())))
+                return false;
+            location.setWidth(body->width() - location.x() - body->property("rightPadding").toReal());
+            const auto image = window->grabWindow();
+            if (image.isNull())
+                return false;
+            const auto captureDirectory = qEnvironmentVariable("PMG_DOC_SCREENSHOT_DIR");
+            if (!captureDirectory.isEmpty()) {
+                QDir().mkpath(captureDirectory);
+                image.save(QDir(captureDirectory).filePath(captureName + ".png"));
+            }
+            const qreal scale = image.width() / qreal(window->width());
+            const auto mapped = body->mapRectToScene(location);
+            const QRect region = QRectF(mapped.x() * scale, mapped.y() * scale,
+                                        mapped.width() * scale, mapped.height() * scale)
+                                     .toAlignedRect().intersected(image.rect());
+            int foregroundPixels = 0;
+            const auto background = window->color();
+            for (int y = region.top(); y <= region.bottom(); ++y) {
+                for (int x = region.left(); x <= region.right(); ++x) {
+                    const auto pixel = image.pixelColor(x, y);
+                    if (qAbs(pixel.red() - background.red())
+                        + qAbs(pixel.green() - background.green())
+                        + qAbs(pixel.blue() - background.blue()) > 90)
+                        ++foregroundPixels;
+                }
+            }
+            // Check that the paragraph is painted, without depending on exact
+            // glyph shapes, font metrics, colors, or pixel-perfect typography.
+            return foregroundPixels > 40;
+        };
         QString longArticle = QStringLiteral("# Long guide\n\n");
         for (int index = 0; index < 140; ++index)
             longArticle += QStringLiteral("Repeated explanatory paragraph for the long guide. ").repeated(3)
@@ -163,6 +203,7 @@ private slots:
         QVERIFY(body->setProperty("text", longArticle));
         helper.apply(quickDocument, ink, muted, accent, surface, edge, 22, 464);
         QTest::qWait(30);
+        QVERIFY(hasVisibleText(QStringLiteral("Long guide"), QStringLiteral("native_long_before_scroll")));
         const auto endHeading = quickDocument->textDocument()->find(QStringLiteral("End section"));
         QVERIFY(!endHeading.isNull());
         QRectF location;
@@ -172,22 +213,51 @@ private slots:
         QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
         window->grabWindow();
 
-        for (const QString &shortArticle : {
-                 QStringLiteral("# Short guide\n\nCurrent short text with **emphasis** and [link](next.md)."),
-                 QStringLiteral("# Field reference\n\n| Field | Meaning |\n| --- | --- |\n| IOA | Address |\n")}) {
+        QString shortArticle = QStringLiteral("# Field reference\n\n"
+            "Current short text with **emphasis** and [link](next.md).\n\n"
+            "## Protocol roles\n\nExplanatory text before the table.\n\n"
+            "| Field | Meaning |\n| --- | --- |\n| IOA | Address |\n| CA | Common address |\n\n");
+        for (int index = 0; index < 15; ++index)
+            shortArticle += QStringLiteral("Another explanatory paragraph after the protocol table.\n\n");
+        QVERIFY(shortArticle.size() < 10000);
+        for (int pass = 0; pass < 3; ++pass) {
+            if (pass > 0) {
+                QVERIFY(body->setProperty("text", longArticle));
+                helper.apply(quickDocument, ink, muted, accent, surface, edge, 22, 464);
+                QVERIFY(viewport->setProperty("contentY", viewport->property("contentHeight").toReal()
+                                               - viewport->height()));
+                QTest::qWait(30);
+                QVERIFY(!window->grabWindow().isNull());
+            }
             QVERIFY(body->setProperty("text", shortArticle));
             helper.apply(quickDocument, ink, muted, accent, surface, edge, 22, 464);
             QVERIFY(body->setProperty("cursorPosition", 0));
             QVERIFY(viewport->setProperty("contentY", 0));
             QTest::qWait(30);
-            // The native control normally disables this for short sources. The
-            // reader keeps the same viewport contract across article replacements.
-            QVERIFY(body->flags().testFlag(QQuickItem::ItemObservesViewport));
             QVERIFY(!quickDocument->textDocument()->toPlainText().contains(QStringLiteral("Repeated")));
             QVERIFY(quickDocument->textDocument()->toPlainText().startsWith(
                 shortArticle.section(QLatin1Char('\n'), 0, 0).mid(2)));
             QCOMPARE(viewport->property("contentY").toReal(), 0.0);
+            QVERIFY2(hasVisibleText(QStringLiteral("Field reference"), QStringLiteral("native_short_return")),
+                     "The short article title disappeared after replacing a scrolled long article");
+            QVERIFY(hasVisibleText(QStringLiteral("Current short text"), QStringLiteral("native_short_body")));
+            QVERIFY(hasVisibleText(QStringLiteral("Explanatory text before the table."), QStringLiteral("native_before_table")));
+
+            QVERIFY(viewport->setProperty("contentY", viewport->property("contentHeight").toReal()
+                                           - viewport->height()));
+            QTest::qWait(30);
             QVERIFY(!window->grabWindow().isNull());
+            QVERIFY(viewport->setProperty("contentY", 0));
+            helper.apply(quickDocument, ink, muted, accent, surface, edge, 14, 464);
+            QTest::qWait(30);
+            QVERIFY(hasVisibleText(QStringLiteral("Field reference"), QStringLiteral("native_font_change")));
+
+            window->setColor(QColor("#192638"));
+            helper.apply(quickDocument, QColor("#e4ecf8"), QColor("#aab7ca"),
+                         QColor("#7ab0ff"), QColor("#192638"), QColor("#35475d"), 22, 464);
+            QTest::qWait(30);
+            QVERIFY(hasVisibleText(QStringLiteral("Field reference"), QStringLiteral("native_theme_change")));
+            window->setColor(surface);
         }
     }
 

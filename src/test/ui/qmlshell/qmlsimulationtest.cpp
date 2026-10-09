@@ -1349,14 +1349,42 @@ private slots:
         QVERIFY(strategyKind->setProperty("currentIndex",0));
         auto *start=findItem(findItem,window->contentItem(),"btn_simulation_start"); QVERIFY(start); QVERIFY(!start->isEnabled());
         auto *value=findItem(findItem,window->contentItem(),"le_simulation_testvalue"); QVERIFY(value); QVERIFY(!value->isVisible());
-        auto *type=findItem(findItem,window->contentItem(),"cmb_simulation_type"); QVERIFY(type); QCOMPARE(type->property("count").toInt(),5);
+        auto *type=findItem(findItem,window->contentItem(),"tab_simulation_type"); QVERIFY(type);
+        QCOMPARE(type->property("count").toInt(),2);
+        QCOMPARE(type->property("currentIndex").toInt(),0);
+        QCOMPARE(s->table()->rowCount(),2);
+        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥信"));
+        const auto clickType = [&](int index) {
+            auto *button=findItem(findItem,window->contentItem(),"tab_simulation_type_"+QString::number(index));
+            if(!button)return false;
+            QTest::qWait(100);
+            if(!QTest::qWaitFor([&]{return button->isVisible() && button->isEnabled() && button->width()>0 && button->height()>0;}))return false;
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
+                button->mapToScene(QPointF(button->width()/2,button->height()/2)).toPoint());
+            return true;
+        };
+        auto *search = findItem(findItem, window->contentItem(), "le_simulation_search"); QVERIFY(search);
+        auto *clear=findItem(findItem,window->contentItem(),"btn_simulation_clear"); QVERIFY(clear);
+        QVERIFY(clickType(1));
+        QTRY_COMPARE(type->property("currentIndex").toInt(),1);
+        QCOMPARE(s->table()->rowCount(),1);
+        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        QVERIFY(search->setProperty("text",QStringLiteral("不存在的点")));
+        QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));
+        QCOMPARE(s->table()->rowCount(),0);
+        QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));
+        QCOMPARE(search->property("text").toString(),QString());
+        QCOMPARE(type->property("currentIndex").toInt(),1);
+        QCOMPARE(s->table()->rowCount(),1);
+        QVERIFY(clickType(0));
+        QTRY_COMPARE(type->property("currentIndex").toInt(),0);
+        QCOMPARE(s->table()->rowCount(),2);
         QCOMPARE(s->visibleSelectionState(), int(Qt::Unchecked));
         s->selectRow(0, true);
         QCOMPARE(s->visibleSelectionState(), int(Qt::PartiallyChecked));
         s->toggleVisible();
         QCOMPARE(s->visibleSelectionState(), int(Qt::Checked));
         QVERIFY(!findItem(findItem, window->contentItem(), "le_simulation_column_3"));
-        auto *search = findItem(findItem, window->contentItem(), "le_simulation_search"); QVERIFY(search);
         QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(s->table()->rowCount(), 1);
@@ -1365,10 +1393,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(s->table()->rowCount(), 0);
         QCOMPARE(s->visibleSelectionState(), int(Qt::Unchecked));
-        auto *clear=findItem(findItem,window->contentItem(),"btn_simulation_clear"); QVERIFY(clear);
-        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),5);
+        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),2);
         QCOMPARE(search->property("text").toString(), QString());
-        QCOMPARE(type->property("currentIndex").toInt(),4);
+        QCOMPARE(type->property("currentIndex").toInt(),0);
         QTest::qWait(50);
         auto *pointTable=findItem(findItem,window->contentItem(),"tbv_simulation_points"); QVERIFY(pointTable);
         // TableView keeps pooled delegates alive; inspect the cell currently in the table.
@@ -1407,10 +1434,10 @@ private slots:
         auto *nameColumn=window->findChild<QObject *>("menu_simulation_column_3"); QVERIFY(nameColumn);
         QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(hidden().value("3").toBool());
         QTRY_VERIFY(!nameCell() || !nameCell()->isVisible());
-        QCOMPARE(s->table()->rowCount(),5);
+        QCOMPARE(s->table()->rowCount(),2);
         QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
         QVERIFY(QMetaObject::invokeMethod(search,"textEdited")); QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),5);
+        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),2);
         QVERIFY(hidden().value("3").toBool()); // Clearing filters preserves column visibility.
         QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(!hidden().value("3").toBool());
         QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-resizedWidth)<2);
@@ -1436,6 +1463,20 @@ private slots:
         QVERIFY(!hidden().value("0").toBool()); // Keep at least one column and a reachable header.
         QVERIFY(QMetaObject::invokeMethod(allColumns,"triggered")); QVERIFY(hidden().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(columnMenu,"close"));
+        QVERIFY(clickType(1));
+        QTRY_COMPARE(type->property("currentIndex").toInt(),1);
+        s->reload(); QTRY_VERIFY(s->ready());
+        QCOMPARE(type->property("currentIndex").toInt(),1);
+        QCOMPARE(s->table()->rowCount(),1);
+        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        workflow.setCurrentPage(3);
+        QTRY_COMPARE(workflow.currentPage(),3);
+        QTRY_VERIFY(type->isVisible());
+        QCOMPARE(type->property("currentIndex").toInt(),1);
+        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        QVERIFY(clickType(0));
+        QTRY_COMPARE(type->property("currentIndex").toInt(),0);
+        QCOMPARE(s->table()->rowCount(),2);
         window->resize(820,650); QTest::qWait(50); window->resize(1420,900); QTest::qWait(50);
         workflow.setTheme(2);QTest::qWait(50);workflow.setTheme(0);QTest::qWait(50);
         const auto capture=qEnvironmentVariable("PMG_QML_SIMULATION_CAPTURE");if(!capture.isEmpty())QVERIFY(window->grabWindow().save(capture));

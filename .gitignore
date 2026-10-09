@@ -39,3 +39,5 @@ mms.log
 
 # 打包产物（windeployqt/单文件 exe），不入库
 dist/
+# GitLab release artifacts produced by packaging/cibuild.sh.
+package/

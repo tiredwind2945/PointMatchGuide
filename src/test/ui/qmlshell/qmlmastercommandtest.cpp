@@ -5,6 +5,7 @@
 #include "ui/qml/masterstationdiagnostics.h"
 #include "ui/qml/masterstationcommandstate.h"
 #include "store/configuration/channelconfigstore.h"
+#include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -59,6 +60,56 @@ class QmlMasterCommandTest final : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
+    void monitorTypeFiltering()
+    {
+        ProjectFixture f; QVERIFY(f.init());
+        ProjectStore files; files.setDatabase(f.db);
+        PointTableStore points; points.setDatabase(f.db);
+        QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
+        for (int type = 1; type <= 4; ++type)
+            QVERIFY(points.saveMasterPoint(1, type, type == 2 ? "电流[测量]" : "point" + QString::number(type),
+                "", type, 7, 1) > 0);
+        ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
+        PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto* network = qobject_cast<NetworkPageState*>(imports.network()); QTRY_VERIFY(network->ready());
+        auto* monitor = qobject_cast<MasterStationMonitor*>(imports.masterMonitor()); QVERIFY(monitor);
+        QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QTRY_COMPARE(monitor->count(), 4);
+        monitor->search(""); QCOMPARE(monitor->table()->rowCount(), 4);
+        monitor->filter(1, "POINT1"); QCOMPARE(monitor->table()->rowCount(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 1).toString(), QString("遥信"));
+        monitor->filter(2, " [测量] "); QCOMPARE(monitor->table()->rowCount(), 1);
+        monitor->search("no matching point"); QCOMPARE(monitor->table()->rowCount(), 0);
+        monitor->search(""); QCOMPARE(monitor->table()->rowCount(), 1);
+        monitor->filter(-1, "no matching point"); QCOMPARE(monitor->table()->rowCount(), 1);
+        monitor->filter(5, "no matching point"); QCOMPARE(monitor->table()->rowCount(), 1);
+        monitor->clear(); QCOMPARE(monitor->count(), 4); QCOMPARE(monitor->table()->rowCount(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("待接收"));
+        imports.refresh(); QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QTRY_COMPARE(monitor->count(), 4);
+        QCOMPARE(monitor->table()->rowCount(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 1).toString(), QString("遥测"));
+
+        CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
+        network->setField("port104", peer.server.serverPort());
+        for (int channel = 0; channel < 4; ++channel) network->setChannel(channel, channel == 0, "127.0.0.1");
+        QTRY_VERIFY(!monitor->loading()); QTRY_COMPARE(monitor->count(), 4);
+        network->connect104(); QTRY_VERIFY(monitor->connected());
+        network->currentYx(7, true, 0, {});
+        network->currentYx(99, false, 0, {});
+        QCOMPARE(monitor->table()->rowCount(), 1);
+        network->currentYc(7, 12.5f, 0, {});
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("12.5"));
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 6).toULongLong(), 1ULL);
+        monitor->filter(1, ""); QCOMPARE(monitor->table()->rowCount(), 2);
+        monitor->filter(0, ""); QCOMPARE(monitor->table()->rowCount(), 5);
+        monitor->filter(2, ""); monitor->clear();
+        QCOMPARE(monitor->count(), 4); QCOMPARE(monitor->table()->rowCount(), 1);
+        network->disconnect104(); QTRY_VERIFY(!monitor->connected());
+        imports.closeProject(); QTRY_COMPARE(monitor->count(), 0); QCOMPARE(monitor->table()->rowCount(), 0);
+    }
     void diagnosticsAndLinkOperations()
     {
         ProjectFixture f; QVERIFY(f.init());
@@ -67,6 +118,7 @@ private slots:
         QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
         QVERIFY(points.saveMasterPoint(1, 1, "signal", "", 1, 7, 1) > 0);
         ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
+        PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
         ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
@@ -122,6 +174,7 @@ private slots:
         QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
         QVERIFY(points.saveMasterPoint(1, 1, "signal", "", 1, 7, 1) > 0);
         ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
+        PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
         ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
@@ -138,6 +191,18 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto* monitorType = find(window->contentItem(), "tab_master_monitor_type"); QVERIFY(monitorType);
+        QCOMPARE(monitorType->property("count").toInt(), 2);
+        QCOMPARE(monitorType->property("currentIndex").toInt(), 0);
+        auto* yx = find(monitorType, "tab_master_monitor_type_0");
+        auto* yc = find(monitorType, "tab_master_monitor_type_1");
+        QVERIFY(yx && yc);
+        QCOMPARE(yx->property("text").toString(), QString("遥信"));
+        QCOMPARE(yc->property("text").toString(), QString("遥测"));
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            yc->mapToScene(QPointF(yc->width() / 2, yc->height() / 2)).toPoint());
+        QTRY_COMPARE(monitorType->property("currentIndex").toInt(), 1);
         auto *panel = find(window->contentItem(), "btn_master_commands"); QVERIFY(panel);
         QVERIFY(QMetaObject::invokeMethod(panel, "clicked"));
         auto *execute = find(window->contentItem(), "btn_master_execute"); QVERIFY(execute); QVERIFY(!execute->isEnabled());

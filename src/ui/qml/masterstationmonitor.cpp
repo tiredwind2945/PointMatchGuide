@@ -8,7 +8,9 @@
 MasterStationMonitor::MasterStationMonitor(ImportPageState *imports)
     : QObject(imports), m_commands(new MasterStationCommandState(imports, this)), m_diagnostics(new MasterStationDiagnostics(imports, this)), m_imports(imports), m_network(qobject_cast<NetworkPageState *>(imports->network()))
 {
-    m_filter.setSourceModel(&m_model);
+    m_typeFilter.setSourceModel(&m_model);
+    m_typeFilter.setFilterRole(Qt::UserRole + 1);
+    m_filter.setSourceModel(&m_typeFilter);
     m_filter.setFilterRole(Qt::UserRole + 7);
     m_filter.setFilterCaseSensitivity(Qt::CaseInsensitive);
     connect(&m_loader, &QFutureWatcher<MasterStationPointImportResult>::finished, this, [this] {
@@ -129,6 +131,13 @@ void MasterStationMonitor::clear()
     m_message = QStringLiteral("仅显示本次会话接收的最新值，不作为验收结论；关闭工程后清空。"); emit changed();
 }
 void MasterStationMonitor::search(const QString &text) { m_filter.setFilterFixedString(text.trimmed()); }
+void MasterStationMonitor::filter(int type, const QString &text)
+{
+    if (type < 0 || type > 4) return;
+    const QStringList types{QStringLiteral("遥信"), QStringLiteral("遥测"), QStringLiteral("遥控"), QStringLiteral("遥调")};
+    m_typeFilter.setFilterFixedString(type ? types.at(type - 1) : QString());
+    search(text);
+}
 void MasterStationMonitor::interrogate()
 {
     if (!connected()) { m_message = QStringLiteral("请先连接当前 104 通道。"); emit changed(); return; }

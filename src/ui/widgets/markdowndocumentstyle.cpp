@@ -150,15 +150,15 @@ void MarkdownDocumentStyle::apply(QQuickTextDocument *quickDocument, QColor ink,
                                    QColor muted, QColor accent, QColor surface,
                                    QColor edge, int fontSize, qreal contentWidth)
 {
-    // Native Markdown can reuse the old visible text range when a scrolled long
-    // article is replaced with a short one. Keep viewport observation enabled
-    // for both, so Qt rebuilds the visible range without rendering the whole text.
-    if (quickDocument) {
-        if (auto *textItem = qobject_cast<QQuickItem *>(quickDocument->parent()))
-            textItem->setFlag(QQuickItem::ItemObservesViewport, true);
-    }
     applyDocument(quickDocument ? quickDocument->textDocument() : nullptr,
                   ink, muted, accent, surface, edge, fontSize, contentWidth);
+    // Restyling a scrolled Markdown document can leave ordinary paragraphs out
+    // of Qt's viewport node cache while table cells still draw. Bundled articles
+    // are bounded, so render all their blocks to keep topic and style changes safe.
+    if (quickDocument) {
+        if (auto *textItem = qobject_cast<QQuickItem *>(quickDocument->parent()))
+            textItem->setFlag(QQuickItem::ItemObservesViewport, false);
+    }
 }
 
 void MarkdownDocumentStyle::applyDocument(QTextDocument *document, const QColor &ink,

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Build and package the Qt 6 release in directories owned by the CI workflow.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail() { echo "错误：$*" >&2; exit 1; }
+
+VERSION="$(python3 - "$ROOT/src/CMakeLists.txt" <<'PY'
+import pathlib
+import re
+import sys
+
+source = re.sub(r"#[^\n]*", "", pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+projects = re.findall(r"\bproject\s*\(\s*PointMatchGuide\b([^)]*)\)", source, re.I | re.S)
+versions = re.findall(r"\bVERSION\s+(\S+)", projects[0], re.I) if len(projects) == 1 else []
+if len(versions) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", versions[0]):
+    raise SystemExit("错误：src/CMakeLists.txt 必须声明唯一的三段产品版本。")
+print(versions[0])
+PY
+)"
+if [ -n "${CI_COMMIT_TAG:-}" ] && [ "$CI_COMMIT_TAG" != "v$VERSION" ]; then
+    fail "发布标签必须与产品版本一致：v$VERSION。"
+fi
+
+if [ -n "${GITLAB_DEPENDENCY_USER:-}" ] || [ -n "${GITLAB_DEPENDENCY_PASSWORD:-}" ]; then
+    [ -n "${GITLAB_DEPENDENCY_USER:-}" ] && [ -n "${GITLAB_DEPENDENCY_PASSWORD:-}" ] ||
+        fail "GITLAB_DEPENDENCY_USER 与 GITLAB_DEPENDENCY_PASSWORD 必须同时设置。"
+    export PMG_CI_DEPENDENCY_USER="$GITLAB_DEPENDENCY_USER"
+    export PMG_CI_DEPENDENCY_PASSWORD="$GITLAB_DEPENDENCY_PASSWORD"
+else
+    [ -n "${CI_JOB_TOKEN:-}" ] || fail "请设置依赖仓库凭据或启用 CI_JOB_TOKEN 访问。"
+    export PMG_CI_DEPENDENCY_USER=gitlab-ci-token
+    export PMG_CI_DEPENDENCY_PASSWORD="$CI_JOB_TOKEN"
+fi
+
+QT_VERSION="${QT_VERSION:-6.10.2}"
+QT_ROOT="${QT_ROOT:-/opt/Qt/$QT_VERSION/gcc_64}"
+[ -d "$QT_ROOT" ] || fail "Qt SDK 目录不存在，请配置 QT_ROOT 或安装所需 Qt SDK。"
+QT_ROOT="$(cd "$QT_ROOT" && pwd)"
+FRAMEWORK_REF="${POWERCOMM_FRAMEWORK_REF:-}"
+[ -n "$FRAMEWORK_REF" ] || fail "请设置 POWERCOMM_FRAMEWORK_REF。"
+[[ "$FRAMEWORK_REF" != -* && "$FRAMEWORK_REF" != *[[:space:]]* ]] ||
+    fail "POWERCOMM_FRAMEWORK_REF 不是有效的 Git 引用。"
+if [ -n "${POWERCOMM_FRAMEWORK_URL:-}" ]; then
+    FRAMEWORK_URL="$POWERCOMM_FRAMEWORK_URL"
+else
+    [ -n "${CI_SERVER_URL:-}" ] || fail "请设置 CI_SERVER_URL 或 POWERCOMM_FRAMEWORK_URL。"
+    FRAMEWORK_URL="${CI_SERVER_URL%/}/jwang3/powercommframework.git"
+fi
+[[ "$FRAMEWORK_URL" != *://*@* ]] || fail "依赖仓库 URL 不得包含凭据，请使用凭据变量。"
+BUILD_JOBS="${BUILD_JOBS:-4}"
+[[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || fail "BUILD_JOBS 必须是正整数。"
+
+FRAMEWORK_DIR="$ROOT/.build/ci-framework"
+BUILD_DIR="$ROOT/.build/ci-release"
+INSTALL_DIR="$ROOT/.build/ci-install"
+PACKAGE_DIR="$ROOT/package"
+mkdir -p "$ROOT/.build"
+ASKPASS="$(mktemp "$ROOT/.build/ci-askpass.XXXXXX")"
+trap 'rm -f -- "$ASKPASS"' EXIT
+cat > "$ASKPASS" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+    *Username*|*username*) printf '%s\n' "$PMG_CI_DEPENDENCY_USER" ;;
+    *Password*|*password*) printf '%s\n' "$PMG_CI_DEPENDENCY_PASSWORD" ;;
+    *) exit 1 ;;
+esac
+SH
+chmod 700 "$ASKPASS"
+export GIT_ASKPASS="$ASKPASS"
+export GIT_TERMINAL_PROMPT=0
+
+rm -rf -- "$FRAMEWORK_DIR" "$BUILD_DIR" "$INSTALL_DIR" "$PACKAGE_DIR"
+git init "$FRAMEWORK_DIR"
+git -C "$FRAMEWORK_DIR" remote add origin "$FRAMEWORK_URL"
+git -C "$FRAMEWORK_DIR" -c credential.helper= fetch --depth=1 origin "$FRAMEWORK_REF"
+git -C "$FRAMEWORK_DIR" checkout --detach FETCH_HEAD
+
+cmake -S "$ROOT/src" -B "$BUILD_DIR" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_TESTING=OFF \
+    -DDEP_ROOT="$INSTALL_DIR" \
+    -DPMG_QML_POWERCOMM_SOURCE_DIR="$FRAMEWORK_DIR/core" \
+    -DPMG_QML_FOUNDATION_SOURCE_DIR="$FRAMEWORK_DIR/foundation" \
+    -DCMAKE_PREFIX_PATH="$QT_ROOT"
+cmake --build "$BUILD_DIR" --config Release --target pointmatchguide --parallel "$BUILD_JOBS"
+bash "$ROOT/packaging/package_linux.sh" \
+    --build-dir="$BUILD_DIR" --qt="$QT_ROOT" --out="$PACKAGE_DIR"
+
+PACKAGE_NAME="PointMatchGuide_$VERSION.run"
+[ -f "$PACKAGE_DIR/$PACKAGE_NAME" ] && [ ! -L "$PACKAGE_DIR/$PACKAGE_NAME" ] &&
+    [ -s "$PACKAGE_DIR/$PACKAGE_NAME" ] || fail "未生成所需版本的非空发布包：$PACKAGE_NAME。"
+(cd "$PACKAGE_DIR" && sha256sum -- "$PACKAGE_NAME" > "$PACKAGE_NAME.sha256")
+echo "已生成 $PACKAGE_NAME 和 SHA-256 校验文件。"

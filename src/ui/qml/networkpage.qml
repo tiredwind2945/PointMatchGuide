@@ -165,22 +165,40 @@ ColumnLayout {
         onActivated: page.network.setField(field, currentValue)
     }
     component Divider: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
+    component ChannelFeedback: Label {
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        Layout.leftMargin: 24; Layout.rightMargin: 24
+        Layout.topMargin: 8; Layout.bottomMargin: 8
+        visible: text.length > 0
+        color: page.colors.accent
+        wrapMode: Text.Wrap
+    }
     Label {
         visible: !page.network.channel104Supported && !page.network.serverSupported
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
         color: page.colors.muted
     }
-    GridLayout {
-        Layout.fillWidth: true; Layout.fillHeight: true
-        columns: page.wide && page.network.channel104Supported && page.network.serverSupported ? 2 : 1
-        columnSpacing: 22; rowSpacing: 10
+    ScrollView {
+        id: channelScroll
+        objectName: "scv_network_page"
+        implicitWidth: 0; implicitHeight: 0
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+        contentWidth: availableWidth; contentHeight: channelGrid.height
+        clip: true
+        ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
+        GridLayout {
+            id: channelGrid
+            width: channelScroll.availableWidth
+            height: Math.max(implicitHeight, channelScroll.availableHeight)
+            columns: page.wide && page.network.channel104Supported && page.network.serverSupported ? 2 : 1
+            columnSpacing: 22; rowSpacing: 10
             Rectangle {
                 objectName: "card_network_104"
                 visible: page.network.channel104Supported
                 Layout.fillWidth: !page.network.serverSupported || !page.wide
                 Layout.preferredWidth: page.network.serverSupported && page.wide ? Math.max(300, (page.width - 22) / 3.75) : page.width
                 Layout.fillHeight: true
-                Layout.minimumHeight: 0; Layout.preferredHeight: 1
+                Layout.minimumHeight: Math.max(page.wide ? 0 : 260, clientColumn.implicitHeight); Layout.preferredHeight: 1
                 color: page.colors.surface; radius: 10; border.color: page.colors.edge
                 ColumnLayout {
                     id: clientColumn
@@ -188,6 +206,10 @@ ColumnLayout {
                     spacing: 0
                     PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
                     Divider {}
+                    ChannelFeedback {
+                        objectName: "lbl_network_message_104"
+                        text: page.network.clientMessage
+                    }
                     ScrollView {
                         id: clientScroll
                         objectName: "scv_network_client"
@@ -216,6 +238,7 @@ ColumnLayout {
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
                                     Label {
                                         objectName: "lbl_network_104_shared"
+                                        visible: page.network.max104Channels > 1
                                         Layout.columnSpan: 2; Layout.fillWidth: true
                                         text: "以下协议参数由全部 104 通道共用。"
                                         color: page.colors.muted; wrapMode: Text.Wrap
@@ -279,6 +302,29 @@ ColumnLayout {
                                                 }
                                                 Item { Layout.fillWidth: true }
                                                 Label { text: channel.status; color: channel.status === "已连接" ? page.colors.accent : page.colors.muted }
+                                                Action {
+                                                    id: removeChannel
+                                                    objectName: "btn_network_remove_channel_" + index
+                                                    visible: page.network.max104Channels > 1
+                                                    enabled: page.edit104 && !page.network.activeServer && page.network.channelCount > 1
+                                                    Layout.preferredWidth: 28; Layout.preferredHeight: 28
+                                                    implicitWidth: 28; implicitHeight: 28
+                                                    leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
+                                                    display: AbstractButton.IconOnly
+                                                    icon.source: "qrc:/qml/assets/windowclose.svg"
+                                                    icon.width: 18; icon.height: 18
+                                                    icon.color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                                                    Accessible.name: "删除" + page.remoteRole + " " + (index + 1)
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.text: page.network.channelCount > 1 ? Accessible.name : "至少保留 1 个 104 模块"
+                                                    ToolTip.delay: 350
+                                                    onClicked: page.network.removeChannel(index)
+                                                    background: Rectangle {
+                                                        radius: 5
+                                                        color: removeChannel.down ? page.colors.themeColor("#4b3d37", "#fbe7e9", "#432934") : removeChannel.hovered ? page.colors.themeColor("#4b253c", "#fff0f2", "#382029") : "transparent"
+                                                        border.color: removeChannel.visualFocus ? page.colors.accent : "transparent"
+                                                    }
+                                                }
                                             }
                                             NetInput {
                                                 objectName: "le_network_104_" + index
@@ -294,14 +340,15 @@ ColumnLayout {
                                 }
                                 AddAction {
                                     objectName: "btn_network_add_channel"
-                                    text: page.network.channelCount < 4 ? "添加" + page.remoteRole : "已达 4 个通道上限"
-                                    enabled: page.edit104 && page.network.channelCount < 4
+                                    visible: page.network.max104Channels > 1
+                                    text: page.network.channelCount < page.network.max104Channels ? "添加" + page.remoteRole : "已达 " + page.network.max104Channels + " 个通道上限"
+                                    enabled: page.edit104 && page.network.channelCount < page.network.max104Channels
                                     onClicked: page.network.addChannel()
                                 }
                                 ColumnLayout {
                                     objectName: "grp_network_active"
                                     Layout.fillWidth: true; spacing: 16
-                                    visible: page.network.channelCount > 1
+                                    visible: page.network.max104Channels > 1 && page.network.channelCount > 1
                                     Label {
                                         objectName: "lbl_network_active_role"
                                         Layout.fillWidth: true
@@ -321,7 +368,7 @@ ColumnLayout {
                                 Label {
                                     objectName: "lbl_network_104_channel_scope"
                                     Layout.fillWidth: true
-                                    text: page.masterMatch ? "仅当前通道用于接收初始化和测试点位，其他通道不参与本轮转发。"
+                                    text: page.masterMatch ? "仅连接 1 个主站对点模块，用于接收初始化和测试点位。"
                                         : page.network.serverSupported ? "站内自动策略核对全部已启用的 104 通道；当前操作通道用于普通监视和遥控/遥调。"
                                         : "人工预验收同时核对全部已启用的 104 通道；当前操作通道用于接收监视和遥控/遥调。"
                                     color: page.colors.muted; wrapMode: Text.Wrap
@@ -351,7 +398,7 @@ ColumnLayout {
                 objectName: "card_network_server"
                 visible: page.network.serverSupported
                 Layout.fillWidth: true; Layout.fillHeight: true
-                Layout.minimumHeight: 0; Layout.preferredHeight: 1
+                Layout.minimumHeight: Math.max(page.wide ? 0 : 260, serverColumn.implicitHeight); Layout.preferredHeight: 1
                 color: page.colors.surface; radius: 10; border.color: page.colors.edge
                 ColumnLayout {
                     id: serverColumn
@@ -359,6 +406,10 @@ ColumnLayout {
                     spacing: 0
                     PanelHeader { title: "61850 服务端"; subtitle: "模拟 IED，向接收方提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg" }
                     Divider {}
+                    ChannelFeedback {
+                        objectName: "lbl_network_message_61850"
+                        text: page.network.serverMessage
+                    }
                     ScrollView {
                         id: serverScroll
                         objectName: "scv_network_server"
@@ -634,20 +685,15 @@ ColumnLayout {
                         Action {
                             objectName: "btn_network_start_server"
                             primary: true
-                            text: page.network.activeServer ? "停止服务" : "保存并启动"
-                            enabled: (page.network.canOperate || page.network.active104 || page.network.activeServer) && page.network.ready && !page.network.busy && !page.network.preview
+                            Layout.minimumWidth: 120; Layout.maximumWidth: 120
+                            text: page.network.activeServer ? "停止服务" : page.network.busy ? "处理中…" : "保存并启动"
+                            enabled: page.network.activeServer ? page.network.ready && !page.network.busy && !page.network.preview : page.editServer
                             onClicked: page.network.activeServer ? page.network.stopServer() : page.network.startServer()
                         }
                     }
                 }
             }
-    }
-    Label {
-        Layout.fillWidth: true
-        visible: text.length > 0
-        text: page.network.message
-        color: page.colors.accent
-        wrapMode: Text.Wrap
+        }
     }
     Ui.Button { colors: page.colors; visible: false; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
     Dialog {

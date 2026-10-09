@@ -1,7 +1,7 @@
 # 与直接依赖 PowerCommCore 的最低版本保持一致，避免配置到子工程时才失败。
 cmake_minimum_required(VERSION 3.22)
 project(PointMatchGuide
-    VERSION 1.2.0
+    VERSION 1.3.0
     LANGUAGES CXX
 )
 

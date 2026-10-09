@@ -30,15 +30,16 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         emit changed();
     });
     connect(&m_saver, &QFutureWatcher<QString>::finished, this, [this] {
-        m_busy = false; m_message = m_saver.result();
-        if (!m_message.isEmpty()) { emit changed(); return; }
+        m_busy = false;
+        const auto error = m_saver.result();
+        if (!error.isEmpty()) { setMessage(m_saveServer, error); emit changed(); return; }
         if (m_saveServer) {
             m_preview = ReceiverNetworkPlanPolicy::preview(m_plan);
             if (m_sync.enabled) m_preview += QStringLiteral("\nSNTP：使用 %1 向 %2 校准系统时钟。").arg(m_sync.interfaceName, m_sync.serverIp);
-            m_message = QStringLiteral("配置已保存，请确认应用网络并启动服务。");
+            setMessage(true, QStringLiteral("配置已保存，请确认应用网络并启动服务。"));
         } else {
             const auto config = m_config.client;
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < max104Channels(); ++i) {
                 if (!config.channels.at(i).enabled) continue;
                 if (!m_clients[i]) {
                     auto *client = new Client104(this); m_clients[i] = client;
@@ -56,9 +57,13 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                     connect(client, &Client104::eventOccurred, this, [this, i](const QString &event) {
                         if (i == m_config.client.activeChannel) emit currentEvent(event);
                     });
-                    connect(client, &Client104::stateChanged, this, [this] { emit changed(); });
+                    connect(client, &Client104::stateChanged, this, [this, i](Client104::ConnState state) {
+                        if (state != Client104::Connected) m_connectedAt[i] = {};
+                        else if (!m_connectedAt[i].isValid()) m_connectedAt[i] = QDateTime::currentDateTime();
+                        emit changed();
+                    });
                     connect(client, &Client104::errorOccurred, this, [this, i](const PowerComm::Error &error) {
-                        m_message = QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message); emit changed();
+                        setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message)); emit changed();
                     });
                     connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
                         if (m_clients[i]->isConnected()) emit channelYx(i, ioa, value, quality, ts);
@@ -86,7 +91,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
                 client->connectTo(config.channels.at(i).remoteIp, config.remotePort);
             }
-            m_message = QStringLiteral("配置已保存，正在连接启用的通道。");
+            setMessage(false, QStringLiteral("配置已保存，正在连接启用的通道。"));
         }
         emit changed();
     });
@@ -94,7 +99,8 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         m_timeSyncStatus = text; emit changed();
     });
     connect(&m_network, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr socket, const QString &text) {
-        m_busy = false; m_message = text;
+        m_busy = false; setMessage(true, text);
+        m_serverStartupFailed = !ok && !m_restore;
         if (ok && !m_restore) launchServer(socket);
         else if (!ok) m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务");
         else m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理");
@@ -116,6 +122,32 @@ bool NetworkPageState::active104() const
     return false;
 }
 bool NetworkPageState::activeServer() const { return m_server && m_server->state() != Server61850::Stopped; }
+QString NetworkPageState::serverConnectionStatus() const
+{
+    if (m_network.busy() && !m_restore) return QStringLiteral("启动中");
+    if (m_server) {
+        switch (m_server->state()) {
+        case Server61850::Starting: return QStringLiteral("启动中");
+        case Server61850::Stopping: return QStringLiteral("停止中");
+        case Server61850::Running:
+            return m_sessions.isEmpty() ? QStringLiteral("未连接") : QStringLiteral("已连接");
+        case Server61850::Stopped: break;
+        }
+    }
+    return m_serverStartupFailed ? QStringLiteral("启动失败") : QStringLiteral("未启动");
+}
+QString NetworkPageState::serverConnectionPhase() const
+{
+    if (m_network.busy() && !m_restore) return QStringLiteral("pending");
+    if (m_server) {
+        const auto state = m_server->state();
+        if (state == Server61850::Starting || state == Server61850::Stopping)
+            return QStringLiteral("pending");
+        if (state == Server61850::Running)
+            return m_sessions.isEmpty() ? QStringLiteral("neutral") : QStringLiteral("connected");
+    }
+    return m_serverStartupFailed ? QStringLiteral("failed") : QStringLiteral("neutral");
+}
 Client104 *NetworkPageState::currentClient() const { return m_clients.at(m_config.client.activeChannel); }
 bool NetworkPageState::parametersFrozen() const { return m_imports->busy() || m_imports->pointMatchBusy(); }
 QVariantList NetworkPageState::sessions() const
@@ -136,6 +168,10 @@ bool NetworkPageState::channel104Supported() const
     return m_imports->hasProject() && ProjectMode::isValid(m_imports->projectModeId())
         && ProjectMode::uiPolicy(m_imports->projectModeId()).channel104;
 }
+int NetworkPageState::max104Channels() const
+{
+    return channel104Supported() ? ProjectMode::uiPolicy(m_imports->projectModeId()).max104Channels : 0;
+}
 bool NetworkPageState::serverSupported() const
 {
     return m_imports->hasProject() && ProjectMode::isValid(m_imports->projectModeId())
@@ -143,13 +179,27 @@ bool NetworkPageState::serverSupported() const
 }
 bool NetworkPageState::editable(bool serverSection) const
 { if (!m_imports->accounts()->canOperate() || m_imports->accounts()->locked()) return false; return (serverSection ? serverSupported() : channel104Supported()) && m_ready && !parametersFrozen() && !busy() && m_preview.isEmpty() && !(serverSection ? activeServer() : active104()); }
+void NetworkPageState::setMessage(bool serverSection, const QString &message)
+{
+    (serverSection ? m_serverMessage : m_clientMessage) = message;
+    m_message = message;
+}
+void NetworkPageState::setLoadMessage(const QString &message)
+{
+    m_message = message;
+    m_clientMessage = channel104Supported() ? message : QString();
+    m_serverMessage = serverSupported() ? message : QString();
+}
 void NetworkPageState::reload()
 {
     ++m_generation;
-    if (m_loading) return;
+    setLoadMessage({});
+    m_serverStartupFailed = false;
+    m_serverStartupPending = false;
+    if (m_loading) { emit changed(); return; }
     m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
     m_receivers = Iec61850ReceiverConfigPolicy::defaults();
-    if (!m_imports->hasProject()) { m_message.clear(); emit changed(); return; }
+    if (!m_imports->hasProject()) { emit changed(); return; }
     m_loading = true; m_loadGeneration = m_generation;
     const auto path = m_imports->projectDirectory();
     m_loader.setFuture(QtConcurrent::run([path] { return ChannelConfigRepository::read(path); }));
@@ -157,7 +207,7 @@ void NetworkPageState::reload()
 }
 void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
 {
-    m_message = snapshot.error;
+    setLoadMessage(snapshot.error);
     if (!snapshot.error.isEmpty()) return;
     m_config = snapshot;
     // These settings are fixed in the QML workflow, including saved configurations.
@@ -166,6 +216,14 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     auto &client = m_config.client;
     if (client.channels.isEmpty()) client.channels = {{client.remoteIp, true}, {}, {}, {}};
     client.channels.resize(4); client.activeChannel = qBound(0, client.activeChannel, 3);
+    if (max104Channels() == 1) {
+        // Preserve the chosen endpoint when a saved multi-channel setup becomes single-source.
+        const auto current = client.channels.at(client.activeChannel);
+        client.channels.fill({});
+        client.channels[0] = current;
+        client.activeChannel = 0;
+        client.remoteIp = current.remoteIp;
+    }
     m_channelCount = client.activeChannel + 1;
     for (int i = 0; i < client.channels.size(); ++i)
         if (client.channels[i].enabled || !client.channels[i].remoteIp.isEmpty())
@@ -175,9 +233,9 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     m_receivers = Iec61850ReceiverConfigPolicy::defaults();
     if (!snapshot.server.receiverNetworkJson.isEmpty()
         && !Iec61850ReceiverConfigPolicy::decode(snapshot.server.receiverNetworkJson, &m_receivers)) {
-        m_message = QStringLiteral("接收方配置损坏，请在原界面修复后重试。"); return;
+        setLoadMessage(QStringLiteral("接收方配置损坏，请在原界面修复后重试。")); return;
     }
-    if (m_receivers.directLink) m_message = QStringLiteral("当前为历史直连接入配置；本页保存后将使用交换机接入。");
+    if (m_receivers.directLink) setMessage(true, QStringLiteral("当前为历史直连接入配置；本页保存后将使用交换机接入。"));
     m_receivers.directLink = false;
     if (snapshot.server.receiverNetworkJson.isEmpty()) {
         m_receivers.receivers[0].ip = snapshot.server.remoteDeviceClientIp;
@@ -204,6 +262,7 @@ QVariantList NetworkPageState::channels() const
         const auto c = m_config.client.channels.value(i);
         const auto state = m_clients[i] ? m_clients[i]->state() : Client104::Disconnected;
         rows.append(QVariantMap{{"enabled", c.enabled}, {"ip", c.remoteIp}, {"connected", state == Client104::Connected},
+            {"connectedAt", state == Client104::Connected ? m_connectedAt[i].toString("HH:mm:ss") : QString()},
             {"status", state == Client104::Connected ? "已连接" : state == Client104::Connecting ? "连接中" : "未连接"}});
     }
     return rows;
@@ -266,7 +325,7 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else if (key == "asdu") c.asdu = number;
     else if (key == "timeout") c.timeout = number;
     else if (key == "format") c.scoFormat = number;
-    else if (key == "activeChannel") { if (number < 0 || number >= 4) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
+    else if (key == "activeChannel") { if (number < 0 || number >= max104Channels()) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
     else if (key == "dual") s.dualNetworkEnabled = value.toBool();
     else if (key == "netcard" || key == "netcardB") {
         if (key == "netcard") s.netcard = text; else s.netcardB = text;
@@ -289,13 +348,35 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
 }
 void NetworkPageState::addChannel()
 {
-    if (!editable(false) || m_channelCount >= 4) return;
+    if (!editable(false) || m_channelCount >= max104Channels()) return;
     m_config.client.channels[m_channelCount++] = {QString(), true};
+    emit changed();
+}
+void NetworkPageState::removeChannel(int index)
+{
+    if (!editable(false) || activeServer() || max104Channels() <= 1
+        || m_channelCount <= 1 || index < 0 || index >= m_channelCount) return;
+    auto &client = m_config.client;
+    for (int i = index; i + 1 < m_channelCount; ++i)
+        client.channels[i] = client.channels.at(i + 1);
+    client.channels[--m_channelCount] = {};
+    if (client.activeChannel > index) {
+        --client.activeChannel;
+    } else if (client.activeChannel == index) {
+        client.activeChannel = 0;
+        for (int i = 0; i < m_channelCount; ++i) {
+            if (client.channels.at(i).enabled) {
+                client.activeChannel = i;
+                break;
+            }
+        }
+    }
+    client.remoteIp = client.channels.at(client.activeChannel).remoteIp;
     emit changed();
 }
 void NetworkPageState::setChannel(int index, bool enabled, const QString &ip)
 {
-    if (!editable(false) || index < 0 || index >= 4) return;
+    if (!editable(false) || index < 0 || index >= max104Channels()) return;
     m_config.client.channels[index] = {ip.trimmed(), enabled};
     m_channelCount = qMax(m_channelCount, index + 1);
     emit changed();
@@ -396,12 +477,33 @@ QString NetworkPageState::prepareServer()
 void NetworkPageState::save(bool serverSection)
 {
     if (!(serverSection ? serverSupported() : channel104Supported())) {
-        m_message = QStringLiteral("当前工程模式不使用此通道。"); emit changed(); return;
+        setMessage(serverSection, QStringLiteral("当前工程模式不使用此通道。")); emit changed(); return;
     }
-    if (!editable(serverSection) || m_imports->busy()) return;
+    if (!editable(serverSection) || m_imports->busy()) {
+        QString reason;
+        if (!canOperate())
+            reason = m_imports->accounts()->locked()
+                ? QStringLiteral("当前会话已锁定，解锁后才能保存或启动通道。")
+                : QStringLiteral("当前账号没有保存或启动通道的权限。");
+        else if (!m_ready)
+            reason = QStringLiteral("通道配置仍在加载，请稍后重试。");
+        else if (parametersFrozen())
+            reason = QStringLiteral("当前工程有导入或对点任务正在进行，暂不能保存或启动通道。");
+        else if (busy())
+            reason = QStringLiteral("正在处理通道操作，请等待当前操作完成后重试。");
+        else if (!m_preview.isEmpty())
+            reason = QStringLiteral("请先确认或取消当前网络方案，再保存或启动通道。");
+        else
+            reason = serverSection ? QStringLiteral("61850 服务已启动，请先停止服务后再修改配置。")
+                                      : QStringLiteral("104 通道正在使用，请先断开后再修改配置。");
+        setMessage(serverSection, reason);
+        emit changed();
+        return;
+    }
     m_restore = false;
-    m_message = serverSection ? prepareServer() : validate104();
-    if (!m_message.isEmpty()) { emit changed(); return; }
+    const auto error = serverSection ? prepareServer() : validate104();
+    setMessage(serverSection, error);
+    if (!error.isEmpty()) { emit changed(); return; }
     m_config.client.netcard.clear(); m_config.client.ip.clear();
     m_config.client.mask.clear(); m_config.client.gateway.clear();
     m_config.client.remoteIp = m_config.client.channels.value(m_config.client.activeChannel).remoteIp;
@@ -410,7 +512,9 @@ void NetworkPageState::save(bool serverSection)
     const auto authorizationTarget = serverSection ? QStringLiteral("启动 61850：网卡 %1，%2 台 IED，%3 个接收方").arg(m_config.server.netcard).arg(m_selectedIeds.size()).arg(receivers().size()) : QStringLiteral("连接 104：%1，端口 %2").arg(endpoints.join(QStringLiteral("、"))).arg(m_config.client.remotePort);
     if (!m_imports->accounts()->authorize(this, serverSection ? "START_61850_SERVICE" : "APPLY_NETWORK_104", authorizationTarget, [this,serverSection]{save(serverSection);})) return;
     const auto copy = m_config;
+    if (serverSection) { m_serverStartupFailed = false; m_serverStartupPending = false; }
     m_busy = true; m_saveServer = serverSection;
+    setMessage(serverSection, serverSection ? QStringLiteral("正在保存 61850 配置…") : QStringLiteral("正在保存 104 配置…"));
     m_saver.setFuture(QtConcurrent::run([copy, serverSection] { return ChannelConfigRepository::save(copy.directory, copy.client, copy.server, serverSection); }));
     emit changed();
 }
@@ -426,7 +530,7 @@ void NetworkPageState::confirmNetwork(bool accepted)
     if (m_preview.isEmpty() || busy()) return;
     if (!accepted) {
         m_preview.clear();
-        m_message = m_restore ? QStringLiteral("已取消清理，网络配置保持不变。") : QStringLiteral("已取消网络应用，服务未启动。");
+        setMessage(true, m_restore ? QStringLiteral("已取消清理，网络配置保持不变。") : QStringLiteral("已取消网络应用，服务未启动。"));
         emit changed(); return;
     }
     if (parametersFrozen()) return;
@@ -434,10 +538,11 @@ void NetworkPageState::confirmNetwork(bool accepted)
         const auto current = m_recoveryReader();
         const QString updated = current.preview();
         m_recovery = current;
-        if (!current.needsRecovery()) { m_preview.clear(); m_message = QStringLiteral("没有待清理的临时网络配置。"); emit changed(); return; }
-        if (updated != m_preview) { m_preview = updated; m_message = QStringLiteral("清理范围已变化，请核对后重新确认。"); emit changed(); return; }
+        if (!current.needsRecovery()) { m_preview.clear(); setMessage(true, QStringLiteral("没有待清理的临时网络配置。")); emit changed(); return; }
+        if (updated != m_preview) { m_preview = updated; setMessage(true, QStringLiteral("清理范围已变化，请核对后重新确认。")); emit changed(); return; }
     }
     m_preview.clear();
+    if (!m_restore) m_serverStartupFailed = false;
     m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
     m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
     emit changed();
@@ -446,7 +551,7 @@ void NetworkPageState::restoreNetwork()
 {
     if (!serverSupported() || parametersFrozen() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
     refreshRecovery();
-    if (!recoveryPending()) { m_message = QStringLiteral("没有待清理的临时网络配置。"); emit changed(); return; }
+    if (!recoveryPending()) { setMessage(true, QStringLiteral("没有待清理的临时网络配置。")); emit changed(); return; }
     if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("清理本机临时网络配置"),[this]{restoreNetwork();})) return;
     m_restore = true; m_preview = m_recovery.preview(); emit changed();
 }
@@ -455,18 +560,25 @@ void NetworkPageState::launchServer(qintptr socket)
     if (!m_server) {
         m_server = new Server61850(this);
         connect(m_server, &Server61850::stateChanged, this, [this](Server61850::ServerState state) {
+            if (state == Server61850::Running) m_serverStartupFailed = false;
+            if (state == Server61850::Running || state == Server61850::Stopped)
+                m_serverStartupPending = false;
             m_serverStatus = state == Server61850::Running ? QStringLiteral("服务端运行中")
                 : state == Server61850::Starting ? QStringLiteral("服务端启动中…")
                 : state == Server61850::Stopping ? QStringLiteral("服务端停止中…") : QStringLiteral("服务端已停止");
             if (state == Server61850::Stopped) { m_network.stopTimeSync();m_sessions.clear();m_reportControls.clear();emit sessionsChanged(); }
             emit changed();
         });
-        connect(m_server, &Server61850::errorOccurred, this, [this](const PowerComm::Error &error) { m_message = error.message; emit changed(); });
+        connect(m_server, &Server61850::errorOccurred, this, [this](const PowerComm::Error &error) {
+            // Queued model errors after a stop do not belong to a startup attempt.
+            if (m_serverStartupPending) m_serverStartupFailed = true;
+            setMessage(true, error.message); emit changed();
+        });
         connect(m_server,&Server61850::associationConnected,this,[this](const auto &a){
             m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"submitted",qulonglong(0)},{"last",""}};
-            emit sessionsChanged();
+            emit sessionsChanged(); emit changed();
         });
-        connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){m_sessions.remove(a.associationId);m_reportControls.remove(a.associationId);emit sessionsChanged();});
+        connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){m_sessions.remove(a.associationId);m_reportControls.remove(a.associationId);emit sessionsChanged();emit changed();});
         connect(m_server,&Server61850::reportControlStateChanged,this,[this](const auto &r){
             if(!m_sessions.contains(r.association.associationId))return;
             m_reportControls[r.association.associationId][r.reportReference]=r.reportEnabled;emit sessionsChanged();
@@ -492,14 +604,17 @@ void NetworkPageState::launchServer(qintptr socket)
     m_server->setScdFile(s.scdFile); m_server->setIedFilter(enabled); m_server->setIedBindings(bindings);
     m_server->setBatchedMonitoringEnabled(true);
     if (socket >= 0) m_server->setExternalListenSocket(socket);
+    m_serverStartupPending = true;
     const auto result = m_server->startServer("0.0.0.0", s.mmsPort);
-    if (!result) { m_message = result.error().message; m_network.stopTimeSync(); }
+    if (!result) { m_serverStartupPending = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); }
 }
 void NetworkPageState::stopServer()
 {
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kSequenceForwarding)) { emit servicesStopRequested(); return; }
     m_imports->accounts()->invalidate(this);
     if (busy()) return;
+    m_serverStartupFailed = false;
+    m_serverStartupPending = false;
     if (m_server) m_server->stopServer();
     m_network.stopTimeSync(); emit changed();
 }
@@ -507,6 +622,8 @@ void NetworkPageState::stopServer()
 void NetworkPageState::finishStopServices()
 {
     m_imports->accounts()->invalidate(this);
+    m_serverStartupFailed = false;
+    m_serverStartupPending = false;
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
     m_network.stopTimeSync(); emit changed();
@@ -514,6 +631,6 @@ void NetworkPageState::finishStopServices()
 
 quint64 NetworkPageState::requestInterrogation(int channel)
 {
-    if(channel<0 || channel>=4 || !m_config.client.channels[channel].enabled || !m_clients[channel])return 0;
+    if(channel<0 || channel>=max104Channels() || !m_config.client.channels[channel].enabled || !m_clients[channel])return 0;
     return m_clients[channel]->requestGeneralInterrogation();
 }

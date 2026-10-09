@@ -1,0 +1,50 @@
+stages:
+  - build
+  - publish
+
+variables:
+  # Reuse the original Docker runner with the completed Qt 6 SDK image.
+  BUILD_RUNNER_TAG: "qt5-ubuntu20"
+  BUILD_IMAGE: "local/qt-builder:6.10.2-pointmatchguide-ubuntu22.04"
+  QT_VERSION: "6.10.2"
+  QT_ROOT: "/opt/Qt/6.10.2/gcc_64"
+  LC_ALL: "C.UTF-8"
+  BUILD_JOBS: "4"
+  # main in the dependency repository still differs from the Qt 6 product branch.
+  POWERCOMM_FRAMEWORK_REF: "954a6ed50f6c85c591efa8ffce0fb07985d24f72"
+  NEXTCLOUD_USER: "1"
+  NEXTCLOUD_DAV_URL: "http://172.18.87.100/remote.php/dav/files/1/07%20%E4%BA%A7%E5%93%81%E5%8F%91%E5%B8%83/%E5%AF%B9%E7%82%B9/%E5%8E%82%E7%AB%99%E4%BE%A7"
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+    - when: never
+
+default:
+  tags:
+    - $BUILD_RUNNER_TAG
+  image:
+    name: $BUILD_IMAGE
+    pull_policy: if-not-present
+
+build_qt6:
+  stage: build
+  script:
+    - cmake -S src/test/packaging -B .build/ci-packagingtests
+    - ctest --test-dir .build/ci-packagingtests -R '^(linuxpackagingdependencies|linuxqmlpackaging|linuxreleasepipeline)$' --output-on-failure --no-tests=error
+    - bash packaging/cibuild.sh
+  artifacts:
+    expire_in: 7 days
+    paths:
+      - package/*.run
+      - package/*.run.sha256
+
+publish_to_nextcloud:
+  stage: publish
+  needs:
+    - job: build_qt6
+      artifacts: true
+  resource_group: nextcloud-releases
+  script:
+    - bash packaging/cipublish.sh

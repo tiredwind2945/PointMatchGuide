@@ -2,7 +2,7 @@
 
 面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测手动综合批次、本地 IEC 61850 模型更新、执行记录持久化和报告导出。Qt 6.8+ / QML 是唯一入口；独立工具和顺序自动转发不在产品范围内。
 
-当前构建版本元数据为 `1.2.0`，由 `src/CMakeLists.txt` 注入应用及 Windows/Linux 包名。现场及目标平台发布验收仍需完成。
+当前构建版本元数据为 `1.3.0`，由 `src/CMakeLists.txt` 注入应用及 Windows/Linux 包名。现场及目标平台发布验收仍需完成。
 
 应用启动时由 CMake 的 `PROJECT_VERSION` 注入 `QCoreApplication::applicationVersion()`。进一步统一版本声明、构建来源与发布校验的待实施方案见 [版本管理设计](src/docs/演进方案/版本管理设计.md)，配套流程见 [版本管理使用说明](doc/版本管理使用说明.md)。
 
@@ -148,7 +148,40 @@ cmake --build .build/qt6-release --target pointmatchguide --parallel
 单配置生成器默认 Release；Debug 使用 `install/bin/debug` 与 `install/lib/debug`。
 `DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用对应的构建目录。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
-仓库目前未提供 Qt 6 CI 流水线。
+### GitLab 自动构建与 Nextcloud 发布
+
+根目录 `.gitlab-ci.yml` 在默认分支（当前 `main`）推送或正式版本标签（如 `v1.3.0`）推送后自动执行 Linux Release 构建、打包及 Nextcloud 上传。标签必须与 `src/CMakeLists.txt` 的版本完全一致，否则构建失败。Windows 包继续使用下文的本地打包入口。
+
+流水线沿用旧 Docker Runner 标签 `qt5-ubuntu20`，实际构建环境为 Qt `6.10.2` / Ubuntu 22.04 镜像 `local/qt-builder:6.10.2-pointmatchguide-ubuntu22.04`；标签名称不表示使用 Qt 5。镜像基于现有 `local/qt-builder:6.10.2-cpp17-ubuntu22.04`，通过 `packaging/cisetup.sh` 补齐 Core5Compat、XCB 依赖及回归工具。首次准备或更换 Runner 主机时，在 Runner 的 Docker 主机执行：
+
+```bash
+docker build -f packaging/ciimage.dockerfile \
+  -t local/qt-builder:6.10.2-pointmatchguide-ubuntu22.04 packaging
+```
+
+准备镜像需要访问 Ubuntu 软件源、PyPI 和 Qt 下载镜像。已有其他完整 Qt 6 Runner 时可在 GitLab CI/CD Variables 覆盖 `BUILD_RUNNER_TAG`、`BUILD_IMAGE`、`QT_ROOT` 与 `QT_VERSION`；SDK 必须具备前置条件中的模块和工具。
+
+`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，使用固定提交 `954a6ed50f6c85c591efa8ffce0fb07985d24f72`（`codex/qt6-legacy`），同时提供 Core 与 Foundation，仅显式构建 `pointmatchguide`。升级依赖须核验后修改 `POWERCOMM_FRAMEWORK_REF`。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline` 三项脚本回归。
+
+GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
+
+| 变量 | 用途 |
+| --- | --- |
+| `GITLAB_DEPENDENCY_USER`、`GITLAB_DEPENDENCY_PASSWORD` | 成对配置，用于读取同 GitLab 的 PowerCommFramework；密码设置为 Masked，不能写入仓库 |
+| `NEXTCLOUD_PASSWORD` | 原 Nextcloud 用户的应用密码，设置为 Masked |
+| `NEXTCLOUD_USER`、`NEXTCLOUD_DAV_URL` | 已保留旧默认用户及“07 产品发布/对点/厂站侧”DAV 目录，可按实际环境覆盖 |
+| `BUILD_JOBS` | 编译并行数，默认 `4` |
+
+未配置依赖账号时可使用 `CI_JOB_TOKEN`，需先在 PowerCommFramework 的 Job token permissions 中允许本项目读取。Protected 变量仅在受保护分支/标签可用；使用 `v1.3.0` 发布时须保证该标签能读取发布凭据。Nextcloud 目标目录需已存在。
+
+成功产物为 `package/PointMatchGuide_1.3.0.run` 及同名 `.run.sha256`，GitLab 保存 7 天。`packaging/cipublish.sh` 在上传前核对非空产物及 SHA-256，随后按旧规则直接上传到指定 DAV 目录；同版本再次推送会更新同名文件。上传失败会使发布任务失败，构建产物仍可从 GitLab 下载；修复配置后重试发布任务即可。需要保留正式发布记录时，在发布提交上创建并推送与产品版本一致的标签：
+
+```bash
+git tag -a v1.3.0 -m "PointMatchGuide 1.3.0"
+git push origin v1.3.0
+```
+
+标签记录源码版本；完整程序来源校验仍属于上文的版本管理规划。
 
 Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
 
@@ -181,7 +214,7 @@ Qt 6/QML 步骤按已导入文件、当前模式的有效映射和已保存报�
 需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。打包入口已迁到 Qt 6；Windows 原生部署及目标发行版验收仍需完成。
 迁移边界和后续步骤见 [迁移验证记录](src/docs/验收记录/qt6qmlmigration.md)。
 
-两种模式共用模式感知通道页：主厂站对点配置主站对点模块地址（模块提供 IEC 104 Server，本工具作为 Client），并启动本工具 61850 Server；顺序转发只显示 61850 通道。MMS 会话诊断按钮暂时隐藏；执行中的批次冻结配置，停止通信须先结算在途更新并保存记录。结果仅代表本地模型处理，不代替外部验收。
+两种模式共用模式感知通道页：主厂站对点只配置一个主站对点模块地址（模块提供 IEC 104 Server，本工具作为 Client），并启动本工具 61850 Server；顺序转发只显示 61850 通道。站内远动校核和主站模拟预验收可增删一到四个 104 远动机通道，删除须停止通信且无活动任务，至少保留一个。MMS 会话诊断按钮暂时隐藏；执行中的批次冻结配置，停止通信须先结算在途更新并保存记录。结果仅代表本地模型处理，不代替外部验收。
 
 Qt 6 主站模拟人工预验收在数据模拟页完成，同时接收通道页全部启用的 1～4 路 104 Client，按类型/IOA 校核值、品质和时间窗；控制命令仍只发送到当前通道。支持工程主站点表基准、接收与命令回执记录、通过/失败/未测人工确认及 Excel/PDF 批次报告。静态校验页提供文件/一致性结果导出、SCD/RCD 历史版本比较和人工映射新建、编辑、重置、确认/取消。点表仅在数据导入页加载并保存；接收监视和预验收统一读取工程主站点表，RCD 仅用于配套校验，接收数据不会自动判为通过。
 

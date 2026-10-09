@@ -9,15 +9,75 @@ ColumnLayout {
     property int choiceColumn: -1
     property bool editable: false
     property var widths: []
+    property var hiddenColumns: ({})
+    readonly property int rowHeight: 44
+    readonly property real contentHeight: header.implicitHeight + Math.max(1, table.rows) * rowHeight + horizontalScrollBar.implicitHeight
+    readonly property int visibleColumnCount: {
+        let count = 0
+        for (let column = 0; column < header.columns; ++column)
+            if (!hiddenColumns[column]) ++count
+        return count
+    }
     signal rowClicked(int row, int column)
     signal rowDoubleClicked(int row, int column)
     signal choiceSelected(int row, int choice)
     spacing: 0
+    function toggleColumn(column) {
+        if (column < 0 || column >= header.columns
+                || (!hiddenColumns[column] && visibleColumnCount <= 1)) return
+        const next = Object.assign({}, hiddenColumns)
+        if (next[column]) delete next[column]
+        else next[column] = true
+        hiddenColumns = next
+    }
+    function updateColumnLayout() {
+        Qt.callLater(function() {
+            table.forceLayout()
+            header.forceLayout()
+            table.contentX = Math.min(table.contentX, Math.max(0, table.contentWidth - table.width))
+        })
+    }
+    onHiddenColumnsChanged: updateColumnLayout()
+    onTableModelChanged: hiddenColumns = ({})
+    Ui.Menu {
+        id: columnMenu
+        objectName: "menu_mode_columns"
+        colors: panel.colors
+        title: "显示列"
+        Instantiator {
+            model: Math.max(0, header.columns)
+            delegate: Ui.MenuItem {
+                required property int index
+                objectName: "menu_mode_column_" + index
+                colors: panel.colors
+                text: panel.tableModel.headerData(index, Qt.Horizontal, Qt.DisplayRole)
+                checkable: true
+                checked: !panel.hiddenColumns[index]
+                enabled: panel.hiddenColumns[index] === true || panel.visibleColumnCount > 1
+                onTriggered: panel.toggleColumn(index)
+            }
+            onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => columnMenu.removeItem(object)
+        }
+        Ui.MenuSeparator { colors: panel.colors }
+        Ui.MenuItem {
+            objectName: "menu_mode_columns_all"
+            colors: panel.colors
+            text: "显示全部列"
+            onTriggered: panel.hiddenColumns = ({})
+        }
+    }
     HorizontalHeaderView {
+        id: header
+        objectName: "header_mode_points"
         syncView: table
         Layout.fillWidth: true
         clip: true
         resizableColumns: true
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: eventPoint => columnMenu.popup(header, eventPoint.position.x, eventPoint.position.y)
+        }
         delegate: Rectangle {
             required property var display
             implicitWidth: 180; implicitHeight: 42
@@ -32,10 +92,13 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.fillHeight: true
         model: panel.tableModel
         clip: true
-        columnWidthProvider: function(column) { return table.explicitColumnWidth(column) > 0 ? table.explicitColumnWidth(column) : (panel.widths[column] || 180) }
-        rowHeightProvider: function(row) { return 44 }
+        columnWidthProvider: function(column) {
+            if (panel.hiddenColumns[column]) return 0
+            return table.explicitColumnWidth(column) > 0 ? table.explicitColumnWidth(column) : (panel.widths[column] || 180)
+        }
+        rowHeightProvider: function(row) { return panel.rowHeight }
         ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
-        ScrollBar.horizontal: Ui.ScrollBar { colors: panel.colors }
+        ScrollBar.horizontal: Ui.ScrollBar { id: horizontalScrollBar; colors: panel.colors }
         delegate: Rectangle {
             required property int row
             required property int column
@@ -43,7 +106,7 @@ ColumnLayout {
             required property var choices
             required property int choice
             required property bool choiceEnabled
-            implicitWidth: 180; implicitHeight: 44
+            implicitWidth: 180; implicitHeight: panel.rowHeight
             color: row % 2 ? (panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : panel.colors.surface
             Label {
                 anchors.fill: parent; anchors.margins: 8
@@ -70,6 +133,13 @@ ColumnLayout {
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: panel.colors.edge }
         }
-        Label { anchors.centerIn: parent; visible: table.rows === 0; text: "暂无符合条件的点位"; color: panel.colors.muted }
+    }
+    Label {
+        objectName: "lbl_mode_empty"
+        parent: table
+        anchors.centerIn: parent
+        visible: table.rows === 0
+        text: "暂无符合条件的点位"
+        color: panel.colors.muted
     }
 }

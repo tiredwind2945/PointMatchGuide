@@ -9,6 +9,7 @@ ColumnLayout {
     required property QtObject workflow
     required property QtObject colors
     readonly property QtObject state: imports.preAcceptance
+    Component.onCompleted: state.filter(type.currentIndex + 1, search.text, issues.checked)
     spacing: 8
     RowLayout {
         Ui.Button {
@@ -109,24 +110,27 @@ ColumnLayout {
         color: panel.colors.ink
     }
     RowLayout {
-        Ui.Combo {
+        Ui.Segmented {
             id: type
             colors: panel.colors
-            model: ["全部类型", "遥信", "遥测", "遥控", "遥调"]
-            onActivated: panel.state.filter(currentIndex, search.text, issues.checked)
+            objectName: "tab_preacceptance_type"
+            model: ["遥信", "遥测"]
+            currentIndex: 0
+            onActivated: index => panel.state.filter(index + 1, search.text, issues.checked)
         }
         Ui.Field {
             id: search
             colors: panel.colors
+            objectName: "le_preacceptance_search"
             Layout.fillWidth: true
             placeholderText: "搜索 IOA、主站点名、确认人和说明"
-            onTextEdited: panel.state.filter(type.currentIndex, text, issues.checked)
+            onTextEdited: panel.state.filter(type.currentIndex + 1, text, issues.checked)
         }
         Ui.CheckBox {
             id: issues
             colors: panel.colors
             text: "仅看异常"
-            onClicked: panel.state.filter(type.currentIndex, search.text, checked)
+            onClicked: panel.state.filter(type.currentIndex + 1, search.text, checked)
         }
     }
     Ui.ValueTable {

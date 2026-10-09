@@ -54,6 +54,7 @@ public:
     int count() const { return m_model.rowCount(); }
     Q_INVOKABLE void clear();
     Q_INVOKABLE void search(const QString &text);
+    Q_INVOKABLE void filter(int type, const QString &text);
     Q_INVOKABLE void interrogate();
 signals:
     void changed();
@@ -66,6 +67,7 @@ private:
     ImportPageState *m_imports;
     NetworkPageState *m_network;
     MasterStationValues m_model;
+    QSortFilterProxyModel m_typeFilter;
     QSortFilterProxyModel m_filter;
     QString m_directory, m_endpoint, m_message, m_mode;
     int m_channel = -1;

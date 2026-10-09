@@ -44,7 +44,7 @@ if mode == 'invalid': print('{invalid'); sys.exit(0)
 if mode == 'empty': print('[]'); sys.exit(0)
 names = ['QtQuick', 'QtQuick.Controls', 'QtQuick.Controls.Basic', 'QtQuick.Layouts', 'QtQuick.Shapes', 'QtQuick.Dialogs']
 records = [{'type':'module', 'name':name, 'path':str(prefix/'qml'/name.replace('.', '/')), 'relativePath':name.replace('.', '/'), 'plugin':'qmlfixtureplugin'} for name in names]
-records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'QtQuick.Controls.Windows', 'QtQuick.Controls.macOS', 'QtQuick.Controls.iOS']]
+records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'PointMatch.Document', 'QtQuick.Controls.Windows', 'QtQuick.Controls.macOS', 'QtQuick.Controls.iOS']]
 records += [{'type':'directory', 'name':'controls', 'path':'qrc:/controls'}]
 if mode == 'unknown': records.append({'type':'module', 'name':'QtQuick.Unresolved'})
 print(json.dumps(records))

@@ -34,7 +34,7 @@ if(MSVC)
 endif()
 add_test(NAME markdowndocumentstyle COMMAND pmg_markdowndocumentstyle_test)
 set_tests_properties(markdowndocumentstyle PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6"
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 # Reuse the existing Store behavioral regression with the new Qt major version.
 add_executable(pmg_qt6pointtablestore_test

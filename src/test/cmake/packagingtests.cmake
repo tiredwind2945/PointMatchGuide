@@ -7,7 +7,10 @@ if(UNIX AND NOT APPLE)
     add_test(NAME linuxqmlpackaging
         COMMAND "${PMG_BASH_EXECUTABLE}"
             "${CMAKE_CURRENT_LIST_DIR}/../packaging/linuxpackagingtest.sh")
-    set_tests_properties(linuxpackagingdependencies linuxqmlpackaging
+    add_test(NAME linuxreleasepipeline
+        COMMAND "${PMG_BASH_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/../packaging/cipipelinetest.sh")
+    set_tests_properties(linuxpackagingdependencies linuxqmlpackaging linuxreleasepipeline
         PROPERTIES TIMEOUT 60 LABELS "packaging")
 endif()
 if(WIN32)

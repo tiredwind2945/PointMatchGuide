@@ -59,6 +59,13 @@ public:
 class QmlEngineeringWorkflowTest final : public QObject
 {
     Q_OBJECT
+    static QQuickItem* findVisualItem(QQuickItem* root, const QString& name)
+    {
+        if (root->objectName() == name) return root;
+        for (auto* child : root->childItems())
+            if (auto* found = findVisualItem(child, name)) return found;
+        return nullptr;
+    }
     static bool prepare(ProjectFixture& f, bool rcd = false)
     {
         if (!f.init())
@@ -901,6 +908,97 @@ private slots:
         auto* start = root->findChild<QQuickItem*>("btn_preacceptance_start");
         QVERIFY(start);
         QTRY_VERIFY(start->isVisible());
+        window->resize(1280, 760);
+        QTest::qWait(50);
+        auto* acceptancePanel = start->parentItem()->parentItem();
+        auto* header = acceptancePanel->findChild<QQuickItem*>("header_mode_points");
+        auto* table = acceptancePanel->findChild<QQuickItem*>("tbv_mode_points");
+        auto* columnMenu = acceptancePanel->findChild<QObject*>("menu_mode_columns");
+        QVERIFY(header && table && columnMenu);
+        QTRY_COMPARE(table->property("columns").toInt(), 13);
+        auto* valueTable = table->parentItem();
+        auto* acceptance = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        QVERIFY(acceptance);
+        auto* type = acceptancePanel->findChild<QQuickItem*>("tab_preacceptance_type");
+        auto* search = acceptancePanel->findChild<QQuickItem*>("le_preacceptance_search");
+        QVERIFY(type && search);
+        QCOMPARE(type->property("count").toInt(), 2);
+        QCOMPARE(type->property("currentIndex").toInt(), 0);
+        QTRY_COMPARE(acceptance->table()->rowCount(), 1);
+        QCOMPARE(acceptance->table()->data(acceptance->table()->index(0, 0)).toString(), QString("遥信"));
+        QTRY_VERIFY(findVisualItem(type, "tab_preacceptance_type_1"));
+        auto* yc = findVisualItem(type, "tab_preacceptance_type_1");
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            yc->mapToScene(QPointF(yc->width() / 2, yc->height() / 2)).toPoint());
+        QTRY_COMPARE(type->property("currentIndex").toInt(), 1);
+        QTRY_COMPARE(acceptance->table()->rowCount(), 1);
+        QCOMPARE(acceptance->table()->data(acceptance->table()->index(0, 0)).toString(), QString("遥测"));
+        search->setProperty("text", "no matching point");
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+        QCOMPARE(acceptance->table()->rowCount(), 0);
+        QTRY_VERIFY(findVisualItem(type, "tab_preacceptance_type_0"));
+        auto* yx = findVisualItem(type, "tab_preacceptance_type_0");
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            yx->mapToScene(QPointF(yx->width() / 2, yx->height() / 2)).toPoint());
+        QTRY_COMPARE(type->property("currentIndex").toInt(), 0);
+        QCOMPARE(acceptance->table()->rowCount(), 0);
+        search->setProperty("text", "");
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+        QCOMPARE(acceptance->table()->rowCount(), 1);
+        acceptance->reload();
+        QTRY_VERIFY(!acceptance->busy());
+        QTRY_COMPARE(acceptance->table()->rowCount(), 1);
+        QCOMPARE(acceptance->table()->data(acceptance->table()->index(0, 0)).toString(), QString("遥信"));
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(start->isVisible() && type->isVisible() && header->isVisible());
+        const auto openColumnsMenu = [&] {
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                header->mapToScene(QPointF(20, header->height() / 2)).toPoint());
+        };
+        const auto clickMenuItem = [&](QQuickItem* item) {
+            if (!item)
+                return false;
+            // Opening a popup precedes delegate polish and reparenting into its list.
+            QTest::qWait(100);
+            if (!QTest::qWaitFor([&] {
+                return item->isVisible() && item->isEnabled() && item->width() > 0 && item->height() > 0
+                    && QRectF(QPointF(), QSizeF(window->size())).contains(
+                        QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height())));
+            }))
+                return false;
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+            return true;
+        };
+        openColumnsMenu();
+        QTRY_VERIFY(columnMenu->property("opened").toBool());
+        for (int column = 0; column < 13; ++column)
+        {
+            auto* item = acceptancePanel->findChild<QObject*>("menu_mode_column_" + QString::number(column));
+            QVERIFY(item);
+            QCOMPARE(item->property("text").toString(),
+                acceptance->table()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString());
+            QVERIFY(item->property("checked").toBool());
+        }
+        auto* firstColumn = acceptancePanel->findChild<QQuickItem*>("menu_mode_column_0");
+        QVERIFY(clickMenuItem(firstColumn));
+        QTRY_VERIFY(!columnMenu->property("visible").toBool());
+        QTRY_COMPARE(valueTable->property("visibleColumnCount").toInt(), 12);
+        QVERIFY(!firstColumn->property("checked").toBool());
+        QCOMPARE(acceptance->table()->columnCount(), 13);
+        openColumnsMenu();
+        QTRY_VERIFY(columnMenu->property("opened").toBool());
+        auto* menuList = columnMenu->property("contentItem").value<QQuickItem*>();
+        auto* allColumns = acceptancePanel->findChild<QQuickItem*>("menu_mode_columns_all");
+        QVERIFY(menuList && allColumns);
+        QVERIFY(QMetaObject::invokeMethod(menuList, "positionViewAtIndex",
+            Q_ARG(int, columnMenu->property("count").toInt() - 1), Q_ARG(int, 4))); // ListView.Contain
+        QTRY_VERIFY(menuList->contains(menuList->mapFromItem(allColumns,
+            QPointF(allColumns->width() / 2, allColumns->height() / 2))));
+        QVERIFY(clickMenuItem(allColumns));
+        QTRY_VERIFY(!columnMenu->property("visible").toBool());
+        QTRY_COMPARE(valueTable->property("visibleColumnCount").toInt(), 13);
+        QVERIFY(firstColumn->property("checked").toBool());
         const auto capture = qEnvironmentVariable("PMG_QML_ENGINEERING_CAPTURE");
         for (int width : { 1280, 820 })
         {

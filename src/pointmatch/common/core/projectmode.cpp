@@ -60,17 +60,17 @@ UiPolicy uiPolicy(const QString &mode)
     const QString normalized = normalize(mode);
     if (normalized == QLatin1String(kMasterStationSimulation)) {
         // 现场由继保仪或真实装置发点，本工具仅承担模拟主站和记录。
-        return {true, false, false, false, true, false, false, false, false};
+        return {true, false, false, false, true, false, false, false, false, 4};
     }
     if (normalized == QLatin1String(kMasterStationPointMatch)) {
         // 主厂站自动对点隐藏人工 104 模拟页，使用独立的 104 接收转 61850 工作台。
-        return {false, true, false, false, true, true, false, true, false};
+        return {false, true, false, false, true, true, false, true, false, 1};
     }
     if (normalized == QLatin1String(kSequenceForwarding)) {
         // 顺序转发只模拟 IEC 61850 上行数据，不建立本工具主动连接后台的通道。
-        return {false, true, false, false, false, true, false, false, true};
+        return {false, true, false, false, false, true, false, false, true, 0};
     }
-    return {true, true, true, true, true, true, true, false, false};
+    return {true, true, true, true, true, true, true, false, false, 4};
 }
 
 }  // namespace ProjectMode

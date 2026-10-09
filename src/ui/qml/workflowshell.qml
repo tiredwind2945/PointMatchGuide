@@ -268,11 +268,28 @@ ApplicationWindow {
                                     Layout.fillHeight: true
                                     checked: window.workflow.currentPage === index
                                     readonly property var stepState: window.workflow.navigation[index]
+                                    readonly property string modeHelp: index === 3 && window.imports.projectModeId === "master_station_point_match"
+                                        ? "数据流向：主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。\n开始后等待主站初始化完成，本工具不发送总召。" : ""
+                                    readonly property string toolTipText: stepState.reason.length > 0 ? stepState.reason : modeHelp
                                     enabled: stepState.available
+                                    hoverEnabled: true
                                     Accessible.name: modelData
-                                    Accessible.description: stepState.reason.length > 0 ? stepState.reason : stepState.complete ? "该步骤已有完成记录；检查与验收结论请查看页面。" : "可进入"
-                                    ToolTip.visible: hovered && stepState.reason.length > 0
-                                    ToolTip.text: stepState.reason
+                                    Accessible.description: stepState.reason.length > 0 ? stepState.reason
+                                        : (stepState.complete ? "该步骤已有完成记录；检查与验收结论请查看页面。" : "可进入")
+                                            + (modeHelp.length > 0 ? "\n" + modeHelp : "")
+                                    ToolTip {
+                                        id: navigationTip
+                                        objectName: "tip_page_" + navigation.index
+                                        parent: navigation
+                                        visible: (navigation.hovered || (navigation.activeFocus
+                                            && (navigation.focusReason === Qt.TabFocusReason || navigation.focusReason === Qt.BacktabFocusReason)))
+                                            && navigation.toolTipText.length > 0
+                                        text: navigation.toolTipText
+                                        width: Math.min(implicitWidth, window.width - 48)
+                                        x: (navigation.width - width) / 2
+                                        y: navigation.height + 8
+                                        margins: 12
+                                    }
                                     onClicked: window.workflow.currentPage = index
                                     background: Rectangle {
                                         radius: 7
@@ -540,12 +557,13 @@ ApplicationWindow {
                 elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
             }
             Label {
+                objectName: "lbl_workflow_communication"
                 Layout.maximumWidth: statusRow.width * 0.35
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
                 text: {
                     const states = []
-                    if (imports.network.channel104Supported) states.push("104 已连接 " + imports.network.channels.filter(channel => channel.status === "已连接").length + " / 4")
+                    if (imports.network.channel104Supported) states.push("104 已连接 " + imports.network.channels.filter(channel => channel.status === "已连接").length + " / " + imports.network.max104Channels)
                     if (imports.network.serverSupported) states.push(imports.network.serverStatus)
                     return states.join("　 |　 ")
                 }
@@ -567,13 +585,14 @@ ApplicationWindow {
                 HoverHandler { id: statusHover }
             }
             Ui.Button {
-                colors: window; objectName: "btn_workflow_import"
+                colors: window; objectName: "btn_workflow_report"
                 flat: true; implicitHeight: 32; font.pixelSize: 12
                 leftPadding: 8; rightPadding: 8
-                text: "返回数据导入"
-                visible: window.workflow.navigationHint.length > 0 && window.workflow.currentPage !== 0
-                enabled: !window.imports.accounts.busy && !window.imports.accounts.pending
-                onClicked: window.workflow.currentPage = 0
+                text: "查看执行报告"
+                visible: window.imports.projectModeId === "master_station_point_match" && window.workflow.currentPage === 3
+                enabled: window.workflow.navigation[4].available && !window.imports.accounts.busy && !window.imports.accounts.pending
+                Accessible.description: window.workflow.navigation[4].reason
+                onClicked: window.workflow.currentPage = 4
             }
         }
     }

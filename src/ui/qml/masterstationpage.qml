@@ -26,6 +26,7 @@ ColumnLayout {
     property bool acceptanceView: false
     readonly property QtObject diagnostics: monitor.diagnostics
     readonly property QtObject network: imports.network
+    Component.onCompleted: monitor.filter(monitorType.currentIndex + 1, monitorSearch.text)
     spacing: 16
     component ViewTab: Ui.Tab {
         colors: page.colors
@@ -81,7 +82,7 @@ ColumnLayout {
         RowLayout {
             visible: page.commandPanel
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: page.commands.summary.length ? page.commands.summary : "双击点表中的遥控/遥调点可填入 IOA，也可手动输入。"; color: page.colors.ink; wrapMode: Text.Wrap }
+            Label { Layout.fillWidth: true; text: page.commands.summary.length ? page.commands.summary : "暂无遥控 / 遥调预置"; color: page.colors.ink; wrapMode: Text.Wrap }
             Ui.Button { colors: page.colors; objectName: "btn_master_execute"; text: "执行已确认预置"; enabled: page.commands.connected && page.commands.prepared && !page.commands.busy && !page.commands.awaitingConfirmation; onClicked: page.commands.execute() }
             Ui.Button { colors: page.colors; objectName: "btn_master_cancel"; text: "撤销预置"; enabled: page.commands.connected && page.commands.prepared && !page.commands.busy && !page.commands.awaitingConfirmation; onClicked: page.commands.cancel() }
         }
@@ -101,9 +102,17 @@ ColumnLayout {
                 Ui.Button { colors: page.colors; text: "清空接收值"; enabled: page.monitor.count>0 && !page.monitor.loading; onClicked: page.monitor.clear() }
             }
             RowLayout {
-                Ui.Field { colors: page.colors; Layout.preferredWidth: 320; placeholderText: "搜索点名 / IOA / 类型"; onTextChanged: page.monitor.search(text) }
-                Item { Layout.fillWidth: true }
-                Label { text: (page.monitor.source.length ? page.monitor.source + " · " : "") + page.monitor.count + " 点"; color: page.colors.muted }
+                Layout.fillWidth: true
+                Ui.Segmented {
+                    id: monitorType
+                    colors: page.colors
+                    objectName: "tab_master_monitor_type"
+                    model: ["遥信", "遥测"]
+                    currentIndex: 0
+                    onActivated: index => page.monitor.filter(index + 1, monitorSearch.text)
+                }
+                Ui.Field { id: monitorSearch; colors: page.colors; objectName: "le_master_monitor_search"; Layout.fillWidth: true; Layout.minimumWidth: 60; Layout.preferredWidth: 320; placeholderText: "搜索点名 / IOA / 类型"; onTextChanged: page.monitor.filter(monitorType.currentIndex + 1, text) }
+                Label { Layout.maximumWidth: 220; elide: Text.ElideRight; text: (page.monitor.source.length ? page.monitor.source + " · " : "") + page.monitor.count + " 点"; color: page.colors.muted }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
             RowLayout {
