@@ -38,7 +38,7 @@ linux_dependency_report() {
 
 linux_bundled_dependency() {
     case "$1" in
-        libQt6*.so*|libQXlsx*.so*|libFcitx*.so*|libfcitx*.so*|libibus-*.so*|libstdc++.so.*|libgcc_s.so.*) return 0 ;;
+        libQt6*.so*|libQXlsx*.so*|libFcitx*.so*|libfcitx*.so*|libibus-*.so*|libstdc++.so.*|libgcc_s.so.*|libxcb*.so*|libxkbcommon*.so*|libpcre2-16.so.*) return 0 ;;
     esac
     case "$2" in
         /lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) return 1 ;;

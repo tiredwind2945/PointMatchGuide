@@ -161,7 +161,7 @@ docker build -f packaging/ciimage.dockerfile \
 
 准备镜像需要访问 Ubuntu 软件源。已有其他完整 Qt 6 Runner 时可在 GitLab CI/CD Variables 覆盖 `BUILD_RUNNER_TAG`、`BUILD_IMAGE`、`QT_ROOT` 与 `QT_VERSION`；SDK 必须具备前置条件中的模块和工具，且 SDK 与程序均须满足 Ubuntu 20.04 x86_64 / glibc 2.31 基线。高版本 glibc 编译的 Qt 库不能通过仅打包 C++ 运行库兼容旧系统，须使用低基线 SDK 重新编译。
 
-`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，使用固定提交 `954a6ed50f6c85c591efa8ffce0fb07985d24f72`（`codex/qt6-legacy`），同时提供 Core 与 Foundation，仅显式构建 `pointmatchguide`。升级依赖须核验后修改 `POWERCOMM_FRAMEWORK_REF`。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 `libstdc++.so.6` 和 `libgcc_s.so.1`，检查全部 ELF 的 glibc 要求不高于 2.31，以及 C++ 符号版本均由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
+`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，使用固定提交 `954a6ed50f6c85c591efa8ffce0fb07985d24f72`（`codex/qt6-legacy`），同时提供 Core 与 Foundation，仅显式构建 `pointmatchguide`。升级依赖须核验后修改 `POWERCOMM_FRAMEWORK_REF`。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
 
 GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
 
@@ -305,7 +305,7 @@ Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件
 
 Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖，输入法默认部署同一 SDK 的 IBus / Compose；需 Fcitx 时使用 `--input-method=fcitx` 并安装匹配的 Qt 6 插件。
 
-Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库；系统 glibc、X11 和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
+Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 库，包括 `libxcb-cursor.so.0` 及其传递依赖；Qt Core 使用的 PCRE2 16 位运行库也随包提供。目标机不必另装这些库。系统 glibc、X11 服务和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
 
 两端通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
 

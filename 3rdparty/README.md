@@ -17,4 +17,16 @@
 - 来源：Ubuntu 20.04 构建镜像中的 GCC 10 运行库。
 - 许可：GPLv3 及 GCC Runtime Library Exception；随包附带 `licenses/gccruntime.txt` 中的版权和例外声明，以及 `licenses/gpl3.txt`。
 
+## XCB 与 xkbcommon 运行库（Linux）
+
+- 用途：随 Linux 包提供 Qt XCB 平台插件实际依赖的 `libxcb*.so*` 和 `libxkbcommon*.so*`，用于 X11/XWayland 窗口、光标及键盘处理，包含 Ubuntu 20.04 桌面默认未安装的 `libxcb-cursor.so.0`。
+- 来源：Ubuntu 20.04 构建镜像中的 libxcb、xcb-util 系列及 libxkbcommon；`licenses/xcbruntime.txt` 标明各组件包版本和 `/usr/share/doc/<包名>/copyright` 原始路径。
+- 许可：运行库上游采用 MIT/X11 族许可，包含 X Consortium、SGI 和 DEC 版权声明；随包附带 `licenses/xcbruntime.txt` 中的完整原文，保留其中 Debian 打包文件的许可说明。
+
+## PCRE2 16 位运行库（Linux）
+
+- 用途：随 Linux 包提供 `libpcre2-16.so.*`，满足所选 Qt 6 Core 的 16 位正则表达式运行依赖。
+- 来源：Ubuntu 20.04 构建镜像的 `libpcre2-16-0` 包，版本 `10.34-7ubuntu0.1`；原版权文件为 `/usr/share/doc/libpcre2-16-0/copyright`。
+- 许可：BSD 三条款；随包附带 `licenses/pcre2runtime.txt` 中的完整版权和许可原文，包含基本库及即时编译器声明。
+
 `licenses/` 只保留当前发布所用的许可文本；通信内核及其他依赖的来源、集成和许可由 PowerCommCore 统一管理。
