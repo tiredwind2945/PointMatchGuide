@@ -80,9 +80,11 @@ ColumnLayout {
     onHiddenColumnsChanged: updateColumnLayout()
     onResizedColumnWidthsChanged: updateColumnLayout()
     TextEdit { id: cellCopy; visible: false; textFormat: TextEdit.PlainText }
-    Menu {
+    Ui.Menu {
         id: cellMenu
-        MenuItem { text: "复制单元格"; onTriggered: { cellCopy.selectAll(); cellCopy.copy(); cellCopy.deselect() } }
+        objectName: "menu_simulation_cell"
+        colors: page.colors
+        Ui.MenuItem { colors: page.colors; text: "复制单元格"; onTriggered: { cellCopy.selectAll(); cellCopy.copy(); cellCopy.deselect() } }
     }
     Ui.Menu {
         id: columnMenu

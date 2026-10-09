@@ -4,6 +4,14 @@
 #include <QSqlError>
 #include <QSqlQuery>
 
+namespace {
+QDateTime utcDateTime(const QVariant &value)
+{
+    // SQLite CURRENT_TIMESTAMP stores UTC without an explicit offset.
+    return QDateTime::fromString(value.toString() + QLatin1Char('Z'), Qt::ISODate);
+}
+}
+
 void MasterStationPointMatchStore::createTables()
 {
     QSqlQuery query(m_db);
@@ -97,8 +105,8 @@ MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int
         return run;
     run.id = query.value(0).toInt();
     run.projectId = query.value(1).toInt();
-    run.startedAt = query.value(2).toDateTime();
-    run.finishedAt = query.value(3).toDateTime();
+    run.startedAt = utcDateTime(query.value(2));
+    run.finishedAt = utcDateTime(query.value(3));
     run.state = query.value(4).toString();
     return run;
 }

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="996" viewBox="0 0 520 996">
+<rect x="0" y="0" width="520" height="996" fill="#ffffff"/>
+<text x="24" y="32" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="20" fill="#15283e" text-anchor="start" font-weight="600">主厂站自动对点：映射转发</text>
+<text x="24" y="58" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">外部主站组织试验；本工具接收 104 并更新模拟 IED</text>
+<rect x="95" y="92" width="390" height="78" rx="8" fill="#f3f5f7" stroke="#8793a0" stroke-width="1.5"/>
+<text x="290.0" y="114" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">外部主站测试程序</text>
+<text x="290.0" y="136" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 60870-5-104 Server</text>
+<text x="290.0" y="158" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">提供初始化和正式遥信 / 遥测数据</text>
+<line x1="260" y1="173" x2="260" y2="230" stroke="#52677d" stroke-width="1.6"/>
+<polygon points="255,229 265,229 260,237" fill="#52677d"/>
+<text x="276" y="200.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 60870-5-104</text>
+<text x="276" y="219.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">初始化 / 遥信 / 遥测</text>
+<rect x="95" y="240" width="390" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
+<text x="290.0" y="262" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：厂站客户端</text>
+<text x="290.0" y="284" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 60870-5-104 Client</text>
+<text x="290.0" y="306" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">只消费当前通道的正式数据</text>
+<line x1="260" y1="321" x2="260" y2="372" stroke="#52677d" stroke-width="1.6"/>
+<polygon points="255,371 265,371 260,379" fill="#52677d"/>
+<text x="276" y="345.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">本机处理</text>
+<text x="276" y="364.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">类型 / IOA 查找</text>
+<rect x="95" y="382" width="390" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
+<text x="290.0" y="404" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：工程映射与换算</text>
+<text x="290.0" y="426" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">RCD / 主站点表 / SCD 三表关联</text>
+<text x="290.0" y="448" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">本机处理：遥测按变比换算</text>
+<line x1="260" y1="463" x2="260" y2="514" stroke="#52677d" stroke-width="1.6"/>
+<polygon points="255,513 265,513 260,521" fill="#52677d"/>
+<text x="276" y="487.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">本机处理</text>
+<text x="276" y="506.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">更新目标模型</text>
+<rect x="95" y="524" width="390" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
+<text x="290.0" y="546" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：模拟 IED</text>
+<text x="290.0" y="568" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 61850 MMS Server</text>
+<text x="290.0" y="590" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">更新值、品质和时标，触发报告</text>
+<line x1="260" y1="605" x2="260" y2="662" stroke="#52677d" stroke-width="1.6"/>
+<polygon points="255,661 265,661 260,669" fill="#52677d"/>
+<text x="276" y="632.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 61850 MMS</text>
+<text x="276" y="651.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">Report 报告</text>
+<rect x="95" y="672" width="390" height="78" rx="8" fill="#f3f5f7" stroke="#8793a0" stroke-width="1.5"/>
+<text x="290.0" y="694" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">远动机 / 网关机等接收系统</text>
+<text x="290.0" y="716" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 61850 MMS Client</text>
+<text x="290.0" y="738" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">接收报告并进行现场业务处理</text>
+<text x="95" y="799" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#548b66" text-anchor="start">本机处理：执行结果与持久化</text>
+<rect x="95" y="812" width="390" height="78" rx="8" fill="#eaf6ee" stroke="#548b66" stroke-width="1.5"/>
+<text x="290.0" y="834" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：本地执行记录</text>
+<text x="290.0" y="856" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">UPDATED 表示本地模型处理成功</text>
+<text x="290.0" y="878" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">外部实收与验收由接收端 / 现场另行核对</text>
+<line x1="95" y1="563" x2="35" y2="563" stroke="#548b66" stroke-width="1.6"/>
+<line x1="35" y1="563" x2="35" y2="851" stroke="#548b66" stroke-width="1.6"/>
+<line x1="35" y1="851" x2="85" y2="851" stroke="#548b66" stroke-width="1.6"/>
+<polygon points="84,846 84,856 92,851" fill="#548b66"/>
+<text x="24" y="932" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">当前只转发遥信 / 遥测；不主动总召。</text>
+<text x="24" y="952" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">无本机 104 回传闭环；本机回执不代表外部实收。</text>
+</svg>

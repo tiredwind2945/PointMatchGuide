@@ -1,6 +1,7 @@
 #include "qmlpointmatchtransport.h"
 #include "networkpagestate.h"
 #include "projectdata/pointtypes.h"
+#include "pointmatch/common/core/projectmode.h"
 #include <cmath>
 #include "projectdata/matching/gatewaynetworkpolicy.h"
 
@@ -8,8 +9,46 @@ QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObjec
     : PointMatchTransport(parent), m_network(network)
 {
     connect(network, &NetworkPageState::currentInitializationComplete, this, &PointMatchTransport::initializationComplete);
-    connect(network, &NetworkPageState::currentYx, this, &PointMatchTransport::yxReceived);
-    connect(network, &NetworkPageState::currentYc, this, &PointMatchTransport::ycReceived);
+    connect(network, &NetworkPageState::currentYx, this,
+        [this](quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp) {
+            if (m_network->projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch))
+                emit yxReceived(ioa, value, quality, timestamp);
+        });
+    connect(network, &NetworkPageState::currentYc, this,
+        [this](quint32 ioa, float value, quint8 quality, const QDateTime &timestamp) {
+            if (m_network->projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch))
+                emit ycReceived(ioa, value, quality, timestamp);
+        });
+    connect(network, &NetworkPageState::currentSampleWithReceipt, this,
+        [this](const PowerComm::Iec104::PointSample &sample, const QDateTime &receivedAt) {
+            if (m_network->projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch)
+                || sample.test || sample.negative)
+                return;
+            const bool single = sample.typeId == 1 || sample.typeId == 2 || sample.typeId == 30;
+            const bool dual = sample.typeId == 3 || sample.typeId == 4 || sample.typeId == 31;
+            const bool measured = sample.typeId == 9 || sample.typeId == 10 || sample.typeId == 11
+                || sample.typeId == 12 || sample.typeId == 13 || sample.typeId == 14
+                || sample.typeId == 21 || sample.typeId == 34 || sample.typeId == 35 || sample.typeId == 36;
+            if (!single && !dual && !measured)
+                return;
+            QDateTime sourceTimestamp;
+            const auto &timestamp = sample.timestamp;
+            // CP24 has no date or hour; its legacy placeholder is not a source timestamp.
+            if (timestamp.kind == PowerComm::Iec104::TimestampKind::Cp56Time2a
+                && !timestamp.invalid && timestamp.date.isValid() && timestamp.time.isValid())
+                sourceTimestamp = QDateTime(timestamp.date, timestamp.time);
+            quint8 quality = sample.quality;
+            if ((!sample.qualityPresent && sample.typeId != 21)
+                || (dual && sample.doublePoint != 1 && sample.doublePoint != 2))
+                quality |= 0x80;
+            if (measured)
+                emit masterStationYcReceived(sample.ioa, static_cast<float>(sample.measurement),
+                    quality, sourceTimestamp, receivedAt);
+            else
+                emit masterStationYxReceived(sample.ioa,
+                    single ? sample.singlePoint : sample.doublePoint == 2,
+                    quality, sourceTimestamp, receivedAt);
+        });
     connect(network, &NetworkPageState::changed, this, &PointMatchTransport::channelStateChanged);
     connect(network, &NetworkPageState::serverAvailable, this, &QmlPointMatchTransport::bindServer);
     connect(network, &NetworkPageState::channelYx, this, &PointMatchTransport::channelYxReceived);
@@ -142,13 +181,14 @@ PointMatchReadiness QmlPointMatchTransport::asyncPointReadiness(const QString &r
 }
 bool QmlPointMatchTransport::isAsyncPointReady(const QString &ref,int type)const
 {return asyncPointReadiness(ref,type)==PointMatchReadiness::Ready;}
-quint64 QmlPointMatchTransport::requestUpdate(const QString &ref,int type,const QVariant &value,const QDateTime &timestamp)
+quint64 QmlPointMatchTransport::requestUpdate(const QString &ref,int type,const QVariant &value,
+                                            const QDateTime &timestamp, quint8 quality)
 {
     if(!isAsyncPointReady(ref,type))return 0;
     const auto gate=gatewayNetworkTarget(ref);
     const auto id=gate.isValid()
         ? m_network->server()->requestIedNetworkUpdate(gate.iedName,gate.networkLeg,!value.toBool())
-        : m_network->server()->requestDataUpdate(m_points.value(ref).iedName,ref,value,0,timestamp);
+        : m_network->server()->requestDataUpdate(m_points.value(ref).iedName,ref,value,quality,timestamp);
     if(id)m_pending.insert(id,{ref,value});
     return id;
 }

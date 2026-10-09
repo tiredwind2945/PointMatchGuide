@@ -4,6 +4,7 @@
 #include "store/pointdata/pointtablestore.h"
 #include "store/pointdata/mappingstore.h"
 #include "pointmatch/common/core/projectmode.h"
+#include <QHash>
 #include <QSqlError>
 MasterStationSnapshot MasterStationRepository::read(const QString& directory)
 {
@@ -34,6 +35,13 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
         out.points = points.loadAllRcdPoints(&out.error);
     if (out.error.isEmpty())
         out.mappings = mappings.loadPointMappings(1, &out.error);
+    // Shared mappings carry RCD descriptions; this mode reports the names shown in its point table.
+    QHash<int, QString> pointNames;
+    for (const auto& point : out.points)
+        pointNames.insert(point.id, point.name);
+    for (auto& mapping : out.mappings)
+        if (pointNames.contains(mapping.rcdPointId))
+            mapping.rcdPointName = pointNames.value(mapping.rcdPointId);
     if (out.error.isEmpty())
         out.results = results.loadLatestResults(1, &out.error);
     db.rollback();

@@ -13,9 +13,9 @@ ReportData buildMasterStation(const ReportData &base,
     ReportData data = base;
     data.runState = run.state;
     data.runStartTime = run.startedAt.isValid()
-        ? run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
+        ? run.startedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
     data.runFinishTime = run.finishedAt.isValid()
-        ? run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
+        ? run.finishedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
     if (run.startedAt.isValid()) {
         const QDateTime end = run.finishedAt.isValid()
             ? run.finishedAt : QDateTime::currentDateTime();

@@ -1,233 +1,429 @@
-#include "projectdata/pointtypes.h"
 #include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
-#include "pointmatch/common/core/pointmatchtransport.h"
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 #include <QtMath>
+#include <functional>
+#include <limits>
 
 namespace {
+using FinishReason = MasterStationPointMatchEngine::FinishReason;
+using Outcome = PointMatchTransport::UpdateResult;
 
 class FakeTransport final : public PointMatchTransport
 {
 public:
-    bool connected104 = true;
-    bool running61850 = true;
-    int clients = 1;
-    bool requiredReceivers = true;
-    int yxSendCount = 0;
-    int ycSendCount = 0;
-    QString lastReference;
-    QVariant lastValue;
-    quint8 lastQuality = 0;
-    QDateTime lastTimestamp;
-    bool pointReady = true;
+    struct Request
+    {
+        quint64 id = 0;
+        QString reference;
+        int type = 0;
+        QVariant value;
+        QDateTime timestamp;
+        quint8 quality = 0;
+        bool started = false;
+    };
+    bool connected104 = true, running61850 = true, receivers = true, acceptRequests = true;
+    bool autoReply = true;
+    PointMatchReadiness readiness = PointMatchReadiness::Ready;
+    QVector<Request> requests;
+    QHash<quint64, Request> pending;
+    QVector<Request> writes;
+    int cancelCount = 0;
+    quint64 nextId = 1;
 
     bool is104Connected() const override { return connected104; }
     int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return running61850; }
-    int clientCount() const override { return clients; }
-    bool hasRequiredReportReceivers() const override { return requiredReceivers && clients > 0; }
-    bool is61850PointReady(const QString &, int) const override { return pointReady; }
-    bool readYXValue(const QString &, bool &value) const override { value = false; return pointReady; }
-    bool simulateYX(const QString &reference, bool value, quint8 quality,
-                    const QDateTime &timestamp) override
+    int clientCount() const override { return receivers ? 1 : 0; }
+    bool hasRequiredReportReceivers() const override { return receivers; }
+    bool is61850PointReady(const QString &, int) const override { return readiness == PointMatchReadiness::Ready; }
+    PointMatchReadiness asyncPointReadiness(const QString &, int) const override
     {
-        ++yxSendCount;
-        lastReference = reference;
-        lastValue = value;
-        lastQuality = quality;
-        lastTimestamp = timestamp;
-        return true;
+        if (!running61850) return PointMatchReadiness::ServerStopped;
+        if (!receivers) return PointMatchReadiness::ClientDisconnected;
+        return readiness;
     }
-    bool simulateYC(const QString &reference, double value, quint8 quality,
-                    const QDateTime &timestamp) override
-    {
-        ++ycSendCount;
-        lastReference = reference;
-        lastValue = value;
-        lastQuality = quality;
-        lastTimestamp = timestamp;
-        return true;
-    }
+    bool readYXValue(const QString &, bool &) const override { return false; }
+    bool simulateYX(const QString &, bool, quint8, const QDateTime &) override { return false; }
+    bool simulateYC(const QString &, double, quint8, const QDateTime &) override { return false; }
     bool sendRemoteControl(int, bool) override { return false; }
     bool sendSetpoint(int, double) override { return false; }
-
-    void receiveYX(quint32 ioa, bool value)
+    quint64 requestUpdate(const QString &reference, int type, const QVariant &value,
+                          const QDateTime &timestamp, quint8 quality = 0) override
     {
-        emit yxReceived(ioa, value, 0, QDateTime::currentDateTime());
+        if (!acceptRequests) return 0;
+        Request request{nextId++, reference, type, value, timestamp, quality, false};
+        requests.append(request);
+        pending.insert(request.id, request);
+        if (autoReply)
+            QTimer::singleShot(0, this, [this, id = request.id] { complete(id, Outcome::Updated); });
+        return request.id;
     }
-    void receiveYC(quint32 ioa, float value)
+    void cancelUpdate(quint64 id) override
     {
-        emit ycReceived(ioa, value, 0, QDateTime::currentDateTime());
+        ++cancelCount;
+        if (!pending.contains(id) || pending.value(id).started) return;
+        QTimer::singleShot(0, this, [this, id] { complete(id, Outcome::Cancelled); });
     }
-    void completeInitialization() { emit initializationComplete(); }
+    void complete(quint64 id, Outcome outcome)
+    {
+        if (!pending.contains(id)) return;
+        const auto request = pending.take(id);
+        if (outcome == Outcome::Updated) writes.append(request);
+        emit updateFinished(id, outcome);
+    }
+    void receiveYX(quint32 ioa, bool value, quint8 quality = 0, const QDateTime &timestamp = {})
+    { emit yxReceived(ioa, value, quality, timestamp); }
+    void receiveYC(quint32 ioa, float value, quint8 quality = 0, const QDateTime &timestamp = {})
+    { emit ycReceived(ioa, value, quality, timestamp); }
 };
 
 bool require(bool condition, const char *message)
 {
-    if (!condition)
-        qCritical() << message;
+    if (!condition) qCritical() << message;
     return condition;
 }
 
-PointMappingRecord mapping(int id, int rcdPointNo, int type, const QString &reference,
-                           double ratio = 1.0)
+bool waitFor(const std::function<bool()> &condition)
 {
-    PointMappingRecord result;
-    result.id = id;
-    result.masterPointId = id;
-    result.rcdPointId = id;
-    result.scdPointId = id;
-    // 主站 IOA 故意与 RCD 点号不同，验证本模式只按 RCD 派生地址寻址。
-    result.masterIoa = rcdPointNo + 10000;
-    result.rcdPointNo = rcdPointNo;
-    result.masterAsdu = 1;
-    result.masterPointType = type;
-    result.rcdPointType = type;
-    result.scdPointType = type;
-    result.masterPointName = QStringLiteral("测试点%1").arg(id);
-    result.iedName = QStringLiteral("IED1");
-    result.scdReference = reference;
-    result.masterRatio = ratio;
-    result.mappingStatus = QStringLiteral("AUTO");
-    return result;
+    QElapsedTimer timer;
+    timer.start();
+    while (!condition() && timer.elapsed() < 1000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    return condition();
 }
 
-quint32 rcdIoa(int pointType, int pointNo)
+PointMappingRecord mapping(int id, int number, int type = PointType::YX)
 {
-    return static_cast<quint32>(normalize104Ioa(pointType, pointNo));
+    PointMappingRecord point;
+    point.id = point.masterPointId = point.rcdPointId = point.scdPointId = id;
+    point.rcdPointNo = number;
+    point.masterIoa = number + 10000;
+    point.masterAsdu = 1;
+    point.masterPointType = point.rcdPointType = point.scdPointType = type;
+    point.rcdPointName = QStringLiteral("RCD点%1").arg(id);
+    point.masterPointName = QStringLiteral("主站点%1").arg(id);
+    point.iedName = QStringLiteral("IED1");
+    point.scdReference = QStringLiteral("IED1/Point%1").arg(id);
+    point.masterRatio = 1;
+    point.mappingStatus = QStringLiteral("AUTO");
+    return point;
 }
 
-}  // namespace
+struct Fixture
+{
+    FakeTransport transport;
+    MasterStationPointMatchEngine engine{&transport};
+    QVector<MasterStationPointMatchResult> results;
+    QVector<FinishReason> finished;
+    QStringList events;
+
+    Fixture()
+    {
+        QObject::connect(&engine, &MasterStationPointMatchEngine::pointProcessed,
+                         [&] (const auto &result) { results.append(result); events.append("point"); });
+        QObject::connect(&engine, &MasterStationPointMatchEngine::finished,
+                         [&] (auto reason) { finished.append(reason); events.append("finished"); });
+    }
+    ~Fixture()
+    {
+        engine.stop();
+        const auto requests = transport.pending.keys();
+        for (auto id : requests) transport.complete(id, Outcome::Cancelled);
+    }
+    bool start(const QVector<PointMappingRecord> &points, bool initialize = true)
+    {
+        engine.setMappings(points);
+        QString error;
+        if (!engine.start(&error)) { qCritical() << error; return false; }
+        if (initialize) emit transport.initializationComplete();
+        return true;
+    }
+};
+
+bool initializationAndPause()
+{
+    Fixture f;
+    bool ok = require(f.start({mapping(1, 7), mapping(2, 8, PointType::YC)}, false), "启动失败");
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYC(0x4008, 20);
+    f.engine.pause();
+    ok &= require(f.engine.isWaitingInitialization() && !f.engine.isPaused()
+                  && f.results.isEmpty() && f.transport.requests.isEmpty(), "初始化不得产生结果或允许暂停");
+    emit f.transport.initializationComplete();
+    f.transport.autoReply = false;
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "异步更新未提交");
+    f.transport.receiveYX(7, false);
+    f.engine.pause();
+    f.transport.receiveYC(0x4008, std::numeric_limits<float>::infinity());
+    f.engine.resume();
+    f.transport.complete(1, Outcome::Updated);
+    ok &= require(waitFor([&] { return f.results.size() == 3; }), "暂停数据未收口");
+    ok &= require(f.results.size() == 3 && f.results[0].status == "UPDATED"
+                  && f.results[1].status == "PAUSED" && f.results[1].mappingId == 1
+                  && f.results[2].status == "PAUSED" && f.transport.requests.size() == 1,
+                  "暂停排队及暂停新数据不得恢复补发；在途更新保留真实结果");
+    f.transport.autoReply = true;
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return f.results.size() == 4; }), "恢复后新样本未处理");
+    f.engine.stop();
+    emit f.transport.initializationComplete();
+    f.transport.receiveYX(7, true);
+    ok &= require(!f.engine.isRunning() && !f.engine.isWaitingInitialization()
+                  && f.results.size() == 4 && f.finished.size() == 1, "停止后事件必须忽略");
+    return ok;
+}
+
+bool valuesQualityAndFifo()
+{
+    Fixture f;
+    auto inverted = mapping(1, 7);
+    inverted.rcdNegative = 1;
+    auto measured = mapping(2, 8, PointType::YC);
+    measured.masterRatio = 2;
+    bool ok = require(f.start({inverted, measured}), "启动失败");
+    const auto source = QDateTime::currentDateTime().addSecs(-5);
+    const auto received = source.addSecs(2);
+    f.transport.autoReply = false;
+    emit f.transport.masterStationYxReceived(7, true, 0x80, source, received);
+    f.transport.receiveYX(7, true);
+    emit f.transport.masterStationYcReceived(0x4008, 12.5f, 0x01, {}, received);
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "首个请求未提交");
+    ok &= require(f.results.isEmpty() && f.transport.pending.size() == 1, "实际回执前不得显示成功或并行派发");
+    const auto first = f.transport.requests.first();
+    ok &= require(!first.value.toBool() && first.quality == 0x20 && first.timestamp == source,
+                  "取反、异常品质及有效源时间必须传给请求");
+    for (int index = 0; index < 4; ++index) {
+        ok &= require(waitFor([&] { return f.transport.requests.size() == index + 1; }), "FIFO下一个请求缺失");
+        f.transport.complete(f.transport.requests[index].id, Outcome::Updated);
+    }
+    ok &= require(f.results.size() == 4 && f.transport.writes.size() == 4
+                  && !f.transport.writes[0].value.toBool() && !f.transport.writes[1].value.toBool()
+                  && f.transport.writes[3].value.toBool(), "FIFO应保留重复值且按极性转换");
+    ok &= require(qFuzzyCompare(f.transport.writes[2].value.toDouble(), 6.25)
+                  && f.transport.writes[2].quality == 0x20
+                  && f.transport.writes[2].timestamp == received,
+                  "遥测变比、OV品质和冻结的接收时间错误");
+    for (int index = 0; index < f.results.size(); ++index)
+        ok &= require(f.results[index].sequence == quint64(index + 1) && f.results[index].status == "UPDATED",
+                      "结果必须按接收序号排序并等待实际回执");
+    ok &= require(f.results[0].pointName == inverted.rcdPointName && f.results[0].receivedValue == "1"
+                  && f.results[0].convertedValue == "0", "结果必须保存RCD名和真实转换值");
+    f.engine.stop();
+    ok &= require(f.start({inverted}), "重新启动失败");
+    f.transport.autoReply = true;
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.results.size() == 5; }) && f.results.last().sequence == 1,
+                  "新运行序号须从1开始");
+    return ok;
+}
+
+bool mappingAndValueRejections()
+{
+    Fixture f;
+    QString error;
+    bool ok = true;
+    for (int invalidKind = 0; invalidKind < 8; ++invalidKind) {
+        auto point = mapping(1, 7);
+        switch (invalidKind) {
+        case 0: point.rcdComposite = true; break;
+        case 1: point.rcdNegative = 2; break;
+        case 2: point.rcdNegative = -1; break;
+        case 3: point.scdPointType = PointType::YC; break;
+        case 4: point.masterAsdu = 2; break;
+        case 5: point.mappingStatus = "PASS"; break;
+        case 6: point.scdReference.clear(); break;
+        case 7: point.rcdPointNo = 0; break;
+        }
+        f.engine.setMappings({point});
+        ok &= require(f.engine.validMappingCount() == 0 && !f.engine.start(&error), "非法映射不应允许启动");
+    }
+    for (double ratio : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) {
+        auto point = mapping(2, 8, PointType::YC); point.masterRatio = ratio;
+        f.engine.setMappings({point});
+        ok &= require(!f.engine.start(&error), "非法遥测变比不应允许启动");
+    }
+    auto wildcard = mapping(1, 7); wildcard.masterAsdu = 0;
+    auto duplicate = mapping(2, 9);
+    auto duplicate2 = mapping(3, 9);
+    auto tinyRatio = mapping(4, 8, PointType::YC); tinyRatio.masterRatio = 0.5;
+    f.engine.setMappings({duplicate, duplicate2});
+    ok &= require(!f.engine.start(&error), "全部歧义映射不得启动");
+    ok &= require(f.start({wildcard, duplicate, duplicate2, tinyRatio}), "有唯一映射时应允许启动");
+    f.transport.receiveYX(999, true);
+    f.transport.receiveYX(9, true);
+    f.transport.receiveYC(0x4008, std::numeric_limits<float>::infinity());
+    f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
+    f.transport.receiveYC(0x4008, -std::numeric_limits<float>::max());
+    ok &= require(waitFor([&] { return f.results.size() == 5; }), "拒绝结果缺失");
+    ok &= require(f.transport.requests.isEmpty() && f.results[0].status == "UNMAPPED"
+                  && f.results[1].status == "AMBIGUOUS" && f.results[2].status == "INVALID_VALUE"
+                  && f.results[3].status == "INVALID_VALUE" && f.results[3].mappingId == 4
+                  && f.results[4].status == "INVALID_VALUE", "歧义和非法FLOAT32值不得派发");
+    f.engine.stop();
+    auto maximum = mapping(4, 8, PointType::YC);
+    ok &= require(f.start({maximum}), "合法最大值测试启动失败");
+    f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
+    ok &= require(waitFor([&] { return f.results.size() == 6; }) && f.results.last().status == "UPDATED",
+                  "FLOAT32最大有限值应允许转发");
+    return ok;
+}
+
+bool readinessAndFailedRequests()
+{
+    Fixture f;
+    bool ok = require(f.start({mapping(1, 7)}), "启动失败");
+    for (auto readiness : {PointMatchReadiness::IedDisconnected, PointMatchReadiness::ReferenceUnavailable,
+                           PointMatchReadiness::TypeMismatch, PointMatchReadiness::PointStopped}) {
+        const int count = f.results.size(); f.transport.readiness = readiness;
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == count + 1; }), "就绪失败结果缺失");
+        ok &= require(f.results.last().status == "SEND_FAILED" && f.results.last().mappingId == 1
+                      && !f.results.last().reference.isEmpty(), "失败必须保留目标追踪信息");
+    }
+    f.transport.readiness = PointMatchReadiness::Ready;
+    f.transport.acceptRequests = false;
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.results.size() == 5; }) && f.results.last().status == "SEND_FAILED",
+                  "请求未受理应显示失败");
+    f.transport.acceptRequests = true; f.transport.autoReply = false;
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "请求未提交");
+    f.transport.complete(1, Outcome::Rejected);
+    ok &= require(f.results.size() == 6 && f.results.last().status == "SEND_FAILED"
+                  && f.engine.isRunning(), "拒绝回执不得显示成功，正常拒绝保留运行");
+    return ok;
+}
+
+bool stoppingAndTimeouts()
+{
+    bool ok = true;
+    for (bool started : {false, true}) {
+        Fixture f; f.transport.autoReply = false;
+        ok &= require(f.start({mapping(1, 7)}), "启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "请求未提交");
+        f.transport.pending[1].started = started;
+        f.transport.receiveYX(7, false);
+        f.engine.stop();
+        f.transport.receiveYX(7, true);
+        QString error;
+        ok &= require(f.engine.isRunning() && f.engine.isStopping() && f.finished.isEmpty()
+                      && !f.engine.start(&error), "在途请求结算前不得结束或重新开始");
+        if (started) {
+            QCoreApplication::processEvents();
+            ok &= require(f.results.isEmpty() && f.finished.isEmpty(), "已开始原子请求必须等待实际终态");
+            f.transport.complete(1, Outcome::Updated);
+        } else {
+            ok &= require(waitFor([&] { return !f.engine.isRunning(); }), "排队请求取消未结束");
+        }
+        ok &= require(!f.engine.isRunning() && f.results.size() == 2 && f.finished.size() == 1
+                      && f.finished.first() == FinishReason::UserStopped && f.events.last() == "finished"
+                      && f.results[0].status == (started ? "UPDATED" : "CANCELLED")
+                      && f.results[1].status == "CANCELLED" && f.transport.requests.size() == 1
+                      && f.transport.writes.size() == (started ? 1 : 0),
+                      "停止须按真实结果收口在途操作并取消未派发样本");
+        emit f.transport.updateFinished(1, Outcome::Updated);
+        ok &= require(f.results.size() == 2 && f.finished.size() == 1, "重复回执不得污染终态");
+    }
+    for (bool started : {false, true}) {
+        Fixture f; f.transport.autoReply = false;
+        ok &= require(f.start({mapping(1, 7)}), "启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "请求未提交");
+        f.transport.pending[1].started = started;
+        f.transport.receiveYX(7, false);
+        if (started) {
+            emit f.transport.updateDelayed(1);
+            ok &= require(f.engine.isRunning() && f.engine.isStopping() && f.finished.isEmpty(),
+                          "已开始请求超时不得提前释放运行");
+            f.transport.complete(1, Outcome::Updated);
+        } else {
+            f.transport.complete(1, Outcome::TimedOut);
+        }
+        ok &= require(!f.engine.isRunning() && f.finished.size() == 1
+                      && f.finished.first() == FinishReason::UpdateTimedOut
+                      && f.results.size() == 2 && f.results[1].status == "CANCELLED"
+                      && f.transport.requests.size() == 1, "超时必须中断后续派发且准确结束");
+        ok &= require(f.results.first().status == (started ? "UPDATED" : "TIMEOUT"),
+                      "超时与已开始操作的真实回执须区别记录");
+    }
+    return ok;
+}
+
+bool channelInterruptionAndReentrantStop()
+{
+    bool ok = true;
+    for (int channel = 0; channel < 3; ++channel) {
+        Fixture f; f.transport.autoReply = false;
+        ok &= require(f.start({mapping(1, 7)}), "启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "请求未提交");
+        f.transport.pending[1].started = true;
+        if (channel == 0) f.transport.connected104 = false;
+        if (channel == 1) f.transport.running61850 = false;
+        if (channel == 2) f.transport.receivers = false;
+        emit f.transport.channelStateChanged();
+        f.transport.receiveYX(7, false);
+        ok &= require(f.engine.isRunning() && f.engine.isStopping() && f.finished.isEmpty(),
+                      "断线必须保留未结算原子更新");
+        f.transport.complete(1, Outcome::Updated);
+        ok &= require(!f.engine.isRunning() && f.finished.size() == 1
+                      && f.finished.first() == FinishReason::ChannelInterrupted
+                      && f.results.size() == 1, "断线必须以明确中断原因结束且不接受新数据");
+    }
+    Fixture f;
+    ok &= require(f.start({mapping(1, 7)}), "启动失败");
+    QObject::connect(&f.engine, &MasterStationPointMatchEngine::pointProcessed,
+                     [&] (const auto &) { f.engine.stop(); });
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return !f.engine.isRunning(); }) && f.results.size() == 2
+                  && f.finished.size() == 1 && f.results[1].status == "CANCELLED"
+                  && f.events.last() == "finished", "保存回调重入停止须完整结算且只结束一次");
+    Fixture overflow; overflow.transport.autoReply = false;
+    ok &= require(overflow.start({mapping(1, 7)}), "启动失败");
+    for (int index = 0; index < 4097; ++index) overflow.transport.receiveYX(7, index % 2);
+    ok &= require(!overflow.engine.isRunning() && overflow.results.size() == 4097
+                  && overflow.finished.size() == 1 && overflow.finished[0] == FinishReason::QueueOverflow
+                  && overflow.transport.requests.isEmpty(), "接收积压必须有限收口且不继续派发");
+    Fixture restarted;
+    ok &= require(restarted.start({mapping(1, 7)}, false), "启动失败");
+    restarted.engine.stop();
+    ok &= require(!restarted.engine.isWaitingInitialization() && restarted.finished.size() == 1,
+                  "初始化等待期间必须可以停止");
+    ok &= require(restarted.start({mapping(1, 7)}), "重新启动失败");
+    restarted.transport.receiveYX(7, true);
+    restarted.engine.stop();
+    ok &= require(restarted.results.size() == 1 && restarted.results.last().status == "CANCELLED",
+                  "尚未提交的接收样本须在停止时结算");
+    ok &= require(restarted.start({mapping(1, 7)}), "重新启动失败");
+    restarted.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return restarted.results.size() == 2; })
+                  && restarted.transport.writes.size() == 1
+                  && !restarted.transport.writes.first().value.toBool()
+                  && restarted.results.last().sequence == 1,
+                  "旧运行排队回调不得派发旧样本或扰乱新运行");
+    return ok;
+}
+}
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     bool ok = true;
-    FakeTransport transport;
-    MasterStationPointMatchEngine engine(&transport);
-    QVector<MasterStationPointMatchResult> results;
-    QObject::connect(&engine, &MasterStationPointMatchEngine::pointProcessed,
-                     [&results](const MasterStationPointMatchResult &result) {
-        results.append(result);
-    });
-
-    engine.setMappings({mapping(1, 1001, PointType::YX, QStringLiteral("IED1LD0/LLN0.Alm.stVal")),
-                        mapping(2, 2001, PointType::YC, QStringLiteral("IED1LD0/MMXU1.A.phsA.cVal.mag.f"), 2.0)});
-    QString error;
-    ok &= require(engine.start(&error), "通道和映射就绪时应允许启动");
-
-    ok &= require(engine.isWaitingInitialization(), "启动后应等待104初始化完成标志");
-    transport.receiveYX(1001, true);
-    ok &= require(transport.yxSendCount == 0 && results.isEmpty(),
-                  "初始化期间的数据不得转发或计入自动对点结果");
-    transport.completeInitialization();
-    ok &= require(!engine.isWaitingInitialization(), "收到初始化完成标志后应放行后续数据");
-
-    transport.receiveYX(1001, true);
-    ok &= require(transport.yxSendCount == 1 && transport.lastValue.toBool(),
-                  "遥信应转发到唯一 Reference");
-    ok &= require(!results.isEmpty() && results.last().status == QStringLiteral("UPDATED"),
-                  "遥信成功状态应为 UPDATED");
-
-    transport.receiveYC(rcdIoa(PointType::YC, 2001), 12.5f);
-    ok &= require(transport.ycSendCount == 1
-                      && qFuzzyCompare(transport.lastValue.toDouble(), 6.25),
-                  "遥测一次值应除以主站变比转换为二次值");
-
-    const QDateTime sourceTime = QDateTime::currentDateTime().addSecs(-5);
-    emit transport.yxReceived(1001, false, 0x80, sourceTime);
-    ok &= require(transport.lastQuality == 0x20 && transport.lastTimestamp == sourceTime,
-                  "无效品质和源时标必须转换并传递到 61850 模型");
-
-    transport.pointReady = false;
-    transport.receiveYX(1001, true);
-    ok &= require(results.last().status == QStringLiteral("SEND_FAILED")
-                      && results.last().mappingId == 1
-                      && !results.last().reference.isEmpty(),
-                  "目标 IED 不可用时不得更新模型且必须保留映射追踪信息");
-    transport.pointReady = true;
-
-    transport.receiveYX(9999, true);
-    ok &= require(results.last().status == QStringLiteral("UNMAPPED")
-                      && transport.yxSendCount == 2,
-                  "未知 IOA 不得发送 61850");
-
-    engine.pause();
-    transport.receiveYX(1001, false);
-    ok &= require(results.last().status == QStringLiteral("PAUSED")
-                      && results.last().mappingId == 1
-                      && transport.yxSendCount == 2,
-                  "暂停期间收到的数据不得补发且必须关联原映射");
-    engine.stop();
-
-    engine.setMappings({mapping(3, 3001, PointType::YX, QStringLiteral("A")),
-                        mapping(4, 3001, PointType::YX, QStringLiteral("B"))});
-    ok &= require(engine.validMappingCount() == 0 && !engine.start(&error),
-                  "全部映射均存在歧义时必须禁止启动");
-    engine.setMappings({mapping(3, 3001, PointType::YX, QStringLiteral("A")),
-                        mapping(4, 3001, PointType::YX, QStringLiteral("B")),
-                        mapping(10, 3010, PointType::YX, QStringLiteral("C"))});
-    ok &= require(engine.start(&error), "存在至少一个唯一映射时应允许启动");
-    transport.completeInitialization();
-    transport.receiveYX(3001, true);
-    ok &= require(results.last().status == QStringLiteral("AMBIGUOUS"),
-                  "运行中的重复 IOA 必须拒绝转发");
-    engine.stop();
-
-    PointMappingRecord wrongType = mapping(5, 4001, PointType::YC,
-        QStringLiteral("IED1LD0/LLN0.Alm.stVal"), 1.0);
-    wrongType.scdPointType = PointType::YX;
-    engine.setMappings({wrongType});
-    ok &= require(engine.validMappingCount() == 0,
-                  "主站与 SCD 类型冲突的映射不得进入执行索引");
-
-    engine.setMappings({mapping(6, 4002, PointType::YC,
-                                QStringLiteral("IED1LD0/MMXU1.A.mag.f"), 0.0)});
-    ok &= require(engine.validMappingCount() == 0,
-                  "零或非法遥测变比不得进入执行索引");
-
-    PointMappingRecord wrongAsdu = mapping(7, 4003, PointType::YX,
-                                           QStringLiteral("IED1LD0/LLN0.Alm2.stVal"));
-    wrongAsdu.masterAsdu = 2;
-    engine.setMappings({wrongAsdu});
-    ok &= require(engine.validMappingCount() == 0,
-                  "公共地址与当前 104 通道不一致的映射不得执行");
-
-    PointMappingRecord invalidStatus = mapping(11, 4005, PointType::YX,
-                                                QStringLiteral("IED1LD0/LLN0.Alm5.stVal"));
-    invalidStatus.mappingStatus = QStringLiteral("PASS");
-    engine.setMappings({invalidStatus});
-    ok &= require(engine.validMappingCount() == 0,
-                  "校验结果 PASS 不能被误当作映射状态，页面与引擎仅接受 AUTO/MANUAL");
-
-    engine.setMappings({mapping(8, 4004, PointType::YX,
-                                 QStringLiteral("IED1LD0/LLN0.Alm3.stVal"))});
-    transport.connected104 = false;
-    ok &= require(!engine.start(&error) && error.contains(QStringLiteral("104")),
-                  "104 未连接时必须禁止启动");
-    transport.connected104 = true;
-
-    // 回归：远动机/网关机未接入时禁止启动；运行中全部断开必须自动停止，
-    // 且停止后收到的点位不得再产生“模型已更新”结果。
-    engine.setMappings({mapping(9, 5001, PointType::YX,
-                                 QStringLiteral("IED1LD0/LLN0.Alm4.stVal"))});
-    transport.clients = 0;
-    ok &= require(!engine.start(&error) && error.contains(QStringLiteral("接入")),
-                  "远动机未接入 61850 服务时必须禁止启动");
-
-    transport.clients = 1;
-    ok &= require(engine.start(&error), "远动机接入后应允许重新启动");
-    transport.completeInitialization();
-    const int resultCountBeforeDisconnect = results.size();
-    transport.clients = 0;
-    emit transport.channelStateChanged();
-    ok &= require(!engine.isRunning(),
-                  "客户端全部断开后必须自动停止转发");
-    transport.receiveYX(5001, true);
-    ok &= require(results.size() == resultCountBeforeDisconnect,
-                  "自动停止后收到的遥信不得产生新的处理结果");
-
+    ok &= initializationAndPause();
+    ok &= valuesQualityAndFifo();
+    ok &= mappingAndValueRejections();
+    ok &= readinessAndFailedRequests();
+    ok &= stoppingAndTimeouts();
+    ok &= channelInterruptionAndReentrantStop();
     return ok ? 0 : 1;
 }

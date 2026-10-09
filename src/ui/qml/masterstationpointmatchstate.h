@@ -16,6 +16,7 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
     Q_PROPERTY(bool waiting READ waiting NOTIFY changed)
+    Q_PROPERTY(bool stopping READ stopping NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
@@ -31,9 +32,11 @@ public:
     bool running() const { return m_engine.isRunning(); }
     bool paused() const { return m_engine.isPaused(); }
     bool waiting() const { return m_engine.isWaitingInitialization(); }
+    bool stopping() const { return m_stopping || m_engine.isStopping(); }
     bool canStart() const;
     bool hasData() const { return m_ready && supported() && m_engine.validMappingCount() > 0; }
-    bool canStop() const { return running() || (m_runId > 0 && !m_writing); }
+    bool canStop() const { return (m_runId > 0 && m_persistenceFailed && !m_writing)
+        || (!stopping() && (running() || (m_runId > 0 && !m_writing))); }
     bool persistenceFailed() const { return m_persistenceFailed; }
     QString message() const { return m_message; }
     QString counts() const;
@@ -51,6 +54,7 @@ signals:
 private:
     void populate();
     void apply(const MasterStationPointMatchResult& result);
+    void countResult(const MasterStationPointMatchResult& result);
     void flush();
     bool supported() const;
     ImportPageState* m_imports;

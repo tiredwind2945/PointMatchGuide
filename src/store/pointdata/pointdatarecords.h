@@ -122,6 +122,7 @@ struct PointMappingRecord
     QString rcdPointName;
     int rcdPointNo = 0;
     int rcdPointType = 0;
+    int rcdNegative = 0;
     QString masterPointName;
     int masterPointNo = 0;
     int masterPointType = 0;

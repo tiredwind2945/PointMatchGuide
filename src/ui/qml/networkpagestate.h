@@ -100,6 +100,8 @@ signals:
     void currentYc(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void changed();
     void currentSample(const PowerComm::Iec104::PointSample &sample);
+    void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
+                                  const QDateTime &receivedAt);
 private:
     void reload();
     void save(bool serverSection);

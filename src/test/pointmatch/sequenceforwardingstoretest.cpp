@@ -251,7 +251,7 @@ public:
     }
     quint64 nextId = 0;
     quint64 requestUpdate(const QString &ref, int type, const QVariant &value,
-                          const QDateTime &timestamp) override
+                          const QDateTime &timestamp, quint8 = 0) override
     {
         const quint64 id = ++nextId;
         QTimer::singleShot(0, this, [this, ref, type, value, timestamp, id]() {

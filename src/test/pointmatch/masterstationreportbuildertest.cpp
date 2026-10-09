@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QTimeZone>
 #include <cstdio>
 
 namespace {
@@ -45,8 +46,7 @@ int main(int argc, char *argv[])
     MasterStationPointMatchRunRecord run;
     run.id = 9;
     run.projectId = 1;
-    run.startedAt = QDateTime::fromString(QStringLiteral("2026-08-22 10:00:00"),
-                                          QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    run.startedAt = QDateTime(QDate(2026, 8, 22), QTime(10, 0, 0), QTimeZone::UTC);
     run.finishedAt = run.startedAt.addSecs(12);
     run.state = QStringLiteral("CHANNEL_DISCONNECTED");
 
@@ -62,9 +62,29 @@ int main(int argc, char *argv[])
     ok &= require(report.elapsed == QStringLiteral("12s")
                       && report.runState == QStringLiteral("CHANNEL_DISCONNECTED"),
                   "报告应保留最近运行状态和耗时");
+    ok &= require(report.runStartTime == run.startedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                      && report.runFinishTime == run.finishedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                  "报告将数据库 UTC 起止时间转换为本机时间");
     ok &= require(report.rows.size() == 3
                       && report.rows.first().quality == QStringLiteral("0x80")
                       && report.rows.first().ied == QStringLiteral("IED1"),
                   "正式明细应包含品质、IED和转换链路字段");
+    run.startedAt = QDateTime(QDate(2026, 10, 8), QTime(23, 59, 58), QTimeZone::UTC);
+    run.finishedAt = run.startedAt.addSecs(12);
+    const auto midnightReport = PointMatchReport::buildMasterStation(base, run, {});
+    ok &= require(midnightReport.elapsed == QStringLiteral("12s")
+                      && midnightReport.runStartTime == run.startedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                      && midnightReport.runFinishTime == run.finishedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                  "跨日转换不改变运行时长或本地日期");
+    const auto pausedReport = PointMatchReport::buildMasterStation(base, {}, {
+        result(1, PointType::YX, QStringLiteral("PAUSED"))});
+    ok &= require(pausedReport.total == 1 && pausedReport.executed == 0
+                      && pausedReport.pass == 0 && pausedReport.fail == 0
+                      && pausedReport.paused == 1 && pausedReport.unexecuted == 1
+                      && pausedReport.rate == 0.0,
+                  "只有暂停记录时保持未执行且不虚构异常或成功率");
+    ok &= require(pausedReport.runStartTime.isEmpty() && pausedReport.runFinishTime.isEmpty()
+                      && pausedReport.elapsed.isEmpty(),
+                  "无效运行时间不进入报告");
     return ok ? 0 : 1;
 }

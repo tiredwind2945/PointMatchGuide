@@ -41,44 +41,32 @@ Controls.ComboBox {
         border.color: control.activeFocus || control.hovered || control.popup.visible ? control.colors.accent : control.colors.edge
         border.width: control.activeFocus ? 2 : 1
     }
-    delegate: Controls.ItemDelegate {
+    delegate: MenuItem {
+        colors: control.colors
         required property int index
-        width: control.popup.width - 8
-        implicitHeight: 38
+        width: control.popup.availableWidth
         text: control.textAt(index)
         font: control.font
         highlighted: control.highlightedIndex === index
-        contentItem: Text {
-            text: parent.text
-            font: control.font
-            color: index === control.currentIndex ? control.colors.accent : control.colors.ink
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-        background: Rectangle {
-            radius: 4
-            color: parent.highlighted ? (control.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : "transparent"
-        }
+        checkable: true
+        autoExclusive: true
+        checked: control.currentIndex === index
     }
     popup: Controls.Popup {
         y: control.height + 4
         width: control.width
-        implicitHeight: Math.min(contentItem.implicitHeight + 8, 280)
-        padding: 4
-        topMargin: 8
-        bottomMargin: 8
+        implicitHeight: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 280)
+        padding: 6
+        margins: 12
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
             currentIndex: control.highlightedIndex
             highlightMoveDuration: 0
+            spacing: 2
             Controls.ScrollBar.vertical: ScrollBar { colors: control.colors }
         }
-        background: Rectangle {
-            radius: 6
-            color: control.colors.surface
-            border.color: control.colors.edge
-        }
+        background: MenuBackground { colors: control.colors }
     }
 }

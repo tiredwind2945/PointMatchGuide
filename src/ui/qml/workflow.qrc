@@ -41,6 +41,7 @@
 <file alias="controls/menu.qml">../widgets/qml/menu.qml</file>
 <file alias="controls/menuitem.qml">../widgets/qml/menuitem.qml</file>
 <file alias="controls/menuseparator.qml">../widgets/qml/menuseparator.qml</file>
+<file alias="controls/menubackground.qml">../widgets/qml/menubackground.qml</file>
 <file alias="controls/button.qml">../widgets/qml/button.qml</file>
 <file alias="controls/field.qml">../widgets/qml/field.qml</file>
 <file alias="controls/combo.qml">../widgets/qml/combo.qml</file>
@@ -52,6 +53,7 @@
 <file alias="assets/info.svg">../../resources/import/info.svg</file>
 <file alias="assets/eye.svg">../../resources/import/eye.svg</file>
 <file alias="workflowshell.qml">workflowshell.qml</file>
+<file alias="documentationwindow.qml">documentationwindow.qml</file>
 <file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/services.svg">../../resources/theme/services.svg</file>
 <file alias="assets/log.svg">../../resources/theme/log.svg</file>
@@ -63,4 +65,17 @@
 <file alias="dict/phase.dict">../../resources/dict/phase.dict</file>
 <file alias="dict/measure.dict">../../resources/dict/measure.dict</file>
 <file alias="dict/synonym.dict">../../resources/dict/synonym.dict</file>
+</qresource><qresource prefix="/help">
+<file alias="manual.md">../../../doc/使用说明书.md</file>
+<file alias="station.md">../../../doc/站内远动校核使用指南.md</file>
+<file alias="mastersimulation.md">../../../doc/主站模拟预验收使用指南.md</file>
+<file alias="masterpointmatch.md">../../../doc/主厂站自动对点使用指南.md</file>
+<file alias="sequence.md">../../../doc/顺序手动转发使用指南.md</file>
+<file alias="iec104.md">../../../doc/104字段速查.md</file>
+<file alias="iec61850.md">../../../doc/61850字段速查.md</file>
+<file alias="faq.md">../../../doc/常见问题.md</file>
+<file alias="diagrams/stationflow.svg">../../../doc/diagrams/stationflow.svg</file>
+<file alias="diagrams/mastersimulationflow.svg">../../../doc/diagrams/mastersimulationflow.svg</file>
+<file alias="diagrams/masterpointmatchflow.svg">../../../doc/diagrams/masterpointmatchflow.svg</file>
+<file alias="diagrams/sequenceflow.svg">../../../doc/diagrams/sequenceflow.svg</file>
 </qresource></RCC>

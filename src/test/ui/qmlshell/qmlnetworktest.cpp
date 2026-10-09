@@ -245,15 +245,26 @@ private slots:
     void modeSpecificNetwork_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("client"); QTest::addColumn<bool>("server");
-        QTest::newRow("station") << QString("station_remote_check") << true << true;
-        QTest::newRow("master-simulation") << QString("master_station_simulation") << true << false;
-        QTest::newRow("master-match") << QString("master_station_point_match") << true << true;
-        QTest::newRow("sequence") << QString("sequence_forwarding") << false << true;
-        QTest::newRow("unknown") << QString("unknown_mode") << false << false;
+        QTest::addColumn<QString>("remoteName"); QTest::addColumn<QString>("headerTitle");
+        QTest::addColumn<QString>("headerSubtitle"); QTest::addColumn<QString>("portLabel");
+        QTest::newRow("station") << QString("station_remote_check") << true << true
+            << QString("远动机") << QString("104 主站")
+            << QString("连接远动机，接收遥信与遥测") << QString("远动机端口");
+        QTest::newRow("master-simulation") << QString("master_station_simulation") << true << false
+            << QString("远动机") << QString("104 主站")
+            << QString("连接远动机，接收遥信与遥测") << QString("远动机端口");
+        QTest::newRow("master-match") << QString("master_station_point_match") << true << true
+            << QString("主站对点模块") << QString("104 主站对点接收")
+            << QString("连接主站对点模块，接收初始化和测试点位") << QString("主站对点模块端口");
+        QTest::newRow("sequence") << QString("sequence_forwarding") << false << true
+            << QString() << QString() << QString() << QString();
+        QTest::newRow("unknown") << QString("unknown_mode") << false << false
+            << QString() << QString() << QString() << QString();
     }
     void modeSpecificNetwork()
     {
         QFETCH(QString, mode); QFETCH(bool, client); QFETCH(bool, server);
+        QFETCH(QString, remoteName); QFETCH(QString, headerTitle); QFETCH(QString, headerSubtitle); QFETCH(QString, portLabel);
         ProjectFixture f; QVERIFY(f.init()); ChannelConfigStore store; store.setDatabase(f.db); store.createTables();
         QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
         ImportPageState imports;
@@ -285,6 +296,81 @@ private slots:
         auto *clientCard = find(window->contentItem(), "card_network_104"); QVERIFY(clientCard);
         auto *serverCard = find(window->contentItem(), "card_network_server"); QVERIFY(serverCard);
         QTRY_COMPARE(clientCard->isVisible(), client); QTRY_COMPARE(serverCard->isVisible(), server);
+        if (client) {
+            auto *header = find(window->contentItem(), "grp_network_104_header"); QVERIFY(header);
+            QCOMPARE(header->property("title").toString(), headerTitle);
+            QCOMPARE(header->property("subtitle").toString(), headerSubtitle);
+            auto *port = find(window->contentItem(), "grp_network_104_port"); QVERIFY(port);
+            QCOMPARE(port->property("label").toString(), portLabel);
+            auto *asdu = find(window->contentItem(), "grp_network_104_asdu"); QVERIFY(asdu);
+            QCOMPARE(asdu->property("label").toString(), QString("公共地址（CA）"));
+            auto *protocol = find(window->contentItem(), "btn_network_protocol"); QVERIFY(protocol);
+            QVERIFY(!protocol->property("expanded").toBool());
+            auto *timeout = find(window->contentItem(), "grp_network_104_timeout"); QVERIFY(timeout);
+            auto *timeoutHelp = find(window->contentItem(), "lbl_network_104_timeout_help"); QVERIFY(timeoutHelp);
+            auto *asduHelp = find(window->contentItem(), "lbl_network_104_asdu_help"); QVERIFY(asduHelp);
+            auto *shared = find(window->contentItem(), "lbl_network_104_shared"); QVERIFY(shared);
+            QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
+            QVERIFY(!asduHelp->isVisible()); QVERIFY(!shared->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
+            QTRY_VERIFY(protocol->property("expanded").toBool());
+            QTRY_VERIFY(port->isVisible()); QTRY_VERIFY(asdu->isVisible());
+            QTRY_VERIFY(asduHelp->isVisible()); QTRY_VERIFY(shared->isVisible());
+            QCOMPARE(timeout->property("label").toString(), QString("命令确认超时（ms）"));
+            const bool masterMatch = mode == "master_station_point_match";
+            QTRY_COMPARE(timeout->isVisible(), !masterMatch);
+            QTRY_COMPARE(timeoutHelp->isVisible(), !masterMatch);
+            QCOMPARE(timeoutHelp->property("text").toString(), QString("仅用于遥控/遥调的命令确认，不影响连接或初始化等待。"));
+            QCOMPARE(asduHelp->property("text").toString(), masterMatch
+                ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
+                : QString("公共地址（CA）应与远动机配置一致。"));
+            QCOMPARE(shared->property("text").toString(), QString("以下协议参数由全部 104 通道共用。"));
+            auto *scope = find(window->contentItem(), "lbl_network_104_channel_scope"); QVERIFY(scope);
+            QTRY_VERIFY(scope->isVisible());
+            const auto scopeText = scope->property("text").toString();
+            QCOMPARE(scopeText, masterMatch
+                ? QString("仅当前通道用于接收初始化和测试点位，其他通道不参与本轮转发。")
+                : mode == "station_remote_check"
+                    ? QString("站内自动策略核对全部已启用的 104 通道；当前操作通道用于普通监视和遥控/遥调。")
+                    : QString("人工预验收同时核对全部已启用的 104 通道；当前操作通道用于接收监视和遥控/遥调。"));
+            auto *activeSection = find(window->contentItem(), "grp_network_active"); QVERIFY(activeSection);
+            auto *active = find(window->contentItem(), "cmb_network_active"); QVERIFY(active);
+            QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
+            const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
+            if (!capture.isEmpty()) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(capture + "." + mode + ".protocol.png"));
+                window->resize(1280, 900); QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(capture + "." + mode + ".protocol.medium.png"));
+                window->resize(820, 900); QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(capture + "." + mode + ".protocol.narrow.png"));
+                window->resize(1920, 1000); QTest::qWait(100);
+            }
+            QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
+            QTRY_VERIFY(!protocol->property("expanded").toBool());
+            QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
+            QVERIFY(!asduHelp->isVisible()); QVERIFY(!shared->isVisible());
+            QVERIFY(scope->isVisible());
+            auto *channel = find(window->contentItem(), "chk_network_104_0"); QVERIFY(channel);
+            QCOMPARE(channel->property("text").toString(), remoteName + " 1");
+            auto *ip = find(window->contentItem(), "le_network_104_0"); QVERIFY(ip);
+            QCOMPARE(ip->property("placeholderText").toString(), "填写" + remoteName + " IP 地址");
+            auto *add = find(window->contentItem(), "btn_network_add_channel"); QVERIFY(add);
+            QCOMPARE(add->property("text").toString(), "添加" + remoteName);
+            QVERIFY(QMetaObject::invokeMethod(add, "clicked")); QTRY_COMPARE(n->channelCount(), 2);
+            QTRY_VERIFY(activeSection->isVisible()); QTRY_VERIFY(active->isVisible());
+            QTRY_COMPARE(active->property("currentText").toString(), remoteName + " 1");
+            auto *activeRole = find(window->contentItem(), "lbl_network_active_role"); QVERIFY(activeRole);
+            QTRY_VERIFY(activeRole->isVisible());
+            QCOMPARE(activeRole->property("text").toString(), masterMatch
+                ? QString("当前通道 · 主站数据接收") : QString("当前操作通道 · 接收监视与遥控/遥调"));
+            QVERIFY(scope->isVisible()); QCOMPARE(scope->property("text").toString(), scopeText);
+            auto *secondChannel = find(window->contentItem(), "chk_network_104_1"); QVERIFY(secondChannel);
+            QCOMPARE(secondChannel->property("text").toString(), remoteName + " 2");
+            n->setChannel(0, true, "999.0.2.1"); n->connect104();
+            QCOMPARE(n->message(), QString("请填写完整且有效的 %1 IPv4 地址。").arg(remoteName));
+            QVERIFY(!n->busy()); QVERIFY(!n->active104());
+        }
         if (client && !server) {
             auto *grid = find(window->contentItem(), "grid_network_channels"); QVERIFY(grid); QTRY_COMPARE(grid->property("columns").toInt(), 4);
             auto *protocol = find(window->contentItem(), "btn_network_protocol"); QVERIFY(protocol); QVERIFY(!protocol->property("expanded").toBool());
@@ -404,7 +490,85 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());
         n->setChannel(0, true, "127.0.0.1"); n->setField(field, value); n->connect104();
         QVERIFY(!n->busy()); QVERIFY(!n->active104()); QVERIFY(!n->message().isEmpty());
+        if (field == "timeout") QVERIFY(n->message().contains("命令确认超时（100–60000 ms）"));
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM iec104_config").toInt(), 0);
+    }
+    void masterStationTimestampAdaptation_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("invalid");
+        QTest::addColumn<bool>("validDate");
+        QTest::addColumn<bool>("completeSource");
+        using Kind = PowerComm::Iec104::TimestampKind;
+        QTest::newRow("cp56") << int(Kind::Cp56Time2a) << false << true << true;
+        QTest::newRow("cp24-placeholder") << int(Kind::Cp24Time2a) << false << true << false;
+        QTest::newRow("no-timestamp") << int(Kind::None) << false << true << false;
+        QTest::newRow("invalid-cp56") << int(Kind::Cp56Time2a) << true << true << false;
+        QTest::newRow("malformed-cp56") << int(Kind::Cp56Time2a) << false << false << false;
+    }
+    void masterStationTimestampAdaptation()
+    {
+        QFETCH(int, kind); QFETCH(bool, invalid); QFETCH(bool, validDate); QFETCH(bool, completeSource);
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());
+        QmlPointMatchTransport adapter(n, &imports);
+        QSignalSpy yx(&adapter, &PointMatchTransport::masterStationYxReceived);
+        QSignalSpy yc(&adapter, &PointMatchTransport::masterStationYcReceived);
+        QSignalSpy legacyYx(&adapter, &PointMatchTransport::yxReceived);
+        QSignalSpy legacyYc(&adapter, &PointMatchTransport::ycReceived);
+        PowerComm::Iec104::PointSample sample;
+        sample.typeId = 30; sample.ioa = 12; sample.singlePoint = true; sample.quality = 0x10;
+        sample.timestamp.kind = static_cast<PowerComm::Iec104::TimestampKind>(kind);
+        sample.timestamp.date = validDate ? QDate(2000, 1, 1) : QDate();
+        sample.timestamp.time = QTime(0, 5, 6, 7); sample.timestamp.invalid = invalid;
+        const QDateTime receivedAt(QDate(2026, 10, 9), QTime(12, 30, 0));
+        emit n->currentSampleWithReceipt(sample, receivedAt);
+        QCOMPARE(yx.size(), 1); QCOMPARE(yc.size(), 0);
+        QCOMPARE(yx.first()[0].toUInt(), 12u); QVERIFY(yx.first()[1].toBool());
+        QCOMPARE(yx.first()[2].toUInt(), 0x10u);
+        const auto source = yx.first()[3].toDateTime();
+        QCOMPARE(source.isValid(), completeSource);
+        if (completeSource) QCOMPARE(source, QDateTime(sample.timestamp.date, sample.timestamp.time));
+        QCOMPARE(yx.first()[4].toDateTime(), receivedAt);
+
+        sample.typeId = 36; sample.measurement = 12.5;
+        emit n->currentSampleWithReceipt(sample, receivedAt);
+        QCOMPARE(yc.size(), 1); QCOMPARE(yc.first()[1].toFloat(), 12.5f);
+        QCOMPARE(yc.first()[3].toDateTime(), source); QCOMPARE(yc.first()[4].toDateTime(), receivedAt);
+        emit n->currentYx(12, true, 0, QDateTime(QDate(2000, 1, 1), QTime(0, 5)));
+        emit n->currentYc(12, 12.5f, 0, receivedAt);
+        QCOMPARE(legacyYx.size(), 0); QCOMPARE(legacyYc.size(), 0);
+        QCOMPARE(yx.size(), 1); QCOMPARE(yc.size(), 1);
+    }
+    void masterStationSampleFiltering()
+    {
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());
+        QmlPointMatchTransport adapter(n, &imports);
+        QSignalSpy yx(&adapter, &PointMatchTransport::masterStationYxReceived);
+        QSignalSpy yc(&adapter, &PointMatchTransport::masterStationYcReceived);
+        PowerComm::Iec104::PointSample sample;
+        sample.typeId = 1; sample.ioa = 1; sample.singlePoint = true;
+        const auto receivedAt = QDateTime::currentDateTime();
+        sample.test = true; emit n->currentSampleWithReceipt(sample, receivedAt);
+        sample.test = false; sample.negative = true; emit n->currentSampleWithReceipt(sample, receivedAt);
+        sample.negative = false; sample.typeId = 100; emit n->currentSampleWithReceipt(sample, receivedAt);
+        QCOMPARE(yx.size(), 0); QCOMPARE(yc.size(), 0);
+        sample.typeId = 3;
+        for (quint8 state = 0; state < 4; ++state) {
+            sample.doublePoint = state; emit n->currentSampleWithReceipt(sample, receivedAt);
+            QCOMPARE(yx.last()[1].toBool(), state == 2);
+            QCOMPARE(yx.last()[2].toUInt(), state == 0 || state == 3 ? 0x80u : 0u);
+        }
+        sample.typeId = 13; sample.measurement = 4.5; sample.qualityPresent = false;
+        emit n->currentSampleWithReceipt(sample, receivedAt);
+        QCOMPARE(yc.size(), 1); QCOMPARE(yc.last()[2].toUInt(), 0x80u);
+        sample.typeId = 21; emit n->currentSampleWithReceipt(sample, receivedAt);
+        QCOMPARE(yc.size(), 2); QCOMPARE(yc.last()[2].toUInt(), 0u);
     }
     void fourRealConnectionsIsolateSamplesAndCommands_data()
     {
@@ -432,6 +596,9 @@ private slots:
         QSignalSpy currentYx(n, &NetworkPageState::currentYx);
         QSignalSpy allYx(n, &NetworkPageState::channelYx);
         QSignalSpy acceptedChannels(&adapter, &PointMatchTransport::channelYxReceived);
+        QSignalSpy receivedSamples(n, &NetworkPageState::currentSampleWithReceipt);
+        QSignalSpy masterYx(&adapter, &PointMatchTransport::masterStationYxReceived);
+        QSignalSpy legacyYx(&adapter, &PointMatchTransport::yxReceived);
         n->connect104(); QTRY_VERIFY(!n->busy());
         QList<QTcpSocket *> peers;
         QTRY_VERIFY_WITH_TIMEOUT(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 4; })(), 5000);
@@ -442,6 +609,7 @@ private slots:
         QTRY_VERIFY(n->currentClient()->isConnected());
         n->setField("activeChannel", 0); QCOMPARE(n->fields().value("activeChannel").toInt(), 2);
         imports.closeProject(); QVERIFY(imports.hasProject());
+        const auto beforeReceive = QDateTime::currentDateTime();
         for (auto *peer : peers) { peer->write(QByteArray::fromHex("680e0000000001010300010001000001")); peer->flush(); }
         QTRY_COMPARE(allYx.size(), 4);
         QTRY_COMPARE(acceptedChannels.size(), 4);
@@ -450,6 +618,15 @@ private slots:
         QSet<int> sources; for (const auto &event : allYx) sources.insert(event[0].toInt());
         QCOMPARE(sources, QSet<int>({0,1,2,3}));
         QTRY_COMPARE(samples.size(), 1); QCOMPARE(monitor->count(), masterMode ? 1 : 0); QTest::qWait(100); QCOMPARE(samples.size(), 1); QCOMPARE(currentYx.size(), 1);
+        QCOMPARE(receivedSamples.size(), 1);
+        const auto receivedAt = receivedSamples.first()[1].toDateTime();
+        QVERIFY(receivedAt >= beforeReceive); QVERIFY(receivedAt <= QDateTime::currentDateTime());
+        QCOMPARE(masterYx.size(), masterMatch ? 1 : 0);
+        QCOMPARE(legacyYx.size(), masterMatch ? 0 : 1);
+        if (masterMatch) {
+            QVERIFY(!masterYx.first()[3].toDateTime().isValid());
+            QCOMPARE(masterYx.first()[4].toDateTime(), receivedAt);
+        }
         diagnostics->filter("RX", "01 01 03 00 01 00 01 00 00 01");
         QTRY_COMPARE(diagnostics->table()->rowCount(), masterMode ? 1 : 0);
         diagnostics->filter("", "");

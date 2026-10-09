@@ -177,7 +177,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QStri
         "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio,"
         "  m.manual_confirmed, mp.asdu AS master_asdu,"
         "  (EXISTS(SELECT 1 FROM rcd_merged_member rm WHERE rm.rcd_point_id=r.id)"
-        "   OR (r.merged_errors IS NOT NULL AND r.merged_errors <> '[]')) AS rcd_composite"
+        "   OR (r.merged_errors IS NOT NULL AND r.merged_errors <> '[]')) AS rcd_composite,"
+        "  r.negative AS rcd_negative"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -228,6 +229,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QStri
             r.manualConfirmed = query.value(35).toInt() != 0;
             r.masterAsdu      = query.value(36).toInt();
             r.rcdComposite   = query.value(37).toBool();
+            r.rcdNegative    = query.value(38).toInt();
             result.append(r);
         }
     if (query.lastError().isValid() && error) *error = query.lastError().text();

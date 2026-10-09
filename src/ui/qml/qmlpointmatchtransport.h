@@ -12,7 +12,8 @@ public:
     explicit QmlPointMatchTransport(NetworkPageState *network, QObject *parent = nullptr);
     bool isAsyncPointReady(const QString &, int) const override;
     PointMatchReadiness asyncPointReadiness(const QString &, int) const override;
-    quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &) override;
+    quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &,
+                          quint8 quality = 0) override;
     void cancelUpdate(quint64) override;
     quint64 requestInterrogation(int channel) override;
     void releaseInterrogation(int channel, quint64 id) override;

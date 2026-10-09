@@ -1,4 +1,5 @@
 #include <QStandardPaths>
+#include <QAbstractTableModel>
 #include "ui/qml/workflowstate.h"
 #include "ui/qml/filecontentstate.h"
 #include "ui/qml/filetransferstate.h"
@@ -17,6 +18,7 @@
 #include <QLockFile>
 #include <QSqlQuery>
 #include <QSqlError>
+#include <QAbstractTableModel>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QQmlApplicationEngine>
@@ -28,6 +30,37 @@
 #include <QRegularExpression>
 #include <QtTest>
 #include <cstdio>
+
+class MenuChoiceTableModel final : public QAbstractTableModel
+{
+public:
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 1; }
+    int columnCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 1; }
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (!index.isValid() || index.row() != 0 || index.column() != 0) return {};
+        switch (role) {
+        case Qt::DisplayRole: return QStringLiteral("未测");
+        case Qt::UserRole + 1:
+            return QVariantList{QVariantMap{{"text", QStringLiteral("未测")}},
+                                QVariantMap{{"text", QStringLiteral("通过")}},
+                                QVariantMap{{"text", QStringLiteral("失败")}}};
+        case Qt::UserRole + 2: return 0;
+        case Qt::UserRole + 3: return true;
+        default: return {};
+        }
+    }
+    QHash<int, QByteArray> roleNames() const override
+    {
+        return {{Qt::DisplayRole, "display"}, {Qt::UserRole + 1, "choices"},
+                {Qt::UserRole + 2, "choice"}, {Qt::UserRole + 3, "choiceEnabled"}};
+    }
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override
+    {
+        return section == 0 && orientation == Qt::Horizontal && role == Qt::DisplayRole
+            ? QVariant(QStringLiteral("结果")) : QVariant();
+    }
+};
 
 class QmlShellTest : public QObject
 {
@@ -138,6 +171,43 @@ class QmlShellTest : public QObject
         return QRectF(parent ? parent->mapToScene(position) : position,
                       QSizeF(popup->property("width").toReal(), popup->property("height").toReal()));
     }
+    static QQuickItem *menuItemAt(QObject *menu, int index)
+    {
+        QQuickItem *item = nullptr;
+        if (!QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index)))
+            return nullptr;
+        return item;
+    }
+    static QQuickItem *menuItemWithText(QObject *menu, const QString &text)
+    {
+        for (int index = 0; index < menu->property("count").toInt(); ++index) {
+            auto *item = menuItemAt(menu, index);
+            if (item && item->property("text").toString() == text) return item;
+        }
+        return nullptr;
+    }
+    static QQuickItem *menuItemNamed(QObject *menu, const QString &name)
+    {
+        for (int index = 0; index < menu->property("count").toInt(); ++index) {
+            auto *item = menuItemAt(menu, index);
+            if (item && item->objectName() == name) return item;
+        }
+        return nullptr;
+    }
+    static bool popupIsInsideWindow(QQuickWindow *window, QObject *popup)
+    {
+        auto *content = popup->property("contentItem").value<QQuickItem *>();
+        // Use the rendered position after the popup is constrained by the window edges.
+        return content && itemIsInsideWindow(window, content->parentItem());
+    }
+    static QQuickItem *popupListItemAt(QObject *popup, int index)
+    {
+        auto *view = popup->property("contentItem").value<QQuickItem *>();
+        QQuickItem *item = nullptr;
+        if (!view || !QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index)))
+            return nullptr;
+        return item;
+    }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle(QStringLiteral("Basic")); }
     void navigationContract()
@@ -233,6 +303,615 @@ private slots:
                 QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/theme%1.png").arg(theme)));
             }
         }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void menuInteractionsAndViewportBounds()
+    {
+        WorkflowState workflow;
+        ImportPageState imports;
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("菜单交互测试站"), true));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&workflow)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        QVERIFY(!findVisualItem(window->contentItem(), QStringLiteral("btn_theme")));
+        auto *helpButton = findVisualItem(window->contentItem(), QStringLiteral("btn_help"));
+        auto *servicesButton = findVisualItem(window->contentItem(), QStringLiteral("btn_services"));
+        auto *themeMenu = window->findChild<QObject *>(QStringLiteral("menu_theme"));
+        auto *helpMenu = window->findChild<QObject *>(QStringLiteral("menu_help"));
+        auto *projectMenu = window->findChild<QObject *>(QStringLiteral("menu_project_management"));
+        auto *servicesPopup = window->findChild<QObject *>(QStringLiteral("popup_services"));
+        QVERIFY(helpButton && servicesButton && themeMenu && helpMenu && projectMenu && servicesPopup);
+        QCOMPARE(themeMenu->property("count").toInt(), 3);
+        auto *themeEntry = menuItemWithText(helpMenu, QStringLiteral("主题"));
+        auto *projectEntry = menuItemWithText(helpMenu, QStringLiteral("工程管理"));
+        QVERIFY(themeEntry && projectEntry);
+
+        QVERIFY(clickItem(window, helpButton));
+        QTRY_VERIFY(helpMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, themeEntry));
+        QTRY_VERIFY(themeMenu->property("opened").toBool());
+        auto *lightTheme = menuItemAt(themeMenu, 1);
+        QVERIFY(lightTheme);
+        QVERIFY(clickItem(window, lightTheme));
+        QTRY_COMPARE(workflow.theme(), 1);
+        QTRY_VERIFY(!themeMenu->property("visible").toBool());
+        for (int index = 0; index < 3; ++index) {
+            auto *item = menuItemAt(themeMenu, index);
+            QVERIFY(item);
+            QCOMPARE(item->property("checked").toBool(), index == workflow.theme());
+        }
+
+        // Selecting the current theme must retain its selection marker.
+        QVERIFY(clickItem(window, helpButton));
+        QTRY_VERIFY(helpMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, themeEntry));
+        QTRY_VERIFY(themeMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, lightTheme));
+        QTRY_VERIFY(!themeMenu->property("visible").toBool());
+        QCOMPARE(workflow.theme(), 1);
+        QVERIFY(clickItem(window, helpButton));
+        QTRY_VERIFY(helpMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, themeEntry));
+        QTRY_VERIFY(themeMenu->property("opened").toBool());
+        for (int index = 0; index < 3; ++index) {
+            auto *item = menuItemAt(themeMenu, index);
+            QVERIFY(item);
+            QCOMPARE(item->property("checked").toBool(), index == workflow.theme());
+        }
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_VERIFY(themeMenu->property("currentIndex").toInt() >= 0);
+        for (int step = 0; step < 3 && themeMenu->property("currentIndex").toInt() != 2; ++step) {
+            const int previous = themeMenu->property("currentIndex").toInt();
+            QTest::keyClick(window, Qt::Key_Down);
+            QTRY_VERIFY(themeMenu->property("currentIndex").toInt() != previous);
+        }
+        QCOMPARE(themeMenu->property("currentIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(workflow.theme(), 2);
+        QTRY_VERIFY(!themeMenu->property("visible").toBool());
+        for (int index = 0; index < 3; ++index) {
+            auto *item = menuItemAt(themeMenu, index);
+            QVERIFY(item);
+            QCOMPARE(item->property("checked").toBool(), index == workflow.theme());
+        }
+
+        QVERIFY(clickItem(window, helpButton));
+        QTRY_VERIFY(helpMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, projectEntry));
+        QTRY_VERIFY(projectMenu->property("opened").toBool());
+        auto *closeProject = menuItemNamed(projectMenu, QStringLiteral("btn_close_project"));
+        QVERIFY(closeProject);
+        QCOMPARE(closeProject->objectName(), QStringLiteral("btn_close_project"));
+        QSignalSpy clicked(closeProject, SIGNAL(clicked()));
+        QSignalSpy triggered(closeProject, SIGNAL(triggered()));
+        QVERIFY(clicked.isValid() && triggered.isValid());
+        closeProject->setEnabled(false);
+        QTRY_VERIFY(!closeProject->isEnabled());
+        QVERIFY(itemIsInsideWindow(window, closeProject));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          closeProject->mapToScene(QPointF(closeProject->width() / 2, closeProject->height() / 2)).toPoint());
+        QTest::qWait(50);
+        QCOMPARE(clicked.size(), 0);
+        QCOMPARE(triggered.size(), 0);
+        QVERIFY(imports.hasProject());
+        QVERIFY(projectMenu->property("visible").toBool());
+        closeProject->setEnabled(true);
+        QTest::keyClick(window, Qt::Key_Left);
+        QTRY_VERIFY(!projectMenu->property("visible").toBool());
+        QVERIFY(helpMenu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!helpMenu->property("visible").toBool());
+
+        window->resize(820, 600);
+        QTest::qWait(100);
+        const QString captureDirectory = qEnvironmentVariable("PMG_QML_MENU_CAPTURE_DIR");
+        if (!captureDirectory.isEmpty()) QVERIFY(QDir().mkpath(captureDirectory));
+        for (int theme = 0; theme < 3; ++theme) {
+            workflow.setTheme(theme);
+            QVERIFY(clickItem(window, helpButton));
+            QTRY_VERIFY(helpMenu->property("opened").toBool());
+            QVERIFY(clickItem(window, themeEntry));
+            QTRY_VERIFY(themeMenu->property("opened").toBool());
+            QTRY_VERIFY(popupIsInsideWindow(window, themeMenu));
+            if (!captureDirectory.isEmpty()) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/theme%1-theme.png").arg(theme)));
+            }
+            QTest::keyClick(window, Qt::Key_Left);
+            QTRY_VERIFY(!themeMenu->property("visible").toBool());
+            QVERIFY(helpMenu->property("visible").toBool());
+            QTRY_VERIFY(helpMenu->property("opened").toBool());
+            QTRY_VERIFY(popupIsInsideWindow(window, helpMenu));
+            if (!captureDirectory.isEmpty()) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/theme%1-help.png").arg(theme)));
+            }
+            QVERIFY(clickItem(window, projectEntry));
+            QTRY_VERIFY(projectMenu->property("opened").toBool());
+            QTRY_VERIFY(popupIsInsideWindow(window, projectMenu));
+            if (!captureDirectory.isEmpty()) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/theme%1-project.png").arg(theme)));
+            }
+            QTest::keyClick(window, Qt::Key_Left);
+            QTRY_VERIFY(!projectMenu->property("visible").toBool());
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!helpMenu->property("visible").toBool());
+            QVERIFY(clickItem(window, servicesButton));
+            QTRY_VERIFY(servicesPopup->property("opened").toBool());
+            QTRY_VERIFY(popupIsInsideWindow(window, servicesPopup));
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!servicesPopup->property("visible").toBool());
+        }
+        auto *accountButton = findVisualItem(window->contentItem(), QStringLiteral("btn_account"));
+        if (accountButton && accountButton->isVisible()) {
+            auto *accountMenu = window->findChild<QObject *>(QStringLiteral("menu_account"));
+            QVERIFY(accountMenu);
+            QVERIFY(clickItem(window, accountButton));
+            QTRY_VERIFY(accountMenu->property("opened").toBool());
+            QTRY_VERIFY(popupIsInsideWindow(window, accountMenu));
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!accountMenu->property("visible").toBool());
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void documentationCenterNavigationAndSearch()
+    {
+        WorkflowState workflow;
+        ImportPageState imports;
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("文档测试站"), true));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&workflow)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+
+        auto *helpButton = findVisualItem(window->contentItem(), QStringLiteral("btn_help"));
+        auto *helpMenu = window->findChild<QObject *>(QStringLiteral("menu_help"));
+        QVERIFY(helpButton && helpMenu);
+        auto *documentationEntry = menuItemNamed(helpMenu, QStringLiteral("act_documentation"));
+        QVERIFY(documentationEntry);
+        QVERIFY(clickItem(window, helpButton));
+        QTRY_VERIFY(helpMenu->property("opened").toBool());
+        QVERIFY(clickItem(window, documentationEntry));
+        auto *loader = window->findChild<QObject *>(QStringLiteral("loader_documentation"));
+        QVERIFY(loader);
+        QTRY_VERIFY(loader->property("item").value<QObject *>());
+        auto *documentationWindow = qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>());
+        QVERIFY(documentationWindow);
+        QTRY_VERIFY(documentationWindow->isVisible());
+        QCOMPARE(documentationWindow->objectName(), QStringLiteral("window_documentation"));
+        QCOMPARE(documentationWindow->modality(), Qt::NonModal);
+        auto *documentation = documentationWindow->property("documentation").value<QObject *>();
+        QVERIFY(documentation);
+        QCOMPARE(documentation, workflow.property("documentation").value<QObject *>());
+        auto *body = findVisualItem(documentationWindow->contentItem(), QStringLiteral("txb_document_body"));
+        auto *findField = findVisualItem(documentationWindow->contentItem(), QStringLiteral("le_document_find"));
+        auto *findButton = findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_find_next"));
+        auto *findStatus = findVisualItem(documentationWindow->contentItem(), QStringLiteral("lbl_document_find_status"));
+        auto *topicsList = findVisualItem(documentationWindow->contentItem(), QStringLiteral("lsv_document_topics"));
+        QVERIFY(body && findField && findButton && findStatus && topicsList);
+        QVERIFY(body->property("readOnly").toBool());
+        QCOMPARE(body->property("baseUrl").toUrl(), QUrl(QStringLiteral("qrc:/help/")));
+        const QString captureDirectory = qEnvironmentVariable("PMG_QML_DOCUMENTATION_CAPTURE_DIR");
+        if (!captureDirectory.isEmpty()) QVERIFY(QDir().mkpath(captureDirectory));
+
+        // Exercise the directory at minimum height, where the eight topics require scrolling.
+        documentationWindow->setHeight(520);
+        const QStringList topics{QStringLiteral("manual"), QStringLiteral("station"),
+                                 QStringLiteral("mastersimulation"), QStringLiteral("masterpointmatch"),
+                                 QStringLiteral("sequence"), QStringLiteral("iec104"),
+                                 QStringLiteral("iec61850"), QStringLiteral("faq")};
+        QString previousBody;
+        for (int topicIndex = 0; topicIndex < topics.size(); ++topicIndex) {
+            const QString topic = topics.at(topicIndex);
+            QVERIFY(QMetaObject::invokeMethod(topicsList, "positionViewAtIndex", Q_ARG(int, topicIndex), Q_ARG(int, 0)));
+            QTRY_VERIFY(findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_") + topic));
+            auto *entry = findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_") + topic);
+            QTRY_VERIFY(topicsList->contains(entry->mapToItem(topicsList, QPointF(entry->width() / 2, entry->height() / 2))));
+            QVERIFY2(clickItem(documentationWindow, entry), qPrintable(topic));
+            QTRY_COMPARE(documentation->property("topicId").toString(), topic);
+            QTRY_COMPARE(topicsList->property("currentIndex").toInt(), topicIndex);
+            QTRY_VERIFY(entry->property("selected").toBool());
+            QTRY_VERIFY(!body->property("text").toString().isEmpty());
+            QTRY_VERIFY(body->property("text").toString() != previousBody);
+            previousBody = body->property("text").toString();
+            if (!captureDirectory.isEmpty()) {
+                documentationWindow->setHeight(800);
+                findField->setProperty("text", QString());
+                QTest::mouseMove(documentationWindow, QPoint(10, 10));
+                QTest::qWait(100);
+                QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/%1.png").arg(topic)));
+                documentationWindow->setHeight(520);
+                QTest::qWait(50);
+            }
+            if (topicIndex >= 1 && topicIndex <= 4) {
+                auto *sectionCombo = findVisualItem(documentationWindow->contentItem(), QStringLiteral("cmb_document_section"));
+                auto *viewport = findVisualItem(documentationWindow->contentItem(), QStringLiteral("flick_document_body"));
+                QVERIFY(sectionCombo && viewport);
+                int flowSection = -1;
+                for (int index = 0; index < sectionCombo->property("count").toInt(); ++index) {
+                    QVERIFY(sectionCombo->setProperty("currentIndex", index));
+                    if (sectionCombo->property("currentText").toString() == QStringLiteral("数据流向与协议")) {
+                        flowSection = index;
+                        break;
+                    }
+                }
+                QVERIFY(flowSection >= 0);
+                QVariant navigated;
+                QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, navigated),
+                                                   Q_ARG(QVariant, QVariant(flowSection))));
+                QVERIFY(navigated.toBool());
+                QTRY_COMPARE(body->property("selectedText").toString(), QStringLiteral("数据流向与协议"));
+                if (!captureDirectory.isEmpty()) {
+                    documentationWindow->setHeight(800);
+                    QTest::qWait(100);
+                    QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/%1flow.png").arg(topic)));
+                    documentationWindow->setHeight(520);
+                    QTest::qWait(50);
+                }
+                const int lastSection = sectionCombo->property("count").toInt() - 1;
+                QVERIFY(lastSection > 0);
+                QVERIFY(sectionCombo->setProperty("currentIndex", lastSection));
+                const QString lastHeading = sectionCombo->property("currentText").toString();
+                QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, navigated),
+                                                   Q_ARG(QVariant, QVariant(lastSection))));
+                QString renderedBody;
+                QVERIFY(QMetaObject::invokeMethod(body, "getText", Q_RETURN_ARG(QString, renderedBody),
+                                                   Q_ARG(int, 0), Q_ARG(int, body->property("length").toInt())));
+                // Images must remain Markdown image objects after themed links are converted.
+                QVERIFY2(renderedBody.contains(QChar::ObjectReplacementCharacter), qPrintable(topic));
+                QVERIFY2(navigated.toBool(), qPrintable(topic + QStringLiteral(": ") + lastHeading
+                                                        + QStringLiteral("\n") + renderedBody.right(1600)));
+                QTRY_COMPARE(body->property("selectedText").toString(), lastHeading);
+                QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
+            }
+            if (topic == QStringLiteral("manual")) {
+                auto *sectionCombo = findVisualItem(documentationWindow->contentItem(), QStringLiteral("cmb_document_section"));
+                QVERIFY(sectionCombo);
+                for (const QString &heading : {QStringLiteral("IEC 104"), QStringLiteral("主站模拟预验收")}) {
+                    int sectionIndex = -1;
+                    for (int index = 0; index < sectionCombo->property("count").toInt(); ++index) {
+                        QVERIFY(sectionCombo->setProperty("currentIndex", index));
+                        if (sectionCombo->property("currentText").toString() == heading) {
+                            sectionIndex = index;
+                            break;
+                        }
+                    }
+                    QVERIFY(sectionIndex >= 0);
+                    QVariant navigated;
+                    QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, navigated),
+                                                       Q_ARG(QVariant, QVariant(sectionIndex))));
+                    QVERIFY(navigated.toBool());
+                    QTRY_COMPARE(body->property("selectedText").toString(), heading);
+                    QString renderedBody;
+                    QVERIFY(QMetaObject::invokeMethod(body, "getText", Q_RETURN_ARG(QString, renderedBody),
+                                                       Q_ARG(int, 0), Q_ARG(int, body->property("length").toInt())));
+                    const int start = body->property("selectionStart").toInt();
+                    const int end = body->property("selectionEnd").toInt();
+                    const auto isParagraphBoundary = [](QChar ch) { return ch == QLatin1Char('\n') || ch == QChar(0x2029); };
+                    QVERIFY(start >= 0 && end <= renderedBody.size());
+                    QVERIFY(start == 0 || isParagraphBoundary(renderedBody.at(start - 1)));
+                    QVERIFY(end == renderedBody.size() || isParagraphBoundary(renderedBody.at(end)));
+                    QCOMPARE(renderedBody.mid(start, end - start), heading);
+                    const int introductionLink = renderedBody.indexOf(heading);
+                    QVERIFY(introductionLink >= 0 && start > introductionLink);
+                }
+            }
+        }
+        QVERIFY(topicsList->property("contentY").toReal() > 0);
+        // Follow an article link back to the first topic and keep its directory entry visible.
+        QVERIFY(QMetaObject::invokeMethod(body, "linkActivated", Q_ARG(QString, QStringLiteral("使用说明书.md"))));
+        QTRY_COMPARE(documentation->property("topicId").toString(), QStringLiteral("manual"));
+        QTRY_COMPARE(topicsList->property("currentIndex").toInt(), 0);
+        QTRY_COMPARE(topicsList->property("contentY").toReal(), 0);
+        QVERIFY(QMetaObject::invokeMethod(topicsList, "positionViewAtIndex", Q_ARG(int, 5), Q_ARG(int, 0)));
+        QTRY_VERIFY(findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_iec104")));
+        auto *protocolEntry = findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_iec104"));
+        QVERIFY(protocolEntry);
+        QVERIFY(clickItem(documentationWindow, protocolEntry));
+        QTRY_COMPARE(documentation->property("topicId").toString(), QStringLiteral("iec104"));
+        findField->setProperty("text", QStringLiteral("IOA"));
+        QVERIFY(clickItem(documentationWindow, findButton));
+        QTRY_COMPARE(body->property("selectedText").toString().toUpper(), QStringLiteral("IOA"));
+        QVERIFY(!findStatus->property("text").toString().contains(QStringLiteral("未找到")));
+        const int firstMatch = body->property("selectionStart").toInt();
+        QVariant found;
+        QVERIFY(QMetaObject::invokeMethod(documentationWindow, "findNext", Q_RETURN_ARG(QVariant, found)));
+        QVERIFY(found.toBool());
+        QTRY_COMPARE(body->property("selectedText").toString().toUpper(), QStringLiteral("IOA"));
+        QVERIFY(body->property("selectionStart").toInt() > firstMatch);
+        for (const QString &emptyQuery : {QString(), QStringLiteral("   ")}) {
+            findField->setProperty("text", emptyQuery);
+            QVERIFY(QMetaObject::invokeMethod(documentationWindow, "findNext", Q_RETURN_ARG(QVariant, found)));
+            QVERIFY(!found.toBool());
+            QTRY_VERIFY(findStatus->property("text").toString().contains(QStringLiteral("请输入查找内容")));
+        }
+        findField->setProperty("text", QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
+        QVERIFY(QMetaObject::invokeMethod(documentationWindow, "findNext", Q_RETURN_ARG(QVariant, found)));
+        QVERIFY(!found.toBool());
+        QTRY_VERIFY(findStatus->property("text").toString().contains(QStringLiteral("未找到")));
+        QCOMPARE(body->property("selectedText").toString(), QString());
+
+        // Reading settings must preserve article content and keep search usable.
+        QString textBeforeResize;
+        QVERIFY(QMetaObject::invokeMethod(body, "getText", Q_RETURN_ARG(QString, textBeforeResize),
+                                           Q_ARG(int, 0), Q_ARG(int, body->property("length").toInt())));
+        auto *largerFont = findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_font_larger"));
+        auto *smallerFont = findVisualItem(documentationWindow->contentItem(), QStringLiteral("btn_document_font_smaller"));
+        QVERIFY(largerFont && smallerFont);
+        QCOMPARE(documentationWindow->property("readingFontSize").toInt(), 16);
+        QVERIFY(clickItem(documentationWindow, largerFont));
+        QTRY_COMPARE(documentationWindow->property("readingFontSize").toInt(), 17);
+        QVERIFY(clickItem(documentationWindow, smallerFont));
+        QTRY_COMPARE(documentationWindow->property("readingFontSize").toInt(), 16);
+        QVERIFY(documentationWindow->setProperty("readingFontSize", 22));
+        QTRY_VERIFY(!largerFont->isEnabled());
+        QVERIFY(documentationWindow->setProperty("readingFontSize", 14));
+        QTRY_VERIFY(!smallerFont->isEnabled());
+        QVERIFY(documentationWindow->setProperty("readingFontSize", 16));
+        QString textAfterResize;
+        QVERIFY(QMetaObject::invokeMethod(body, "getText", Q_RETURN_ARG(QString, textAfterResize),
+                                           Q_ARG(int, 0), Q_ARG(int, body->property("length").toInt())));
+        QCOMPARE(textAfterResize, textBeforeResize);
+        findField->setProperty("text", QStringLiteral("IOA"));
+        QVERIFY(QMetaObject::invokeMethod(documentationWindow, "findNext", Q_RETURN_ARG(QVariant, found)));
+        QVERIFY(found.toBool());
+        QTRY_COMPARE(body->property("selectedText").toString().toUpper(), QStringLiteral("IOA"));
+        findField->setProperty("text", QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
+
+        QList<QColor> documentBackgrounds;
+        for (int theme : {0, 1, 2}) {
+            workflow.setTheme(theme);
+            QTRY_COMPARE(body->property("color").value<QColor>(), window->property("ink").value<QColor>());
+            QVERIFY(!documentBackgrounds.contains(documentationWindow->color()));
+            documentBackgrounds.append(documentationWindow->color());
+            if (!captureDirectory.isEmpty()) {
+                documentationWindow->setHeight(800);
+                findField->setProperty("text", QString());
+                QTest::mouseMove(documentationWindow, QPoint(10, 10));
+                body->setProperty("cursorPosition", 0);
+                QVERIFY(QMetaObject::invokeMethod(body, "deselect"));
+                auto *viewport = findVisualItem(documentationWindow->contentItem(), QStringLiteral("flick_document_body"));
+                QVERIFY(viewport && viewport->setProperty("contentY", 0));
+                QTest::qWait(100);
+                QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/theme%1.png").arg(theme)));
+                findField->setProperty("text", QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
+            }
+        }
+        {
+            documentationWindow->resize(760, 720);
+            QVERIFY(documentationWindow->setProperty("readingFontSize", 22));
+            for (const QString &topic : {QStringLiteral("station"), QStringLiteral("mastersimulation"),
+                                         QStringLiteral("masterpointmatch"), QStringLiteral("sequence"),
+                                         QStringLiteral("iec104")}) {
+                bool opened = false;
+                QVERIFY(QMetaObject::invokeMethod(documentation, "openTopic", Q_RETURN_ARG(bool, opened),
+                                                   Q_ARG(QString, topic)));
+                QVERIFY(opened);
+                QTRY_COMPARE(documentation->property("topicId").toString(), topic);
+                QTRY_VERIFY(body->flags().testFlag(QQuickItem::ItemObservesViewport));
+                QTest::qWait(100);
+                if (!captureDirectory.isEmpty())
+                    QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/narrow-%1.png").arg(topic)));
+                if (topic == QStringLiteral("iec104")) {
+                    QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, found),
+                                                       Q_ARG(QVariant, QVariant(2))));
+                    QVERIFY(found.toBool());
+                    QTRY_COMPARE(body->property("selectedText").toString(), QStringLiteral("3. 常见类型标识 TI"));
+                    QTest::qWait(100);
+                    if (!captureDirectory.isEmpty())
+                        QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/narrow-iec104table.png")));
+                    continue;
+                }
+                auto *sectionCombo = findVisualItem(documentationWindow->contentItem(), QStringLiteral("cmb_document_section"));
+                int flowSection = -1;
+                for (int index = 0; index < sectionCombo->property("count").toInt(); ++index) {
+                    QVERIFY(sectionCombo->setProperty("currentIndex", index));
+                    if (sectionCombo->property("currentText").toString() == QStringLiteral("数据流向与协议")) {
+                        flowSection = index;
+                        break;
+                    }
+                }
+                QVERIFY(flowSection >= 0);
+                QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, found),
+                                                   Q_ARG(QVariant, QVariant(flowSection))));
+                QVERIFY(found.toBool());
+                QTest::qWait(100);
+                if (!captureDirectory.isEmpty())
+                    QVERIFY(documentationWindow->grabWindow().save(captureDirectory + QStringLiteral("/narrow-%1flow.png").arg(topic)));
+            }
+            QVERIFY(documentationWindow->setProperty("readingFontSize", 16));
+            bool opened = false;
+            QVERIFY(QMetaObject::invokeMethod(documentation, "openTopic", Q_RETURN_ARG(bool, opened),
+                                               Q_ARG(QString, QStringLiteral("iec104"))));
+            QVERIFY(opened);
+            findField->setProperty("text", QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
+        }
+        const QString selectedBody = body->property("text").toString();
+        QVERIFY(documentationWindow->close());
+        QTRY_VERIFY(!documentationWindow->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(window, "showDocumentCenter"));
+        QTRY_VERIFY(documentationWindow->isVisible());
+        QCOMPARE(loader->property("item").value<QObject *>(), documentationWindow);
+        QCOMPARE(documentation->property("topicId").toString(), QStringLiteral("iec104"));
+        QCOMPARE(body->property("text").toString(), selectedBody);
+        QCOMPARE(findField->property("text").toString(), QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
+        QVERIFY(window->close());
+        QTRY_VERIFY(!documentationWindow->isVisible());
+        QCOMPARE(warnings.size(), 0);
+    }
+    void documentationCenterWithoutProject()
+    {
+        WorkflowState workflow;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&workflow)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *projectManager = window->findChild<QObject *>(QStringLiteral("dlg_project_manager"));
+        QVERIFY(projectManager);
+        QTRY_VERIFY(projectManager->property("visible").toBool());
+        QVERIFY(!imports.hasProject());
+        auto *documentationButton = findVisualItem(window->contentItem(), QStringLiteral("btn_project_documentation"));
+        QVERIFY(documentationButton);
+        QVERIFY(documentationButton->isEnabled());
+        QVERIFY(clickItem(window, documentationButton));
+        auto *loader = window->findChild<QObject *>(QStringLiteral("loader_documentation"));
+        QVERIFY(loader);
+        QTRY_VERIFY(loader->property("item").value<QObject *>());
+        auto *documentationWindow = qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>());
+        QVERIFY(documentationWindow);
+        QTRY_VERIFY(documentationWindow->isVisible());
+        QCOMPARE(documentationWindow->modality(), Qt::NonModal);
+        QVERIFY(projectManager->property("visible").toBool());
+        QVERIFY(!imports.hasProject());
+        auto *body = findVisualItem(documentationWindow->contentItem(), QStringLiteral("txb_document_body"));
+        QVERIFY(body);
+        QTRY_VERIFY(!body->property("text").toString().isEmpty());
+        QVERIFY(documentationWindow->close());
+        QTRY_VERIFY(!documentationWindow->isVisible());
+        QVERIFY(projectManager->property("visible").toBool());
+        QCOMPARE(warnings.size(), 0);
+    }
+    void sharedComboSelectionAndTableSignal()
+    {
+        MenuChoiceTableModel choices;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("choiceModel"), QVariant::fromValue(static_cast<QObject *>(&choices))}});
+        engine.loadData(
+            "import QtQuick\n"
+            "import QtQuick.Controls\n"
+            "import \"qrc:/qml/controls\" as Ui\n"
+            "ApplicationWindow {\n"
+            "    required property var choiceModel\n"
+            "    width: 360; height: 360; visible: true\n"
+            "    QtObject {\n"
+            "        id: menuColors\n"
+            "        readonly property bool dark: false\n"
+            "        readonly property color surface: \"white\"\n"
+            "        readonly property color ink: \"#0f172a\"\n"
+            "        readonly property color muted: \"#64748b\"\n"
+            "        readonly property color edge: \"#e2e8f0\"\n"
+            "        readonly property color accent: \"#1677ff\"\n"
+            "        function themeColor(standard, light, dark) { return light }\n"
+            "    }\n"
+            "    Ui.Combo {\n"
+            "        objectName: \"cmb_shared_menu\"\n"
+            "        x: 20; y: 20; width: 200\n"
+            "        colors: menuColors\n"
+            "        model: [\"A&B\", \"<b>通过</b>\", \"失败\"]\n"
+            "    }\n"
+            "    Ui.ValueTable {\n"
+            "        objectName: \"panel_shared_choices\"\n"
+            "        x: 20; y: 100; width: 320; height: 220\n"
+            "        colors: menuColors\n"
+            "        tableModel: choiceModel\n"
+            "        choiceColumn: 0\n"
+            "        editable: true\n"
+            "    }\n"
+            "}\n", QUrl(QStringLiteral("qrc:/qml/sharedmenuinteractions.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *combo = findVisualItem(window->contentItem(), QStringLiteral("cmb_shared_menu"));
+        QVERIFY(combo);
+        auto *popup = combo->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QSignalSpy activated(combo, SIGNAL(activated(int)));
+        QVERIFY(activated.isValid());
+        QCOMPARE(combo->property("currentIndex").toInt(), 0);
+        QVERIFY(clickItem(window, combo));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        const QStringList labels{QStringLiteral("A&B"), QStringLiteral("<b>通过</b>"), QStringLiteral("失败")};
+        for (int index = 0; index < 3; ++index) {
+            QTRY_VERIFY(popupListItemAt(popup, index));
+            QCOMPARE(popupListItemAt(popup, index)->property("checked").toBool(), index == 0);
+            auto *label = popupListItemAt(popup, index)->property("contentItem").value<QQuickItem *>();
+            QVERIFY(label);
+            QCOMPARE(label->property("text").toString(), labels.at(index));
+            QCOMPARE(label->property("textFormat").toInt(), int(Qt::PlainText));
+        }
+        QVERIFY(clickItem(window, popupListItemAt(popup, 1)));
+        QTRY_COMPARE(combo->property("currentIndex").toInt(), 1);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(activated.at(0).at(0).toInt(), 1);
+
+        QVERIFY(clickItem(window, combo));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTRY_VERIFY(popupListItemAt(popup, 1));
+        QVERIFY(clickItem(window, popupListItemAt(popup, 1)));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(combo->property("currentIndex").toInt(), 1);
+        QCOMPARE(activated.size(), 2);
+        QCOMPARE(activated.at(1).at(0).toInt(), 1);
+        QVERIFY(clickItem(window, combo));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        for (int index = 0; index < 3; ++index) {
+            QTRY_VERIFY(popupListItemAt(popup, index));
+            QCOMPARE(popupListItemAt(popup, index)->property("checked").toBool(), index == 1);
+        }
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(combo->property("highlightedIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(combo->property("currentIndex").toInt(), 2);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(activated.size(), 3);
+        QCOMPARE(activated.at(2).at(0).toInt(), 2);
+        QVERIFY(clickItem(window, combo));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        for (int index = 0; index < 3; ++index) {
+            QTRY_VERIFY(popupListItemAt(popup, index));
+            QCOMPARE(popupListItemAt(popup, index)->property("checked").toBool(), index == 2);
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(activated.size(), 3);
+
+        auto *panel = findVisualItem(window->contentItem(), QStringLiteral("panel_shared_choices"));
+        auto *table = findVisualItem(window->contentItem(), QStringLiteral("tbv_mode_points"));
+        QVERIFY(panel && table);
+        QSignalSpy choiceSelected(panel, SIGNAL(choiceSelected(int,int)));
+        QVERIFY(choiceSelected.isValid());
+        QQuickItem *cell = nullptr;
+        QTRY_VERIFY(QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem *, cell), Q_ARG(QPoint, QPoint(0, 0))) && cell);
+        QQuickItem *choiceCombo = nullptr;
+        for (auto *child : cell->childItems())
+            if (child->property("popup").isValid()) choiceCombo = child;
+        QVERIFY(choiceCombo);
+        auto *choicePopup = choiceCombo->property("popup").value<QObject *>();
+        QVERIFY(choicePopup);
+        QVERIFY(clickItem(window, choiceCombo));
+        QTRY_VERIFY(choicePopup->property("opened").toBool());
+        QTRY_VERIFY(popupListItemAt(choicePopup, 2));
+        QVERIFY(clickItem(window, popupListItemAt(choicePopup, 2)));
+        QTRY_VERIFY(!choicePopup->property("visible").toBool());
+        QCOMPARE(choiceCombo->property("currentIndex").toInt(), 2);
+        QCOMPARE(choiceSelected.size(), 1);
+        QCOMPARE(choiceSelected.at(0).at(0).toInt(), 0);
+        QCOMPARE(choiceSelected.at(0).at(1).toInt(), 2);
         QCOMPARE(warnings.size(), 0);
     }
     void servicesPopupAndTransferDialog()

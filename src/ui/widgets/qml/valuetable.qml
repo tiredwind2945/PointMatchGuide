@@ -60,7 +60,8 @@ ColumnLayout {
                 ToolTip.visible: containsMouse && String(display).length > 0
                 ToolTip.text: String(display)
             }
-            ComboBox {
+            Ui.Combo {
+                colors: panel.colors
                 anchors.fill: parent; anchors.margins: 4
                 visible: column === panel.choiceColumn && choices.length > 0
                 enabled: panel.editable && choiceEnabled

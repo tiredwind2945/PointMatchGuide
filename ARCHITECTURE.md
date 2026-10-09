@@ -153,9 +153,11 @@ pointmatchguide/
 - 工程管理是启动入口。只有工程数据库成功打开后才进入工作台；取消选择或关闭管理页退出应用，打开失败保留管理页及错误信息。工作台顶部工程栏可以重新打开管理页。
 - `src/ui/context`：工作流步骤准入的轻量值契约。
 - `src/ui/qml`：默认 Qt 6/QML 表现层，包含五步导航、主题、工程导入文件总览、静态校验、通道建立、站内远动校核、后台验证、主厂站对点、顺序手动转发及模式报告工作台。`ImportPageState` 在 QtConcurrent 任务中调用 Store 的 `ProjectOverviewReader`，只向 QML 发布值快照；QML 不直接访问数据库或协议。读取使用任务内独立的只读连接，在同一读事务内冻结工程信息、当前文件及点数；快照读取本身不建表、不更新最近工程或活动工程单例；成功的用户打开操作由工程管理状态另行登记最近工程，单纯刷新不登记。四类导入由 `projectdata/import` 的 `CimeImportTask`、`EngineeringImportTask` 复用现有 Worker。SCD 先预解析并选择 IED，RCD/主站点表预解析后确认偏移，主站模拟模式允许无 SCD 导入 RCD/主站点表，其他模式及 CIME 保留先有 SCD 的前置条件；稳定副本、数据替换、偏移保存、必要的映射重建和版本登记按原事务契约提交后才刷新页面。预览不持有数据库连接，取消或失败清理副本及工程导入锁；令牌仅允许提交一次。关闭工程丢弃在途读取结果，写入期间禁止关闭、切换和重复导入，销毁状态时等待任务释放连接。`src/app/qmlmain.cpp` 通过初始属性注入状态，QML 引擎先于状态销毁。该入口不加载 Widgets，是 `pointmatchguide` 唯一构建入口。保留 `PointMatchGuideQml` 配置命名空间，不自动合并旧配置库。安全开关开启时由 `AccountState` 完成登录、首次改密和操作授权后进入工作台。
-- `src/ui/widgets`：不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 发布，`QuickWindowChrome` 仅适配原生窗口交互。目录名不表示依赖 Qt Widgets。
+- `src/ui/widgets`：不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 发布，`QuickWindowChrome` 仅适配原生窗口交互。菜单统一使用共享 `Menu`、`MenuItem` 和 `MenuSeparator`，包括自动生成的子菜单入口；菜单、下拉选项和工具服务弹层复用 `MenuBackground`，页面只配置内容、主题和交互。目录名不表示依赖 Qt Widgets。
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
+
+帮助菜单集中提供主题切换和文档中心；工程管理页也提供无工程时的使用说明入口。`WorkflowState` 通过 Qt parent-child 持有 `DocumentationState`，后者只读取固定白名单中的 QRC Markdown 手册资源，不依赖工程、数据库或协议。`documentationwindow.qml` 提供独立非模态阅读窗口、目录、章节定位、正文查找、复制和字号调节，主题色由主窗口注入；`ui/widgets/MarkdownDocumentStyle` 只负责 Qt Quick 文本文档的视觉排版，不改写正文语义或访问业务状态。主窗口退出时关闭阅读窗口。内置正文直接复用 `doc/` 中的现行用户文档，随应用版本编入资源，内部链接仅导航到已收录文章。
 
 QML 工程管理由 `ProjectManagementState` 编排新建、模式选择、最近工程读取、只读选中预览、移除快捷入口及已关闭工程的编辑/删除确认。预览复用 `ProjectOverviewReader` 的任务内独立只读连接，发布元数据及当前文件值快照；只在选择仍匹配时采纳结果，销毁时等待读取结束，预览不改变活动工程或最近打开记录。
 `store/facade/ProjectSessionRepository` 组合各工程 Store，在同级临时目录完成完整建表、
@@ -523,7 +525,11 @@ Excel 值对象 Writer 与原 PDF Writer 位于共享 `report`；跨模式报告
 
 Qt 6 主厂站对点由 `ui/qml/MasterStationPointMatchState` 编排原引擎，`masterstationpointmatch/store/MasterStationRepository` 提供点表/映射/最近结果的只读快照与运行写回。开始前取得工程任务锁并持久创建运行；正式数据按 RCD 标准化 IOA 匹配，初始化期间不更新模型，不主动总召，暂停期间只记录未转发事件。结果在独立连接中批量串行保存；写入失败停止派发并保留记录和工程锁，显式重试可靠收口后才允许关闭工程。异常进程遗留运行在下一次开始前标记中断。
 
-QML 主厂站通道页将 104 对端标注为主站服务端，顺序模式只展示 61850。`NetworkPageState` 只转发当前 104 Client 的初始化完成和点样本；`QmlPointMatchTransport` 使用公共 PowerComm 门面映射同步处理与异步请求回执，不接触 Store。会话诊断消费 Association、RCB 状态事件及有界流量快照，独立于业务结果通知；Report 提交仅表示交给本地协议栈。活动任务冻结通道配置；停止服务先由模式状态停止派发、结算回执和持久化，再断开协议服务。
+正式模型更新使用公共协议门面的异步请求和唯一编号回执，按接收顺序单请求派发。排队请求取消后不得迟到写入；已经开始的原子更新等待真实终态，之后才能结束运行、保存终态和释放工程锁。停止/断线不自动重发，断线及超时按类型化结束原因标记中断。新运行创建成功后清空上轮点值、状态和计数；重新读取最近运行时恢复对应计数。
+
+主厂站遥信按 RCD 负极性反向还原模型输入，组合遥信尚不支持自动反向求值，因此不得进入可执行映射；遥测除有限性校验外还须满足目标 FLOAT32 范围。104 品质异常（遥测含 OV）转换为 BAD。产品协议适配仅保留有效完整 CP56 源时标，CP24、无时标及无效时标采用样本接收时捕获的本机时间，不以排队执行时间或兼容层占位日期替代。运行记录的 SQLite UTC 时间明确按 UTC 读取并在报告中转为本地时间，点名使用 RCD 点名；暂停记录单独计入未执行，不纳入异常筛选。
+
+QML 通道页按模式标注 104 连接对象：主厂站自动对点使用“主站对点模块”，由该模块提供 IEC 104 Server、本工具作为 Client；站内远动校核和主站模拟使用“远动机”，顺序模式只展示 61850。`NetworkPageState` 只转发当前 104 Client 的初始化完成和点样本；`QmlPointMatchTransport` 使用公共 PowerComm 门面映射同步处理与异步请求回执，不接触 Store。会话诊断消费 Association、RCB 状态事件及有界流量快照，独立于业务结果通知；Report 提交仅表示交给本地协议栈。活动任务冻结通道配置；停止服务先由模式状态停止派发、结算回执和持久化，再断开协议服务。
 
 ### 8.6 顺序转发
 

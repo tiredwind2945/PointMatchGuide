@@ -1,13 +1,14 @@
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Controls as Controls
 
 Controls.MenuItem {
     id: control
     required property QtObject colors
     implicitWidth: 236
-    implicitHeight: 34
-    leftPadding: 10; rightPadding: 10
-    topPadding: 6; bottomPadding: 6
+    implicitHeight: 36
+    leftPadding: 12; rightPadding: 12
+    topPadding: 8; bottomPadding: 8
     spacing: 10
     hoverEnabled: true
     font.pixelSize: 13
@@ -33,11 +34,32 @@ Controls.MenuItem {
         }
     }
     contentItem: Text {
-        text: control.text; textFormat: Text.PlainText
-        font: control.font; elide: Text.ElideRight
+        readonly property real indicatorPadding: control.checkable ? control.indicator.width + control.spacing : 0
+        readonly property real arrowPadding: control.subMenu ? control.arrow.width + control.spacing : 0
+        text: control.text
+        textFormat: Text.PlainText
+        font: control.font
+        elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
-        leftPadding: control.checkable && !control.mirrored ? 26 : 0
-        rightPadding: control.checkable && control.mirrored ? 26 : 0
-        color: control.checkable ? control.colors.ink : control.colors.accent
+        leftPadding: control.mirrored ? arrowPadding : indicatorPadding
+        rightPadding: control.mirrored ? indicatorPadding : arrowPadding
+        color: control.colors.ink
+    }
+    arrow: Shape {
+        x: control.mirrored ? control.leftPadding : control.width - width - control.rightPadding
+        y: (control.height - height) / 2
+        width: 8; height: 12
+        visible: control.subMenu !== null
+        rotation: control.mirrored ? 180 : 0
+        ShapePath {
+            strokeColor: control.highlighted || control.hovered ? control.colors.accent : control.colors.muted
+            strokeWidth: 1.5
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            fillColor: "transparent"
+            startX: 2; startY: 2
+            PathLine { x: 6; y: 6 }
+            PathLine { x: 2; y: 10 }
+        }
     }
 }

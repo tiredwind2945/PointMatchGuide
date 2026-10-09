@@ -37,6 +37,7 @@ ApplicationWindow {
             messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
             message.open()
         }
+        if (close.accepted && documentationWindow.item) documentationWindow.item.close()
     }
     readonly property bool workspaceReady: imports.accounts.ready && imports.hasProject
     onWorkspaceReadyChanged: {
@@ -72,6 +73,7 @@ ApplicationWindow {
     }
     Connections {
         target: projectManager.item
+        function onDocumentationRequested() { window.showDocumentCenter() }
         function onClosed() {
             if (window.imports.accounts.ready && !window.imports.hasProject) {
                 window.close()
@@ -82,6 +84,17 @@ ApplicationWindow {
     FolderDialog { id: projectFolder; title: "选择包含 project.db 的工程文件夹"; onAccepted: window.imports.openProject(selectedFolder) }
     Loader { id: logExportWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logexportdialog.qml", {"state":window.workflow.logExport,"colors":window}) }
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"colors":window}) }
+    Loader { id: documentationWindow; objectName: "loader_documentation" }
+    function showDocumentCenter() {
+        if (!documentationWindow.item)
+            documentationWindow.setSource("qrc:/qml/documentationwindow.qml", {"state": window.workflow.documentation, "colors": window})
+        if (documentationWindow.item) {
+            documentationWindow.item.show()
+            if (documentationWindow.item.visibility === Window.Minimized)
+                documentationWindow.item.showNormal()
+            documentationWindow.item.requestActivate()
+        }
+    }
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
     font.pixelSize: 14
     // Standard is deep blue; both standard and dark need light foregrounds.
@@ -127,11 +140,7 @@ ApplicationWindow {
         modal: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onClosed: if (!sftpDialog.visible) servicesButton.forceActiveFocus()
-        background: Rectangle {
-            radius: 10
-            color: window.surface
-            border.color: window.edge
-        }
+        background: Ui.MenuBackground { colors: window }
         contentItem: ColumnLayout {
             spacing: 12
             Label { text: "工具与服务"; color: window.ink; font.weight: Font.DemiBold }
@@ -311,11 +320,15 @@ ApplicationWindow {
                     visible: window.imports.accounts.enabled && window.imports.accounts.authenticated
                     text: window.imports.accounts.username + " · " + window.imports.accounts.role
                     onClicked: accountMenu.open()
-                    Menu {
-                        id: accountMenu; y: parent.height
-                        MenuItem { text: "修改密码"; onTriggered: accountPanel.item.openPassword() }
-                        MenuItem { text: "账号管理与审计"; visible: window.imports.accounts.canManageUsers; height: visible ? implicitHeight : 0; onTriggered: accountPanel.item.openManagement() }
-                        MenuItem { text: "退出账号"; onTriggered: window.imports.accounts.logout() }
+                    Ui.Menu {
+                        id: accountMenu
+                        objectName: "menu_account"
+                        colors: window
+                        x: parent.width - width
+                        y: parent.height + 8
+                        Ui.MenuItem { colors: window; text: "修改密码"; onTriggered: accountPanel.item.openPassword() }
+                        Ui.MenuItem { colors: window; text: "账号管理与审计"; visible: window.imports.accounts.canManageUsers; height: visible ? implicitHeight : 0; onTriggered: accountPanel.item.openManagement() }
+                        Ui.MenuItem { colors: window; text: "退出账号"; onTriggered: window.imports.accounts.logout() }
                     }
                 }
                 RowLayout {
@@ -381,42 +394,6 @@ ApplicationWindow {
                     onClicked: logWindow.item.open()
                 }
                 ToolButton {
-                    objectName: "btn_theme"
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 34
-                    padding: 6
-                    icon.width: 20
-                    icon.height: 20
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
-                        border.color: parent.activeFocus ? window.accent : window.edge
-                    }
-                    icon.source: "qrc:/qml/assets/palette.svg"
-                    icon.color: window.ink
-                    Accessible.name: "主题"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "主题"
-                    onClicked: themeMenu.open()
-                    Menu {
-                        id: themeMenu
-                        objectName: "menu_theme"
-                        y: parent.height
-                        Repeater {
-                            model: ["标准主题", "浅色主题", "深色主题"]
-                            delegate: MenuItem {
-                                required property int index
-                                required property string modelData
-                                objectName: "act_theme_" + index
-                                text: modelData
-                                checkable: true
-                                checked: window.workflow.theme === index
-                                onTriggered: window.workflow.theme = index
-                            }
-                        }
-                    }
-                }
-                ToolButton {
                     objectName: "btn_help"
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 34
@@ -434,27 +411,59 @@ ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.text: "帮助"
                     onClicked: helpMenu.open()
-                    Menu {
+                    Ui.Menu {
                         id: helpMenu
-                        y: parent.height
-                        Menu {
+                        objectName: "menu_help"
+                        colors: window
+                        x: parent.width - width
+                        y: parent.height + 8
+                        Ui.MenuItem { colors: window; objectName: "act_documentation"; text: "文档中心…"; onTriggered: window.showDocumentCenter() }
+                        Ui.MenuSeparator { colors: window }
+                        Ui.Menu {
                             id: projectMenu
+                            objectName: "menu_project_management"
+                            colors: window
                             title: "工程管理"
-                            MenuItem { objectName: "btn_new_project"; text: "新建工程…"; enabled: window.imports.accounts.canOperate && !window.imports.busy && !window.imports.projects.creating; onClicked: projectManager.item.showNew() }
-                            MenuItem { objectName: "btn_open_project"; text: imports.hasProject ? "切换工程…" : "打开工程…"; enabled: !window.imports.busy; onClicked: projectFolder.open() }
-                            MenuItem { objectName: "btn_recent_projects"; text: "最近工程…"; enabled: !window.imports.projects.creating; onClicked: projectManager.item.showRecent() }
-                            MenuSeparator {}
-                            MenuItem { objectName: "btn_refresh_project"; text: "刷新工程"; enabled: window.imports.hasProject && !window.imports.busy; onClicked: window.imports.refresh() }
-                            MenuItem { objectName: "btn_close_project"; text: "关闭工程"; enabled: !window.imports.importing && (window.imports.hasProject || window.imports.busy); onClicked: window.imports.closeProject() }
+                            Ui.MenuItem { colors: window; objectName: "btn_new_project"; text: "新建工程…"; enabled: window.imports.accounts.canOperate && !window.imports.busy && !window.imports.projects.creating; onClicked: projectManager.item.showNew() }
+                            Ui.MenuItem { colors: window; objectName: "btn_open_project"; text: imports.hasProject ? "切换工程…" : "打开工程…"; enabled: !window.imports.busy; onClicked: projectFolder.open() }
+                            Ui.MenuItem { colors: window; objectName: "btn_recent_projects"; text: "最近工程…"; enabled: !window.imports.projects.creating; onClicked: projectManager.item.showRecent() }
+                            Ui.MenuSeparator { colors: window }
+                            Ui.MenuItem { colors: window; objectName: "btn_refresh_project"; text: "刷新工程"; enabled: window.imports.hasProject && !window.imports.busy; onClicked: window.imports.refresh() }
+                            Ui.MenuItem { colors: window; objectName: "btn_close_project"; text: "关闭工程"; enabled: !window.imports.importing && (window.imports.hasProject || window.imports.busy); onClicked: window.imports.closeProject() }
                         }
-                        MenuSeparator {}
-                        MenuItem {
+                        Ui.MenuSeparator { colors: window }
+                        Ui.Menu {
+                            id: themeMenu
+                            objectName: "menu_theme"
+                            colors: window
+                            title: "主题"
+                            Instantiator {
+                                model: ["标准主题", "浅色主题", "深色主题"]
+                                delegate: Ui.MenuItem {
+                                    colors: window
+                                    required property int index
+                                    required property string modelData
+                                    objectName: "act_theme_" + index
+                                    text: modelData
+                                    checkable: true
+                                    autoExclusive: true
+                                    checked: window.workflow.theme === index
+                                    onTriggered: window.workflow.theme = index
+                                }
+                                onObjectAdded: (index, object) => themeMenu.insertItem(index, object)
+                                onObjectRemoved: (index, object) => themeMenu.removeItem(object)
+                            }
+                        }
+                        Ui.MenuSeparator { colors: window }
+                        Ui.MenuItem {
+                            colors: window
                             text: "软件更新（暂不可用）"
                             onTriggered: { message.title = "软件更新"; messageText.text = "请使用正式发布的安装包更新软件。"; message.open() }
                         }
-                        MenuItem { objectName: "action_export_logs"; text: "导出日志…"; enabled: !window.workflow.logExport.busy; onTriggered: logExportWindow.item.showForProject(window.imports.projectDirectory) }
-                        MenuSeparator {}
-                        MenuItem {
+                        Ui.MenuItem { colors: window; objectName: "action_export_logs"; text: "导出日志…"; enabled: !window.workflow.logExport.busy; onTriggered: logExportWindow.item.showForProject(window.imports.projectDirectory) }
+                        Ui.MenuSeparator { colors: window }
+                        Ui.MenuItem {
+                            colors: window
                             text: "关于 PointMatchGuide"
                             onTriggered: { message.title = "关于 PointMatchGuide"; messageText.text = "PointMatchGuide 自动对点向导\n自动对点向导"; message.open() }
                         }

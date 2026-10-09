@@ -46,7 +46,7 @@ public:
     int cancelled=0;
     bool hasChannelSamples() const override {return !channels.isEmpty();}
     QVariantList acceptanceChannels() const override {return channels.isEmpty()?PointMatchTransport::acceptanceChannels():channels;}
-    quint64 requestUpdate(const QString& reference,int,const QVariant& value,const QDateTime&) override {
+    quint64 requestUpdate(const QString& reference,int,const QVariant& value,const QDateTime&,quint8 = 0) override {
         if(!sendOk)return 0;
         numericValues.append(value);strategyReferences.append(reference);strategyValues.append(value.toBool()); const auto id=quint64(strategyValues.size());
         if(autoAck)QTimer::singleShot(0,this,[this,id]{emit updateFinished(id,UpdateResult::Updated);});

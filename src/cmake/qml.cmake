@@ -234,6 +234,7 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menu.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuitem.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuseparator.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menubackground.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/filecheckpanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/coherencepanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.h
@@ -300,6 +301,11 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationwindow.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.h
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.h
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/windowchrome.qml

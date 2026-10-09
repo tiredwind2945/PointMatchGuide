@@ -45,6 +45,21 @@ private slots:
         model.filter(2,"","");QCOMPARE(model.rowCount(),1);model.filter(0,"遥控","");QCOMPARE(model.rowCount(),0);model.filter(0,"","测试点 1");QCOMPARE(model.rowCount(),1);
         model.setReport({});QCOMPARE(model.rowCount(),0);QVERIFY(model.details(-1).isEmpty());
     }
+    void pausedMasterEventsAreNotFailures(){
+        ReportData report;report.mode="master_station_point_match";
+        for(const auto& status : {QString("UPDATED"),QString("PAUSED"),QString("SEND_FAILED")}){
+            ReportRow row;row.status=status;row.type=QStringLiteral("遥信");report.rows.append(row);
+        }
+        PointMatchReportModel model;model.setReport(report);QCOMPARE(model.rowCount(),3);
+        QCOMPARE(model.data(model.index(1,5)).toString(),QStringLiteral("暂停未转发"));
+        model.filter(1,"","");QCOMPARE(model.rowCount(),1);
+        QCOMPARE(model.data(model.index(0,5)).toString(),QStringLiteral("异常"));
+        model.filter(2,"","");QCOMPARE(model.rowCount(),1);
+        model.filter(0,"",QStringLiteral("暂停未转发"));QCOMPARE(model.rowCount(),1);
+        model.filter(0,"","");report.mode="station_remote_check";model.setReport(report);
+        QCOMPARE(model.data(model.index(1,5)).toString(),QStringLiteral("异常"));
+        model.filter(1,"","");QCOMPARE(model.rowCount(),2);
+    }
     void snapshotAndFailures(){
         ProjectFixture f;QVERIFY(configure(f));const auto snapshot=PointMatchReportReader::read(f.directory.path());QVERIFY2(snapshot.error.isEmpty(),qPrintable(snapshot.error));QVERIFY(snapshot.data.executed>0);QCOMPARE(snapshot.data.projectName,QString("导入测试"));
         QLockFile lock(f.directory.filePath(".qmlimport.lock"));QVERIFY(lock.tryLock());QVERIFY(!PointMatchReportReader::read(f.directory.path()).error.isEmpty());lock.unlock();

@@ -22,6 +22,9 @@ inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, 
         && (mapping.rcdPointType == PointType::YX || mapping.rcdPointType == PointType::YC)
         && mapping.rcdPointType == mapping.masterPointType
         && mapping.scdPointType == mapping.masterPointType
+        && !mapping.rcdComposite
+        && (mapping.rcdPointType != PointType::YX
+            || mapping.rcdNegative == 0 || mapping.rcdNegative == 1)
         && (mapping.rcdPointType != PointType::YC
             || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
         && isMasterStationMappingStatusAccepted(mapping.mappingStatus);

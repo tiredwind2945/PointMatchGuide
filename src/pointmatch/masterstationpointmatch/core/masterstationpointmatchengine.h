@@ -2,13 +2,14 @@
 
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointdatarecords.h"
+#include "pointmatch/common/core/pointmatchtransport.h"
 
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QQueue>
+#include <QVariant>
 #include <QVector>
-
-class PointMatchTransport;
 
 /// 主厂站自动对点单点处理结果。
 struct MasterStationPointMatchResult
@@ -35,6 +36,9 @@ class MasterStationPointMatchEngine final : public QObject
 {
     Q_OBJECT
 public:
+    enum class FinishReason { UserStopped, ChannelInterrupted, UpdateTimedOut, QueueOverflow };
+    Q_ENUM(FinishReason)
+
     explicit MasterStationPointMatchEngine(PointMatchTransport *transport,
                                     QObject *parent = nullptr);
 
@@ -42,28 +46,43 @@ public:
     bool start(QString *error = nullptr);
     void pause();
     void resume();
-    void stop();
+    /// Stop accepting samples; an accepted atomic update keeps the run active until its receipt.
+    void stop(FinishReason reason = FinishReason::UserStopped);
 
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
+    bool isStopping() const { return m_stopping; }
     bool isWaitingInitialization() const { return m_waitingInitialization; }
     int validMappingCount() const { return m_validMappingCount; }
 
 signals:
     void stateChanged(const QString &state);
     void pointProcessed(const MasterStationPointMatchResult &result);
+    /// All accepted samples have terminal results before this signal is emitted.
+    void finished(MasterStationPointMatchEngine::FinishReason reason);
 
 private:
-    void processYX(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
-    void processYC(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
+    struct PendingPoint
+    {
+        MasterStationPointMatchResult result;
+        QVariant value;
+        quint8 targetQuality = 0;
+        bool dispatchable = false;
+    };
+    void processYX(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp,
+                   const QDateTime &receivedAt);
+    void processYC(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp,
+                   const QDateTime &receivedAt);
+    PendingPoint prepare(quint32 ioa, int pointType, const QString &value, quint8 quality,
+                         const QDateTime &timestamp, const QDateTime &receivedAt);
+    void enqueue(PendingPoint point);
+    void queueDispatch();
+    void dispatchNext();
+    void onUpdateFinished(quint64 requestId, PointMatchTransport::UpdateResult outcome);
+    void settleStoppedPoints();
+    void publish(const MasterStationPointMatchResult &result);
+    void finishRun();
     QVector<PointMappingRecord> findMappings(quint32 ioa, int pointType) const;
-    void emitRejected(quint32 ioa, int pointType, const QString &value, quint8 quality,
-                      const QDateTime &timestamp, const QString &status,
-                      const QString &reason);
-    void emitMappedRejected(const PointMappingRecord &mapping, quint32 ioa, int pointType,
-                            const QString &value, quint8 quality,
-                            const QDateTime &timestamp, const QString &status,
-                            const QString &reason);
     static quint64 mappingKey(quint32 ioa, int pointType);
     bool isExecutable(const PointMappingRecord &mapping) const;
 
@@ -72,6 +91,16 @@ private:
     bool m_running = false;
     bool m_paused = false;
     bool m_waitingInitialization = false;
+    bool m_stopping = false;
+    bool m_dispatching = false;
+    bool m_completing = false;
+    bool m_finishing = false;
+    bool m_dispatchQueued = false;
+    FinishReason m_finishReason = FinishReason::UserStopped;
+    QQueue<PendingPoint> m_pendingPoints;
+    PendingPoint m_currentPoint;
+    quint64 m_pendingRequest = 0;
+    quint64 m_runGeneration = 0;
     int m_validMappingCount = 0;
     quint64 m_sequence = 0;
 };

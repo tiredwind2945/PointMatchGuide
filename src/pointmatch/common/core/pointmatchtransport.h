@@ -66,7 +66,8 @@ public:
             ? PointMatchReadiness::Ready : PointMatchReadiness::ReferenceUnavailable;
     }
     /// 返回 0 表示未提交。非零请求必须异步通知一次终态；不得回退到阻塞写入。
-    virtual quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &)
+    virtual quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &,
+                                  quint8 = 0)
     { return 0; }
     virtual void cancelUpdate(quint64) {}
     /// 通道内单一总召；0 表示未提交。样本和终态必须异步携带请求编号。
@@ -89,6 +90,11 @@ signals:
     void channelStateChanged();
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void ycReceived(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
+    /// A complete source timestamp is separate from local sample receipt time.
+    void masterStationYxReceived(quint32 ioa, bool value, quint8 quality,
+                                const QDateTime &sourceTimestamp, const QDateTime &receivedAt);
+    void masterStationYcReceived(quint32 ioa, float value, quint8 quality,
+                                const QDateTime &sourceTimestamp, const QDateTime &receivedAt);
     void channelYxReceived(int channel, quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void channelYcReceived(int channel, quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void initializationComplete();

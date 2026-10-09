@@ -68,7 +68,7 @@ public:
     quint64 nextRequestId = 0;
     QSet<quint64> queued, executing;
     quint64 requestUpdate(const QString &ref, int type, const QVariant &value,
-                          const QDateTime &timestamp) override
+                          const QDateTime &timestamp, quint8 = 0) override
     {
         const quint64 id = ++nextRequestId;
         queued.insert(id);

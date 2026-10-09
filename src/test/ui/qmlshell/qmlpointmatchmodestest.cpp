@@ -22,6 +22,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QSignalSpy>
+#include <QScopeGuard>
 
 class ModeTransport final : public PointMatchTransport
 {
@@ -69,7 +70,7 @@ public:
             return PointMatchReadiness::Ready;
         return receiver ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected;
     }
-    quint64 requestUpdate(const QString&, int, const QVariant& v, const QDateTime&) override
+    quint64 requestUpdate(const QString&, int, const QVariant& v, const QDateTime&, quint8 = 0) override
     {
         ++writes;
         pending = next++;
@@ -182,6 +183,8 @@ private slots:
     {
         ProjectFixture f;
         QVERIFY(configure(f, "master_station_point_match"));
+        QSqlQuery names(f.db);
+        QVERIFY(names.exec("UPDATE rcd_point SET description='RCD description distinct from name'"));
         ModeTransport transport;
         ImportPageState imports(nullptr, &transport);
         auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
@@ -203,7 +206,8 @@ private slots:
         QVERIFY(!state->waiting());
         emit transport.yxReceived(7, true, 0, QDateTime::currentDateTime());
         emit transport.ycReceived(0x4008, 20, 0, QDateTime::currentDateTime());
-        QCOMPARE(transport.writes, 2);
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_COMPARE(state->table()->data(state->table()->index(1, 9)).toString(), QStringLiteral("模型已更新"));
         QCOMPARE(transport.measurement, 10.0);
         state->pause();
         emit transport.yxReceived(7, false, 0, { });
@@ -221,10 +225,170 @@ private slots:
         QVERIFY2(QFileInfo::exists(f.directory.filePath("master.xlsx")), qPrintable(report->message()));
         QXlsx::Document book(f.directory.filePath("master.xlsx"));
         QVERIFY(book.selectSheet("主厂站执行明细"));
+        QCOMPARE(book.read(1, 2).toString(), QStringLiteral("RCD点名"));
+        QCOMPARE(book.read(2, 2).toString(), QStringLiteral("RCD1"));
         QCOMPARE(book.read(1, 6).toString(), QStringLiteral("转换值"));
         transport.connected = false;
         emit transport.channelStateChanged();
         QVERIFY(!state->canStart());
+    }
+    void masterFreshRunClearsRowsAndReloadsCounters()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        emit transport.initializationComplete();
+        emit transport.yxReceived(7, true, 0, { });
+        emit transport.yxReceived(99, true, 0, { });
+        QTRY_VERIFY(state->counts().contains(QStringLiteral("模型更新 1")));
+        QTRY_COMPARE(state->table()->rowCount(), 3);
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        state->reload();
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->counts().contains(QStringLiteral("正式接收 2")));
+        QVERIFY(state->counts().contains(QStringLiteral("异常 1")));
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        QCOMPARE(state->table()->rowCount(), 2);
+        QVERIFY(state->counts().contains(QStringLiteral("正式接收 0")));
+        for (int row = 0; row < state->table()->rowCount(); ++row)
+        {
+            QCOMPARE(state->table()->data(state->table()->index(row, 9)).toString(), QStringLiteral("待接收"));
+            for (const int column : { 4, 5, 8, 11 })
+                QVERIFY(state->table()->data(state->table()->index(row, column)).toString().isEmpty());
+        }
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.hasProject());
+        QVERIFY(state->counts().contains(QStringLiteral("正式接收 0")));
+    }
+    void masterDisconnectWaitsForReceiptAndPersistsInterrupted()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        transport.autoReply = false;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        const auto settleOnExit = qScopeGuard([&transport] { transport.reply(transport.pending); });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        emit transport.initializationComplete();
+        emit transport.yxReceived(7, true, 0, { });
+        QTRY_COMPARE(transport.writes, 1);
+        transport.connected = false;
+        emit transport.channelStateChanged();
+        QVERIFY(state->running());
+        QVERIFY(state->stopping());
+        QVERIFY(!state->canStop());
+        state->pause();
+        QVERIFY(!state->paused());
+        QTest::qWait(20);
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("RUNNING"));
+        QLockFile lock(f.directory.filePath(".qmlimport.lock"));
+        QVERIFY(!lock.tryLock());
+        imports.closeProject();
+        QVERIFY(imports.hasProject());
+        emit transport.yxReceived(7, false, 0, { });
+        QCOMPARE(transport.writes, 1);
+        transport.reply(transport.pending);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("INTERRUPTED"));
+        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("UPDATED"));
+        QVERIFY(lock.tryLock());
+    }
+    void masterShutdownSettlesAtomicUpdateBeforeFinishing()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        transport.autoReply = false;
+        auto imports = std::make_unique<ImportPageState>(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports->masterPointMatch());
+        const auto settleOnExit = qScopeGuard([&transport] { transport.reply(transport.pending); });
+        imports->openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        emit transport.initializationComplete();
+        emit transport.yxReceived(7, true, 0, { });
+        QTRY_COMPARE(transport.writes, 1);
+        QTimer::singleShot(0, &transport, [&transport] { transport.reply(transport.pending); });
+        imports.reset();
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("INTERRUPTED"));
+        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("UPDATED"));
+    }
+    void masterBeginFailureRequiresFreshStart()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("CREATE TRIGGER reject_master_begin BEFORE INSERT ON master_station_point_match_run "
+                           "BEGIN SELECT RAISE(ABORT,'injected');END"));
+        state->start();
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->persistenceFailed());
+        QVERIFY(!state->canStop());
+        QVERIFY(state->canStart());
+        QCOMPARE(transport.writes, 0);
+        QVERIFY(state->message().contains(QStringLiteral("重新开始")));
+        QVERIFY(query.exec("DROP TRIGGER reject_master_begin"));
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        QVERIFY(!state->persistenceFailed());
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("STOPPED"));
+    }
+    void masterOverflowWriteFailurePreservesEveryRecord()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->start();
+        QTRY_VERIFY(state->waiting());
+        emit transport.initializationComplete();
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("CREATE TRIGGER reject_master_overflow BEFORE INSERT ON master_station_point_match_result "
+                           "BEGIN SELECT RAISE(ABORT,'injected');END"));
+        for (int i = 0; i < 4097; ++i)
+            emit transport.yxReceived(7, i % 2, 0, { });
+        QTRY_VERIFY(state->persistenceFailed());
+        QVERIFY(!state->running());
+        QVERIFY(state->busy());
+        QCOMPARE(transport.writes, 0);
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 0);
+        QLockFile lock(f.directory.filePath(".qmlimport.lock"));
+        QVERIFY(!lock.tryLock());
+        QVERIFY(query.exec("DROP TRIGGER reject_master_overflow"));
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("PERSISTENCE_FAILED"));
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 4097);
+        QCOMPARE(f.scalar("SELECT count(DISTINCT sequence) FROM master_station_point_match_result").toInt(), 4097);
+        QCOMPARE(f.scalar("SELECT min(sequence) FROM master_station_point_match_result").toInt(), 1);
+        QCOMPARE(f.scalar("SELECT max(sequence) FROM master_station_point_match_result").toInt(), 4097);
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE status='CANCELLED'").toInt(), 4097);
+        QVERIFY(lock.tryLock());
     }
     void manualMixedBatchValuesAndHistory()
     {
@@ -376,8 +540,15 @@ private slots:
         QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_run").toInt(),
             1); // Empty second batch discarded.
     }
+    void masterWriteFailureRetainsRunAndAllowsRetry_data()
+    {
+        QTest::addColumn<bool>("stopServices");
+        QTest::newRow("retry-save") << false;
+        QTest::newRow("stop-services-retry") << true;
+    }
     void masterWriteFailureRetainsRunAndAllowsRetry()
     {
+        QFETCH(bool, stopServices);
         ProjectFixture f;
         QVERIFY(configure(f, "master_station_point_match"));
         ModeTransport transport;
@@ -401,7 +572,10 @@ private slots:
         imports.closeProject();
         QVERIFY(imports.hasProject());
         QVERIFY(query.exec("DROP TRIGGER reject_master"));
-        state->stop();
+        if (stopServices)
+            state->stopServices();
+        else
+            state->stop();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(),
             QString("PERSISTENCE_FAILED"));
@@ -540,10 +714,10 @@ private slots:
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 2);
         for (int row = 0; row < 2; ++row)
-            QCOMPARE(state->table()->data(state->table()->index(row, 9)).toString(), QString("AMBIGUOUS"));
+            QTRY_COMPARE(state->table()->data(state->table()->index(row, 9)).toString(), QString("AMBIGUOUS"));
         emit transport.ycReceived(99, 1, 0, { });
         emit transport.ycReceived(99, 2, 0, { });
-        QCOMPARE(state->table()->rowCount(), 3);
+        QTRY_COMPARE(state->table()->rowCount(), 3);
         state->stop();
         QTRY_VERIFY(!state->busy());
         PointMatchTableModel model;

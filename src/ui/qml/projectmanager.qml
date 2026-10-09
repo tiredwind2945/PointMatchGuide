@@ -13,6 +13,7 @@ Dialog {
     property int selectedTab: 0
     property int creationStep: 0
     property bool openingProject: false
+    signal documentationRequested()
     readonly property bool compact: width < 1100
     component Action: Ui.Button { colors: dialog.colors; font.pixelSize: 16; implicitHeight: 44 }
     component Detail: RowLayout {
@@ -80,6 +81,7 @@ Dialog {
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 24; spacing: 16
             Label { text: dialog.title; color: dialog.colors.ink; font.pixelSize: 32; font.bold: true; Layout.fillWidth: true }
+            Ui.Button { colors: dialog.colors; objectName: "btn_project_documentation"; text: "使用说明"; flat: true; onClicked: dialog.documentationRequested() }
             Action { text: dialog.selectedTab === 1 ? "返回最近工程" : "新建工程"; icon.source: dialog.selectedTab === 0 ? "qrc:/qml/assets/plus.svg" : ""; outlined: true; enabled: !dialog.projects.creating && dialog.imports.accounts.canOperate; onClicked: { if (dialog.selectedTab === 0) dialog.showNew(); else { dialog.projects.clearScd(); dialog.selectedTab = 0 } } }
             Action { objectName: "btn_project_browse"; text: "打开已有工程"; icon.source: "qrc:/qml/assets/folderopen.svg"; outlined: true; enabled: !dialog.projects.creating && !dialog.imports.busy; onClicked: existingFolder.open() }
         }

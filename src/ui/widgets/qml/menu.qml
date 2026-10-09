@@ -8,22 +8,9 @@ Controls.Menu {
     width: 248
     padding: 6
     margins: 12
-    background: Rectangle {
-        radius: 10
-        color: control.colors.surface
-        border.color: control.colors.edge
-        // Soft layered shadow avoids adding a graphics-effect dependency.
-        Rectangle {
-            z: -1; anchors.fill: parent; anchors.margins: -5
-            anchors.topMargin: -2; anchors.bottomMargin: -8
-            radius: 14; color: control.colors.dark ? "#26000000" : "#09102e57"
-        }
-        Rectangle {
-            z: -1; anchors.fill: parent; anchors.margins: -2
-            anchors.topMargin: 0; anchors.bottomMargin: -4
-            radius: 12; color: control.colors.dark ? "#33000000" : "#10102e57"
-        }
-    }
+    // Also style entries that Menu creates for actions and nested menus.
+    delegate: MenuItem { colors: control.colors }
+    background: MenuBackground { colors: control.colors }
     contentItem: ListView {
         implicitHeight: contentHeight
         model: control.contentModel

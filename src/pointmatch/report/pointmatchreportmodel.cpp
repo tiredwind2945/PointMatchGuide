@@ -10,11 +10,15 @@ int PointMatchReportModel::rowCount(const QModelIndex&p)const{return p.isValid()
 int PointMatchReportModel::columnCount(const QModelIndex&p)const{return p.isValid()?0:headers().size();}
 QHash<int,QByteArray> PointMatchReportModel::roleNames()const{return {{Qt::DisplayRole,"display"}};}
 QVariant PointMatchReportModel::headerData(int s,Qt::Orientation o,int r)const{return o==Qt::Horizontal&&r==Qt::DisplayRole?headers().value(s):QVariant();}
-QStringList PointMatchReportModel::cells(const ReportRow&r)const{return {QString::number(r.ioa),r.name,r.type,(m_data.mode=="master_station_point_match" || m_data.mode=="master_station_simulation")?r.converted:r.sent,r.recv,(r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED")?(r.status=="PASS"?QStringLiteral("通过"):QStringLiteral("模型已更新")):r.status=="TIMEOUT"?QStringLiteral("超时"):r.status=="UNTESTED"?QStringLiteral("未测"):QStringLiteral("异常"),r.reason,r.testTime};}
+QStringList PointMatchReportModel::cells(const ReportRow&r)const{
+    const bool masterPaused=m_data.mode=="master_station_point_match" && r.status=="PAUSED";
+    const auto status=masterPaused?QStringLiteral("暂停未转发"):(r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED")?(r.status=="PASS"?QStringLiteral("通过"):QStringLiteral("模型已更新")):r.status=="TIMEOUT"?QStringLiteral("超时"):r.status=="UNTESTED"?QStringLiteral("未测"):QStringLiteral("异常");
+    return {QString::number(r.ioa),r.name,r.type,(m_data.mode=="master_station_point_match" || m_data.mode=="master_station_simulation")?r.converted:r.sent,r.recv,status,r.reason,r.testTime};
+}
 QVariant PointMatchReportModel::data(const QModelIndex&i,int role)const{if(!i.isValid()||i.row()>=m_visible.size()||role!=Qt::DisplayRole)return {};return cells(m_data.rows[m_visible[i.row()]]).value(i.column());}
 void PointMatchReportModel::setReport(const ReportData&d){beginResetModel();m_data=d;rebuild();endResetModel();}
 void PointMatchReportModel::filter(int status,const QString&type,const QString&search){if(status<0||status>2)return;beginResetModel();m_status=status;m_type=type;m_search=search.trimmed();rebuild();endResetModel();}
-void PointMatchReportModel::rebuild(){m_visible.clear();for(int i=0;i<m_data.rows.size();++i){const auto&r=m_data.rows[i];if(m_status==1&&(r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED"))continue;if(m_status==2&&!(r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED"))continue;if(!m_type.isEmpty()&&r.type!=m_type)continue;if(!m_search.isEmpty()&&!cells(r).join(' ').contains(m_search,Qt::CaseInsensitive))continue;m_visible.append(i);}}
+void PointMatchReportModel::rebuild(){m_visible.clear();for(int i=0;i<m_data.rows.size();++i){const auto&r=m_data.rows[i];const bool masterPaused=m_data.mode=="master_station_point_match" && r.status=="PAUSED";if(m_status==1&&(masterPaused || r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED"))continue;if(m_status==2&&!(r.status=="PASS" || r.status=="UPDATED" || r.status=="COMPLETED"))continue;if(!m_type.isEmpty()&&r.type!=m_type)continue;if(!m_search.isEmpty()&&!cells(r).join(' ').contains(m_search,Qt::CaseInsensitive))continue;m_visible.append(i);}}
 QString PointMatchReportModel::details(int index)const{
     if(index<0||index>=m_visible.size())return {};const auto&r=m_data.rows[m_visible[index]];const auto values=cells(r);QStringList out;
     for(int i=0;i<values.size();++i)out.append(headers()[i]+QStringLiteral("：")+values[i]);

@@ -29,7 +29,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Ui.Button { colors: page.colors; objectName: "btn_master_station_start"; text: "开始转发"; primary: true; enabled: page.state.canStart; onClicked: page.state.start() }
-        Ui.Button { colors: page.colors; text: page.state.paused ? "继续" : "暂停"; enabled: page.state.running && !page.state.waiting && page.imports.accounts.canOperate; onClicked: page.state.pause() }
+        Ui.Button { colors: page.colors; text: page.state.paused ? "继续" : "暂停"; enabled: page.state.running && !page.state.stopping && !page.state.waiting && page.imports.accounts.canOperate; onClicked: page.state.pause() }
         Ui.Button { colors: page.colors; text: page.state.persistenceFailed ? "重试保存" : "停止转发"; enabled: page.state.canStop; onClicked: page.state.stop() }
         Item { Layout.fillWidth: true }
     }

@@ -7,7 +7,7 @@ import QtQuick.Shapes
 ColumnLayout {
     id: page
     readonly property bool masterMatch: network.projectMode === "master_station_point_match"
-    readonly property string remoteRole: masterMatch ? "主站服务端" : "远动机"
+    readonly property string remoteRole: masterMatch ? "主站对点模块" : "远动机"
     required property QtObject network
     required property QtObject colors
     readonly property var f: network.fields
@@ -141,7 +141,7 @@ ColumnLayout {
         property string field
         property bool numeric: false
         Layout.fillWidth: true
-        Label { text: parent.label; color: page.colors.muted }
+        Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: parent.label; color: page.colors.muted; wrapMode: Text.Wrap }
         NetInput {
             Layout.fillWidth: true
             text: String(page.f[parent.field] ?? "")
@@ -186,7 +186,7 @@ ColumnLayout {
                     id: clientColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { title: page.masterMatch ? "104 厂站客户端" : "104 主站"; subtitle: page.masterMatch ? "连接主站服务端，接收初始化和对点数据" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
+                    PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
                     Divider {}
                     ScrollView {
                         id: clientScroll
@@ -214,9 +214,21 @@ ColumnLayout {
                                     enabled: page.edit104
                                     Layout.topMargin: 12; Layout.bottomMargin: 12
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
-                                    Entry { label: "端口"; field: "port104"; numeric: true }
-                                    Entry { label: "公共地址"; field: "asdu"; numeric: true }
-                                    Entry { label: "超时（ms）"; field: "timeout"; numeric: true }
+                                    Label {
+                                        objectName: "lbl_network_104_shared"
+                                        Layout.columnSpan: 2; Layout.fillWidth: true
+                                        text: "以下协议参数由全部 104 通道共用。"
+                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    }
+                                    Entry { objectName: "grp_network_104_port"; label: page.remoteRole + "端口"; field: "port104"; numeric: true }
+                                    Entry { objectName: "grp_network_104_asdu"; label: "公共地址（CA）"; field: "asdu"; numeric: true }
+                                    Label {
+                                        objectName: "lbl_network_104_asdu_help"
+                                        Layout.columnSpan: 2; Layout.fillWidth: true
+                                        text: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与远动机配置一致。"
+                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    }
+                                    Entry { objectName: "grp_network_104_timeout"; visible: !page.masterMatch; label: "命令确认超时（ms）"; field: "timeout"; numeric: true }
                                     ColumnLayout {
                                         visible: !page.masterMatch
                                         Label { text: "命令格式"; color: page.colors.muted }
@@ -226,6 +238,13 @@ ColumnLayout {
                                             currentIndex: page.f.format
                                             onActivated: page.network.setField("format", currentIndex)
                                         }
+                                    }
+                                    Label {
+                                        objectName: "lbl_network_104_timeout_help"
+                                        visible: !page.masterMatch
+                                        Layout.columnSpan: 2; Layout.fillWidth: true
+                                        text: "仅用于遥控/遥调的命令确认，不影响连接或初始化等待。"
+                                        color: page.colors.muted; wrapMode: Text.Wrap
                                     }
                                     Label { Layout.columnSpan: 2; text: "传送原因长度：2 字节"; color: page.colors.muted }
                                 }
@@ -251,6 +270,7 @@ ColumnLayout {
                                             Layout.fillWidth: true; spacing: 4
                                             RowLayout {
                                                 Ui.CheckBox { colors: page.colors;
+                                                    objectName: "chk_network_104_" + index
                                                     implicitHeight: 30
                                                     text: page.remoteRole + " " + (index + 1)
                                                     enabled: page.edit104
@@ -282,7 +302,12 @@ ColumnLayout {
                                     objectName: "grp_network_active"
                                     Layout.fillWidth: true; spacing: 16
                                     visible: page.network.channelCount > 1
-                                    Label { text: page.masterMatch ? "当前通道 · 主站数据接收" : page.network.serverSupported ? "当前通道 · 对点与遥控" : "当前通道 · 接收监视与遥控"; color: page.colors.muted }
+                                    Label {
+                                        objectName: "lbl_network_active_role"
+                                        Layout.fillWidth: true
+                                        text: page.masterMatch ? "当前通道 · 主站数据接收" : "当前操作通道 · 接收监视与遥控/遥调"
+                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    }
                                     NetCombo {
                                         objectName: "cmb_network_active"
                                         Layout.maximumWidth: page.network.serverSupported ? page.width : 400
@@ -292,6 +317,14 @@ ColumnLayout {
                                         onActivated: page.network.setField("activeChannel", currentIndex)
                                     }
                                     Label { text: "切换当前通道前，请先断开连接。"; color: page.colors.muted }
+                                }
+                                Label {
+                                    objectName: "lbl_network_104_channel_scope"
+                                    Layout.fillWidth: true
+                                    text: page.masterMatch ? "仅当前通道用于接收初始化和测试点位，其他通道不参与本轮转发。"
+                                        : page.network.serverSupported ? "站内自动策略核对全部已启用的 104 通道；当前操作通道用于普通监视和遥控/遥调。"
+                                        : "人工预验收同时核对全部已启用的 104 通道；当前操作通道用于接收监视和遥控/遥调。"
+                                    color: page.colors.muted; wrapMode: Text.Wrap
                                 }
                             }
                             Item { Layout.fillHeight: true; Layout.minimumHeight: 12 }
@@ -616,7 +649,7 @@ ColumnLayout {
         color: page.colors.accent
         wrapMode: Text.Wrap
     }
-    Ui.Button { colors: page.colors; visible: page.network.serverSupported; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
+    Ui.Button { colors: page.colors; visible: false; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
     Dialog {
         id: sessions; title: "Association、RptEna 与 Report 提交"
         anchors.centerIn: parent; width: Math.min(900,page.width-32); height: Math.min(500,page.height-32)

@@ -7,6 +7,7 @@
 #include "pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h"
 #include <QtConcurrentRun>
 #include <QDir>
+#include <QEventLoop>
 namespace
 {
 QString key(int type, quint32 ioa)
@@ -70,7 +71,10 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             m_engine.setMappings(m_snapshot.mappings);
             populate();
             for (const auto& r : m_snapshot.results)
+            {
                 apply(r);
+                countResult(r);
+            }
             emit changed();
         });
     connect(&m_writer, &QFutureWatcher<MasterStationWriteResult>::finished, this,
@@ -84,15 +88,17 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_starting = false;
                 m_stopping = true;
                 m_finishState = "PERSISTENCE_FAILED";
-                m_engine.stop();
                 // The write transaction rolled back. Retain its records and lock until retry succeeds.
                 m_pending = m_request.results + m_pending;
+                m_engine.stop();
                 if (!m_runId)
                 {
                     m_stopping = false;
                     m_lock.reset();
                 }
-                m_message = r.error + QStringLiteral(" 已停止派发；请修复数据库后重试保存。");
+                m_message = r.error + (m_runId
+                    ? QStringLiteral(" 已停止派发；请修复数据库后重试保存。")
+                    : QStringLiteral(" 尚未开始派发；请修复数据库后重新开始。"));
             }
             else if (m_starting)
             {
@@ -102,6 +108,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                     flush();
                 else
                 {
+                    populate();
+                    m_received = m_updated = m_failed = m_paused = 0;
                     QString error;
                     if (!m_engine.start(&error))
                     {
@@ -112,7 +120,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                     }
                 }
             }
-            else if (m_stopping && m_pending.isEmpty() && m_finishState.isEmpty())
+            else if (m_stopping && !running() && m_pending.isEmpty() && m_finishState.isEmpty()
+                && !m_request.finishState.isEmpty())
             {
                 m_runId = 0;
                 m_stopping = false;
@@ -136,18 +145,14 @@ MasterStationPointMatchState::MasterStationPointMatchState(
         [this](const auto& r)
         {
             apply(r);
-            ++m_received;
-            if (r.status == "UPDATED")
-                ++m_updated;
-            else if (r.status == "PAUSED")
-                ++m_paused;
-            else
-                ++m_failed;
+            countResult(r);
             m_pending.append(r);
-            if (m_pending.size() > 4096)
+            if (m_pending.size() > 4096 && !m_stopping && !m_persistenceFailed)
             {
                 m_message = QStringLiteral("记录写入积压，已停止转发。");
-                stop();
+                m_stopping = true;
+                m_finishState = "INTERRUPTED";
+                m_engine.stop(MasterStationPointMatchEngine::FinishReason::QueueOverflow);
             }
             flush();
             emit changed();
@@ -157,21 +162,35 @@ MasterStationPointMatchState::MasterStationPointMatchState(
         {
             if (!m_persistenceFailed)
                 m_message = state;
-            if (!running() && m_runId)
-            {
-                m_stopping = true;
-                if (m_finishState.isEmpty())
-                    m_finishState = state.contains("断开") ? "INTERRUPTED" : "STOPPED";
-                flush();
-            }
+            emit changed();
+        });
+    connect(&m_engine, &MasterStationPointMatchEngine::finished, this,
+        [this](MasterStationPointMatchEngine::FinishReason reason)
+        {
+            m_stopping = true;
+            if (m_finishState != "PERSISTENCE_FAILED")
+                m_finishState = reason == MasterStationPointMatchEngine::FinishReason::UserStopped
+                    ? "STOPPED" : "INTERRUPTED";
+            flush();
             emit changed();
         });
 }
 MasterStationPointMatchState::~MasterStationPointMatchState()
 {
+    disconnect(this, nullptr, nullptr, nullptr);
+    disconnect(m_imports, nullptr, this, nullptr);
+    disconnect(m_transport, nullptr, this, nullptr);
+    disconnect(&m_writer, nullptr, this, nullptr);
+    disconnect(&m_reader, nullptr, this, nullptr);
     disconnect(&m_engine, nullptr, this, nullptr);
+    QEventLoop settlement;
+    connect(&m_engine, &MasterStationPointMatchEngine::pointProcessed, &settlement,
+        [this](const auto& result) { m_pending.append(result); });
+    connect(&m_engine, &MasterStationPointMatchEngine::finished, &settlement, &QEventLoop::quit);
+    m_engine.stop(MasterStationPointMatchEngine::FinishReason::ChannelInterrupted);
+    if (running())
+        settlement.exec();
     m_reader.waitForFinished();
-    m_engine.stop();
     m_writer.waitForFinished();
     if (m_writer.future().resultCount() > 0)
     {
@@ -217,6 +236,7 @@ void MasterStationPointMatchState::reload()
         return;
     ++m_generation;
     m_ready = false;
+    m_received = m_updated = m_failed = m_paused = 0;
     m_imports->accounts()->invalidate(this);
     if (m_loading)
         return;
@@ -260,6 +280,10 @@ void MasterStationPointMatchState::populate()
             reason = QStringLiteral("缺少主站关联");
         else if (!m.scdPointId)
             reason = QStringLiteral("缺少 SCD 关联");
+        else if (m.rcdComposite)
+            reason = QStringLiteral("组合遥信暂不支持自动反向转换");
+        else if (m.rcdPointType == PointType::YX && m.rcdNegative != 0 && m.rcdNegative != 1)
+            reason = QStringLiteral("RCD 负极性配置无效");
         else if (!executable)
             reason = QStringLiteral("类型、公共地址、变比或映射状态无效");
         PointMatchTableRow row;
@@ -304,6 +328,16 @@ void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
         m_model.apply(row);
     }
 }
+void MasterStationPointMatchState::countResult(const MasterStationPointMatchResult& r)
+{
+    ++m_received;
+    if (r.status == "UPDATED")
+        ++m_updated;
+    else if (r.status == "PAUSED")
+        ++m_paused;
+    else
+        ++m_failed;
+}
 void MasterStationPointMatchState::start()
 {
     if (!canStart())
@@ -320,7 +354,6 @@ void MasterStationPointMatchState::start()
         emit changed();
         return;
     }
-    m_received = m_updated = m_failed = m_paused = 0;
     m_stopping = false;
     m_persistenceFailed = false;
     m_finishState.clear();
@@ -340,13 +373,13 @@ void MasterStationPointMatchState::flush()
         return;
     if (m_persistenceFailed)
         return;
-    if (m_pending.isEmpty() && m_finishState.isEmpty())
+    if (m_pending.isEmpty() && (m_finishState.isEmpty() || running()))
         return;
     MasterStationWrite r;
     r.runId = m_runId;
     r.results = std::move(m_pending);
     m_pending.clear();
-    if (m_stopping)
+    if (m_stopping && !running())
     {
         r.finishState = m_finishState;
         m_finishState.clear();
@@ -358,7 +391,7 @@ void MasterStationPointMatchState::flush()
 }
 void MasterStationPointMatchState::pause()
 {
-    if (!m_imports->accounts()->check())
+    if (stopping() || !m_imports->accounts()->check())
         return;
     if (paused())
         m_engine.resume();
@@ -368,18 +401,22 @@ void MasterStationPointMatchState::pause()
 void MasterStationPointMatchState::stop()
 {
     m_imports->accounts()->invalidate(this);
+    if (!executing())
+        return;
     m_persistenceFailed = false;
     m_stopping = true;
     if (m_finishState.isEmpty())
         m_finishState = "STOPPED";
-    m_engine.stop();
+    m_engine.stop(m_stopServices ? MasterStationPointMatchEngine::FinishReason::ChannelInterrupted
+                                : MasterStationPointMatchEngine::FinishReason::UserStopped);
     flush();
     emit changed();
 }
 void MasterStationPointMatchState::stopServices()
 {
     m_stopServices = true;
-    m_finishState = "INTERRUPTED";
+    if (m_finishState != "PERSISTENCE_FAILED")
+        m_finishState = "INTERRUPTED";
     stop();
     if (!executing())
     {

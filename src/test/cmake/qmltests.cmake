@@ -6,6 +6,36 @@ add_test(NAME qmlshell COMMAND pmg_qmlshell_test)
 set_tests_properties(qmlshell PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
+add_executable(pmg_documentationstate_test
+    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/documentationstatetest.cpp
+    ${PMG_SOURCE_ROOT}/ui/qml/documentationstate.h
+    ${PMG_SOURCE_ROOT}/ui/qml/documentationstate.cpp
+    ${PMG_SOURCE_ROOT}/ui/qml/workflow.qrc)
+target_include_directories(pmg_documentationstate_test PRIVATE ${PMG_SOURCE_ROOT})
+target_link_libraries(pmg_documentationstate_test PRIVATE Qt6::Core Qt6::Test)
+target_compile_features(pmg_documentationstate_test PRIVATE cxx_std_17)
+set_target_properties(pmg_documentationstate_test PROPERTIES AUTOMOC ON AUTORCC ON)
+if(MSVC)
+    target_compile_options(pmg_documentationstate_test PRIVATE /utf-8)
+endif()
+add_test(NAME documentationstate COMMAND pmg_documentationstate_test)
+set_tests_properties(documentationstate PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6")
+
+add_executable(pmg_markdowndocumentstyle_test
+    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/markdowndocumentstyletest.cpp
+    ${PMG_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.h
+    ${PMG_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp)
+target_include_directories(pmg_markdowndocumentstyle_test PRIVATE ${PMG_SOURCE_ROOT})
+target_link_libraries(pmg_markdowndocumentstyle_test PRIVATE Qt6::Quick Qt6::Test)
+target_compile_features(pmg_markdowndocumentstyle_test PRIVATE cxx_std_17)
+set_target_properties(pmg_markdowndocumentstyle_test PROPERTIES AUTOMOC ON)
+if(MSVC)
+    target_compile_options(pmg_markdowndocumentstyle_test PRIVATE /utf-8)
+endif()
+add_test(NAME markdowndocumentstyle COMMAND pmg_markdowndocumentstyle_test)
+set_tests_properties(markdowndocumentstyle PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # Reuse the existing Store behavioral regression with the new Qt major version.
 add_executable(pmg_qt6pointtablestore_test
     ${PMG_SOURCE_ROOT}/test/store/pointtablestoretest.cpp

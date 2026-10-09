@@ -227,6 +227,26 @@ void testProjectStores(const QString &databasePath)
         const int mappingId = mappingStore.savePointMapping(
             projectId, 0, rcdPointId, 0, 0, 1.0, QStringLiteral("AUTO"));
         CHECK(mappingId > 0, "保存逐点映射");
+        QSqlQuery polarity(database);
+        for (int negative : {0, 1, -1, 2}) {
+            polarity.prepare("UPDATE rcd_point SET negative=? WHERE id=?");
+            polarity.addBindValue(negative);
+            polarity.addBindValue(rcdPointId);
+            CHECK(polarity.exec(), "更新 RCD 极性测试输入");
+            QString error;
+            const auto mappings = mappingStore.loadPointMappings(projectId, &error);
+            CHECK(error.isEmpty() && mappings.size() == 1
+                      && mappings.constFirst().rcdNegative == negative,
+                  "映射快照保留正常、取反和异常 RCD 极性值");
+        }
+        polarity.prepare("UPDATE rcd_point SET negative=NULL WHERE id=?");
+        polarity.addBindValue(rcdPointId);
+        CHECK(polarity.exec(), "设置缺失 RCD 极性测试输入");
+        QString mappingError;
+        const auto nullableMappings = mappingStore.loadPointMappings(projectId, &mappingError);
+        CHECK(mappingError.isEmpty() && nullableMappings.size() == 1
+                  && nullableMappings.constFirst().rcdNegative == 0,
+              "缺失极性的映射沿用正极性默认值");
         PointAcceptanceMetadata metadata;
         metadata.actionTime = QStringLiteral("2026-09-17T10:00:00.000");
         metadata.acceptanceTime = QStringLiteral("2026-09-17T10:00:01.000");

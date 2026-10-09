@@ -72,8 +72,12 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                         emit channelInterrogationFinished(i,id,!error.isError(),error.message);
                     });
                     connect(client, &Client104::pointSampleReceived, this, [this, i](const PowerComm::Iec104::PointSample &sample) {
+                        const auto receivedAt = QDateTime::currentDateTime();
                         if (m_clients[i]->isConnected()) emit channelSample(i,sample);
-                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentSample(sample);
+                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) {
+                            emit currentSampleWithReceipt(sample, receivedAt);
+                            emit currentSample(sample);
+                        }
                     });
                 }
                 auto *client = m_clients[i];
@@ -339,12 +343,12 @@ QString NetworkPageState::validate104() const
     const auto &c = m_config.client;
     if (c.remotePort < 1 || c.remotePort > 65535 || c.asdu < 1 || c.asdu > 65535
         || c.timeout < 100 || c.timeout > 60000 || c.scoFormat < 0 || c.scoFormat > 2)
-        return QStringLiteral("请检查端口、公共地址、超时（100–60000 ms）及命令格式。");
+        return QStringLiteral("请检查端口、公共地址（CA）、命令确认超时（100–60000 ms）及命令格式。");
     QSet<QString> used;
     for (const auto &channel : c.channels) if (channel.enabled) {
         const QHostAddress address(channel.remoteIp);
         if (channel.remoteIp.split('.').size() != 4 || address.protocol() != QAbstractSocket::IPv4Protocol)
-            return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch)?QStringLiteral("主站服务端"):QStringLiteral("远动机"));
+            return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch)?QStringLiteral("主站对点模块"):QStringLiteral("远动机"));
         if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }
