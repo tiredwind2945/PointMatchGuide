@@ -33,7 +33,7 @@ else
     export PMG_CI_DEPENDENCY_PASSWORD="$CI_JOB_TOKEN"
 fi
 
-QT_VERSION="${QT_VERSION:-6.10.2}"
+QT_VERSION="${QT_VERSION:-6.10.3}"
 QT_ROOT="${QT_ROOT:-/opt/Qt/$QT_VERSION/gcc_64}"
 [ -d "$QT_ROOT" ] || fail "Qt SDK 目录不存在，请配置 QT_ROOT 或安装所需 Qt SDK。"
 QT_ROOT="$(cd "$QT_ROOT" && pwd)"
@@ -50,6 +50,13 @@ fi
 [[ "$FRAMEWORK_URL" != *://*@* ]] || fail "依赖仓库 URL 不得包含凭据，请使用凭据变量。"
 BUILD_JOBS="${BUILD_JOBS:-4}"
 [[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || fail "BUILD_JOBS 必须是正整数。"
+export CC="${CC:-gcc-10}" CXX="${CXX:-g++-10}"
+command -v "$CC" >/dev/null || fail "构建环境缺少 C 编译器：$CC。"
+command -v "$CXX" >/dev/null || fail "构建环境缺少 C++ 编译器：$CXX。"
+[ -x "$QT_ROOT/bin/qmake" ] || fail "Qt SDK 缺少 qmake。"
+[ "$("$QT_ROOT/bin/qmake" -query QT_VERSION)" = "$QT_VERSION" ] || fail "Qt SDK 版本与 QT_VERSION 不一致。"
+export PATH="$QT_ROOT/bin:$PATH"
+export LD_LIBRARY_PATH="$QT_ROOT/lib"
 
 FRAMEWORK_DIR="$ROOT/.build/ci-framework"
 BUILD_DIR="$ROOT/.build/ci-release"
@@ -91,4 +98,5 @@ bash "$ROOT/packaging/package_linux.sh" \
 PACKAGE_NAME="PointMatchGuide_$VERSION.run"
 [ -f "$PACKAGE_DIR/$PACKAGE_NAME" ] && [ ! -L "$PACKAGE_DIR/$PACKAGE_NAME" ] &&
     [ -s "$PACKAGE_DIR/$PACKAGE_NAME" ] || fail "未生成所需版本的非空发布包：$PACKAGE_NAME。"
+bash "$ROOT/packaging/linuxsmoketest.sh" "$PACKAGE_DIR/$PACKAGE_NAME"
 echo "已生成 $PACKAGE_NAME。"

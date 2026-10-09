@@ -11,4 +11,10 @@
 - 许可：MIT，随发布包附带 `licenses/qxlsx.txt`。
 - 集成：仅使用产品所选的 Qt 6 SDK，QXlsx 需要对应的 GuiPrivate 开发组件。
 
+## GCC 运行库（Linux）
+
+- 用途：随 Linux 包提供 `libstdc++.so.6` 和 `libgcc_s.so.1`，避免依赖目标机的 C++ 运行库版本。
+- 来源：Ubuntu 20.04 构建镜像中的 GCC 10 运行库。
+- 许可：GPLv3 及 GCC Runtime Library Exception；随包附带 `licenses/gccruntime.txt` 中的版权和例外声明，以及 `licenses/gpl3.txt`。
+
 `licenses/` 只保留当前发布所用的许可文本；通信内核及其他依赖的来源、集成和许可由 PowerCommCore 统一管理。

@@ -10,7 +10,7 @@ FIXTURE_BUILD="$FIXTURE_REPO/.build/linux-qt6-release"
 FIXTURE_DEP="$FIXTURE_REPO/install"
 TOOLS="$TEST_ROOT/tools"
 mkdir -p "$FIXTURE_REPO/packaging" "$FIXTURE_REPO/src/ui/widgets" "$FIXTURE_REPO/3rdparty/licenses" "$FIXTURE_BUILD" "$FIXTURE_DEP/bin" "$TOOLS"
-cp "$TEST_SOURCE_ROOT/packaging/package_linux.sh" "$TEST_SOURCE_ROOT/packaging/linuxdependencies.sh" "$TEST_SOURCE_ROOT/packaging/linuxqmlimports.py" "$FIXTURE_REPO/packaging/"
+cp "$TEST_SOURCE_ROOT/packaging/package_linux.sh" "$TEST_SOURCE_ROOT/packaging/linuxdependencies.sh" "$TEST_SOURCE_ROOT/packaging/linuxqmlimports.py" "$TEST_SOURCE_ROOT/packaging/linuxabicheck.py" "$FIXTURE_REPO/packaging/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/qml" "$FIXTURE_REPO/src/ui/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/widgets/qml" "$FIXTURE_REPO/src/ui/widgets/"
 printf 'fixture license\n' > "$FIXTURE_REPO/3rdparty/licenses/LICENSE.txt"
@@ -67,6 +67,7 @@ for plugin in platforms/libqxcb.so platforms/libqoffscreen.so sqldrivers/libqsql
 done
 for name in Core Quick Qml QuickDialogs2QuickImpl Svg Sql; do printf 'Qt6 %s\n' "$name" > "$FIXTURE_QT/lib/libQt6$name.so.6"; done
 printf 'private transitive runtime\n' > "$FIXTURE_QT/lib/libFixturePrivate.so.1"
+for name in libstdc++.so.6 libgcc_s.so.1; do printf 'C++ runtime %s\n' "$name" > "$FIXTURE_QT/lib/$name"; done
 cat > "$TOOLS/ldd" <<'LDD'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -75,7 +76,7 @@ missing) echo 'libQt6Core.so.6 => not found'; exit 0 ;;
 runtime) echo 'libQt7Core.so.7 => /usr/lib/libQt7Core.so.7 (0x1234)'; exit 0 ;;
 failed) exit 1 ;;
 esac
-names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6)
+names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6 libstdc++.so.6 libgcc_s.so.1)
 case "$1" in *qmlfixtureplugin.so) names+=(libQt6QuickDialogs2QuickImpl.so.6 libFixturePrivate.so.1);; *qsvg*.so) names+=(libQt6Svg.so.6);; *qsqlite.so) names+=(libQt6Sql.so.6);; esac
 IFS=: read -r -a paths <<< "${LD_LIBRARY_PATH:-}"
 for name in "${names[@]}"; do
@@ -89,6 +90,27 @@ for name in "${names[@]}"; do
 done
 printf 'libc.so.6 => /lib/libc.so.6 (0x1234)\n'
 LDD
+cat > "$TOOLS/readelf" <<'READELF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "${FAKE_ABI_MODE:-}" != failed ] || exit 1
+glibc=GLIBC_2.31
+if [ "${FAKE_ABI_MODE:-}" = high ] && [[ "${@: -1}" == */qml/* ]]; then glibc=GLIBC_2.34; fi
+cat <<VERSIONS
+Version needs section '.gnu.version_r' contains 3 entries:
+  0x0000: Version: 1 File: libc.so.6 Cnt: 1
+  0x0010: Name: $glibc Flags: none Version: 2
+  0x0020: Version: 1 File: libstdc++.so.6 Cnt: 2
+  0x0030: Name: GLIBCXX_3.4.28 Flags: none Version: 3
+  0x0040: Name: CXXABI_1.3.12 Flags: none Version: 4
+  0x0048: Version: 1 File: libgcc_s.so.1 Cnt: 1
+  0x0050: Name: GCC_3.0 Flags: none Version: 5
+Version definition section '.gnu.version_d' contains 3 entries:
+  0x0010: Rev: 1 Flags: none Index: 2 Cnt: 1 Name: GLIBCXX_3.4.28
+  0x0020: Rev: 1 Flags: none Index: 3 Cnt: 1 Name: CXXABI_1.3.12
+  0x0030: Rev: 1 Flags: none Index: 4 Cnt: 1 Name: GCC_3.0
+VERSIONS
+READELF
 cat > "$TOOLS/mv" <<'MV'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -113,7 +135,7 @@ etc.joinpath('runtime.txt').write_text('writable')
 with open(os.environ['FAKE_RUN_RECORD'], 'w') as output:
     json.dump({'cwd':str(pathlib.Path.cwd()), 'args':sys.argv[1:], 'etc':etc.is_dir(), 'env':{name:os.environ.get(name) for name in ['LD_LIBRARY_PATH','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QML_IMPORT_PATH','QML2_IMPORT_PATH','QT_IM_MODULE']}}, output)
 APP
-chmod +x "$FIXTURE_QT/bin/qmake6" "$FIXTURE_QT/libexec/qmlimportscanner" "$TOOLS/ldd" "$TOOLS/mv" "$TOOLS/find" "$FIXTURE_DEP/bin/pointmatchguide"
+chmod +x "$FIXTURE_QT/bin/qmake6" "$FIXTURE_QT/libexec/qmlimportscanner" "$TOOLS/ldd" "$TOOLS/readelf" "$TOOLS/mv" "$TOOLS/find" "$FIXTURE_DEP/bin/pointmatchguide"
 export PATH="$TOOLS:$PATH" FAKE_QT_ROOT="$FIXTURE_QT" FAKE_SCANNER_LOG="$TEST_ROOT/scanner.log" FAKE_RUN_RECORD="$TEST_ROOT/run.json"
 PACKAGE="$FIXTURE_REPO/packaging/package_linux.sh"
 OUT="$FIXTURE_REPO/dist"
@@ -137,7 +159,7 @@ expect_failure() {
 }
 write_cache
 if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
-for file in bin/pointmatchguide bin/qt.conf bin/libQt6QuickDialogs2QuickImpl.so.6 bin/libFixturePrivate.so.1 bin/libQt6Svg.so.6 bin/libQt6Sql.so.6 bin/plugins/platforms/libqxcb.so bin/plugins/sqldrivers/libqsqlite.so bin/qml/QtQuick/Controls/Basic/qmldir bin/qml/QtQuick/Dialogs/libqmlfixtureplugin.so; do test -f "$PRODUCT/$file"; done
+for file in bin/pointmatchguide bin/qt.conf bin/libstdc++.so.6 bin/libgcc_s.so.1 bin/libQt6QuickDialogs2QuickImpl.so.6 bin/libFixturePrivate.so.1 bin/libQt6Svg.so.6 bin/libQt6Sql.so.6 bin/plugins/platforms/libqxcb.so bin/plugins/sqldrivers/libqsqlite.so bin/qml/QtQuick/Controls/Basic/qmldir bin/qml/QtQuick/Dialogs/libqmlfixtureplugin.so; do test -f "$PRODUCT/$file"; done
 test "$(cat "$PRODUCT/input-method")" = ibus
 test -d "$PRODUCT/etc"
 test ! -e "$PRODUCT/bin/qml/QtQuick/Unused"
@@ -195,6 +217,8 @@ FAKE_LDD_MODE=missing expect_failure '缺依赖停止' --dir
 FAKE_LDD_MODE=failed expect_failure 'ldd 工具失败停止' --dir
 FAKE_LDD_MODE=leak expect_failure '拒绝开发机 RUNPATH 泄漏' --dir
 FAKE_FIND_FAILED=1 expect_failure '依赖枚举工具失败停止' --dir
+FAKE_ABI_MODE=high expect_failure 'QML 插件超出 Ubuntu20 glibc 基线停止' --dir
+FAKE_ABI_MODE=failed expect_failure 'ABI 检查工具失败停止' --dir
 for mode in failed invalid empty unknown; do FAKE_SCANNER_MODE="$mode" expect_failure "scanner $mode 停止" --dir; done
 mv "$FIXTURE_QT/qml/QtQuick/Dialogs/libqmlfixtureplugin.so" "$FIXTURE_QT/qml/QtQuick/Dialogs/plugin.saved"
 expect_failure '缺少 Quick Dialogs QML 插件停止' --dir

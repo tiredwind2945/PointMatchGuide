@@ -5,9 +5,11 @@ stages:
 variables:
   # Reuse the original Docker runner with the completed Qt 6 SDK image.
   BUILD_RUNNER_TAG: "qt5-ubuntu20"
-  BUILD_IMAGE: "local/qt-builder:6.10.2-pointmatchguide-ubuntu22.04"
-  QT_VERSION: "6.10.2"
-  QT_ROOT: "/opt/Qt/6.10.2/gcc_64"
+  BUILD_IMAGE: "local/qt-builder:6.10.3-pointmatchguide-ubuntu20.04"
+  QT_VERSION: "6.10.3"
+  QT_ROOT: "/opt/Qt/6.10.3/gcc_64"
+  CC: "gcc-10"
+  CXX: "g++-10"
   LC_ALL: "C.UTF-8"
   BUILD_JOBS: "4"
   # main in the dependency repository still differs from the Qt 6 product branch.
@@ -32,7 +34,7 @@ build_qt6:
   stage: build
   script:
     - cmake -S src/test/packaging -B .build/ci-packagingtests
-    - ctest --test-dir .build/ci-packagingtests -R '^(linuxpackagingdependencies|linuxqmlpackaging|linuxreleasepipeline)$' --output-on-failure --no-tests=error
+    - ctest --test-dir .build/ci-packagingtests -R '^(linuxpackagingdependencies|linuxqmlpackaging|linuxreleasepipeline|linuxpackagingabi)$' --output-on-failure --no-tests=error
     - bash packaging/cibuild.sh
   artifacts:
     expire_in: 7 days

@@ -162,6 +162,7 @@ QmlImports=qml
 QTC_EOF
 find "$BIN_DIR" -type f \( -name 'pointmatchguide' -o -name '*.so*' \) -print0 > "$WORK_DIR/runtime-files"
 while IFS= read -r -d '' file; do validate_runtime_bundle "$file" "$BIN_DIR"; done < "$WORK_DIR/runtime-files"
+python3 "$SCRIPT_DIR/linuxabicheck.py" "$PKG_ROOT"
 cat > "$PKG_ROOT/run.sh" <<'RUN_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -196,6 +197,7 @@ PointMatchGuide $VERSION / Qt $qt_version / QML Release
 
 目录包：./run.sh；单文件包：chmod +x ${PKG_NAME}.run && ./${PKG_NAME}.run
 使用 X11/XWayland（默认 xcb）；系统图形驱动和基础库由目标系统提供。
+Linux 发布基线为 Ubuntu 20.04 x86_64 / glibc 2.31；C++ 运行库随包部署。
 bin/ 与可写的 etc/ 必须相邻；p61850.ini 首次启动服务时生成。请部署到用户可写目录。
 Qt 插件和 QML 模块由 run.sh/qt.conf 指向包内路径；不继承开发机的库或模块搜索目录。
 默认输入法：$INPUT_METHOD。IBus 中文转换需要目标机运行 IBus；Compose 只提供组合键输入。

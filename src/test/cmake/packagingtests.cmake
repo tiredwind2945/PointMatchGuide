@@ -10,7 +10,11 @@ if(UNIX AND NOT APPLE)
     add_test(NAME linuxreleasepipeline
         COMMAND "${PMG_BASH_EXECUTABLE}"
             "${CMAKE_CURRENT_LIST_DIR}/../packaging/cipipelinetest.sh")
-    set_tests_properties(linuxpackagingdependencies linuxqmlpackaging linuxreleasepipeline
+    find_program(PMG_PYTHON_EXECUTABLE NAMES python3 REQUIRED)
+    add_test(NAME linuxpackagingabi
+        COMMAND "${PMG_PYTHON_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/../packaging/linuxabitest.py")
+    set_tests_properties(linuxpackagingdependencies linuxqmlpackaging linuxreleasepipeline linuxpackagingabi
         PROPERTIES TIMEOUT 60 LABELS "packaging")
 endif()
 if(WIN32)

@@ -7,8 +7,9 @@ trap 'rm -rf -- "$TEST_ROOT"' EXIT
 FIXTURE_REPO="$TEST_ROOT/repo with spaces"
 FIXTURE_QT="$TEST_ROOT/Qt 6 kit"
 TOOLS="$TEST_ROOT/tools"
-mkdir -p "$FIXTURE_REPO/src" "$FIXTURE_REPO/packaging" "$FIXTURE_QT" "$TOOLS"
-cp "$TEST_SOURCE_ROOT/packaging/cibuild.sh" "$TEST_SOURCE_ROOT/packaging/cipublish.sh" "$FIXTURE_REPO/packaging/"
+mkdir -p "$FIXTURE_REPO/src" "$FIXTURE_REPO/packaging" "$FIXTURE_QT/bin" "$TOOLS"
+cp "$TEST_SOURCE_ROOT/packaging/cibuild.sh" "$TEST_SOURCE_ROOT/packaging/cipublish.sh" \
+    "$TEST_SOURCE_ROOT/packaging/cisetup.sh" "$FIXTURE_REPO/packaging/"
 cat > "$FIXTURE_REPO/src/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(PointMatchGuide
@@ -16,6 +17,13 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 CMAKE
+cat > "$FIXTURE_QT/bin/qmake" <<'QMAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$#" = 2 ] && [ "$1" = -query ] && [ "$2" = QT_VERSION ]
+printf '%s\n' "${MOCK_QT_VERSION:-6.10.3}"
+QMAKE
+chmod +x "$FIXTURE_QT/bin/qmake"
 
 cat > "$TOOLS/citool" <<'TOOL'
 #!/usr/bin/env python3
@@ -28,7 +36,10 @@ import sys
 tool = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with open(os.environ['MOCK_TOOL_LOG'], 'a') as output:
-    output.write(json.dumps({'tool': tool, 'args': args}) + '\n')
+    output.write(json.dumps({'tool': tool, 'args': args,
+                             'cc': os.environ.get('CC'), 'cxx': os.environ.get('CXX'),
+                             'path_first': os.environ['PATH'].split(os.pathsep)[0],
+                             'ld_library_path': os.environ.get('LD_LIBRARY_PATH')}) + '\n')
 if tool == 'git':
     if 'init' in args:
         root = pathlib.Path(args[-1])
@@ -68,7 +79,11 @@ else:
     sys.exit(9)
 TOOL
 chmod +x "$TOOLS/citool"
-for tool in git cmake curl; do ln -s citool "$TOOLS/$tool"; done
+for tool in git cmake curl apt-get; do ln -s citool "$TOOLS/$tool"; done
+for compiler in gcc-10 g++-10; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$TOOLS/$compiler"
+    chmod +x "$TOOLS/$compiler"
+done
 
 cat > "$FIXTURE_REPO/packaging/package_linux.sh" <<'PACKAGE'
 #!/usr/bin/env bash
@@ -92,22 +107,47 @@ version = re.search(r'\bVERSION\s+(\d+\.\d+\.\d+)', source.read_text()).group(1)
 (out / f'PointMatchGuide_{version}.run').write_text('fixture release package\n')
 PYTHON
 PACKAGE
+cat > "$FIXTURE_REPO/packaging/linuxsmoketest.sh" <<'SMOKE'
+#!/usr/bin/env bash
+set -euo pipefail
+python3 - "$@" <<'PYTHON'
+import json
+import os
+import pathlib
+import sys
+
+with open(os.environ['MOCK_TOOL_LOG'], 'a') as output:
+    output.write(json.dumps({'tool': 'smoke', 'args': sys.argv[1:]}) + '\n')
+assert len(sys.argv) == 2 and pathlib.Path(sys.argv[1]).is_file()
+if os.environ.get('MOCK_SMOKE_FAIL') == '1':
+    sys.exit(9)
+PYTHON
+SMOKE
 
 export PATH="$TOOLS:$PATH" QT_ROOT="$FIXTURE_QT" FIXTURE_REPO
 export MOCK_TOOL_LOG="$TEST_ROOT/tools.jsonl"
-unset GITLAB_DEPENDENCY_USER GITLAB_DEPENDENCY_PASSWORD POWERCOMM_FRAMEWORK_URL
+unset GITLAB_DEPENDENCY_USER GITLAB_DEPENDENCY_PASSWORD POWERCOMM_FRAMEWORK_URL CC CXX
+export QT_VERSION=6.10.3
 export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG=''
 export POWERCOMM_FRAMEWORK_REF='release/framework-fixture' BUILD_JOBS=3
 export NEXTCLOUD_USER='fixture-user' NEXTCLOUD_PASSWORD='fixture-password'
 export NEXTCLOUD_DAV_URL='https://nextcloud.invalid/remote.php/dav/files/fixture-user/releases/'
 BUILD_SCRIPT="$FIXTURE_REPO/packaging/cibuild.sh"
 PUBLISH_SCRIPT="$FIXTURE_REPO/packaging/cipublish.sh"
+SETUP_SCRIPT="$FIXTURE_REPO/packaging/cisetup.sh"
 PACKAGE_DIR="$FIXTURE_REPO/package"
 PRODUCT="$PACKAGE_DIR/PointMatchGuide_9.8.7.run"
 
 reset_calls() { : > "$MOCK_TOOL_LOG"; }
 run_build() { bash "$BUILD_SCRIPT" > "$TEST_ROOT/build.log" 2>&1; }
 run_publish() { bash "$PUBLISH_SCRIPT" "$@" > "$TEST_ROOT/publish.log" 2>&1; }
+expect_setup_failure() {
+    local label="$1"
+    if bash "$SETUP_SCRIPT" > "$TEST_ROOT/setup.log" 2>&1; then
+        echo "FAIL: $label" >&2; exit 1
+    fi
+    echo "PASS: $label"
+}
 expect_build_failure() {
     local label="$1"
     if run_build; then echo "FAIL: $label" >&2; exit 1; fi
@@ -157,6 +197,20 @@ CHECK
 }
 
 reset_calls
+MOCK_QT_VERSION=6.10.2 expect_setup_failure '镜像准备发现 Qt 版本不匹配时不下载或安装'
+assert_no_calls
+for module in Core Quick Qml QuickControls2 QuickDialogs2 Svg Sql Concurrent GuiPrivate CorePrivate; do
+    mkdir -p "$FIXTURE_QT/lib/cmake/Qt6$module"
+    : > "$FIXTURE_QT/lib/cmake/Qt6$module/Qt6${module}Config.cmake"
+done
+expect_setup_failure '镜像缺少 Core5Compat 时失败，不混入预编译 SDK'
+assert_no_calls
+[[ "$(cat "$TEST_ROOT/setup.log")" == *"Core5Compat"* ]] || {
+    echo 'FAIL: missing SDK module must explain which source-built component is required' >&2
+    exit 1
+}
+
+reset_calls
 CI_COMMIT_TAG=v9.8.8 expect_build_failure '版本标签不匹配时在依赖克隆前失败'
 assert_no_calls
 CI_COMMIT_TAG=9.8.7 expect_build_failure '版本标签必须包含精确的 v 前缀'
@@ -164,6 +218,10 @@ assert_no_calls
 GITLAB_DEPENDENCY_USER=fixture GITLAB_DEPENDENCY_PASSWORD= expect_build_failure '依赖凭证只配置一项时在克隆前失败'
 assert_no_calls
 BUILD_JOBS=0 expect_build_failure '并行数不是正整数时在克隆前失败'
+assert_no_calls
+CXX="$TOOLS/missing-cxx" expect_build_failure '编译器缺失时在克隆前失败'
+assert_no_calls
+MOCK_QT_VERSION=6.10.2 expect_build_failure 'Qt SDK 版本不匹配时在克隆前失败'
 assert_no_calls
 
 reset_calls
@@ -191,6 +249,10 @@ assert any('init' in args and args[-1] == root + '/.build/ci-framework' for args
 assert any('fetch' in args and args[-1] == 'release/framework-fixture' for args in git_calls), 'selected framework ref'
 configure = [call['args'] for call in calls if call['tool'] == 'cmake' and '-S' in call['args']]
 assert len(configure) == 1
+configure_call = next(call for call in calls if call['tool'] == 'cmake' and '-S' in call['args'])
+assert configure_call['cc'] == 'gcc-10' and configure_call['cxx'] == 'g++-10', 'default GCC 10 toolchain'
+assert configure_call['path_first'] == qt + '/bin', 'Qt 6 tools override inherited Qt 5 PATH'
+assert configure_call['ld_library_path'] == qt + '/lib', 'Qt 6 runtime overrides inherited Qt 5 libraries'
 args = configure[0]
 assert args[args.index('-S') + 1] == root + '/src'
 assert args[args.index('-B') + 1] == root + '/.build/ci-release'
@@ -210,6 +272,8 @@ assert len(packages) == 1
 assert '--build-dir=' + root + '/.build/ci-release' in packages[0], 'package selected build'
 assert '--qt=' + qt in packages[0], 'package selected Qt SDK'
 assert '--out=' + root + '/package' in packages[0], 'CI artifacts output'
+smokes = [call['args'] for call in calls if call['tool'] == 'smoke']
+assert smokes == [[root + '/package/PointMatchGuide_9.8.7.run']], 'validate the actual published run artifact'
 assert not any(call['tool'] == 'curl' for call in calls), 'build must not upload'
 CHECK
 echo 'PASS: 精确版本标签、Release 主程序目标、依赖及 Qt 路径、打包目录一致且只生成 .run'
@@ -223,6 +287,17 @@ reset_calls
 MOCK_CMAKE_FAIL=build expect_build_failure '主程序编译失败不能报告构建成功'
 reset_calls
 MOCK_PACKAGE_FAIL=1 expect_build_failure '打包失败不能报告构建成功'
+reset_calls
+MOCK_SMOKE_FAIL=1 expect_build_failure '真实安装包启动验收失败不能报告构建成功'
+python3 - "$MOCK_TOOL_LOG" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+assert any(call['tool'] == 'smoke' for call in calls), 'smoke failure must exercise the actual artifact gate'
+assert not any(call['tool'] == 'curl' for call in calls), 'smoke failure cannot publish'
+CHECK
 
 write_valid_packages
 reset_calls

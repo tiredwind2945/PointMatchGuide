@@ -39,6 +39,23 @@ test ! -f "$test_root/bundle/libc.so.6"
 test ! -f "$test_root/bundle/libGL.so.1"
 echo 'PASS: 不复制动态加载器、虚拟库和系统图形库'
 
+for name in libstdc++.so.6 libgcc_s.so.1; do
+    linux_bundled_dependency "$name" "/usr/lib/x86_64-linux-gnu/$name"
+    printf 'C++ runtime %s\n' "$name" > "$test_root/source libs/$name"
+done
+ldd_output="libstdc++.so.6 => $test_root/source libs/libstdc++.so.6 (0x1234)
+libgcc_s.so.1 => $test_root/source libs/libgcc_s.so.1 (0x1234)"
+collect_application_runtime "$test_root/pointmatchguide" "$test_root/bundle" ''
+for name in libstdc++.so.6 libgcc_s.so.1; do cmp "$test_root/source libs/$name" "$test_root/bundle/$name"; done
+ldd_output="libstdc++.so.6 => $test_root/bundle/libstdc++.so.6 (0x1234)
+libgcc_s.so.1 => $test_root/bundle/libgcc_s.so.1 (0x1234)"
+validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle"
+ldd_output='libstdc++.so.6 => /usr/lib/x86_64-linux-gnu/libstdc++.so.6 (0x1234)'
+if validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle" > "$test_root/error" 2>&1; then
+    echo 'FAIL: 发布包仍使用系统 C++ 运行库' >&2; exit 1
+fi
+echo 'PASS: C++ 运行库必须随包部署，不能由系统库掩盖缺失'
+
 expect_failure() {
     if collect_runtime_dependencies "$test_root/pointmatchguide" "$test_root/bundle" "${1:-}" > "$test_root/error" 2>&1; then
         echo "FAIL: $2" >&2; exit 1
