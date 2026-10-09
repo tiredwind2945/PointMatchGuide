@@ -35,32 +35,40 @@ shopt -s nullglob
 artifacts=("$PACKAGE_DIR"/*.run)
 [ "${#artifacts[@]}" -gt 0 ] || fail "发布包目录中没有 .run 文件。"
 
-# Validate the entire set first so a missing or stale checksum cannot cause a partial upload.
+# Validate the entire set before uploading any package.
 for artifact in "${artifacts[@]}"; do
     name="$(basename "$artifact")"
     [ "$name" = "PointMatchGuide_$VERSION.run" ] || fail "发布包名称与产品版本不一致：$name。"
     [ -f "$artifact" ] && [ ! -L "$artifact" ] && [ -s "$artifact" ] ||
         fail "发布包不是非空普通文件：$name。"
-    checksum="$artifact.sha256"
-    [ -f "$checksum" ] && [ ! -L "$checksum" ] && [ -s "$checksum" ] ||
-        fail "发布包缺少非空 SHA-256 校验文件：$name。"
-    expected="$(cd "$PACKAGE_DIR" && sha256sum -- "$name")"
-    [ "$(cat -- "$checksum")" = "$expected" ] || fail "发布包 SHA-256 校验失败：$name。"
 done
 
 for artifact in "${artifacts[@]}"; do
-    for file in "$artifact" "$artifact.sha256"; do
-        name="$(basename "$file")"
-        encoded_name="$(python3 - "$name" <<'PY'
+    name="$(basename "$artifact")"
+    encoded_name="$(python3 - "$name" <<'PY'
 import sys
 import urllib.parse
 
 print(urllib.parse.quote(sys.argv[1], safe=""))
 PY
 )"
-        echo "上传 $name 到 Nextcloud"
-        curl --fail --silent --show-error --retry 3 \
-            --user "$NEXTCLOUD_USER:$NEXTCLOUD_PASSWORD" \
-            --upload-file "$file" "$DAV_URL/$encoded_name"
-    done
+    echo "上传 $name 到 Nextcloud"
+    upload_status="$(curl --fail --silent --show-error --retry 3 \
+        --user "$NEXTCLOUD_USER:$NEXTCLOUD_PASSWORD" \
+        --upload-file "$artifact" --output /dev/null --write-out '%{http_code}' \
+        "$DAV_URL/$encoded_name")"
+    case "$upload_status" in
+        200|201|204) ;;
+        *) fail "发布包上传失败（HTTP $upload_status）。" ;;
+    esac
+
+    # Remove only the obsolete attachment previously published for this package.
+    delete_status="$(curl --silent --show-error --retry 3 \
+        --user "$NEXTCLOUD_USER:$NEXTCLOUD_PASSWORD" \
+        --request DELETE --output /dev/null --write-out '%{http_code}' \
+        "$DAV_URL/$encoded_name.sha256")"
+    case "$delete_status" in
+        200|204|404) echo "旧校验附件已清理（HTTP $delete_status）。" ;;
+        *) fail "旧校验附件清理失败（HTTP $delete_status）。" ;;
+    esac
 done

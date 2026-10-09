@@ -51,13 +51,19 @@ elif tool == 'cmake':
                  f'Qt6_DIR:PATH={os.environ["QT_ROOT"]}/lib/cmake/Qt6']
         (build / 'CMakeCache.txt').write_text('\n'.join(cache) + '\n')
 elif tool == 'curl':
+    if '--request' in args and args[args.index('--request') + 1] == 'DELETE':
+        if os.environ.get('MOCK_DELETE_FAIL') == '1':
+            sys.exit(7)
+        if '--write-out' in args or '-w' in args:
+            print(os.environ.get('MOCK_DELETE_STATUS', '204'), end='')
+        sys.exit(0)
     if os.environ.get('MOCK_CURL_FAIL') == '1':
         # curl reports an HTTP error through its exit status only when fail mode is enabled.
         if any(arg in ['--fail', '--fail-with-body', '-f'] for arg in args):
             sys.exit(22)
         sys.exit(0)
     if '--write-out' in args or '-w' in args:
-        print('201', end='')
+        print(os.environ.get('MOCK_UPLOAD_STATUS', '201'), end='')
 else:
     sys.exit(9)
 TOOL
@@ -119,7 +125,35 @@ write_valid_packages() {
     rm -rf -- "$PACKAGE_DIR"
     mkdir -p "$PACKAGE_DIR"
     printf 'fixture release package\n' > "$PRODUCT"
-    (cd "$PACKAGE_DIR" && sha256sum "$(basename "$PRODUCT")" > "$(basename "$PRODUCT").sha256")
+}
+assert_publish_calls() {
+    python3 - "$MOCK_TOOL_LOG" "$PRODUCT" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+requests = [call['args'] for call in calls if call['tool'] == 'curl']
+uploads = [args for args in requests if '--upload-file' in args]
+deletes = [args for args in requests if '--request' in args and args[args.index('--request') + 1] == 'DELETE']
+assert len(requests) == 2 and len(uploads) == 1 and len(deletes) == 1, 'one run upload and one exact legacy attachment cleanup'
+assert uploads[0][uploads[0].index('--upload-file') + 1] == sys.argv[2], 'only product run uploads'
+target = 'https://nextcloud.invalid/remote.php/dav/files/fixture-user/releases/PointMatchGuide_9.8.7.run'
+assert uploads[0][-1] == target, 'destination WebDAV path'
+assert deletes[0][-1] == target + '.sha256', 'cleanup must target only the matching legacy checksum'
+assert requests.index(uploads[0]) < requests.index(deletes[0]), 'cleanup follows successful run upload'
+CHECK
+}
+assert_failed_upload_calls() {
+    python3 - "$MOCK_TOOL_LOG" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+requests = [call['args'] for call in calls if call['tool'] == 'curl']
+assert len(requests) == 1 and '--upload-file' in requests[0], 'upload failure invokes only PUT and never cleanup DELETE'
+CHECK
 }
 
 reset_calls
@@ -139,8 +173,12 @@ if ! CI_COMMIT_TAG=v9.8.7 run_build; then
     exit 1
 fi
 test -s "$PRODUCT"
-test -s "$PRODUCT.sha256"
-(cd "$PACKAGE_DIR" && sha256sum --check "$(basename "$PRODUCT").sha256" >/dev/null)
+python3 - "$PACKAGE_DIR" "$(basename "$PRODUCT")" <<'CHECK'
+import pathlib
+import sys
+
+assert {file.name for file in pathlib.Path(sys.argv[1]).iterdir()} == {sys.argv[2]}, 'build emits only the run artifact'
+CHECK
 python3 - "$MOCK_TOOL_LOG" "$FIXTURE_REPO" "$FIXTURE_QT" <<'CHECK'
 import json
 import pathlib
@@ -174,7 +212,7 @@ assert '--qt=' + qt in packages[0], 'package selected Qt SDK'
 assert '--out=' + root + '/package' in packages[0], 'CI artifacts output'
 assert not any(call['tool'] == 'curl' for call in calls), 'build must not upload'
 CHECK
-echo 'PASS: 精确版本标签、Release 主程序目标、依赖及 Qt 路径、打包目录与摘要一致'
+echo 'PASS: 精确版本标签、Release 主程序目标、依赖及 Qt 路径、打包目录一致且只生成 .run'
 
 reset_calls
 if ! CI_COMMIT_TAG= run_build; then echo 'FAIL: branch push did not build' >&2; exit 1; fi
@@ -189,22 +227,52 @@ MOCK_PACKAGE_FAIL=1 expect_build_failure '打包失败不能报告构建成功'
 write_valid_packages
 reset_calls
 if ! run_publish "$PACKAGE_DIR"; then echo 'FAIL: valid package did not upload' >&2; exit 1; fi
-python3 - "$MOCK_TOOL_LOG" "$PRODUCT" <<'CHECK'
-import json
-import pathlib
-import sys
-
-calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
-uploads = [call['args'] for call in calls if call['tool'] == 'curl' and '--upload-file' in call['args']]
-assert len(uploads) == 2, 'run and SHA-256 must both upload'
-assert {args[args.index('--upload-file') + 1] for args in uploads} == {sys.argv[2], sys.argv[2] + '.sha256'}
-for args in uploads:
-    assert any(arg.startswith('https://nextcloud.invalid/remote.php/dav/files/fixture-user/releases/PointMatchGuide_9.8.7.run') for arg in args), 'destination WebDAV path'
-CHECK
-echo 'PASS: 发布上传已验证的 .run 和 SHA-256 文件'
+assert_publish_calls
+echo 'PASS: 无摘要文件也只上传一个 .run，并精确清理旧摘要附件'
 reset_calls
 if ! run_publish; then echo 'FAIL: default package directory did not upload' >&2; exit 1; fi
+assert_publish_calls
 echo 'PASS: 默认发布目录与构建产物目录一致'
+
+write_valid_packages
+reset_calls
+printf 'obsolete checksum\n' > "$PRODUCT.sha256"
+printf 'unrelated attachment\n' > "$PACKAGE_DIR/operatornotes.txt"
+printf 'other checksum\n' > "$PACKAGE_DIR/PointMatchGuide_9.8.8.run.sha256"
+if ! run_publish "$PACKAGE_DIR"; then echo 'FAIL: extra attachments blocked run upload' >&2; exit 1; fi
+assert_publish_calls
+echo 'PASS: 发布目录中的摘要及其它附件不会被上传'
+for status in 200 204; do
+    reset_calls
+    if ! MOCK_UPLOAD_STATUS="$status" MOCK_DELETE_STATUS=404 run_publish "$PACKAGE_DIR"; then
+        echo "FAIL: upload HTTP $status was rejected" >&2
+        exit 1
+    fi
+    assert_publish_calls
+    echo "PASS: 发布包上传接受 HTTP $status"
+done
+for status in 302 307; do
+    reset_calls
+    MOCK_UPLOAD_STATUS="$status" MOCK_DELETE_STATUS=404 expect_publish_failure "上传 HTTP $status 不能报告成功或清理旧附件" "$PACKAGE_DIR"
+    assert_failed_upload_calls
+done
+for status in 200 404; do
+    reset_calls
+    if ! MOCK_DELETE_STATUS="$status" run_publish "$PACKAGE_DIR"; then
+        echo "FAIL: cleanup HTTP $status was rejected" >&2
+        exit 1
+    fi
+    assert_publish_calls
+    echo "PASS: 清理旧附件接受 HTTP $status"
+done
+for status in 403 500 503; do
+    reset_calls
+    MOCK_DELETE_STATUS="$status" expect_publish_failure "清理旧附件 HTTP $status 不能报告发布成功" "$PACKAGE_DIR"
+    assert_publish_calls
+done
+reset_calls
+MOCK_DELETE_FAIL=1 expect_publish_failure '清理旧附件网络失败不能报告发布成功' "$PACKAGE_DIR"
+assert_publish_calls
 
 write_valid_packages
 reset_calls
@@ -213,13 +281,14 @@ expect_publish_failure '空发布包不能上传' "$PACKAGE_DIR"
 assert_no_calls
 write_valid_packages
 reset_calls
-rm "$PRODUCT.sha256"
-expect_publish_failure '摘要文件缺失不能上传' "$PACKAGE_DIR"
+rm "$PRODUCT"
+expect_publish_failure '发布目录没有 .run 文件不能上传' "$PACKAGE_DIR"
 assert_no_calls
 write_valid_packages
 reset_calls
-printf 'tampered package\n' >> "$PRODUCT"
-expect_publish_failure '摘要与产物不符不能上传' "$PACKAGE_DIR"
+mv "$PRODUCT" "$TEST_ROOT/external.run"
+ln -s "$TEST_ROOT/external.run" "$PRODUCT"
+expect_publish_failure '符号链接不能作为发布包上传' "$PACKAGE_DIR"
 assert_no_calls
 write_valid_packages
 reset_calls
@@ -228,8 +297,6 @@ expect_publish_failure '先校验全部发布包再开始上传' "$PACKAGE_DIR"
 assert_no_calls
 write_valid_packages
 mv "$PRODUCT" "$PACKAGE_DIR/PointMatchGuide_9.8.8.run"
-rm "$PRODUCT.sha256"
-(cd "$PACKAGE_DIR" && sha256sum PointMatchGuide_9.8.8.run > PointMatchGuide_9.8.8.run.sha256)
 for tag in v9.8.7 ''; do
     reset_calls
     CI_COMMIT_TAG="$tag" expect_publish_failure "源码版本与产物版本不一致时不能上传（标签：${tag:-无}）" "$PACKAGE_DIR"
@@ -247,12 +314,5 @@ CI_COMMIT_TAG=v9.8.8 expect_publish_failure '发布标签不匹配不能上传' 
 assert_no_calls
 reset_calls
 MOCK_CURL_FAIL=1 expect_publish_failure '上传请求失败不能返回成功' "$PACKAGE_DIR"
-python3 - "$MOCK_TOOL_LOG" <<'CHECK'
-import json
-import pathlib
-import sys
-
-calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
-assert any(call['tool'] == 'curl' for call in calls), 'upload failure fixture must invoke curl'
-CHECK
+assert_failed_upload_calls
 echo 'PASS: CI 构建与发布契约回归完成（无实际编译或上传）'

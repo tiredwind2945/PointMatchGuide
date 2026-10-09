@@ -38,7 +38,6 @@ build_qt6:
     expire_in: 7 days
     paths:
       - package/*.run
-      - package/*.run.sha256
 
 publish_to_nextcloud:
   stage: publish

@@ -91,5 +91,4 @@ bash "$ROOT/packaging/package_linux.sh" \
 PACKAGE_NAME="PointMatchGuide_$VERSION.run"
 [ -f "$PACKAGE_DIR/$PACKAGE_NAME" ] && [ ! -L "$PACKAGE_DIR/$PACKAGE_NAME" ] &&
     [ -s "$PACKAGE_DIR/$PACKAGE_NAME" ] || fail "未生成所需版本的非空发布包：$PACKAGE_NAME。"
-(cd "$PACKAGE_DIR" && sha256sum -- "$PACKAGE_NAME" > "$PACKAGE_NAME.sha256")
-echo "已生成 $PACKAGE_NAME 和 SHA-256 校验文件。"
+echo "已生成 $PACKAGE_NAME。"

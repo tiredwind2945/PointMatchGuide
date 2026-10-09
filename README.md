@@ -174,7 +174,7 @@ GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
 
 未配置依赖账号时可使用 `CI_JOB_TOKEN`，需先在 PowerCommFramework 的 Job token permissions 中允许本项目读取。Protected 变量仅在受保护分支/标签可用；使用 `v1.3.0` 发布时须保证该标签能读取发布凭据。Nextcloud 目标目录需已存在。
 
-成功产物为 `package/PointMatchGuide_1.3.0.run` 及同名 `.run.sha256`，GitLab 保存 7 天。`packaging/cipublish.sh` 在上传前核对非空产物及 SHA-256，随后按旧规则直接上传到指定 DAV 目录；同版本再次推送会更新同名文件。上传失败会使发布任务失败，构建产物仍可从 GitLab 下载；修复配置后重试发布任务即可。需要保留正式发布记录时，在发布提交上创建并推送与产品版本一致的标签：
+成功产物仅为 `package/PointMatchGuide_1.3.0.run`，GitLab 保存 7 天。`packaging/cipublish.sh` 在上传前核对包名版本及非空产物，随后按旧规则直接上传到指定 DAV 目录；同版本再次推送会更新同名文件。上传成功后清理此前为该包上传的同名 `.run.sha256` 附件，工程人员只需下载 `.run`。上传或旧附件清理失败会使发布任务失败，构建产物仍可从 GitLab 下载；修复配置后重试发布任务即可。需要保留正式发布记录时，在发布提交上创建并推送与产品版本一致的标签：
 
 ```bash
 git tag -a v1.3.0 -m "PointMatchGuide 1.3.0"
