@@ -92,7 +92,7 @@ private slots:
         ImportPageState imports; WorkflowState workflow;
         const int originalTheme = workflow.theme();
         const auto restoreTheme = qScopeGuard([&] { workflow.setTheme(originalTheme); });
-        const QString simulationHelp = QStringLiteral("数据流向：主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。\n开始后等待主站初始化完成，本工具不发送总召。");
+        const QString simulationHelp = QStringLiteral("数据流向：主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。\n开始后逐条转发收到的初始化和测试点值，本工具不发送总召。");
         QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());

@@ -42,6 +42,8 @@ int main(int argc, char *argv[])
     MasterStationPointMatchResult input;
     input.sequence = 1;
     input.mappingId = 7;
+    input.masterPointId = 11;
+    input.childMemberId = 12;
     input.ioa = 1001;
     input.pointType = PointType::YX;
     input.pointName = QStringLiteral("测试遥信");
@@ -65,8 +67,9 @@ int main(int argc, char *argv[])
     const auto results = store.loadLatestResults(1);
     ok &= require(results.size() == 1, "应恢复最近一轮结果");
     if (!results.isEmpty()) {
-        ok &= require(results.first().mappingId == 7 && results.first().quality == 0x80,
-                      "恢复结果应保留映射和原始品质");
+        ok &= require(results.first().mappingId == 7 && results.first().masterPointId == 11
+                      && results.first().childMemberId == 12 && results.first().quality == 0x80,
+                      "恢复结果应保留映射、子信号身份和原始品质");
         ok &= require(results.first().reference == input.reference,
                       "恢复结果应保留 Reference");
         ok &= require(results.first().timestamp == input.timestamp,

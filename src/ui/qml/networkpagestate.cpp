@@ -336,6 +336,15 @@ QString NetworkPageState::addressInputError(const QString &kind, const QString &
     return Iec61850NetworkValidation::validateClientAddress(text, label);
 }
 void NetworkPageState::setField(const QString &key, const QVariant &value)
+{ updateField(key, value, true); }
+void NetworkPageState::setFieldDraft(const QString &key, const QString &value)
+{
+    if (key != QLatin1String("ip") && key != QLatin1String("ipB")
+        && key != QLatin1String("mask") && key != QLatin1String("maskB")
+        && key != QLatin1String("sntpIp")) return;
+    updateField(key, value, false);
+}
+void NetworkPageState::updateField(const QString &key, const QVariant &value, bool notify)
 {
     const bool clientField = QStringList{"port104", "asdu", "timeout", "format", "activeChannel"}.contains(key);
     if (!editable(!clientField)) return;
@@ -364,7 +373,7 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else if (key == "sntpIp") s.sntpServer = text;
     else if (key == "sntpCard") s.sntpInterface = text;
     else return;
-    emit changed();
+    if (notify) emit changed();
 }
 void NetworkPageState::addChannel()
 {
@@ -395,22 +404,33 @@ void NetworkPageState::removeChannel(int index)
     emit changed();
 }
 void NetworkPageState::setChannel(int index, bool enabled, const QString &ip)
+{ updateChannel(index, enabled, ip, true); }
+void NetworkPageState::setChannelDraft(int index, bool enabled, const QString &ip)
+{ updateChannel(index, enabled, ip, false); }
+void NetworkPageState::updateChannel(int index, bool enabled, const QString &ip, bool notify)
 {
     if (!editable(false) || index < 0 || index >= max104Channels()) return;
     m_config.client.channels[index] = {ip.trimmed(), enabled};
     m_channelCount = qMax(m_channelCount, index + 1);
-    emit changed();
+    if (notify) emit changed();
 }
 void NetworkPageState::setReceiver(int index, const QString &key, const QString &value)
+{ updateReceiver(index, key, value, true); }
+void NetworkPageState::setReceiverDraft(int index, const QString &key, const QString &value)
 {
-    if (!editable(true) || index < 0 || index >= receivers().size()) return;
+    if (key != QLatin1String("ip") && key != QLatin1String("ipB")) return;
+    updateReceiver(index, key, value, false);
+}
+void NetworkPageState::updateReceiver(int index, const QString &key, const QString &value, bool notify)
+{
+    if (!editable(true) || index < 0 || index >= m_receivers.receivers.size()) return;
     auto &row = m_receivers.receivers[index];
     if (key == "role" && (value == "remote" || value == "backend")) row.role = value;
     else if (key == "ip") row.ip = value.trimmed();
     else if (key == "ipB") row.ipB = value.trimmed();
     else if (key == "enabled") row.enabled = value == "true";
     else return;
-    emit changed();
+    if (notify) emit changed();
 }
 void NetworkPageState::addReceiver()
 {

@@ -213,6 +213,33 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void addressDraftsDoNotRefreshThePagePerKeystroke()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip"),
+                                 QString("le_network_receiver_a_0")}) {
+            auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
+            QVERIFY2(page.focus(input), qPrintable(name));
+            QSignalSpy changed(page.network, &NetworkPageState::changed);
+            QVERIFY(changed.isValid());
+            QTest::keyClick(page.window, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(page.window, Qt::Key_Backspace);
+            QTest::keyClick(page.window, Qt::Key_1);
+            QCOMPARE(page.draft(input), QString("1"));
+            QTest::keyClick(page.window, Qt::Key_Backspace);
+            QCOMPARE(page.draft(input), QString());
+            for (const auto character : QString("192.0.2.10"))
+                QTest::keyClick(page.window, character.toLatin1());
+            QCOMPARE(page.draft(input), QString("192.0.2.10"));
+            QCOMPARE(changed.size(), 0);
+            QTest::keyClick(page.window, Qt::Key_Tab);
+            QTRY_VERIFY(!input->hasActiveFocus());
+            QTRY_COMPARE(changed.size(), 1);
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
     void modeFields_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<int>("width");

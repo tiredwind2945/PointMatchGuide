@@ -15,7 +15,6 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
-    Q_PROPERTY(bool waiting READ waiting NOTIFY changed)
     Q_PROPERTY(bool stopping READ stopping NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
@@ -27,11 +26,10 @@ public:
     ~MasterStationPointMatchState() override;
     QAbstractItemModel* table() { return &m_filter; }
     bool ready() const { return m_ready; }
-    bool busy() const { return m_loading || m_writing || m_runId > 0 || running(); }
+    bool busy() const { return m_loading || m_writing || m_bindingWriting || m_runId > 0 || running(); }
     bool executing() const { return m_writing || m_runId > 0 || running(); }
     bool running() const { return m_engine.isRunning(); }
     bool paused() const { return m_engine.isPaused(); }
-    bool waiting() const { return m_engine.isWaitingInitialization(); }
     bool stopping() const { return m_stopping || m_engine.isStopping(); }
     bool canStart() const;
     bool hasData() const { return m_ready && supported() && m_engine.validMappingCount() > 0; }
@@ -47,6 +45,7 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE void stopServices();
     Q_INVOKABLE void filter(int type, const QString& search, bool failuresOnly);
+    Q_INVOKABLE void selectChild(int row, int choice);
 signals:
     void changed();
     void resultsSaved();
@@ -68,11 +67,13 @@ private:
     MasterStationWrite m_request;
     QFutureWatcher<MasterStationSnapshot> m_reader;
     QFutureWatcher<MasterStationWriteResult> m_writer;
+    QFutureWatcher<QString> m_bindingWriter;
     QVector<MasterStationPointMatchResult> m_pending;
     std::unique_ptr<QLockFile> m_lock;
     int m_runId = 0, m_received = 0, m_updated = 0, m_failed = 0, m_paused = 0;
     quint64 m_generation = 0, m_readGeneration = 0;
-    bool m_ready = false, m_loading = false, m_writing = false, m_starting = false, m_stopServices = false,
+    bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,
+         m_starting = false, m_stopServices = false,
          m_stopping = false, m_persistenceFailed = false;
     QString m_message, m_finishState;
 };

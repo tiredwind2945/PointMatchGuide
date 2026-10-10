@@ -3,11 +3,13 @@
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointdatarecords.h"
 #include "pointmatch/common/core/pointmatchtransport.h"
+#include "masterstationmappingpolicy.h"
 
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QQueue>
+#include <QSet>
 #include <QVariant>
 #include <QVector>
 
@@ -16,6 +18,8 @@ struct MasterStationPointMatchResult
 {
     quint64 sequence = 0;
     int mappingId = 0;
+    int masterPointId = 0;
+    int childMemberId = 0;
     quint32 ioa = 0;
     int pointType = 0;
     QString pointName;
@@ -43,6 +47,8 @@ public:
                                     QObject *parent = nullptr);
 
     void setMappings(const QVector<PointMappingRecord> &mappings);
+    void setRoutes(const QVector<MasterStationRoute> &routes,
+                   const QVector<MasterPointRecord> &masterPoints = {});
     bool start(QString *error = nullptr);
     void pause();
     void resume();
@@ -52,7 +58,6 @@ public:
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
     bool isStopping() const { return m_stopping; }
-    bool isWaitingInitialization() const { return m_waitingInitialization; }
     int validMappingCount() const { return m_validMappingCount; }
 
 signals:
@@ -82,15 +87,16 @@ private:
     void settleStoppedPoints();
     void publish(const MasterStationPointMatchResult &result);
     void finishRun();
-    QVector<PointMappingRecord> findMappings(quint32 ioa, int pointType) const;
+    QVector<MasterStationRoute> findRoutes(quint32 ioa, int pointType) const;
     static quint64 mappingKey(quint32 ioa, int pointType);
-    bool isExecutable(const PointMappingRecord &mapping) const;
 
     PointMatchTransport *m_transport = nullptr;
-    QHash<quint64, QVector<PointMappingRecord>> m_mappingIndex;
+    QHash<quint64, QVector<MasterStationRoute>> m_mappingIndex;
+    QHash<quint64, QVector<MasterStationRoute>> m_routeCandidates;
+    QHash<quint64, QVector<MasterPointRecord>> m_masterIndex;
+    QSet<quint64> m_conflictingSources;
     bool m_running = false;
     bool m_paused = false;
-    bool m_waitingInitialization = false;
     bool m_stopping = false;
     bool m_dispatching = false;
     bool m_completing = false;

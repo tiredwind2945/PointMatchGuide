@@ -102,7 +102,7 @@ PointMappingRecord mapping(int id, int number, int type = PointType::YX)
     PointMappingRecord point;
     point.id = point.masterPointId = point.rcdPointId = point.scdPointId = id;
     point.rcdPointNo = number;
-    point.masterIoa = number + 10000;
+    point.masterIoa = type == PointType::YC ? 0x4000 + number : number;
     point.masterAsdu = 1;
     point.masterPointType = point.rcdPointType = point.scdPointType = type;
     point.rcdPointName = QStringLiteral("RCD点%1").arg(id);
@@ -135,26 +135,52 @@ struct Fixture
         const auto requests = transport.pending.keys();
         for (auto id : requests) transport.complete(id, Outcome::Cancelled);
     }
-    bool start(const QVector<PointMappingRecord> &points, bool initialize = true)
+    bool start(const QVector<PointMappingRecord> &points)
     {
         engine.setMappings(points);
         QString error;
         if (!engine.start(&error)) { qCritical() << error; return false; }
-        if (initialize) emit transport.initializationComplete();
         return true;
     }
 };
 
-bool initializationAndPause()
+bool initializationValuesForwarded()
 {
     Fixture f;
-    bool ok = require(f.start({mapping(1, 7), mapping(2, 8, PointType::YC)}, false), "启动失败");
     f.transport.receiveYX(7, true);
+    bool ok = require(f.start({mapping(1, 7), mapping(2, 8, PointType::YC)}), "启动失败");
+    ok &= require(f.engine.isRunning() && f.transport.requests.isEmpty()
+                  && f.results.isEmpty(), "开始时不得遍历点表发送或处理开始前的样本");
+    f.transport.autoReply = false;
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYX(7, false);
     f.transport.receiveYC(0x4008, 20);
-    f.engine.pause();
-    ok &= require(f.engine.isWaitingInitialization() && !f.engine.isPaused()
-                  && f.results.isEmpty() && f.transport.requests.isEmpty(), "初始化不得产生结果或允许暂停");
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; })
+                  && f.results.isEmpty(), "没有完成标志时首个初始化点应直接派发");
+    for (int index = 0; index < 3; ++index) {
+        ok &= require(waitFor([&] { return f.transport.requests.size() == index + 1; }),
+                      "初始化值应逐条按接收顺序派发");
+        f.transport.complete(f.transport.requests[index].id, Outcome::Updated);
+    }
+    ok &= require(f.results.size() == 3 && f.transport.writes.size() == 3
+                  && f.transport.writes[0].value.toBool()
+                  && !f.transport.writes[1].value.toBool()
+                  && f.transport.writes[2].value.toFloat() == 20.0f
+                  && f.results[0].sequence == 1 && f.results[1].sequence == 2
+                  && f.results[2].sequence == 3,
+                  "初始化合分和遥测都应保序转发并记录实际回执");
     emit f.transport.initializationComplete();
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 4; }),
+                  "可选完成标志不应改变转发状态");
+    f.transport.complete(f.transport.requests[3].id, Outcome::Updated);
+    return ok;
+}
+
+bool pauseWithoutInitializationGate()
+{
+    Fixture f;
+    bool ok = require(f.start({mapping(1, 7), mapping(2, 8, PointType::YC)}), "启动失败");
     f.transport.autoReply = false;
     f.transport.receiveYX(7, true);
     ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "异步更新未提交");
@@ -172,10 +198,9 @@ bool initializationAndPause()
     f.transport.receiveYX(7, false);
     ok &= require(waitFor([&] { return f.results.size() == 4; }), "恢复后新样本未处理");
     f.engine.stop();
-    emit f.transport.initializationComplete();
     f.transport.receiveYX(7, true);
-    ok &= require(!f.engine.isRunning() && !f.engine.isWaitingInitialization()
-                  && f.results.size() == 4 && f.finished.size() == 1, "停止后事件必须忽略");
+    ok &= require(!f.engine.isRunning() && f.results.size() == 4
+                  && f.finished.size() == 1, "停止后事件必须忽略");
     return ok;
 }
 
@@ -213,8 +238,8 @@ bool valuesQualityAndFifo()
     for (int index = 0; index < f.results.size(); ++index)
         ok &= require(f.results[index].sequence == quint64(index + 1) && f.results[index].status == "UPDATED",
                       "结果必须按接收序号排序并等待实际回执");
-    ok &= require(f.results[0].pointName == inverted.rcdPointName && f.results[0].receivedValue == "1"
-                  && f.results[0].convertedValue == "0", "结果必须保存RCD名和真实转换值");
+    ok &= require(f.results[0].pointName == inverted.masterPointName && f.results[0].receivedValue == "1"
+                  && f.results[0].convertedValue == "0", "结果必须保存主站名和真实转换值");
     f.engine.stop();
     ok &= require(f.start({inverted}), "重新启动失败");
     f.transport.autoReply = true;
@@ -224,12 +249,103 @@ bool valuesQualityAndFifo()
     return ok;
 }
 
+bool masterIoaAndCompositeChild()
+{
+    Fixture f;
+    auto ordinary = mapping(1, 7);
+    ordinary.masterIoa = 107;
+    auto composite = mapping(2, 8);
+    composite.rcdComposite = true;
+    composite.masterIoa = 108;
+    MasterStationRoute child;
+    child.mapping = composite;
+    child.mapping.id = 0;
+    child.mapping.masterPointId = 3;
+    child.mapping.masterPointName = QStringLiteral("子信号主站点");
+    child.mapping.masterIoa = 208;
+    child.mapping.rcdNegative = 1;
+    child.mapping.scdReference = QStringLiteral("IED1/Child");
+    child.childMemberId = 42;
+    f.engine.setRoutes({{ordinary, 0}, {composite, 0}, child});
+    QString error;
+    bool ok = require(f.engine.validMappingCount() == 2 && f.engine.start(&error),
+                      "仅普通点与已绑定子信号可执行");
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYX(108, true);
+    f.transport.receiveYX(107, true);
+    f.transport.receiveYX(208, true);
+    ok &= require(waitFor([&] { return f.results.size() == 4; }), "接收结果缺失");
+    ok &= require(f.transport.writes.size() == 2
+                  && f.results[0].status == "UNMAPPED"
+                  && f.results[1].status == "UNMAPPED"
+                  && f.results[2].masterPointId == 1
+                  && f.results[3].masterPointId == 3
+                  && f.results[3].childMemberId == 42
+                  && f.transport.writes[1].reference == child.mapping.scdReference
+                  && f.transport.writes[1].value.toBool(),
+                  "应按主站 IOA 寻址、阻断合成输出并直接转发子信号值");
+    f.engine.stop();
+    Fixture duplicate;
+    MasterPointRecord first;
+    first.id = 1;
+    first.pointType = PointType::YX;
+    first.ioa = 107;
+    MasterPointRecord second = first;
+    second.id = 4;
+    duplicate.engine.setRoutes({{ordinary, 0}, child}, {first, second});
+    ok &= require(duplicate.engine.validMappingCount() == 1
+                  && duplicate.engine.start(&error), "重复主站 IOA 不得算作可执行点");
+    duplicate.transport.receiveYX(107, true);
+    ok &= require(waitFor([&] { return duplicate.results.size() == 1; })
+                  && duplicate.results.first().status == "AMBIGUOUS"
+                  && duplicate.transport.requests.isEmpty(), "重复主站 IOA 不得派发");
+    Fixture conflictingMapping;
+    auto incomplete = ordinary;
+    incomplete.id = 9;
+    incomplete.scdPointId = 0;
+    MasterPointRecord childMaster;
+    childMaster.id = 3;
+    childMaster.pointType = PointType::YX;
+    childMaster.ioa = 208;
+    conflictingMapping.engine.setRoutes({{ordinary, 0}, {incomplete, 0}, child},
+                                        {first, childMaster});
+    ok &= require(conflictingMapping.engine.validMappingCount() == 1
+                  && conflictingMapping.engine.start(&error),
+                  "同一主站点的无效映射也应阻断该点，其他点仍可转发");
+    conflictingMapping.transport.receiveYX(107, true);
+    conflictingMapping.transport.receiveYX(208, true);
+    ok &= require(waitFor([&] { return conflictingMapping.results.size() == 2; })
+                  && conflictingMapping.results[0].status == "AMBIGUOUS"
+                  && conflictingMapping.results[1].status == "UPDATED"
+                  && conflictingMapping.transport.writes.size() == 1
+                  && conflictingMapping.transport.writes.first().reference == child.mapping.scdReference,
+                  "一条有效、一条无效的主站映射不得被当作唯一映射发送");
+    Fixture measurement;
+    MasterStationRoute ycChild = child;
+    ycChild.mapping.masterPointId = 5;
+    ycChild.mapping.masterPointType = ycChild.mapping.scdPointType = PointType::YC;
+    ycChild.mapping.masterIoa = 9;
+    ycChild.mapping.masterRatio = 2;
+    ycChild.mapping.scdReference = QStringLiteral("IED1/MeasuredChild");
+    ycChild.childMemberId = 43;
+    measurement.engine.setRoutes({ycChild});
+    ok &= require(measurement.engine.start(&error), "合法子信号遥测应允许启动");
+    measurement.transport.receiveYC(0x4009, 20);
+    ok &= require(waitFor([&] { return measurement.results.size() == 1; })
+                  && measurement.results.first().status == "UPDATED"
+                  && measurement.results.first().childMemberId == 43
+                  && measurement.transport.writes.size() == 1
+                  && qFuzzyCompare(measurement.transport.writes.first().value.toDouble(), 10.0),
+                  "子信号遥测应按主站变比换算后更新叶子");
+    return ok;
+}
+
 bool mappingAndValueRejections()
 {
     Fixture f;
     QString error;
     bool ok = true;
-    for (int invalidKind = 0; invalidKind < 8; ++invalidKind) {
+    for (int invalidKind = 0; invalidKind < 10; ++invalidKind) {
         auto point = mapping(1, 7);
         switch (invalidKind) {
         case 0: point.rcdComposite = true; break;
@@ -240,6 +356,8 @@ bool mappingAndValueRejections()
         case 5: point.mappingStatus = "PASS"; break;
         case 6: point.scdReference.clear(); break;
         case 7: point.rcdPointNo = 0; break;
+        case 8: point.masterIoa = 0; break;
+        case 9: point.masterIoa = 0x1000000; break;
         }
         f.engine.setMappings({point});
         ok &= require(f.engine.validMappingCount() == 0 && !f.engine.start(&error), "非法映射不应允许启动");
@@ -395,10 +513,9 @@ bool channelInterruptionAndReentrantStop()
                   && overflow.finished.size() == 1 && overflow.finished[0] == FinishReason::QueueOverflow
                   && overflow.transport.requests.isEmpty(), "接收积压必须有限收口且不继续派发");
     Fixture restarted;
-    ok &= require(restarted.start({mapping(1, 7)}, false), "启动失败");
+    ok &= require(restarted.start({mapping(1, 7)}), "启动失败");
     restarted.engine.stop();
-    ok &= require(!restarted.engine.isWaitingInitialization() && restarted.finished.size() == 1,
-                  "初始化等待期间必须可以停止");
+    ok &= require(restarted.finished.size() == 1, "收到点前也必须可以停止");
     ok &= require(restarted.start({mapping(1, 7)}), "重新启动失败");
     restarted.transport.receiveYX(7, true);
     restarted.engine.stop();
@@ -419,8 +536,10 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     bool ok = true;
-    ok &= initializationAndPause();
+    ok &= initializationValuesForwarded();
+    ok &= pauseWithoutInitializationGate();
     ok &= valuesQualityAndFifo();
+    ok &= masterIoaAndCompositeChild();
     ok &= mappingAndValueRejections();
     ok &= readinessAndFailedRequests();
     ok &= stoppingAndTimeouts();

@@ -304,7 +304,7 @@ ApplicationWindow {
                                     checked: window.workflow.currentPage === index
                                     readonly property var stepState: window.workflow.navigation[index]
                                     readonly property string modeHelp: index === 3 && window.imports.projectModeId === "master_station_point_match"
-                                        ? "数据流向：主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。\n开始后等待主站初始化完成，本工具不发送总召。" : ""
+                                        ? "数据流向：主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。\n开始后逐条转发收到的初始化和测试点值，本工具不发送总召。" : ""
                                     readonly property string toolTipText: stepState.reason.length > 0 ? stepState.reason : modeHelp
                                     enabled: stepState.available
                                     hoverEnabled: true

@@ -21,14 +21,17 @@ ColumnLayout {
         property bool onCard: false
         property string addressKind: ""
         property string configuredAddress: ""
+        property int editedLength: -1
+        property bool draftPending: false
         property bool validationRequested: false
         property bool wasFocused: false
         readonly property string validationError: addressKind.length > 0 && enabled && visible
             && (validationRequested || (!activeFocus && text.length > 0))
             ? page.network.addressInputError(addressKind, text) : ""
         colors: page.colors
-        // Text bindings also track this limit to restore saved text after it expands.
-        maximumLength: addressKind.length > 0 ? Math.max(15, configuredAddress.length) : 32767
+        // Keep a loaded overlong value visible until the user repairs it.
+        maximumLength: addressKind.length > 0
+            ? Math.max(15, editedLength >= 0 ? editedLength : configuredAddress.length) : 32767
         inputMethodHints: addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
         validator: addressKind.length > 0 ? addressShape : null
         RegularExpressionValidator {
@@ -38,6 +41,21 @@ ColumnLayout {
         onActiveFocusChanged: {
             if (activeFocus) wasFocused = true
             else if (wasFocused) validationRequested = true
+        }
+        onConfiguredAddressChanged: if (!activeFocus) { editedLength = -1; draftPending = false }
+        Binding {
+            target: fieldControl
+            property: "text"
+            value: fieldControl.configuredAddress.substring(0, fieldControl.maximumLength)
+            when: !fieldControl.activeFocus && !fieldControl.draftPending
+            restoreMode: Binding.RestoreNone
+        }
+        Connections {
+            target: fieldControl
+            function onTextEdited() {
+                fieldControl.editedLength = fieldControl.text.length
+                fieldControl.draftPending = true
+            }
         }
         background: Rectangle {
             radius: 6
@@ -184,12 +202,11 @@ ColumnLayout {
                 : entry.field === "ip" || entry.field === "ipB" ? "ip"
                 : entry.field === "sntpIp" ? "sntpIp" : ""
             configuredAddress: String(page.f[entry.field] ?? "")
-            text: configuredAddress.substring(0, maximumLength)
             inputMethodHints: entry.numeric ? Qt.ImhDigitsOnly
                 : addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
             selectByMouse: true
-            onTextEdited: if (addressKind.length > 0) page.network.setField(entry.field, text)
-            onEditingFinished: if (addressKind.length === 0) page.network.setField(entry.field, text)
+            onTextEdited: if (addressKind.length > 0) page.network.setFieldDraft(entry.field, text)
+            onEditingFinished: { page.network.setField(entry.field, text); draftPending = false; editedLength = -1 }
         }
         AddressError { input: entryInput }
     }
@@ -305,7 +322,7 @@ ColumnLayout {
                                         objectName: "lbl_network_104_timeout_help"
                                         visible: !page.masterMatch
                                         Layout.columnSpan: 2; Layout.fillWidth: true
-                                        text: "仅用于遥控/遥调的命令确认，不影响连接或初始化等待。"
+                                        text: "仅用于遥控/遥调的命令确认，不影响连接或点值转发。"
                                         color: page.colors.muted; wrapMode: Text.Wrap
                                     }
                                     Label { Layout.columnSpan: 2; text: "传送原因长度：2 字节"; color: page.colors.muted }
@@ -372,10 +389,10 @@ ColumnLayout {
                                                 enabled: page.edit104 && channel.enabled
                                                 addressKind: "104"
                                                 configuredAddress: channel.ip
-                                                text: configuredAddress.substring(0, maximumLength)
                                                 placeholderText: "填写" + page.remoteRole + " IP 地址"
                                                 selectByMouse: true
-                                                onTextEdited: page.network.setChannel(index, channel.enabled, text)
+                                                onTextEdited: page.network.setChannelDraft(index, channel.enabled, text)
+                                                onEditingFinished: { page.network.setChannel(index, channel.enabled, text); draftPending = false; editedLength = -1 }
                                             }
                                             AddressError { input: channelInput }
                                         }
@@ -701,8 +718,9 @@ ColumnLayout {
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ip
-                                                        text: configuredAddress.substring(0, maximumLength); placeholderText: "源 IP 地址 A"
-                                                        onTextEdited: page.network.setReceiver(index, "ip", text)
+                                                        placeholderText: "源 IP 地址 A"
+                                                        onTextEdited: page.network.setReceiverDraft(index, "ip", text)
+                                                        onEditingFinished: { page.network.setReceiver(index, "ip", text); draftPending = false; editedLength = -1 }
                                                     }
                                                     AddressError { input: receiverInputA }
                                                 }
@@ -717,8 +735,9 @@ ColumnLayout {
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ipB
-                                                        text: configuredAddress.substring(0, maximumLength); placeholderText: "源 IP 地址 B"
-                                                        onTextEdited: page.network.setReceiver(index, "ipB", text)
+                                                        placeholderText: "源 IP 地址 B"
+                                                        onTextEdited: page.network.setReceiverDraft(index, "ipB", text)
+                                                        onEditingFinished: { page.network.setReceiver(index, "ipB", text); draftPending = false; editedLength = -1 }
                                                     }
                                                     AddressError { input: receiverInputB }
                                                 }

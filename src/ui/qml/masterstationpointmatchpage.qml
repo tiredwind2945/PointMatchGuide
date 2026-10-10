@@ -87,7 +87,7 @@ ColumnLayout {
             spacing: 8
             Item { Layout.fillWidth: true }
             Ui.Button { colors: page.colors; objectName: "btn_master_station_start"; text: "开始转发"; primary: true; enabled: page.state.canStart; onClicked: page.state.start() }
-            Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; text: page.state.paused ? "继续" : "暂停"; enabled: page.state.running && !page.state.stopping && !page.state.waiting && page.imports.accounts.canOperate; onClicked: page.state.pause() }
+            Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; text: page.state.paused ? "继续" : "暂停"; enabled: page.state.running && !page.state.stopping && page.imports.accounts.canOperate; onClicked: page.state.pause() }
             Ui.Button { colors: page.colors; objectName: "btn_master_station_stop"; text: page.state.persistenceFailed ? "重试保存" : "停止转发"; enabled: page.state.canStop; onClicked: page.state.stop() }
             Rectangle {
                 objectName: "sep_master_station_connection"
@@ -119,7 +119,7 @@ ColumnLayout {
         id: filters
         Layout.fillWidth: true
         Ui.Segmented { colors: page.colors; id: type; objectName: "tab_master_station_type"; model: ["遥信","遥测"]; onActivated: page.applyFilter() }
-        Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; Layout.fillWidth: true; placeholderText: "搜索 RCD 点名、点号、Reference 或原因"; onTextEdited: page.applyFilter() }
+        Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; Layout.fillWidth: true; placeholderText: "搜索主站点、RCD 点、子信号或 Reference"; onTextEdited: page.applyFilter() }
         Ui.CheckBox { colors: page.colors; id: failures; text: "仅看异常"; onClicked: page.applyFilter() }
         Ui.Button { colors: page.colors; text: "清空显示"; enabled: !page.state.busy && page.imports.accounts.canOperate; onClicked: page.state.clear() }
     }
@@ -130,8 +130,11 @@ ColumnLayout {
         Layout.preferredHeight: Math.min(pointTable.contentHeight, Math.max(96, viewport.availableHeight - page.fixedContentHeight))
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
-        widths: [70,80,100,240,110,110,130,280,280,90,150,300,220]
-        defaultHiddenColumns: ({0: true, 1: true, 7: true, 8: true})
+        widths: [100,240,80,110,100,220,260,110,110,130,280,280,90,150,300,220]
+        defaultHiddenColumns: ({10: true, 11: true})
+        choiceColumn: 6
+        editable: !page.state.busy && page.imports.accounts.canOperate
+        onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }
     }
     Label { id: statusMessage; objectName: "lbl_master_station_message"; visible: text.length > 0; Layout.fillWidth: true; text: page.state.message; wrapMode: Text.Wrap; color: page.colors.accent }
 }

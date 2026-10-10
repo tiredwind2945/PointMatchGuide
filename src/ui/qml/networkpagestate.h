@@ -78,10 +78,13 @@ public:
     bool recoveryPreview() const { return m_restore && !m_preview.isEmpty(); }
     Q_INVOKABLE QString addressInputError(const QString &kind, const QString &text) const;
     Q_INVOKABLE void setField(const QString &key, const QVariant &value);
+    Q_INVOKABLE void setFieldDraft(const QString &key, const QString &value);
     Q_INVOKABLE void addChannel();
     Q_INVOKABLE void removeChannel(int index);
     Q_INVOKABLE void setChannel(int index, bool enabled, const QString &ip);
+    Q_INVOKABLE void setChannelDraft(int index, bool enabled, const QString &ip);
     Q_INVOKABLE void setReceiver(int index, const QString &key, const QString &value);
+    Q_INVOKABLE void setReceiverDraft(int index, const QString &key, const QString &value);
     Q_INVOKABLE void addReceiver();
     Q_INVOKABLE void removeReceiver(int index);
     Q_INVOKABLE void selectIed(const QString &name, bool enabled);
@@ -116,6 +119,9 @@ signals:
     void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
                                   const QDateTime &receivedAt);
 private:
+    void updateField(const QString &key, const QVariant &value, bool notify);
+    void updateChannel(int index, bool enabled, const QString &ip, bool notify);
+    void updateReceiver(int index, const QString &key, const QString &value, bool notify);
     void reload();
     void save(bool serverSection);
     QString validate104() const;

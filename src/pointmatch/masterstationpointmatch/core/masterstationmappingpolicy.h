@@ -5,6 +5,14 @@
 
 #include <QtMath>
 
+struct MasterStationRoute
+{
+    PointMappingRecord mapping;
+    int childMemberId = 0;
+
+    bool isChild() const { return childMemberId > 0; }
+};
+
 /// 主厂站自动对点映射准入策略，页面与业务引擎必须复用同一规则。
 inline bool isMasterStationMappingStatusAccepted(const QString &status)
 {
@@ -12,11 +20,17 @@ inline bool isMasterStationMappingStatusAccepted(const QString &status)
         || status.compare(QStringLiteral("MANUAL"), Qt::CaseInsensitive) == 0;
 }
 
+inline bool isMasterStationIoaValid(int pointType, int ioa)
+{
+    return ioa > 0 && normalize104Ioa(pointType, ioa) <= 0xFFFFFF;
+}
+
 inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, int commonAddress)
 {
-    // 主厂站自动对点的 104 IOA 由 RCD 类型内点号换算，主站表 IOA 不参与寻址。
+    // 接收地址以主站表 IOA 为准；RCD 点号只用于普通点映射和展示。
     return mapping.id > 0 && mapping.masterPointId > 0 && mapping.rcdPointId > 0
         && mapping.scdPointId > 0 && mapping.rcdPointNo > 0
+        && isMasterStationIoaValid(mapping.masterPointType, mapping.masterIoa)
         && !mapping.scdReference.trimmed().isEmpty()
         && (mapping.masterAsdu <= 0 || mapping.masterAsdu == commonAddress)
         && (mapping.rcdPointType == PointType::YX || mapping.rcdPointType == PointType::YC)
@@ -28,4 +42,21 @@ inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, 
         && (mapping.rcdPointType != PointType::YC
             || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
         && isMasterStationMappingStatusAccepted(mapping.mappingStatus);
+}
+
+inline bool isMasterStationRouteExecutable(const MasterStationRoute &route, int commonAddress)
+{
+    const auto &mapping = route.mapping;
+    if (!route.isChild())
+        return isMasterStationMappingExecutable(mapping, commonAddress);
+    return mapping.masterPointId > 0
+        && isMasterStationIoaValid(mapping.masterPointType, mapping.masterIoa)
+        && mapping.rcdPointId > 0
+        && mapping.scdPointId > 0 && !mapping.scdReference.trimmed().isEmpty()
+        && mapping.rcdComposite
+        && (mapping.masterAsdu <= 0 || mapping.masterAsdu == commonAddress)
+        && (mapping.masterPointType == PointType::YX || mapping.masterPointType == PointType::YC)
+        && mapping.scdPointType == mapping.masterPointType
+        && (mapping.masterPointType != PointType::YC
+            || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0));
 }

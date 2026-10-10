@@ -363,7 +363,7 @@ private slots:
             QCOMPARE(timeout->property("label").toString(), QString("命令确认超时（ms）"));
             QTRY_COMPARE(timeout->isVisible(), !masterMatch);
             QTRY_COMPARE(timeoutHelp->isVisible(), !masterMatch);
-            QCOMPARE(timeoutHelp->property("text").toString(), QString("仅用于遥控/遥调的命令确认，不影响连接或初始化等待。"));
+            QCOMPARE(timeoutHelp->property("text").toString(), QString("仅用于遥控/遥调的命令确认，不影响连接或点值转发。"));
             QCOMPARE(asduHelp->property("text").toString(), masterMatch
                 ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
                 : QString("公共地址（CA）应与远动机配置一致。"));

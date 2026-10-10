@@ -425,6 +425,16 @@ CREATE TABLE IF NOT EXISTS point_match_config
 --------------------------------------------------------
 -- 主厂站自动对点运行与点级处理记录
 --------------------------------------------------------
+-- 每条主站子信号独立绑定一个 RCD 合成点叶子，不改变共享点映射的一 RCD 一记录约束。
+CREATE TABLE IF NOT EXISTS master_station_child_binding
+(
+    master_point_id      INTEGER PRIMARY KEY REFERENCES master_point(id) ON DELETE CASCADE,
+    project_id           INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    rcd_merged_member_id INTEGER NOT NULL REFERENCES rcd_merged_member(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_master_station_child_binding_project
+ON master_station_child_binding(project_id);
+
 CREATE TABLE IF NOT EXISTS master_station_point_match_run
 (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -444,6 +454,8 @@ CREATE TABLE IF NOT EXISTS master_station_point_match_result
     project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
     sequence        INTEGER NOT NULL,
     mapping_id      INTEGER,
+    master_point_id INTEGER,
+    child_member_id INTEGER,
     ioa             INTEGER NOT NULL,
     point_type      INTEGER NOT NULL,
     point_name      TEXT,

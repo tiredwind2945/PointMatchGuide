@@ -22,8 +22,9 @@ QString statusText(const QString& status)
         return QStringLiteral("暂停未转发");
     return status;
 }
-const QStringList headers = { "序号", "类型", "RCD点号", "RCD点名", "接收值", "转换值", "IED",
-    "RCD Reference", "SCD 61850 Reference", "104品质", "状态", "说明", "时间" };
+const QStringList headers = { "主站点号", "主站点名", "类型", "104 IOA", "RCD点号", "RCD点名",
+    "合成点子信号", "接收值", "转换值", "IED", "RCD Reference", "SCD 61850 Reference",
+    "104品质", "状态", "说明", "时间" };
 }
 MasterStationPointMatchState::MasterStationPointMatchState(
     ImportPageState* imports, PointMatchTransport* transport)
@@ -46,7 +47,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             if (m_ready && !busy())
             {
                 const auto previous = m_model.rows();
-                m_engine.setMappings(m_snapshot.mappings);
+                m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
                 populate();
                 for (const auto& row : previous)
                     if (row.status != "PENDING" && row.status != "UNMAPPED")
@@ -66,9 +67,14 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             m_snapshot = m_reader.result();
             m_ready = m_snapshot.error.isEmpty();
             m_message = m_snapshot.error;
-            if (m_protocol)
-                m_protocol->setPoints(m_snapshot.mappings);
-            m_engine.setMappings(m_snapshot.mappings);
+            if (m_protocol) {
+                QVector<PointMappingRecord> targets;
+                targets.reserve(m_snapshot.routes.size());
+                for (const auto &route : m_snapshot.routes)
+                    targets.append(route.mapping);
+                m_protocol->setPoints(targets);
+            }
+            m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
             populate();
             for (const auto& r : m_snapshot.results)
             {
@@ -76,6 +82,19 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 countResult(r);
             }
             emit changed();
+        });
+    connect(&m_bindingWriter, &QFutureWatcher<QString>::finished, this,
+        [this]
+        {
+            m_bindingWriting = false;
+            m_lock.reset();
+            const auto error = m_bindingWriter.result();
+            if (!error.isEmpty()) {
+                m_message = error;
+                emit changed();
+            } else {
+                reload();
+            }
         });
     connect(&m_writer, &QFutureWatcher<MasterStationWriteResult>::finished, this,
         [this]
@@ -182,6 +201,7 @@ MasterStationPointMatchState::~MasterStationPointMatchState()
     disconnect(m_transport, nullptr, this, nullptr);
     disconnect(&m_writer, nullptr, this, nullptr);
     disconnect(&m_reader, nullptr, this, nullptr);
+    disconnect(&m_bindingWriter, nullptr, this, nullptr);
     disconnect(&m_engine, nullptr, this, nullptr);
     QEventLoop settlement;
     connect(&m_engine, &MasterStationPointMatchEngine::pointProcessed, &settlement,
@@ -192,6 +212,7 @@ MasterStationPointMatchState::~MasterStationPointMatchState()
         settlement.exec();
     m_reader.waitForFinished();
     m_writer.waitForFinished();
+    m_bindingWriter.waitForFinished();
     if (m_writer.future().resultCount() > 0)
     {
         const auto out = m_writer.result();
@@ -223,8 +244,8 @@ bool MasterStationPointMatchState::canStart() const
 }
 QString MasterStationPointMatchState::counts() const
 {
-    return QStringLiteral("点表 %1 · 正式接收 %2 · 模型更新 %3 · 异常 %4 · 暂停收到 %5")
-        .arg(m_snapshot.points.size())
+    return QStringLiteral("点表 %1 · 已接收 %2 · 模型更新 %3 · 异常 %4 · 暂停收到 %5")
+        .arg(m_snapshot.master.size())
         .arg(m_received)
         .arg(m_updated)
         .arg(m_failed)
@@ -258,42 +279,98 @@ void MasterStationPointMatchState::populate()
     QVector<PointMatchTableRow> rows;
     m_rowsByAddress.clear();
     QHash<QString, int> executableCounts;
-    QHash<int, QVector<PointMappingRecord>> mappings;
-    for (const auto& m : m_snapshot.mappings)
-    {
-        mappings[m.rcdPointId].append(m);
-        if (isMasterStationMappingExecutable(m, m_transport->commonAddress()))
-            ++executableCounts[key(m.rcdPointType, normalize104Ioa(m.rcdPointType, m.rcdPointNo))];
+    QHash<QString, int> sourceCounts;
+    QHash<int, QVector<MasterStationRoute>> routes;
+    QHash<int, RcdPointRecord> rcdById;
+    QHash<int, RcdMergedMemberRecord> membersById;
+    QHash<int, QVariantList> childChoices;
+    QHash<int, QHash<int, int>> childChoiceIndexes;
+    for (const auto& rcd : m_snapshot.rcd)
+        rcdById.insert(rcd.id, rcd);
+    for (const auto& member : m_snapshot.members)
+        membersById.insert(member.id, member);
+    for (const int type : {PointType::YX, PointType::YC})
+        childChoices[type].append(QVariantMap{{"text", QStringLiteral("未绑定")}, {"id", 0}});
+    for (const auto& member : m_snapshot.members) {
+        const auto scd = m_snapshot.childTargets.value(member.id);
+        if (!scd.id || (scd.pointType != PointType::YX && scd.pointType != PointType::YC))
+            continue;
+        const auto parent = rcdById.value(member.rcdPointId);
+        const auto label = !member.description.trimmed().isEmpty() ? member.description
+            : !member.alias.trimmed().isEmpty() ? member.alias : member.reference;
+        auto &choices = childChoices[scd.pointType];
+        childChoiceIndexes[scd.pointType].insert(member.id, choices.size());
+        choices.append(QVariantMap{{"text", QStringLiteral("%1 %2 / %3")
+            .arg(parent.pointNo).arg(parent.name, label)}, {"id", member.id}});
     }
-    for (const auto& p : m_snapshot.points)
-    {
-        const auto candidates = mappings.value(p.id);
-        const auto m = candidates.value(0);
-        const auto address = key(p.pointType, normalize104Ioa(p.pointType, p.pointNo));
-        const bool ambiguous = candidates.size() > 1 || executableCounts.value(address) > 1;
+    for (const auto& master : m_snapshot.master)
+        ++sourceCounts[key(master.pointType, normalize104Ioa(master.pointType, master.ioa))];
+    for (const auto& route : m_snapshot.routes) {
+        const auto& m = route.mapping;
+        routes[m.masterPointId].append(route);
+        if (isMasterStationRouteExecutable(route, m_transport->commonAddress()))
+            ++executableCounts[key(m.masterPointType,
+                normalize104Ioa(m.masterPointType, m.masterIoa))];
+    }
+    for (const auto& p : m_snapshot.master) {
+        const auto candidates = routes.value(p.id);
+        const auto route = candidates.value(0);
+        const auto& m = route.mapping;
+        const auto ioa = normalize104Ioa(p.pointType, p.ioa);
+        const auto address = key(p.pointType, ioa);
+        const bool ambiguous = candidates.size() > 1 || executableCounts.value(address) > 1
+            || sourceCounts.value(address) > 1;
         const bool executable = !ambiguous && candidates.size() == 1
-            && isMasterStationMappingExecutable(m, m_transport->commonAddress());
+            && isMasterStationRouteExecutable(route, m_transport->commonAddress());
+        bool compositeOutput = false;
+        for (const auto& candidate : candidates)
+            compositeOutput |= !candidate.isChild() && candidate.mapping.rcdComposite;
         QString reason;
-        if (ambiguous)
-            reason = QStringLiteral("映射歧义");
-        else if (!m.masterPointId)
-            reason = QStringLiteral("缺少主站关联");
+        if (sourceCounts.value(address) > 1)
+            reason = QStringLiteral("主站点表中同类型 IOA 重复");
+        else if (candidates.size() > 1)
+            reason = QStringLiteral("同一主站点存在多个映射");
+        else if (ambiguous)
+            reason = QStringLiteral("同一 IOA 存在多个可执行映射");
+        else if (!isMasterStationIoaValid(p.pointType, p.ioa))
+            reason = QStringLiteral("主站 IOA 超出 IEC 104 有效范围");
+        else if (compositeOutput)
+            reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
+        else if (candidates.isEmpty())
+            reason = QStringLiteral("未绑定子信号或缺少普通点映射");
         else if (!m.scdPointId)
-            reason = QStringLiteral("缺少 SCD 关联");
-        else if (m.rcdComposite)
-            reason = QStringLiteral("组合遥信暂不支持自动反向转换");
-        else if (m.rcdPointType == PointType::YX && m.rcdNegative != 0 && m.rcdNegative != 1)
+            reason = route.isChild() ? QStringLiteral("子信号 Reference 未唯一匹配 SCD 点")
+                                     : QStringLiteral("缺少 SCD 关联");
+        else if (!route.isChild() && m.rcdPointType == PointType::YX
+            && m.rcdNegative != 0 && m.rcdNegative != 1)
             reason = QStringLiteral("RCD 负极性配置无效");
         else if (!executable)
             reason = QStringLiteral("类型、公共地址、变比或映射状态无效");
         PointMatchTableRow row;
-        row.key = address + ":" + QString::number(p.id);
+        row.key = QString::number(p.id);
         m_rowsByAddress[address].append(row.key);
         row.type = p.pointType;
         row.status = executable ? "PENDING" : "UNMAPPED";
-        row.cells = { QString::number(rows.size() + 1), pointTypeName(p.pointType),
-            QString::number(p.pointNo), p.name, "", "", m.iedName, p.reference, m.scdReference, "",
-            executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
+        const auto selected = membersById.value(m_snapshot.childBindings.value(p.id));
+        const QString selectedName = !selected.description.trimmed().isEmpty() ? selected.description
+            : !selected.alias.trimmed().isEmpty() ? selected.alias : selected.reference;
+        row.choiceEnabled = (candidates.isEmpty()
+            || (candidates.size() == 1 && candidates.first().isChild())) && !compositeOutput
+            && (p.pointType == PointType::YX || p.pointType == PointType::YC);
+        if (row.choiceEnabled) {
+            row.choices = childChoices.value(p.pointType);
+            row.choice = selected.id ? childChoiceIndexes.value(p.pointType).value(selected.id, -1) : 0;
+            if (selected.id && row.choice < 0) {
+                row.choice = row.choices.size();
+                row.choices.append(QVariantMap{{"text", QStringLiteral("失效绑定：%1").arg(selectedName)},
+                    {"id", selected.id}});
+            }
+            row.choiceEnabled = row.choices.size() > 1;
+        }
+        row.cells = { QString::number(p.masterPointNo), p.name, pointTypeName(p.pointType),
+            QString::number(ioa), m.rcdPointId ? QString::number(m.rcdPointNo) : QString(),
+            m.rcdPointName, selectedName, "", "", m.iedName, m.rcdReference, m.scdReference,
+            "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
         rows.append(row);
     }
     m_model.load(headers, rows);
@@ -301,7 +378,8 @@ void MasterStationPointMatchState::populate()
 void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
 {
     const auto address = key(r.pointType, r.ioa);
-    auto keys = m_rowsByAddress.value(address);
+    auto keys = r.masterPointId > 0 ? QStringList{QString::number(r.masterPointId)}
+                                    : m_rowsByAddress.value(address);
     if (keys.isEmpty())
         keys.append(address + ":unknown");
     for (const auto& rowKey : keys)
@@ -311,20 +389,21 @@ void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
         {
             row.key = rowKey;
             row.type = r.pointType;
-            row.cells = QStringList { "", pointTypeName(r.pointType), "",
-                QStringLiteral("未知 IOA %1").arg(r.ioa), "", "", "", "", "", "", "", "", "" };
+            row.cells = QStringList { "", QStringLiteral("未知 IOA %1").arg(r.ioa),
+                pointTypeName(r.pointType), QString::number(r.ioa), "", "", "", "", "", "", "",
+                "", "", "", "", "" };
         }
         row.status = r.status;
-        row.cells[4] = r.receivedValue;
-        row.cells[5] = r.convertedValue;
+        row.cells[7] = r.receivedValue;
+        row.cells[8] = r.convertedValue;
         if (!r.iedName.isEmpty())
-            row.cells[6] = r.iedName;
+            row.cells[9] = r.iedName;
         if (!r.reference.isEmpty())
-            row.cells[8] = r.reference;
-        row.cells[9] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
-        row.cells[10] = statusText(r.status);
-        row.cells[11] = r.reason;
-        row.cells[12] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
+            row.cells[11] = r.reference;
+        row.cells[12] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
+        row.cells[13] = statusText(r.status);
+        row.cells[14] = r.reason;
+        row.cells[15] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
         m_model.apply(row);
     }
 }
@@ -435,4 +514,32 @@ void MasterStationPointMatchState::clear()
 void MasterStationPointMatchState::filter(int type, const QString& s, bool f)
 {
     m_filter.filter(type, s, f);
+}
+void MasterStationPointMatchState::selectChild(int row, int choice)
+{
+    if (!m_ready || busy() || m_imports->busy()
+        || qobject_cast<ReportPageState*>(m_imports->report())->exporting()
+        || !m_imports->accounts()->check())
+        return;
+    const auto item = m_model.row(m_filter.keyAt(row));
+    if (!item.choiceEnabled || choice < 0 || choice >= item.choices.size() || choice == item.choice)
+        return;
+    const int masterPointId = item.key.toInt();
+    const int memberId = item.choices[choice].toMap().value("id").toInt();
+    if (masterPointId <= 0 || memberId < 0)
+        return;
+    m_lock = std::make_unique<QLockFile>(QDir(m_imports->projectDirectory()).filePath(".qmlimport.lock"));
+    m_lock->setStaleLockTime(0);
+    if (!m_lock->tryLock(0)) {
+        m_lock.reset();
+        m_message = QStringLiteral("工程正在执行其他任务。");
+        emit changed();
+        return;
+    }
+    m_bindingWriting = true;
+    const auto directory = m_imports->projectDirectory();
+    m_bindingWriter.setFuture(QtConcurrent::run([directory, masterPointId, memberId] {
+        return MasterStationRepository::selectChild(directory, masterPointId, memberId);
+    }));
+    emit changed();
 }

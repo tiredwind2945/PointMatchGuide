@@ -20,7 +20,7 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     if(master) {
         row(++n,{"运行状态",d.runState});row(++n,{"开始时间",d.runStartTime});row(++n,{"结束时间",d.runFinishTime});
         book.addSheet(QStringLiteral("主厂站执行明细"));
-        row(1,{"状态","RCD点名","IOA","类型","接收值","转换值","104品质","IED","Reference","原因","时间"},true);
+        row(1,{"状态","主站点名","IOA","类型","接收值","转换值","104品质","IED","Reference","原因","时间"},true);
         n=2;for(const auto &r:d.rows)row(n++,{r.status,r.name,QString::number(r.ioa),r.type,r.recv,r.converted,r.quality,r.ied,r.ref,r.reason,r.testTime});
         book.setColumnWidth(1,11,26);book.setColumnWidth(9,9,48);
     } else if(pre) {

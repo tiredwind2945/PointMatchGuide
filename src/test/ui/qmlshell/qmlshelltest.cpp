@@ -260,15 +260,16 @@ private slots:
     void themeContract()
     {
         WorkflowState state;
+        QCOMPARE(state.theme(), 1);
         QSignalSpy changed(&state, &WorkflowState::themeChanged);
-        for (int theme : {1, 2, 0}) {
+        for (int theme : {0, 2, 1}) {
             state.setTheme(theme);
             QCOMPARE(state.theme(), theme);
         }
-        state.setTheme(0);
+        state.setTheme(1);
         state.setTheme(-1);
         state.setTheme(3);
-        QCOMPARE(state.theme(), 0);
+        QCOMPARE(state.theme(), 1);
         QCOMPARE(changed.size(), 3);
     }
     void themeMenuMatchesAppearance()

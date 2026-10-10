@@ -1,6 +1,6 @@
 #include "pointmatchreportmodel.h"
 QStringList PointMatchReportModel::headers()const{
-    if(m_data.mode=="master_station_point_match")return {"104 IOA","RCD点名","类型","转换值","104接收值","本地模型状态","说明","执行时间"};
+    if(m_data.mode=="master_station_point_match")return {"104 IOA","主站点名","类型","转换值","104接收值","本地模型状态","说明","执行时间"};
     if(m_data.mode=="master_station_simulation")return {"104 IOA","主站点名","类型","变比转换值","接收/命令值","人工结论","现场说明","协议时标"};
     if(m_data.mode=="sequence_forwarding")return {"RCD点号","RCD点名","类型","发送值","接收值","本地模型状态","说明","执行时间"};
     return {"IOA","点名","类型","测试值","实收值","结果","异常原因","执行时间"};

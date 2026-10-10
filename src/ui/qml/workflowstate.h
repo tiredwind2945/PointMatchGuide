@@ -47,6 +47,6 @@ private:
     LogExportState *m_logExport;
     DocumentationState *m_documentation;
     int m_currentPage = 0;
-    int m_theme = 0;
+    int m_theme = 1;
     QVariantList m_navigation;
 };

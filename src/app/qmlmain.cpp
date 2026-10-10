@@ -53,7 +53,7 @@ int main(int argc, char *argv[])
         logger.setContextDirectory(imports.projectDirectory());
     });
     qCInfo(PointMatchGuide::Logging::appCategory) << "PointMatchGuide Qt 6 启动" << QCoreApplication::applicationVersion();
-    workflow.setTheme(settings.value(QStringLiteral("ui/theme"), 0).toInt());
+    workflow.setTheme(settings.value(QStringLiteral("ui/theme"), workflow.theme()).toInt());
     QObject::connect(&workflow, &WorkflowState::themeChanged, &app, [&] {
         settings.setValue(QStringLiteral("ui/theme"), workflow.theme());
     });

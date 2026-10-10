@@ -303,7 +303,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                       0.07, 0.09, 0.07, 0.11}, usable)
         : calcWidths({0.1, 0.18, 0.08, 0.16, 0.08, 0.1, 0.1, 0.2}, usable);
     tableRow(masterStation
-        ? QStringList{"状态", "RCD点名", "IOA", "类型", "104接收值", "61850转换值",
+        ? QStringList{"状态", "主站点名", "IOA", "类型", "104接收值", "61850转换值",
                       "104品质", "IED", "Reference", "处理原因", "点位时间"}
         : station
         ? QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",

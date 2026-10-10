@@ -39,12 +39,6 @@ MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport
             this, &MasterStationPointMatchEngine::processYX);
     connect(m_transport, &PointMatchTransport::masterStationYcReceived,
             this, &MasterStationPointMatchEngine::processYC);
-    connect(m_transport, &PointMatchTransport::initializationComplete, this, [this]() {
-        if (!m_running || m_stopping || !m_waitingInitialization)
-            return;
-        m_waitingInitialization = false;
-        emit stateChanged(QStringLiteral("运行中"));
-    });
     connect(m_transport, &PointMatchTransport::channelStateChanged, this, [this]() {
         if (m_running && (!m_transport->is104Connected()
                           || !m_transport->is61850ServerRunning()
@@ -61,18 +55,69 @@ MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport
 
 void MasterStationPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mappings)
 {
+    QVector<MasterStationRoute> routes;
+    routes.reserve(mappings.size());
+    for (const auto &mapping : mappings)
+        routes.append({mapping, 0});
+    setRoutes(routes);
+}
+
+void MasterStationPointMatchEngine::setRoutes(const QVector<MasterStationRoute> &routes,
+                                              const QVector<MasterPointRecord> &masterPoints)
+{
     if (m_running || m_finishing)
         return;
     m_mappingIndex.clear();
+    m_routeCandidates.clear();
+    m_masterIndex.clear();
+    m_conflictingSources.clear();
     m_validMappingCount = 0;
-    for (const auto &mapping : mappings) {
-        if (!isExecutable(mapping))
+    QHash<quint64, int> sourceCounts;
+    if (!masterPoints.isEmpty()) {
+        for (const auto &master : masterPoints) {
+            if (master.ioa <= 0)
+                continue;
+            const auto source = mappingKey(static_cast<quint32>(normalize104Ioa(
+                master.pointType, master.ioa)), master.pointType);
+            ++sourceCounts[source];
+            m_masterIndex[source].append(master);
+        }
+    } else {
+        for (const auto &route : routes) {
+            const auto &mapping = route.mapping;
+            if (mapping.masterIoa <= 0)
+                continue;
+            const auto source = mappingKey(static_cast<quint32>(normalize104Ioa(
+                mapping.masterPointType, mapping.masterIoa)), mapping.masterPointType);
+            ++sourceCounts[source];
+            bool known = false;
+            for (const auto &master : m_masterIndex.value(source))
+                known |= master.id == mapping.masterPointId;
+            if (!known) {
+                MasterPointRecord master;
+                master.id = mapping.masterPointId;
+                master.name = mapping.masterPointName;
+                m_masterIndex[source].append(master);
+            }
+        }
+    }
+    for (auto it = sourceCounts.cbegin(); it != sourceCounts.cend(); ++it)
+        if (it.value() > 1)
+            m_conflictingSources.insert(it.key());
+    for (const auto &route : routes) {
+        const auto &mapping = route.mapping;
+        if (mapping.masterIoa > 0)
+            m_routeCandidates[mappingKey(static_cast<quint32>(normalize104Ioa(
+                mapping.masterPointType, mapping.masterIoa)), mapping.masterPointType)].append(route);
+        if (!isMasterStationRouteExecutable(route, m_transport->commonAddress()))
             continue;
-        const int ioa = normalize104Ioa(mapping.rcdPointType, mapping.rcdPointNo);
-        m_mappingIndex[mappingKey(static_cast<quint32>(ioa), mapping.rcdPointType)].append(mapping);
+        const int ioa = normalize104Ioa(mapping.masterPointType, mapping.masterIoa);
+        const auto source = mappingKey(static_cast<quint32>(ioa), mapping.masterPointType);
+        m_mappingIndex[source].append(route);
     }
     for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it)
-        if (it.value().size() == 1)
+        if (it.value().size() == 1 && m_routeCandidates.value(it.key()).size() == 1
+            && !m_conflictingSources.contains(it.key()))
             ++m_validMappingCount;
 }
 
@@ -85,7 +130,7 @@ bool MasterStationPointMatchEngine::start(QString *error)
     if (m_running || m_finishing)
         return fail(QStringLiteral("当前运行尚未结束"));
     if (m_validMappingCount <= 0)
-        return fail(QStringLiteral("当前工程没有可执行的三表映射"));
+        return fail(QStringLiteral("当前工程没有可执行的主站点路由"));
     if (!m_transport->is104Connected())
         return fail(QStringLiteral("104 接收通道未连接"));
     if (!m_transport->is61850ServerRunning())
@@ -101,15 +146,14 @@ bool MasterStationPointMatchEngine::start(QString *error)
     m_running = true;
     m_paused = false;
     m_stopping = false;
-    m_waitingInitialization = true;
     m_finishReason = FinishReason::UserStopped;
-    emit stateChanged(QStringLiteral("等待104初始化完成"));
+    emit stateChanged(QStringLiteral("运行中"));
     return true;
 }
 
 void MasterStationPointMatchEngine::pause()
 {
-    if (!m_running || m_paused || m_waitingInitialization || m_stopping)
+    if (!m_running || m_paused || m_stopping)
         return;
     m_paused = true;
     for (auto &point : m_pendingPoints) {
@@ -144,7 +188,6 @@ void MasterStationPointMatchEngine::stop(FinishReason reason)
     }
     m_stopping = true;
     m_paused = false;
-    m_waitingInitialization = false;
     m_finishReason = reason;
     for (auto &point : m_pendingPoints) {
         if (!point.dispatchable)
@@ -174,21 +217,42 @@ MasterStationPointMatchEngine::PendingPoint MasterStationPointMatchEngine::prepa
     result.quality = quality;
     result.timestamp = timestamp.isValid() ? timestamp
         : receivedAt.isValid() ? receivedAt : QDateTime::currentDateTime();
-    const auto mappings = findMappings(ioa, pointType);
-    if (mappings.size() == 1) {
-        const auto &mapping = mappings.first();
+    const auto routes = findRoutes(ioa, pointType);
+    const auto source = mappingKey(ioa, pointType);
+    if (routes.size() == 1 && m_routeCandidates.value(source).size() == 1
+        && !m_conflictingSources.contains(source)) {
+        const auto &route = routes.first();
+        const auto &mapping = route.mapping;
         result.mappingId = mapping.id;
-        result.pointName = mapping.rcdPointName;
+        result.masterPointId = mapping.masterPointId;
+        result.childMemberId = route.childMemberId;
+        result.pointName = mapping.masterPointName;
         result.iedName = mapping.iedName;
         result.reference = mapping.scdReference;
+    } else if (m_masterIndex.value(source).size() == 1) {
+        const auto master = m_masterIndex.value(source).first();
+        result.masterPointId = master.id;
+        result.pointName = master.name;
     }
     if (m_paused) {
         result.status = QStringLiteral("PAUSED");
         result.reason = QStringLiteral("暂停期间收到，未转发");
-    } else if (mappings.isEmpty()) {
+    } else if (m_conflictingSources.contains(mappingKey(ioa, pointType))) {
+        result.status = QStringLiteral("AMBIGUOUS");
+        result.reason = QStringLiteral("主站点表中同类型 IOA 重复");
+    } else if (m_routeCandidates.value(source).size() > 1) {
+        result.status = QStringLiteral("AMBIGUOUS");
+        result.reason = QStringLiteral("同一主站点存在多个映射");
+    } else if (routes.isEmpty()) {
         result.status = QStringLiteral("UNMAPPED");
-        result.reason = QStringLiteral("未找到唯一三表映射");
-    } else if (mappings.size() != 1) {
+        result.reason = QStringLiteral("未找到可执行的主站点路由");
+        for (const auto &candidate : m_routeCandidates.value(source)) {
+            if (!candidate.isChild() && candidate.mapping.rcdComposite)
+                result.reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
+            else if (candidate.isChild() && candidate.mapping.scdPointId <= 0)
+                result.reason = QStringLiteral("子信号 Reference 未唯一匹配 SCD 点");
+        }
+    } else if (routes.size() != 1) {
         result.status = QStringLiteral("AMBIGUOUS");
         result.reason = QStringLiteral("同一 IOA 存在多个可执行映射");
     } else {
@@ -203,12 +267,13 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
-    if (!m_running || m_stopping || m_waitingInitialization)
+    if (!m_running || m_stopping)
         return;
     auto point = prepare(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
                          quality, timestamp, receivedAt);
     if (point.dispatchable) {
-        const bool converted = value != (findMappings(ioa, PointType::YX).first().rcdNegative == 1);
+        const auto route = findRoutes(ioa, PointType::YX).first();
+        const bool converted = route.isChild() ? value : value != (route.mapping.rcdNegative == 1);
         point.value = converted;
         point.result.convertedValue = converted ? QStringLiteral("1") : QStringLiteral("0");
     }
@@ -219,7 +284,7 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
-    if (!m_running || m_stopping || m_waitingInitialization)
+    if (!m_running || m_stopping)
         return;
     auto point = prepare(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
                          timestamp, receivedAt);
@@ -228,7 +293,7 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
         point.result.status = QStringLiteral("INVALID_VALUE");
         point.result.reason = QStringLiteral("遥测值不是有限数");
     } else if (point.dispatchable) {
-        const double converted = static_cast<double>(value) / findMappings(ioa, PointType::YC).first().masterRatio;
+        const double converted = static_cast<double>(value) / findRoutes(ioa, PointType::YC).first().mapping.masterRatio;
         if (!qIsFinite(converted) || qAbs(converted) > std::numeric_limits<float>::max()) {
             point.dispatchable = false;
             point.result.status = QStringLiteral("INVALID_VALUE");
@@ -371,8 +436,8 @@ void MasterStationPointMatchEngine::finishRun()
     m_finishing = false;
 }
 
-QVector<PointMappingRecord> MasterStationPointMatchEngine::findMappings(quint32 ioa,
-                                                                     int pointType) const
+QVector<MasterStationRoute> MasterStationPointMatchEngine::findRoutes(quint32 ioa,
+                                                                      int pointType) const
 {
     return m_mappingIndex.value(mappingKey(ioa, pointType));
 }
@@ -380,9 +445,4 @@ QVector<PointMappingRecord> MasterStationPointMatchEngine::findMappings(quint32 
 quint64 MasterStationPointMatchEngine::mappingKey(quint32 ioa, int pointType)
 {
     return (static_cast<quint64>(static_cast<quint32>(pointType)) << 32) | ioa;
-}
-
-bool MasterStationPointMatchEngine::isExecutable(const PointMappingRecord &mapping) const
-{
-    return isMasterStationMappingExecutable(mapping, m_transport->commonAddress());
 }
