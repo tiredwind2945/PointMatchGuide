@@ -29,7 +29,9 @@ struct WorkflowPrerequisites
         else if (mode != QLatin1String(ProjectMode::kStationRemoteCheck) && !fileTypes.contains(4))
             simulationReason = QStringLiteral("请先导入主站点表。");
         else if (!simulationAvailable)
-            simulationReason = QStringLiteral("尚无可执行映射；请在静态校验页检查并维护关联。");
+            simulationReason = mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
+                ? QStringLiteral("主站点表没有有效点位，请检查导入结果。")
+                : QStringLiteral("尚无可执行映射；请在静态校验页检查并维护关联。");
         const bool inputsReady = ProjectMode::isValid(mode)
             && (mode == QLatin1String(ProjectMode::kMasterStationSimulation) ? fileTypes.contains(4)
                 : fileTypes.contains(1) && fileTypes.contains(2)

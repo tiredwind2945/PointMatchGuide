@@ -32,7 +32,6 @@ public:
     bool paused() const { return m_engine.isPaused(); }
     bool stopping() const { return m_stopping || m_engine.isStopping(); }
     bool canStart() const;
-    bool hasData() const { return m_ready && supported() && m_engine.validMappingCount() > 0; }
     bool canStop() const { return (m_runId > 0 && m_persistenceFailed && !m_writing)
         || (!stopping() && (running() || (m_runId > 0 && !m_writing))); }
     bool persistenceFailed() const { return m_persistenceFailed; }

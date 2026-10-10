@@ -146,13 +146,27 @@ private slots:
         PointTableStore points; points.setDatabase(f.db);
         IedStore ieds; ieds.setDatabase(f.db); const auto scd = ieds.loadAllScdPoints(); QVERIFY(!scd.isEmpty());
         const int rcd = points.saveRcdPoint(1, 1, 7, 1, "信号A", "", "", scd.first().reference, 0, true, "");
-        const int master = points.saveMasterPoint(1, 1, "信号A", "", 1, 7, 1);
-        QVERIFY(rcd > 0); QVERIFY(master > 0);
+        QVERIFY(rcd > 0);
         QVERIFY(files.saveProjectFile(2, "1", "points.rcd", f.rcd()) > 0);
         QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
+        if (mode == ProjectMode::kMasterStationPointMatch) {
+            imports.refresh(); QTRY_VERIFY(!imports.busy());
+            QVERIFY(!workflow.canEnter(3));
+            QCOMPARE(workflow.navigation().at(3).toMap().value("reason").toString(),
+                     QStringLiteral("主站点表没有有效点位，请检查导入结果。"));
+        }
+        const int master = points.saveMasterPoint(1, 1, "信号A", "", 1, 7, 1);
+        QVERIFY(master > 0);
         imports.refresh(); QTRY_VERIFY(!imports.busy());
-        if (mode == ProjectMode::kMasterStationSimulation) QTRY_VERIFY(workflow.canEnter(3));
-        else QVERIFY(!workflow.canEnter(3));
+        if (mode == ProjectMode::kMasterStationSimulation || mode == ProjectMode::kMasterStationPointMatch) {
+            QTRY_VERIFY(workflow.canEnter(3));
+            if (mode == ProjectMode::kMasterStationPointMatch) {
+                QVERIFY(!imports.masterPointMatch()->property("canStart").toBool());
+                workflow.setCurrentPage(3);
+                QCOMPARE(workflow.currentPage(), 3);
+                workflow.setCurrentPage(0);
+            }
+        } else QVERIFY(!workflow.canEnter(3));
         MappingStore mappings; mappings.setDatabase(f.db);
         QVERIFY(mappings.savePointMapping(1, scd.first().id, rcd, master, 0, 1, "AUTO") > 0);
         imports.refresh(); QTRY_VERIFY(!imports.busy()); QTRY_VERIFY(workflow.canEnter(3));
@@ -275,7 +289,14 @@ private slots:
         QTRY_COMPARE(workflow.currentPage(), 3);
         if (mode != ProjectMode::kMasterStationSimulation) {
             QVERIFY(mappings.deletePointMappings(1)); imports.refresh(); QTRY_VERIFY(!imports.busy());
-            QTRY_VERIFY(!workflow.canEnter(3)); QCOMPARE(workflow.currentPage(), 0);
+            if (mode == ProjectMode::kMasterStationPointMatch) {
+                QTRY_VERIFY(workflow.canEnter(3));
+                QCOMPARE(workflow.currentPage(), 3);
+                QVERIFY(!imports.masterPointMatch()->property("canStart").toBool());
+            } else {
+                QTRY_VERIFY(!workflow.canEnter(3));
+                QCOMPARE(workflow.currentPage(), 0);
+            }
         }
         imports.closeProject(); QTRY_VERIFY(!imports.hasProject()); QCOMPARE(workflow.currentPage(), 0);
         QVERIFY(!footerReport->isVisible());

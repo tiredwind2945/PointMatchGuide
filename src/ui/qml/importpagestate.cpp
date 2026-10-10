@@ -216,9 +216,10 @@ QVariantList ImportPageState::workflowNavigation() const
     state.mode = projectModeId();
     for (const auto &file : m_overview.files)
         state.fileTypes.insert(file.value("file_type").toInt());
+    // 绑定子信号会重载模式状态；页面准入使用已提交的点表计数，避免刷新时退出第四步。
     state.simulationAvailable = state.mode == QLatin1String(ProjectMode::kMasterStationSimulation)
         ? m_preAcceptance->hasData() : state.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
-        ? m_masterPointMatch->hasData() : state.mode == QLatin1String(ProjectMode::kSequenceForwarding)
+        ? !m_overview.counts.value(4).isEmpty() : state.mode == QLatin1String(ProjectMode::kSequenceForwarding)
         ? m_sequenceManual->hasData() : m_simulation->hasData();
     state.reportAvailable = m_report->hasData();
     state.validationCompleted = m_validation->completed();
