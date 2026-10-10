@@ -39,7 +39,7 @@ Dialog {
     height: parent.height
     padding: 24
     topPadding: 18
-    closePolicy: projects.creating || projects.protectsSession || imports.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: projects.scdBusy || projects.creating || projects.protectsSession || imports.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: projects.refresh()
     function showNew() { projects.clearScd(); creationStep = 0; if (mode.item) mode.item.currentIndex = 0; selectedTab = 1; open() }
     function showRecent() { selectedTab = 0; open() }

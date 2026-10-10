@@ -349,6 +349,55 @@ private slots:
         ImportPageState reopened;
         QCOMPARE(reopened.importFolder(), expected);
     }
+    void scdLoadingBlocksWorkflowUntilEachWorkerFinishes(){
+        ProjectFixture fixture;
+        const QString scd = creationScd(fixture);
+        QTemporaryDir parent;
+        ImportPageState imports;
+        WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = engine.rootObjects().first();
+        auto *overlay = window->findChild<QObject *>(QStringLiteral("overlay_blocking_progress"));
+        auto *title = window->findChild<QObject *>(QStringLiteral("lbl_blocking_progress_title"));
+        auto *progress = window->findChild<QObject *>(QStringLiteral("prg_blocking_progress"));
+        QVERIFY(overlay && title && progress);
+        QVERIFY(progress->property("indeterminate").toBool());
+        QTRY_VERIFY(!projects->busy());
+        QVERIFY(!overlay->property("visible").toBool());
+
+        projects->prepareScd(QUrl::fromLocalFile(scd));
+        QVERIFY(projects->scdBusy());
+        QVERIFY(overlay->property("visible").toBool());
+        QCOMPARE(title->property("text").toString(), QStringLiteral("正在加载 SCD"));
+        QTRY_VERIFY(!projects->scdBusy());
+        QVERIFY(!overlay->property("visible").toBool());
+
+        projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
+        projects->createProject(QStringLiteral("等待提示工程"), QStringLiteral("测试站"), QStringLiteral("220kV"),
+                                {}, QStringLiteral("station_remote_check"), {0});
+        QVERIFY(projects->creating());
+        QVERIFY(overlay->property("visible").toBool());
+        QTRY_VERIFY(!projects->creating());
+        QTRY_VERIFY(imports.hasProject());
+        QVERIFY(!overlay->property("visible").toBool());
+        QTRY_VERIFY(!imports.busy());
+        imports.prepareImport(1, QUrl::fromLocalFile(scd));
+        QVERIFY(imports.scdLoading());
+        QVERIFY(overlay->property("visible").toBool());
+        QTRY_VERIFY(imports.awaitingConfirmation());
+        QVERIFY(!overlay->property("visible").toBool());
+        imports.confirmImport({0}, {});
+        QVERIFY(imports.scdLoading());
+        QVERIFY(overlay->property("visible").toBool());
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY2(imports.error().isEmpty(), qPrintable(imports.error()));
+        QVERIFY(!overlay->property("visible").toBool());
+    }
     void scdCreation_data(){
         QTest::addColumn<QString>("mode");
         for (const char *mode : {"station_remote_check", "master_station_simulation", "master_station_point_match", "sequence_forwarding"})

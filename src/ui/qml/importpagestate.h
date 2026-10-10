@@ -56,6 +56,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QObject* validation READ validation CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool importing READ importing NOTIFY busyChanged)
+    Q_PROPERTY(bool scdLoading READ scdLoading NOTIFY busyChanged)
     Q_PROPERTY(bool canImportPointTable READ canImportPointTable NOTIFY projectChanged)
     Q_PROPERTY(bool canImportCime READ canImportCime NOTIFY projectChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -95,6 +96,7 @@ public:
     bool canManageProject() const;
     bool busy() const;
     bool importing() const { return m_importing; }
+    bool scdLoading() const { return m_importing && !m_awaitingConfirmation && m_activeImportType == 1; }
     bool canImportCime() const;
     bool canImportPointTable() const;
     QString status() const { return m_status; }
@@ -162,5 +164,6 @@ private:
     bool m_busy = false;
     bool m_importing = false;
     bool m_awaitingConfirmation = false;
+    int m_activeImportType = 0;
     bool m_discardResult = false;
 };

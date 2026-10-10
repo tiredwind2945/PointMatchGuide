@@ -235,6 +235,41 @@ private slots:
         state.cancelImport();
         QVERIFY(!state.awaitingConfirmation());
     }
+    void scdLoadingCoversParseAndCommit()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!state.busy());
+        QVERIFY(!state.scdLoading());
+
+        state.prepareImport(1, QUrl::fromLocalFile(fixture.scd()));
+        QVERIFY(state.scdLoading());
+        QTRY_VERIFY(state.awaitingConfirmation());
+        QVERIFY(!state.scdLoading());
+        state.confirmImport({0}, {});
+        QVERIFY(state.scdLoading());
+        QTRY_VERIFY(!state.busy());
+        QVERIFY(!state.scdLoading());
+        QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
+
+        state.prepareImport(1, QUrl::fromLocalFile(fixture.source.filePath("missing.scd")));
+        QVERIFY(state.scdLoading());
+        QTRY_VERIFY(!state.busy());
+        QVERIFY(!state.scdLoading());
+        QVERIFY(!state.error().isEmpty());
+
+        state.prepareImport(2, QUrl::fromLocalFile(fixture.rcd()));
+        QVERIFY(!state.scdLoading());
+        QTRY_VERIFY(state.awaitingConfirmation());
+        state.cancelImport();
+        QVERIFY(!state.scdLoading());
+
+        state.importCime(QUrl::fromLocalFile(fixture.source.filePath("missing.cime")));
+        QVERIFY(state.importing());
+        QVERIFY(!state.scdLoading());
+        QTRY_VERIFY(!state.busy());
+    }
     void qmlConfirmation_data()
     {
         QTest::addColumn<int>("type"); QTest::addColumn<bool>("masterMode");

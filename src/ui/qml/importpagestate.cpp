@@ -371,6 +371,7 @@ void ImportPageState::importCime(const QUrl &sourceFile)
     rememberImportSource(sourceFile);
     setError({});
     m_status = QStringLiteral("正在导入 CIME：复制文件、解析并写入数据库…");
+    m_activeImportType = 0;
     m_importing = true;
     m_busy = true;
     emit statusChanged();
@@ -432,6 +433,7 @@ void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
     if (type != 1 && !canImportPointTable()) { setError(QStringLiteral("请先导入 SCD 文件。")); return; }
     rememberImportSource(sourceFile);
     setError({});
+    m_activeImportType = type;
     m_busy = m_importing = true;
     m_status = QStringLiteral("正在创建稳定副本并解析文件…");
     emit statusChanged();
@@ -467,6 +469,7 @@ void ImportPageState::confirmImport(const QVariantList &indexes, const QVariantL
     m_status = QStringLiteral("正在写入数据并重建映射，请等待完成…");
     emit previewChanged();
     emit statusChanged();
+    emit busyChanged();
     const auto prepared = m_preview.prepared;
     const QString directory = m_overview.directory;
     m_commitWatcher.setFuture(QtConcurrent::run([prepared, selected, offsets, directory] {

@@ -14,7 +14,7 @@ ScrollView {
 ColumnLayout {
     id: page
     width: viewport.availableWidth
-    height: Math.max(820, viewport.availableHeight)
+    height: Math.max(viewport.availableHeight, width >= 1080 ? 640 : 730)
     readonly property QtObject report: viewport.report
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject colors: viewport.colors
@@ -23,7 +23,7 @@ ColumnLayout {
     readonly property bool station: report.summary.mode === "station_remote_check"
     onVisibleChanged: if (report) report.setActive(visible)
     Component.onCompleted: report.setActive(visible)
-    spacing: 18
+    spacing: 10
     component Action: Ui.Button { colors: page.colors }
     function applyFilter() { report.filter(resultFilter, type.currentIndex ? type.currentText : "", search.text) }
     RowLayout {
@@ -47,55 +47,58 @@ ColumnLayout {
         onActivated: page.report.selectRun(currentValue)
     }
     Label { Layout.fillWidth: true; text: page.report.message; visible: text.length>0; wrapMode: Text.Wrap; color: page.colors.accent }
-    Rectangle {
-        Layout.fillWidth: true; implicitHeight: 174; radius: 8; color: page.colors.surface; border.color: page.colors.edge
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 24; spacing: 16
-            RowLayout {
-                Label { text: page.report.summary.title || "尚无报告数据"; font.pixelSize: 18; font.bold: true; color: page.colors.ink; Layout.fillWidth: true }
-                Label { text: page.station ? "当前工程 · 最近结果汇总" : "运行状态 · " + (page.report.summary.runState || "—"); color: page.colors.accent }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: page.width >= 1080 ? 5 : 4
+        columnSpacing: 10
+        rowSpacing: 10
+        Rectangle {
+            id: overview
+            objectName: "card_report_overview"
+            Layout.fillWidth: true
+            Layout.columnSpan: page.width >= 1080 ? 1 : 4
+            Layout.preferredWidth: page.width >= 1080 ? 460 : page.width
+            implicitHeight: overviewContent.implicitHeight + 28
+            radius: 8; color: page.colors.surface; border.color: page.colors.edge
+            ColumnLayout {
+                id: overviewContent
+                anchors.fill: parent; anchors.margins: 14; spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: page.report.summary.title || "尚无报告数据"; font.pixelSize: 17; font.bold: true; color: page.colors.ink; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Label { text: page.station ? "当前工程 · 最近结果汇总" : "运行状态 · " + (page.report.summary.runState || "—"); color: page.colors.accent; font.pixelSize: 12 }
+                }
+                Label { Layout.fillWidth: true; text: "快照时间  " + (page.report.summary.generated || "—") + "    可测试点  " + page.report.summary.total + "    已执行  " + page.report.summary.executed; color: page.colors.muted; font.pixelSize: 12; elide: Text.ElideRight }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 4; radius: 2; color: page.colors.edge
+                    Rectangle { height: parent.height; radius: 2; width: parent.width * page.report.summary.executed / Math.max(1,page.report.summary.total); color: page.colors.accent }
+                }
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted; font.pixelSize: 12 }
             }
-            Label { text: "快照时间  " + (page.report.summary.generated || "—") + "    可测试点  " + page.report.summary.total + "    已执行  " + page.report.summary.executed; color: page.colors.muted }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: page.colors.edge
-                Rectangle { height: parent.height; radius: 3; width: parent.width * page.report.summary.executed / Math.max(1,page.report.summary.total); color: page.colors.accent }
-            }
-            Label { text: page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted }
         }
-    }
-    RowLayout {
-        Layout.fillWidth: true; spacing: 18
         Repeater {
             model: [{label:page.preAcceptance ? "人工确认通过" : page.station ? "已通过" : "本地更新成功",value:page.report.summary.pass},{label:"异常",value:page.report.summary.fail},{label:"未执行",value:page.report.summary.unexecuted},{label:page.preAcceptance ? "人工通过率（已确认）" : page.station ? "通过率（已执行）" : "本地成功率（已处理）",value:page.report.summary.rate}]
             Rectangle {
                 required property var modelData
-                Layout.fillWidth: true; implicitHeight: 100; radius: 8; color: page.colors.surface; border.color: page.colors.edge
-                Column { anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    Label { text: modelData.label; color: page.colors.muted }
-                    Label { text: modelData.value; font.pixelSize: 26; font.bold: true; color: modelData.label === "异常" ? (page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : modelData.label === "已通过" ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : page.colors.ink }
+                Layout.fillWidth: true; Layout.preferredWidth: page.width >= 1080 ? 145 : 130
+                implicitHeight: page.width >= 1080 ? overview.implicitHeight : 70; radius: 8; color: page.colors.surface; border.color: page.colors.edge
+                ColumnLayout { anchors.fill: parent; anchors.margins: 12; spacing: 2
+                    Label { Layout.fillWidth: true; text: modelData.label; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                    Label { text: modelData.value; font.pixelSize: 23; font.bold: true; color: modelData.label === "异常" ? (page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : modelData.label === "已通过" ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : page.colors.ink }
                 }
             }
         }
     }
     Rectangle {
-        visible: page.report.summary.fail>0; Layout.fillWidth: true; implicitHeight: 64; radius: 6
-        color: page.colors.themeColor("#4b3d2c", "#fff4e3", "#392a14"); border.color: "#ebc8a6"
-        RowLayout {
-            anchors.fill: parent; anchors.margins: 14
-            Label { Layout.fillWidth: true; text: page.report.summary.fail + " 个异常点位需要核查 · 检查原因与映射后返回工作台复测"; color: page.colors.ink; wrapMode: Text.Wrap }
-            Action { objectName: "btn_report_failures"; text: "查看异常点位 →"; onClicked: {page.resultFilter=1;type.currentIndex=0;search.clear();page.applyFilter()} }
-        }
-    }
-    Rectangle {
-        Layout.fillWidth: true; Layout.fillHeight: true; radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 260; radius: 8; color: page.colors.surface; border.color: page.colors.edge
         ColumnLayout {
-            anchors.fill: parent; anchors.margins: 16; spacing: 12
+            anchors.fill: parent; anchors.margins: 14; spacing: 8
             RowLayout {
                 Label { text: page.station ? "逐点验收明细" : "逐点执行明细"; font.bold: true; font.pixelSize: 17; color: page.colors.ink; Layout.fillWidth: true }
                 Label { text: "显示 " + page.report.summary.visible + " / " + page.report.summary.count + " 条"; color: page.colors.muted }
             }
             RowLayout {
                 Repeater { model: ["全部结果","异常",page.station ? "通过" : "本地成功"]
-                    Action { required property int index; required property string modelData; text: modelData; checked: page.resultFilter===index; onClicked: {page.resultFilter=index;page.applyFilter()} }
+                    Action { required property int index; required property string modelData; objectName: index === 1 ? "btn_report_filter_failures" : ""; text: modelData; checked: page.resultFilter===index; onClicked: {page.resultFilter=index;page.applyFilter()} }
                 }
                 Item { Layout.fillWidth: true }
                 Ui.Combo { colors: page.colors; id: type; model: ["全部类型","遥信","遥测","遥控","遥调"]; onActivated: page.applyFilter() }
@@ -135,7 +138,6 @@ ColumnLayout {
                     }
                 }
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: page.station; text: "双击查看验收详情 · 后台事件核对：一致 " + page.report.summary.backendPass + " · 可疑 " + page.report.summary.backendSuspect + " · 未找到/未映射 " + page.report.summary.backendMissing + "。导出包含全部已执行点和最近已验证后台事件，不受筛选影响。"; color: page.colors.muted }
             Label { Layout.fillWidth: true; text: page.report.exportedPath; visible: text.length>0; elide: Text.ElideMiddle; color: page.colors.accent }
         }
     }

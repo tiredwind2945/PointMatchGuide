@@ -31,7 +31,7 @@ ApplicationWindow {
         height: window.height
     }
     onClosing: function(close) {
-        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.creating || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
+        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.scdBusy || imports.projects.creating || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
             close.accepted = false
             message.title = "任务执行中"
             messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
@@ -40,6 +40,7 @@ ApplicationWindow {
         if (close.accepted && documentationWindow.item) documentationWindow.item.close()
     }
     readonly property bool workspaceReady: imports.accounts.ready && imports.hasProject
+    readonly property bool scdLoading: imports.projects.scdBusy || imports.projects.creating || imports.scdLoading
     onWorkspaceReadyChanged: {
         if (!workspaceReady) {
             servicesPopup.close()
@@ -650,12 +651,12 @@ ApplicationWindow {
         }
     }
     FocusScope {
-        id: serverStartup
-        objectName: "overlay_network_server_starting"
+        id: blockingProgress
+        objectName: "overlay_blocking_progress"
         parent: window.Overlay.overlay
         anchors.fill: parent
         z: 1000001
-        visible: window.imports.network.serverStarting
+        visible: window.imports.network.serverStarting || window.scdLoading
         focus: visible
         onVisibleChanged: if (visible) forceActiveFocus()
         Keys.onPressed: function(event) { event.accepted = true }
@@ -670,7 +671,7 @@ ApplicationWindow {
         }
         Rectangle {
             anchors.centerIn: parent
-            width: Math.min(440, serverStartup.width - 48)
+            width: Math.min(440, blockingProgress.width - 48)
             height: startupContent.implicitHeight + 48
             radius: 10
             color: window.surface
@@ -681,23 +682,27 @@ ApplicationWindow {
                 anchors.margins: 24
                 spacing: 14
                 Label {
+                    objectName: "lbl_blocking_progress_title"
                     Layout.fillWidth: true
-                    text: "正在启动 61850 服务"
+                    text: window.imports.network.serverStarting ? "正在启动 61850 服务" : "正在加载 SCD"
                     font.pixelSize: 18
                     font.bold: true
                     color: window.ink
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: window.imports.network.serverStatus
+                    text: window.imports.network.serverStarting ? window.imports.network.serverStatus
+                          : window.imports.projects.creating ? "正在创建工程并导入 SCD，请等待完成…"
+                          : window.imports.projects.scdBusy ? "正在读取 SCD 工程信息，请等待完成…"
+                          : window.imports.status
                     wrapMode: Text.Wrap
                     color: window.muted
                 }
                 ProgressBar {
-                    objectName: "prg_network_server_starting"
+                    objectName: "prg_blocking_progress"
                     Layout.fillWidth: true
                     indeterminate: true
-                    Accessible.name: "61850 服务启动进度"
+                    Accessible.name: window.imports.network.serverStarting ? "61850 服务启动进度" : "SCD 加载进度"
                 }
             }
         }
