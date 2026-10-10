@@ -130,9 +130,9 @@ ColumnLayout {
         Layout.preferredHeight: Math.min(pointTable.contentHeight, Math.max(96, viewport.availableHeight - page.fixedContentHeight))
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
-        widths: [100,240,80,110,100,220,260,110,110,130,280,280,90,150,300,220]
-        defaultHiddenColumns: ({10: true, 11: true})
-        choiceColumn: 6
+        widths: [100,240,80,100,220,260,110,110,280,280,90,150,300,220]
+        defaultHiddenColumns: ({8: true, 9: true})
+        choiceColumn: 5
         editable: !page.state.busy && page.imports.accounts.canOperate
         onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }
     }

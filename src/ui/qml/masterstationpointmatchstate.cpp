@@ -8,6 +8,7 @@
 #include <QtConcurrentRun>
 #include <QDir>
 #include <QEventLoop>
+#include <QSet>
 namespace
 {
 QString key(int type, quint32 ioa)
@@ -22,9 +23,16 @@ QString statusText(const QString& status)
         return QStringLiteral("暂停未转发");
     return status;
 }
-const QStringList headers = { "主站点号", "主站点名", "类型", "104 IOA", "RCD点号", "RCD点名",
-    "合成点子信号", "接收值", "转换值", "IED", "RCD Reference", "SCD 61850 Reference",
+const QStringList headers = { "主站点号", "主站点名", "类型", "RCD点号", "RCD点名",
+    "合成点子信号", "接收值", "转换值", "RCD Reference", "SCD 61850 Reference",
     "104品质", "状态", "说明", "时间" };
+constexpr int receivedColumn = 6;
+constexpr int convertedColumn = 7;
+constexpr int scdReferenceColumn = 9;
+constexpr int qualityColumn = 10;
+constexpr int statusColumn = 11;
+constexpr int reasonColumn = 12;
+constexpr int timeColumn = 13;
 }
 MasterStationPointMatchState::MasterStationPointMatchState(
     ImportPageState* imports, PointMatchTransport* transport)
@@ -282,11 +290,15 @@ void MasterStationPointMatchState::populate()
     QHash<QString, int> sourceCounts;
     QHash<int, QVector<MasterStationRoute>> routes;
     QHash<int, RcdPointRecord> rcdById;
+    QHash<QString, QVector<RcdPointRecord>> rcdByPointNumber;
+    QSet<int> linkedRcdIds;
     QHash<int, RcdMergedMemberRecord> membersById;
     QHash<int, QVariantList> childChoices;
     QHash<int, QHash<int, int>> childChoiceIndexes;
-    for (const auto& rcd : m_snapshot.rcd)
+    for (const auto& rcd : m_snapshot.rcd) {
         rcdById.insert(rcd.id, rcd);
+        rcdByPointNumber[key(rcd.pointType, rcd.pointNo)].append(rcd);
+    }
     for (const auto& member : m_snapshot.members)
         membersById.insert(member.id, member);
     for (const int type : {PointType::YX, PointType::YC})
@@ -308,6 +320,8 @@ void MasterStationPointMatchState::populate()
     for (const auto& route : m_snapshot.routes) {
         const auto& m = route.mapping;
         routes[m.masterPointId].append(route);
+        if (m.rcdPointId > 0)
+            linkedRcdIds.insert(m.rcdPointId);
         if (isMasterStationRouteExecutable(route, m_transport->commonAddress()))
             ++executableCounts[key(m.masterPointType,
                 normalize104Ioa(m.masterPointType, m.masterIoa))];
@@ -318,6 +332,12 @@ void MasterStationPointMatchState::populate()
         const auto& m = route.mapping;
         const auto ioa = normalize104Ioa(p.pointType, p.ioa);
         const auto address = key(p.pointType, ioa);
+        RcdPointRecord displayRcd = rcdById.value(m.rcdPointId);
+        if (!displayRcd.id) {
+            const auto matches = rcdByPointNumber.value(key(p.pointType, p.masterPointNo));
+            if (matches.size() == 1 && !linkedRcdIds.contains(matches.first().id))
+                displayRcd = matches.first();
+        }
         const bool ambiguous = candidates.size() > 1 || executableCounts.value(address) > 1
             || sourceCounts.value(address) > 1;
         const bool executable = !ambiguous && candidates.size() == 1
@@ -337,7 +357,8 @@ void MasterStationPointMatchState::populate()
         else if (compositeOutput)
             reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
         else if (candidates.isEmpty())
-            reason = QStringLiteral("未绑定子信号或缺少普通点映射");
+            reason = displayRcd.id ? QStringLiteral("存在同点号 RCD 候选，尚未建立映射或子信号绑定")
+                                   : QStringLiteral("未找到对应 RCD 点或子信号绑定");
         else if (!m.scdPointId)
             reason = route.isChild() ? QStringLiteral("子信号 Reference 未唯一匹配 SCD 点")
                                      : QStringLiteral("缺少 SCD 关联");
@@ -368,8 +389,9 @@ void MasterStationPointMatchState::populate()
             row.choiceEnabled = row.choices.size() > 1;
         }
         row.cells = { QString::number(p.masterPointNo), p.name, pointTypeName(p.pointType),
-            QString::number(ioa), m.rcdPointId ? QString::number(m.rcdPointNo) : QString(),
-            m.rcdPointName, selectedName, "", "", m.iedName, m.rcdReference, m.scdReference,
+            displayRcd.id ? QString::number(displayRcd.pointNo) : QStringLiteral("—"),
+            displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedName,
+            "", "", displayRcd.id ? displayRcd.reference : m.rcdReference, m.scdReference,
             "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
         rows.append(row);
     }
@@ -389,21 +411,21 @@ void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
         {
             row.key = rowKey;
             row.type = r.pointType;
-            row.cells = QStringList { "", QStringLiteral("未知 IOA %1").arg(r.ioa),
-                pointTypeName(r.pointType), QString::number(r.ioa), "", "", "", "", "", "", "",
-                "", "", "", "", "" };
+            row.cells = QStringList(headers.size(), QString());
+            row.cells[1] = QStringLiteral("未知 IOA %1").arg(r.ioa);
+            row.cells[2] = pointTypeName(r.pointType);
+            row.cells[3] = QStringLiteral("—");
+            row.cells[4] = QStringLiteral("未关联");
         }
         row.status = r.status;
-        row.cells[7] = r.receivedValue;
-        row.cells[8] = r.convertedValue;
-        if (!r.iedName.isEmpty())
-            row.cells[9] = r.iedName;
+        row.cells[receivedColumn] = r.receivedValue;
+        row.cells[convertedColumn] = r.convertedValue;
         if (!r.reference.isEmpty())
-            row.cells[11] = r.reference;
-        row.cells[12] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
-        row.cells[13] = statusText(r.status);
-        row.cells[14] = r.reason;
-        row.cells[15] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
+            row.cells[scdReferenceColumn] = r.reference;
+        row.cells[qualityColumn] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
+        row.cells[statusColumn] = statusText(r.status);
+        row.cells[reasonColumn] = r.reason;
+        row.cells[timeColumn] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
         m_model.apply(row);
     }
 }
