@@ -36,6 +36,14 @@ QString qualityText(int pointType, quint8 quality)
     if (quality & ~known) flags.append(QStringLiteral("其他标志"));
     return flags.isEmpty() ? QStringLiteral("正常") : flags.join(QStringLiteral("、"));
 }
+QString tableValueText(int pointType, const QString& value)
+{
+    if (pointType == PointType::YX) {
+        if (value == QLatin1String("0")) return QStringLiteral("分");
+        if (value == QLatin1String("1")) return QStringLiteral("合");
+    }
+    return value;
+}
 const QStringList headers = { "主站点号", "主站点名", "类型", "RCD点号", "RCD点名",
     "合成点子信号", "接收值", "转换值", "RCD Reference", "SCD 61850 Reference",
     "104品质", "状态", "说明", "时间" };
@@ -449,8 +457,8 @@ bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
         if (row.key.isEmpty() || !addressRows.contains(rowKey))
             continue;
         row.status = r.status;
-        row.cells[receivedColumn] = r.receivedValue;
-        row.cells[convertedColumn] = r.convertedValue;
+        row.cells[receivedColumn] = tableValueText(r.pointType, r.receivedValue);
+        row.cells[convertedColumn] = tableValueText(r.pointType, r.convertedValue);
         if (!r.reference.isEmpty())
             row.cells[scdReferenceColumn] = r.reference;
         row.cells[qualityColumn] = qualityText(r.pointType, r.quality);

@@ -30,12 +30,43 @@ ApplicationWindow {
         width: window.width
         height: window.height
     }
+    property bool exitAfterPointMatch: false
+    readonly property bool pointMatchRunning: imports.projectModeId === "station_remote_check"
+        ? imports.simulation.running : imports.projectModeId === "master_station_simulation"
+        ? imports.preAcceptance.executing : imports.projectModeId === "master_station_point_match"
+        ? imports.masterPointMatch.executing : imports.projectModeId === "sequence_forwarding"
+        ? imports.sequenceManual.executing : false
+    // Simulation completion notifies its own state, independently of imports.pointMatchBusy.
+    readonly property bool shutdownBlocked: imports.simulation.busy || imports.accounts.busy || imports.accounts.pending
+        || workflow.logExport.busy || imports.projects.scdBusy || imports.projects.creating
+        || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing
+        || imports.report.exporting || imports.pointMatchBusy
+        || imports.validation.running || imports.network.busy || imports.network.preview.length > 0
+    function stopCurrentPointMatch() {
+        if (imports.projectModeId === "station_remote_check") imports.simulation.stopServices()
+        else if (imports.projectModeId === "master_station_simulation") imports.preAcceptance.stopServices()
+        else if (imports.projectModeId === "master_station_point_match") imports.masterPointMatch.stopServices()
+        else if (imports.projectModeId === "sequence_forwarding") imports.sequenceManual.stopServices()
+    }
+    function closeAfterPointMatch() {
+        if (exitAfterPointMatch && !pointMatchRunning && !shutdownBlocked) {
+            exitAfterPointMatch = false
+            Qt.callLater(function() { window.close() })
+        }
+    }
+    onPointMatchRunningChanged: closeAfterPointMatch()
+    onShutdownBlockedChanged: closeAfterPointMatch()
     onClosing: function(close) {
-        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.scdBusy || imports.projects.creating || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
+        if (pointMatchRunning) {
             close.accepted = false
-            message.title = "任务执行中"
-            messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
-            message.open()
+            if (!exitAfterPointMatch && !exitPointMatch.visible) exitPointMatch.open()
+        } else if (shutdownBlocked) {
+            close.accepted = false
+            if (!exitAfterPointMatch) {
+                message.title = "任务执行中"
+                messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
+                message.open()
+            }
         }
         if (close.accepted && documentationWindow.item) documentationWindow.item.close()
     }
@@ -705,6 +736,28 @@ ApplicationWindow {
                     Accessible.name: window.imports.network.serverStarting ? "61850 服务启动进度" : "SCD 加载进度"
                 }
             }
+        }
+    }
+    Dialog {
+        id: exitPointMatch
+        objectName: "dlg_exit_point_match"
+        anchors.centerIn: parent
+        width: Math.min(520, window.width - 48)
+        modal: true
+        title: "结束对点并退出？"
+        contentItem: Label {
+            text: "当前正在对点。结束后将等待在途操作和结果保存完成，再关闭程序。"
+            color: window.ink
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Ui.Button { colors: window; objectName: "btn_continue_point_match"; text: "继续对点"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: exitPointMatch.reject() }
+            Ui.Button { colors: window; objectName: "btn_end_point_match_exit"; text: "结束对点并退出"; primary: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole; onClicked: exitPointMatch.accept() }
+        }
+        onAccepted: {
+            window.exitAfterPointMatch = true
+            window.stopCurrentPointMatch()
+            window.closeAfterPointMatch()
         }
     }
     Dialog {

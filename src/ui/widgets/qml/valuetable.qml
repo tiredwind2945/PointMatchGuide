@@ -9,6 +9,7 @@ ColumnLayout {
     property int choiceColumn: -1
     property int statusColumn: -1
     property string highlightedKey: ""
+    property int selectedRow: -1
     property real choicePopupWidth: 0
     property bool editable: false
     property var widths: []
@@ -43,7 +44,7 @@ ColumnLayout {
     }
     function revealRow(row) {
         if (row >= 0 && row < table.rows)
-            table.positionViewAtRow(row, TableView.Contain)
+            table.positionViewAtRow(row, TableView.AlignVCenter)
     }
     function updateColumnLayout() {
         Qt.callLater(function() {
@@ -53,6 +54,7 @@ ColumnLayout {
         })
     }
     onHiddenColumnsChanged: updateColumnLayout()
+    onHighlightedKeyChanged: if (highlightedKey === "") selectedRow = -1
     onDefaultHiddenColumnsChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
     onTableModelChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
     Ui.Menu {
@@ -126,17 +128,20 @@ ColumnLayout {
             required property bool choiceEnabled
             readonly property string tone: column === panel.statusColumn ? panel.statusTone(pointStatus) : ""
             readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
+            readonly property bool selected: highlighted && row === panel.selectedRow
             objectName: column === panel.statusColumn ? "cell_mode_status_" + row : ""
             implicitWidth: 180; implicitHeight: panel.rowHeight
             color: tone === "success" ? panel.colors.themeColor("#174d43", "#e9f7ef", "#183629")
                 : tone === "failure" ? panel.colors.themeColor("#5d2236", "#fdebec", "#452329")
                 : tone === "warning" ? panel.colors.themeColor("#54431c", "#fff4d8", "#42351a")
+                : selected ? panel.colors.themeColor("#20588f", "#c8e0ff", "#244b70")
                 : highlighted ? panel.colors.themeColor("#1b497e", "#e8f2ff", "#203851")
                 : row % 2 ? panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23") : panel.colors.surface
             Label {
                 anchors.fill: parent; anchors.margins: 8
                 visible: column !== panel.choiceColumn || choices.length === 0
                 text: display; elide: Text.ElideRight
+                font.bold: selected
                 color: tone === "success" ? panel.colors.themeColor("#a6f0cc", "#176236", "#88d9ae")
                     : tone === "failure" ? panel.colors.themeColor("#ffc5ce", "#a3293b", "#ffb8c2")
                     : tone === "warning" ? panel.colors.themeColor("#ffe1a3", "#7a4a00", "#ffd17c")
@@ -164,9 +169,15 @@ ColumnLayout {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: panel.colors.edge }
             Rectangle {
                 anchors.top: parent.top
-                width: parent.width; height: 2
+                width: parent.width; height: selected ? 3 : 2
                 color: panel.colors.accent
                 visible: highlighted
+            }
+            Rectangle {
+                anchors.left: parent.left
+                width: 4; height: parent.height
+                color: panel.colors.accent
+                visible: selected && column === 0
             }
         }
     }

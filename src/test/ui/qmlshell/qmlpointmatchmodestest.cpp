@@ -217,6 +217,76 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Basic");
     }
+    void closingDuringPointMatch_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("master-point-match") << QStringLiteral("master_station_point_match");
+        QTest::newRow("sequence-forwarding") << QStringLiteral("sequence_forwarding");
+        QTest::newRow("master-simulation") << QStringLiteral("master_station_simulation");
+    }
+    void closingDuringPointMatch()
+    {
+        QFETCH(QString, mode);
+        ProjectFixture fixture;
+        QVERIFY(configure(fixture, mode));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport, &transport, &transport);
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* master = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto* sequence = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        auto* acceptance = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        if (mode == "master_station_point_match") QTRY_VERIFY(master->canStart());
+        else if (mode == "sequence_forwarding") QTRY_VERIFY(sequence->canStart());
+        else QTRY_VERIFY(acceptance->canStart());
+
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
+            {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        if (mode == "master_station_point_match") master->start();
+        else if (mode == "sequence_forwarding") sequence->start();
+        else acceptance->start();
+        if (mode == "master_station_point_match") QTRY_VERIFY(master->running());
+        else if (mode == "sequence_forwarding") QTRY_VERIFY(sequence->active());
+        else QTRY_VERIFY(acceptance->active());
+        if (mode == "master_station_point_match") {
+            transport.autoReply = false;
+            emit transport.yxReceived(500, true, 0, { });
+            QTRY_COMPARE(transport.writes, 1);
+        }
+
+        QVERIFY(!window->close());
+        auto* confirmation = window->findChild<QObject*>("dlg_exit_point_match");
+        QVERIFY(confirmation && confirmation->property("visible").toBool());
+        auto* continueButton = window->findChild<QQuickItem*>("btn_continue_point_match");
+        auto* exitButton = window->findChild<QQuickItem*>("btn_end_point_match_exit");
+        QVERIFY(continueButton && exitButton);
+        QVERIFY(clickButton(window, continueButton));
+        QTRY_VERIFY(!confirmation->property("visible").toBool());
+        QVERIFY(window->isVisible());
+        QVERIFY(mode == "master_station_point_match" ? master->running()
+            : mode == "sequence_forwarding" ? sequence->active() : acceptance->active());
+
+        QVERIFY(!window->close());
+        QTRY_VERIFY(confirmation->property("visible").toBool());
+        QVERIFY(clickButton(window, exitButton));
+        if (mode == "master_station_point_match") {
+            QVERIFY(window->isVisible());
+            QVERIFY(master->executing());
+            transport.reply(transport.pending);
+        }
+        QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(fixture.scalar(mode == "master_station_point_match"
+            ? "SELECT state FROM master_station_point_match_run"
+            : mode == "sequence_forwarding" ? "SELECT state FROM sequence_forwarding_run"
+            : "SELECT state FROM master_simulation_run").toString(), QStringLiteral("INTERRUPTED"));
+        QCOMPARE(warnings.size(), 0);
+    }
     void masterInitializationPersistenceAndReport()
     {
         ProjectFixture f;
@@ -242,6 +312,8 @@ private slots:
         emit transport.ycReceived(0x4000 + 501, 2.1f, 0, { });
         QTRY_COMPARE(transport.writes, 2);
         QTRY_COMPARE(state->table()->data(state->table()->index(1, 11)).toString(), QStringLiteral("模型已更新"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QStringLiteral("合"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 7)).toString(), QStringLiteral("合"));
         QCOMPARE(transport.measurement, static_cast<double>(2.1f));
         const auto received = state->table()->data(state->table()->index(1, 6)).toString();
         QCOMPARE(received, QStringLiteral("2.0999999"));
@@ -250,11 +322,17 @@ private slots:
         QVERIFY(state->paused());
         emit transport.yxReceived(500, false, 0, { });
         QCOMPARE(transport.writes, 2);
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QStringLiteral("分"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 7)).toString(), QString());
         state->pause();
         QVERIFY(!state->paused());
         state->stop();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 3);
+        QCOMPARE(f.scalar("SELECT received_value FROM master_station_point_match_result "
+                          "WHERE point_type=1 ORDER BY sequence DESC LIMIT 1").toString(), QStringLiteral("0"));
+        QCOMPARE(f.scalar("SELECT converted_value FROM master_station_point_match_result "
+                          "WHERE point_type=1 ORDER BY sequence LIMIT 1").toString(), QStringLiteral("1"));
         QCOMPARE(f.scalar("SELECT converted_value FROM master_station_point_match_result "
                           "WHERE point_type=2").toString(), received);
         report->setActive(true);
@@ -364,6 +442,8 @@ private slots:
         QTRY_COMPARE(transport.writes, 1);
         state->filter(1, "RCD.Mapped.Unique", false);
         QTRY_COMPARE(cell(0, 11), QString("模型已更新"));
+        QCOMPARE(cell(0, 6), QStringLiteral("合"));
+        QCOMPARE(cell(0, 7), QStringLiteral("合"));
         QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
         QCOMPARE(cell(0, 9), scdReference);
         QCOMPARE(cell(0, 10), QStringLiteral("无效"));
@@ -379,6 +459,8 @@ private slots:
         state->filter(1, "RCD.Mapped.Unique", false);
         emit transport.yxReceived(500, false, 0xF0, timestamp);
         QTRY_COMPARE(cell(0, 10), QStringLiteral("无效、非当前值、取代、封锁"));
+        QCOMPARE(cell(0, 6), QStringLiteral("分"));
+        QCOMPARE(cell(0, 7), QStringLiteral("分"));
         state->stop();
         QTRY_VERIFY(!state->busy());
         state->reload();
@@ -388,6 +470,8 @@ private slots:
         QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
         QCOMPARE(cell(0, 9), scdReference);
         QCOMPARE(cell(0, 11), QString("模型已更新"));
+        QCOMPARE(cell(0, 6), QStringLiteral("分"));
+        QCOMPARE(cell(0, 7), QStringLiteral("分"));
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE ioa=99").toInt(), 0);
     }
     void masterFreshRunClearsRowsAndReloadsCounters()
@@ -1435,14 +1519,27 @@ private slots:
         QTRY_COMPARE(clicked.size(), 1);
         QTRY_VERIFY2(state->running(), qPrintable(state->message()));
 
+        for (int index = 1; index <= 25; ++index)
+        {
+            emit transport.yxReceived(600 + index, true, 0, { });
+            QTest::qWait(35);
+        }
+        QCOMPARE(received.size(), 25);
+        QCOMPARE(panel->property("selectedRow").toInt(), 25);
+        QVERIFY2(table->property("topRow").toInt() > 0,
+            "连续收点期间应持续定位，而不是等待收点停止");
+
         emit transport.yxReceived(630, true, 0, { });
-        QTRY_COMPARE(received.size(), 1);
+        QTRY_COMPARE(received.size(), 26);
         QTRY_COMPARE(panel->property("highlightedKey").toString(), QString::number(lastPointId));
+        QTRY_COMPARE(panel->property("selectedRow").toInt(), 30);
         QTRY_VERIFY(table->property("bottomRow").toInt() >= 30);
         QQuickItem* cell = nullptr;
         QTRY_VERIFY(QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem*, cell),
             Q_ARG(QPoint, QPoint(0, 30))) && cell);
         QVERIFY(cell->property("highlighted").toBool());
+        QVERIFY(cell->property("selected").toBool());
+        QCOMPARE(cell->property("color").value<QColor>(), QColor("#c8e0ff"));
         QTRY_VERIFY(findVisualItem(table, "cell_mode_status_30"));
         QCOMPARE(findVisualItem(table, "cell_mode_status_30")->property("color").value<QColor>(),
             QColor("#fdebec"));
@@ -1450,8 +1547,9 @@ private slots:
         QVERIFY(clickButton(window, follow));
         QTRY_VERIFY(!follow->property("checked").toBool());
         QTRY_VERIFY(panel->property("highlightedKey").toString().isEmpty());
+        QCOMPARE(panel->property("selectedRow").toInt(), -1);
         emit transport.yxReceived(500, false, 0, { });
-        QTRY_COMPARE(received.size(), 2);
+        QTRY_COMPARE(received.size(), 27);
         QTest::qWait(350);
         QVERIFY(table->property("topRow").toInt() > 0);
 
@@ -1462,7 +1560,7 @@ private slots:
         QTRY_COMPARE(state->table()->rowCount(), 0);
         QCOMPARE(state->visibleRowForPoint(lastPointId), -1);
         emit transport.yxReceived(630, false, 0, { });
-        QTRY_COMPARE(received.size(), 3);
+        QTRY_COMPARE(received.size(), 28);
         QTRY_COMPARE(table->property("rows").toInt(), 0);
         QCOMPARE(search->property("text").toString(), QStringLiteral("no matching point"));
 

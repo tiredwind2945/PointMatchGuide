@@ -26,6 +26,7 @@ ColumnLayout {
     Component.onCompleted: page.applyFilter()
     function applyFilter() {
         page.receivedPointId = 0
+        pointTable.selectedRow = -1
         followDelay.stop()
         page.state.filter(type.currentIndex + 1, search.text, failures.checked)
     }
@@ -35,16 +36,17 @@ ColumnLayout {
         function onPointReceived(masterPointId) {
             if (!followReceived.checked) return
             page.receivedPointId = masterPointId
-            followDelay.restart()
+            pointTable.selectedRow = page.state.visibleRowForPoint(masterPointId)
+            if (!followDelay.running) followDelay.start()
         }
     }
     Connections {
         target: page.state.table
-        function onModelReset() { page.receivedPointId = 0; followDelay.stop() }
+        function onModelReset() { page.receivedPointId = 0; pointTable.selectedRow = -1; followDelay.stop() }
     }
     Timer {
         id: followDelay
-        interval: 250
+        interval: 180
         onTriggered: {
             if (!followReceived.checked || !viewport.visible) return
             pointTable.revealRow(page.state.visibleRowForPoint(page.receivedPointId))
