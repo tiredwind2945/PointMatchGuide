@@ -58,6 +58,9 @@ private slots:
         auto packet = makeLogRecord(now, 1, "powercomm.comm.packet.104", "RX 01 02 0A FF", 1);
         QCOMPARE(packet.direction, QString("RX")); QCOMPARE(packet.bytes, 4);
         QCOMPARE(packet.hex, QString("01 02 0A FF")); QVERIFY(packet.channel.isEmpty());
+        const auto identified = makeLogRecord(now, 1, "powercomm.comm.packet.104",
+            "RX endpoint=192.0.2.1:2404 session=2 capturedAt=2026-10-10T00:00:00Z bytes=6 68 04 43 00 00 00", 1);
+        QCOMPARE(identified.channel, QString("192.0.2.1:2404")); QCOMPARE(identified.bytes, 6);
         QCOMPARE(makeLogRecord(now, 1, "log.comm.packet.104", "RX 01 02", 1, true).bytes, -1);
         auto mms = makeLogRecord(now, 0, "powercomm.comm.packet.mms", "client TX 192.0.2.1 102 \"03 00 01 02\"", 1);
         QCOMPARE(mms.bytes, 4); QVERIFY(mms.channel.contains("192.0.2.1"));
@@ -65,6 +68,10 @@ private slots:
         QCOMPARE(unknown.bytes, -1); QVERIFY(unknown.direction.isEmpty());
         auto perf = makeLogRecord(now, 2, "log.performance.runtime", "{\"event\":\"event_loop_stall\",\"cpu_percent\":12.5,\"nested\":{}}", 2);
         QCOMPARE(perf.event, QString("event_loop_stall")); QCOMPARE(perf.metrics.size(), 1);
+        const auto actualCpu = makeLogRecord(now, 2, "log.performance.runtime",
+            "{\"event\":\"event_loop_stall\",\"process_cpu_percent\":24.2}", 2);
+        QCOMPARE(actualCpu.metrics[0].toMap().value("label").toString(), QString("CPU"));
+        QCOMPARE(actualCpu.metrics[0].toMap().value("value").toString(), QString("24.2%"));
         QVERIFY(makeLogRecord(now, 1, "log.performance", "{broken", 2).metrics.isEmpty());
         LogListModel model; LogViewFilter filter; filter.setSourceModel(&model);
         model.append(now, 2, "log.app", "keep system"); model.append(perf);
@@ -84,6 +91,63 @@ private slots:
         auto corruptTail = makeLogRecord(now, 1, "log.comm.packet.104", QString("RX ") + QString("01 ").repeated(10000) + "invalid", 1); QCOMPARE(corruptTail.bytes, -1);
         const int oldCount = model.rowCount(); model.append(makeLogRecord(now, 1, "log.app", QString(9 * 1024 * 1024, 'x')));
         QCOMPARE(model.rowCount(), oldCount); QCOMPARE(model.dropped(0), 1);
+    }
+    void hiddenWindowDoesNotUpdatePresentation()
+    {
+        QTemporaryDir directory;
+        auto config = pointMatchLogConfiguration(); config.baseDirectory = directory.path();
+        LogManager logger(config); QVERIFY(logger.install());
+        LogPageState logs; logs.attach(&logger); logs.setActive(false);
+        QSignalSpy inserted(logs.table(), &QAbstractItemModel::rowsInserted);
+        QSignalSpy reset(logs.table(), &QAbstractItemModel::modelReset);
+        QSignalSpy changed(&logs, &LogPageState::changed);
+        QVector<LogManager::LogEntry> entries;
+        const auto now = QDateTime::currentDateTime();
+        for (int i = 0; i < 6003; ++i)
+            entries.append({now, 1, "log.app", QString::number(i), i % 3, false, quint64(i + 1)});
+        logger.entriesLogged(entries);
+        QCOMPARE(logs.visibleCount(), 0); QCOMPARE(inserted.size(), 0); QCOMPARE(reset.size(), 0); QCOMPARE(changed.size(), 0);
+        logs.setActive(true); logs.setKind(-1);
+        QCOMPARE(logs.count(), 6000); QCOMPARE(reset.size(), 1); QCOMPARE(inserted.size(), 0);
+        QCOMPARE(logs.dropped(), 3); QCOMPARE(logs.visibleRecords().first().text, QString("6002"));
+        logs.setPaused(true); logs.setActive(false);
+        logger.entriesLogged({{now, 2, "log.app", "paused while hidden", 0, false, 7000}});
+        QCOMPARE(logs.pendingCount(), qint64(1)); logs.setActive(true);
+        QCOMPARE(logs.visibleRecords().first().text, QString("6002"));
+        logs.setPaused(false); QCOMPARE(logs.visibleRecords().first().text, QString("paused while hidden"));
+        logs.setActive(false); logs.clear(); logs.setActive(true); QCOMPARE(logs.count(), 0);
+    }
+    void storageFailureAndRetentionConfiguration()
+    {
+        QTemporaryDir directory;
+        const auto settingsPath = directory.filePath("logging.ini");
+        QFile settings(settingsPath); QVERIFY(settings.open(QIODevice::WriteOnly));
+        settings.write("[storage]\nretentionDays=7\n"); settings.close();
+        QCOMPARE(pointMatchLogConfiguration(settingsPath).globalRetentionDays, 7);
+        QVERIFY(settings.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        settings.write("[storage]\nretentionDays=-1\n"); settings.close();
+        QCOMPARE(pointMatchLogConfiguration(settingsPath).globalRetentionDays, 30);
+        QVERIFY(settings.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        settings.write("[storage]\nretentionDays=invalid\n"); settings.close();
+        QCOMPARE(pointMatchLogConfiguration(settingsPath).globalRetentionDays, 30);
+        auto config = pointMatchLogConfiguration(); config.baseDirectory = directory.filePath("blocked"); config.notificationIntervalMs = 1;
+        QFile blocker(config.baseDirectory); QVERIFY(blocker.open(QIODevice::WriteOnly)); blocker.write("x"); blocker.close();
+        LogManager logger(config); QVERIFY(logger.install()); WorkflowState workflow; auto &logs = *workflow.logs(); logs.attach(&logger);
+        ImportPageState imports; QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *root = engine.rootObjects().first();
+        auto *button = root->findChild<QObject *>("btn_logs"); QVERIFY(button);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        auto *banner = root->findChild<QObject *>("lbl_log_storage_error"); QVERIFY(banner);
+        qCCritical(appCategory) << "disk failure";
+        QTRY_VERIFY(!logs.storageHealthy()); QVERIFY(!logs.storageError().isEmpty());
+        QTRY_VERIFY(banner->property("visible").toBool()); QVERIFY(banner->property("text").toString().contains("未保存"));
+        QTRY_VERIFY(logs.visibleText().contains("日志写盘失败"));
+        QVERIFY(QFile::remove(config.baseDirectory)); qCInfo(appCategory) << "storage recovered";
+        QTRY_VERIFY(logs.storageHealthy()); QVERIFY(logs.storageError().isEmpty());
+        QTRY_VERIFY(!banner->property("visible").toBool()); QCOMPARE(warnings.size(), 0);
     }
     void pauseSelectionAndClear()
     {
@@ -115,7 +179,7 @@ private slots:
         auto config = pointMatchLogConfiguration(); config.baseDirectory = global.path(); config.notificationIntervalMs = 10;
         config.releaseFilterRules.clear();
         LogManager logger(config); QString error; QVERIFY2(logger.install(&error), qPrintable(error));
-        WorkflowState workflow; auto *logs = workflow.logs(); logs->attach(&logger); QVERIFY(logs->available());
+        WorkflowState workflow; auto *logs = workflow.logs(); logs->setActive(true); logs->attach(&logger); QVERIFY(logs->available());
         logger.setContextDirectory(project.path());
         auto task = QtConcurrent::run([] { qCInfo(importCategory) << "qml-log-worker-token"; }); task.waitForFinished();
         qCWarning(appCategory) << "qml-log-global-token";
@@ -231,8 +295,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(clear, "clicked")); QCOMPARE(workflow.logs()->count(), 0);
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTest::qWait(15); qCInfo(appCategory) << "qml-log-plain-text while hidden";
-        QTRY_COMPARE(workflow.logs()->visibleCount(), 1);
+        QTest::qWait(35); QCOMPARE(workflow.logs()->visibleCount(), 0);
         QVERIFY(QMetaObject::invokeMethod(button, "clicked")); QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(workflow.logs()->visibleCount(), 1);
         QCOMPARE(warnings.size(), 0);
     }
 };

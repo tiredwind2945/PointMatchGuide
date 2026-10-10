@@ -2,6 +2,7 @@
 
 WorkflowState::WorkflowState(QObject *parent) : QObject(parent), m_logs(new LogPageState(this)), m_logExport(new LogExportState(this)), m_documentation(new DocumentationState(this))
 {
+    m_logs->setActive(false);
     for (int page = 0; page < pages().size(); ++page)
         m_navigation.append(QVariantMap{{"available", page == 0}, {"complete", false},
             {"reason", page == 0 ? QString() : QStringLiteral("请先打开工程。")}});

@@ -38,6 +38,9 @@ LogRecord makeLogRecord(const QDateTime &time, int level, const QString &categor
             row.hex = value.mid(hexStart).simplified().toUpper(); row.bytes = count;
             QString prefix = value.left(hexStart).trimmed();
             prefix.remove(direction); prefix.remove('"'); row.channel = prefix.simplified();
+            static const QRegularExpression endpoint(QStringLiteral("\\bendpoint=([^\\s]+)"));
+            const auto supplied = endpoint.match(prefix);
+            if (supplied.hasMatch()) row.channel = supplied.captured(1);
             if (truncated) row.bytes = -1;
         }
     } else if (kind == 2) {
@@ -49,7 +52,7 @@ LogRecord makeLogRecord(const QDateTime &time, int level, const QString &categor
                 if (it.key() == "event" || it.value().isObject() || it.value().isArray() || it.value().isNull()) continue;
                 QString label = it.key(), value = it.value().toVariant().toString();
                 if (it.value().isDouble()) {
-                    if (it.key() == "cpu_percent") { label = QStringLiteral("CPU"); value += '%'; }
+                    if (it.key() == "cpu_percent" || it.key() == "process_cpu_percent") { label = QStringLiteral("CPU"); value += '%'; }
                     else if (it.key() == "resident_bytes") { label = QStringLiteral("常驻内存"); value = QString::number(it.value().toDouble() / 1048576, 'f', 1) + " MiB"; }
                     else if (it.key() == "event_loop_lag_ms") { label = QStringLiteral("主线程延迟"); value += " ms"; }
                     else if (it.key() == "uptime_ms") { label = QStringLiteral("运行时长"); value += " ms"; }

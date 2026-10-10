@@ -11,6 +11,7 @@ struct File {
     QString relativePath;
     QString archivePath;
     qint64 bytes = 0;
+    QByteArray identity;
 };
 struct Result {
     QByteArray data;
@@ -21,7 +22,8 @@ constexpr qint64 MaxSourceBytes = 64 * 1024 * 1024;
 // Only known log directories and dated log/rotation files are enumerated.
 QVector<File> listFiles(const QString &globalRoot, const QString &projectRoot,
                         const QDate &from, const QDate &to);
-// Captures the listed byte prefix of each file; queued/new log entries are not included.
+// Verifies the listed opened-file identity, then captures its byte prefix;
+// queued/new log entries are not included. A same-name rotation is rejected.
 Result create(const QVector<File> &files);
 bool save(const QByteArray &data, const QString &path, QString *error);
 }

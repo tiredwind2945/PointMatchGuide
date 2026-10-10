@@ -1,9 +1,19 @@
 #include "logconfiguration.h"
+#include <QSettings>
+#include <QStandardPaths>
 
-PowerComm::Logging::LogManagerConfig pointMatchLogConfiguration()
+PowerComm::Logging::LogManagerConfig pointMatchLogConfiguration(const QString &settingsPath)
 {
     PowerComm::Logging::LogManagerConfig config;
     config.publishAllStreams = true;
+    config.prefixPacketEntries = true;
+    config.globalRetentionDays = 30;
+    const QString path = settingsPath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/logging.ini" : settingsPath;
+    const QSettings settings(path, QSettings::IniFormat);
+    bool valid = false;
+    const int days = settings.value("storage/retentionDays", 30).toInt(&valid);
+    if (valid && days >= 0 && days <= 3650) config.globalRetentionDays = days;
     config.contextCategoryPrefixes = QStringList{
         QStringLiteral("log.project"), QStringLiteral("log.import"),
         QStringLiteral("log.validate"), QStringLiteral("log.comm"),

@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QSortFilterProxyModel>
 #include <QPointer>
+#include <QQueue>
 #include <powercomm/logging/LogManager.h>
 
 class LogExportState;
@@ -17,6 +18,7 @@ public:
     void append(const QDateTime &time, int level, const QString &category, const QString &message);
     void append(LogRecord row);
     void replace(const LogListModel &other);
+    void replaceRecords(QVector<LogRecord> rows, const int dropped[3]);
     void clear();
     int count(int kind) const;
     int anomalies(int kind) const;
@@ -47,6 +49,9 @@ class LogPageState final : public QObject
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
     Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY changed)
+    Q_PROPERTY(bool storageHealthy READ storageHealthy NOTIFY changed)
+    Q_PROPERTY(QString storageError READ storageError NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(int visibleCount READ visibleCount NOTIFY changed)
     Q_PROPERTY(int dropped READ dropped NOTIFY changed)
@@ -60,6 +65,10 @@ public:
     explicit LogPageState(QObject *parent = nullptr);
     void attach(PowerComm::Logging::LogManager *logger);
     bool available() const { return m_logger && m_logger->isInstalled(); }
+    bool active() const { return m_active; }
+    void setActive(bool active);
+    bool storageHealthy() const { return !m_logger || m_logger->storageHealthy(); }
+    QString storageError() const { return m_logger ? m_logger->storageError() : QString(); }
     QAbstractItemModel *table() { return &m_filter; }
     int count() const { return m_model.count(m_kind); }
     int visibleCount() const { return m_filter.rowCount(); }
@@ -88,10 +97,17 @@ signals:
 private:
     QPointer<PowerComm::Logging::LogManager> m_logger;
     quint64 m_clearedSequence = 0;
-    LogListModel m_model, m_buffer;
+    void bufferEntry(const PowerComm::Logging::LogManager::LogEntry &entry);
+    void rebuildModel();
+    void clearBuffer();
+    LogListModel m_model;
+    QQueue<PowerComm::Logging::LogManager::LogEntry> m_entries[3];
+    qint64 m_bytes[3] = {};
+    int m_dropped[3] = {};
     LogViewFilter m_filter;
     QVariantMap m_selected;
     int m_kind = 0;
     qint64 m_pending = 0;
     bool m_paused = false;
+    bool m_active = true;
 };

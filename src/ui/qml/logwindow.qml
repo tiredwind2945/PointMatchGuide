@@ -53,6 +53,8 @@ Ui.ThemedDialog {
         function onSelectionChanged() { if (Object.keys(dialog.state.selected).length) dialog.detailVisible = true }
     }
     onOpened: Qt.callLater(dialog.followLatest)
+    onVisibleChanged: state.active = visible && viewMode === 0
+    onViewModeChanged: state.active = visible && viewMode === 0
     contentItem: ColumnLayout {
         spacing: 12
         RowLayout {
@@ -75,6 +77,14 @@ Ui.ThemedDialog {
                 Label { Layout.fillWidth: true; text: dialog.projectDirectory ? "当前工程：" + dialog.projectDirectory : "当前工程：未打开"; elide: Text.ElideMiddle; textFormat: Text.PlainText; color: dialog.colors.muted; font.pixelSize: 12 }
                 Label { text: !dialog.state.available ? "日志服务未启动" : dialog.state.paused ? "已暂停显示 · 新到 " + dialog.state.pendingCount + " 条" : "● 实时接收"; color: dialog.state.paused ? dialog.colors.muted : dialog.colors.accent; font.pixelSize: 12 }
             }
+        }
+        Label {
+            objectName: "lbl_log_storage_error"
+            visible: !dialog.state.storageHealthy
+            Layout.fillWidth: true
+            text: "日志写盘异常，部分记录可能未保存：" + dialog.state.storageError
+            color: dialog.colors.themeColor("#ff9898", "#b3261e", "#ff9898")
+            textFormat: Text.PlainText; font.pixelSize: 12; wrapMode: Text.Wrap
         }
         ColumnLayout {
             visible: dialog.viewMode === 0; Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10

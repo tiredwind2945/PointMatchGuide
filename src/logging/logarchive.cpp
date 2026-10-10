@@ -8,8 +8,35 @@
 #include <QSaveFile>
 #include <QSet>
 #include <private/qzipwriter_p.h>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <io.h>
+#else
+#include <sys/stat.h>
+#endif
 
 namespace {
+// Compare the opened file, rather than its pathname: rotation can replace the
+// pathname with a new file of the same or greater length.
+QByteArray fileIdentity(const QFile &file)
+{
+#ifdef Q_OS_WIN
+    BY_HANDLE_FILE_INFORMATION info;
+    const int descriptor = file.handle();
+    if (descriptor < 0) return {};
+    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(descriptor));
+    if (handle == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(handle, &info)) return {};
+    return QByteArray::number(quint64(info.dwVolumeSerialNumber)) + ':'
+        + QByteArray::number(quint64(info.nFileIndexHigh)) + ':' + QByteArray::number(quint64(info.nFileIndexLow))
+        + ':' + QByteArray::number(quint64(info.ftCreationTime.dwHighDateTime))
+        + ':' + QByteArray::number(quint64(info.ftCreationTime.dwLowDateTime));
+#else
+    struct stat info;
+    if (fstat(file.handle(), &info) != 0) return {};
+    return QByteArray::number(quint64(info.st_dev)) + ':' + QByteArray::number(quint64(info.st_ino));
+#endif
+}
+
 bool containedFile(const QString &root, const QString &relative)
 {
     if (relative.isEmpty() || QDir::isAbsolutePath(relative)
@@ -54,9 +81,11 @@ QVector<LogArchive::File> LogArchive::listFiles(
                 if (!match.hasMatch() || !date.isValid() || date < from || date > to
                     || !containedFile(roots[i], relative))
                     continue;
+                QFile source(info.absoluteFilePath());
+                const bool opened = source.open(QIODevice::ReadOnly);
                 result.append({roots[i], relative,
                     (i == 0 ? QStringLiteral("global/") : QStringLiteral("project/")) + relative,
-                    info.size()});
+                    opened ? source.size() : info.size(), opened ? fileIdentity(source) : QByteArray{}});
             }
         }
     }
@@ -93,6 +122,8 @@ LogArchive::Result LogArchive::create(const QVector<File> &files)
         QFile file(QDir(entry.root).filePath(entry.relativePath));
         if (!file.open(QIODevice::ReadOnly))
             return {{}, QStringLiteral("无法读取日志：%1").arg(entry.relativePath)};
+        if (entry.identity.isEmpty() || fileIdentity(file) != entry.identity)
+            return {{}, QStringLiteral("日志已轮转或被替换，请刷新后重试：%1").arg(entry.relativePath)};
         const auto bytes = file.read(entry.bytes);
         if (bytes.size() != entry.bytes || file.error() != QFileDevice::NoError)
             return {{}, QStringLiteral("日志已轮转或读取失败，请刷新后重试：%1").arg(entry.relativePath)};

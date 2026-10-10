@@ -95,8 +95,9 @@ void AsyncLogWriterTest::productRoutesCoreAnd103Logs()
     QVERIFY(readFile(global + "/system/" + date + ".log").contains("core connection event"));
     QVERIFY(readFile(project + "/logs/system/" + date + ".log")
                 .contains("core connection event"));
-    QCOMPARE(readFile(project + "/logs/communication/" + date + "_103.log"),
-             QByteArray("TX 103 frame\n"));
+    const auto packet = readFile(project + "/logs/communication/" + date + "_103.log");
+    QVERIFY(packet.startsWith(QDate::currentDate().toString("yyyy-MM-dd").toUtf8()));
+    QVERIFY(packet.endsWith(" INFO powercomm.comm.packet.103 TX 103 frame\n"));
 }
 
 void AsyncLogWriterTest::packetLogsDoNotNotifyUi()

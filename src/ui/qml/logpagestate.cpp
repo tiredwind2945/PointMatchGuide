@@ -70,6 +70,21 @@ void LogListModel::replace(const LogListModel &other)
     for (int i = 0; i < 3; ++i) { m_bytes[i] = other.m_bytes[i]; m_dropped[i] = other.m_dropped[i]; }
     endResetModel();
 }
+void LogListModel::replaceRecords(QVector<LogRecord> rows, const int dropped[3])
+{
+    std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.id > b.id; });
+    beginResetModel(); m_rows.clear();
+    int counts[3] = {};
+    for (int i = 0; i < 3; ++i) { m_bytes[i] = 0; m_dropped[i] = dropped[i]; }
+    for (auto &row : rows) {
+        const int kind = row.kind;
+        const qint64 bytes = row.memoryBytes();
+        if (counts[kind] >= 2000 || m_bytes[kind] + bytes > 16 * 1024 * 1024) { ++m_dropped[kind]; continue; }
+        ++counts[kind]; m_bytes[kind] += bytes; m_nextId = qMax(m_nextId, row.id);
+        m_rows.append(std::move(row));
+    }
+    endResetModel();
+}
 void LogListModel::clear()
 {
     beginResetModel(); m_rows.clear();
@@ -108,23 +123,60 @@ void LogPageState::attach(PowerComm::Logging::LogManager *logger)
 {
     if (m_logger == logger) return;
     if (m_logger) disconnect(m_logger, nullptr, this, nullptr);
-    m_logger = logger; m_clearedSequence = 0; m_model.clear(); m_buffer.clear(); m_selected.clear(); m_pending = 0;
+    m_logger = logger; m_clearedSequence = 0; m_model.clear(); clearBuffer(); m_selected.clear(); m_pending = 0;
     if (logger) {
         connect(logger, &PowerComm::Logging::LogManager::entriesLogged, this, [this](auto entries) {
             std::stable_sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) { return a.sequence < b.sequence; });
             for (const auto &entry : entries) {
                 if (entry.sequence <= m_clearedSequence) continue;
-                auto record = makeLogRecord(entry.time, entry.level, entry.category, entry.text, entry.stream, entry.truncated);
-                record.id = entry.sequence;
-                m_buffer.append(record);
+                if (entry.level < 0 || entry.level > 3 || entry.stream < 0 || entry.stream > 2) continue;
+                bufferEntry(entry);
                 if (m_paused) ++m_pending;
-                else m_model.append(std::move(record));
+                else if (m_active) {
+                    auto record = makeLogRecord(entry.time, entry.level, entry.category, entry.text, entry.stream, entry.truncated);
+                    record.id = entry.sequence; m_model.append(std::move(record));
+                }
             }
-            emit changed();
+            if (m_active) emit changed();
         });
+        connect(logger, &PowerComm::Logging::LogManager::storageStatusChanged, this, &LogPageState::changed);
         connect(logger, &QObject::destroyed, this, [this] { emit changed(); });
     }
     emit selectionChanged(); emit changed();
+}
+void LogPageState::clearBuffer()
+{
+    for (int i = 0; i < 3; ++i) { m_entries[i].clear(); m_bytes[i] = 0; m_dropped[i] = 0; }
+}
+void LogPageState::bufferEntry(const PowerComm::Logging::LogManager::LogEntry &entry)
+{
+    const auto bytes = [](const auto &value) { return (value.text.size() + value.category.size()) * qint64(sizeof(QChar)) + 512; };
+    const int kind = entry.stream;
+    const qint64 size = bytes(entry), budget = 16 * 1024 * 1024;
+    if (size > budget) { ++m_dropped[kind]; return; }
+    auto &queue = m_entries[kind];
+    const auto position = std::lower_bound(queue.begin(), queue.end(), entry.sequence,
+        [](const auto &value, quint64 sequence) { return value.sequence < sequence; });
+    queue.insert(position, entry); m_bytes[kind] += size;
+    while (queue.size() > 2000 || m_bytes[kind] > budget) {
+        m_bytes[kind] -= bytes(queue.dequeue()); ++m_dropped[kind];
+    }
+}
+void LogPageState::rebuildModel()
+{
+    QVector<LogRecord> rows;
+    for (const auto &queue : m_entries) for (const auto &entry : queue) {
+        auto row = makeLogRecord(entry.time, entry.level, entry.category, entry.text, entry.stream, entry.truncated);
+        row.id = entry.sequence; rows.append(std::move(row));
+    }
+    m_model.replaceRecords(std::move(rows), m_dropped);
+}
+void LogPageState::setActive(bool active)
+{
+    if (m_active == active) return;
+    m_active = active;
+    if (active && !m_paused) rebuildModel();
+    emit changed();
 }
 void LogPageState::setKind(int kind)
 {
@@ -138,7 +190,7 @@ void LogPageState::setPaused(bool paused)
 {
     if (m_paused == paused) return;
     m_paused = paused;
-    if (!paused) { m_model.replace(m_buffer); m_pending = 0; }
+    if (!paused) { if (m_active) rebuildModel(); m_pending = 0; }
     emit changed();
 }
 void LogPageState::filter(int level, const QString &category, const QString &search,
@@ -158,7 +210,7 @@ void LogPageState::selectRow(int row)
 void LogPageState::clear()
 {
     m_clearedSequence = m_logger ? m_logger->lastEntrySequence() : 0;
-    m_model.clear(); m_buffer.clear(); m_pending = 0;
+    m_model.clear(); clearBuffer(); m_pending = 0;
     m_selected.clear(); emit selectionChanged(); emit changed();
 }
 QVector<LogRecord> LogPageState::visibleRecords() const

@@ -99,6 +99,25 @@ private slots:
         state.save(QUrl::fromLocalFile(dir.filePath("out.zip"))); QTRY_VERIFY(!state.busy());
         QVERIFY(!state.message().contains("已保存")); QCOMPARE(read(dir.filePath("out.zip")), QByteArray("existing destination"));
     }
+    void rotationRejectsReplacementOfSameOrGreaterSize()
+    {
+        QTemporaryDir directory;
+        const QString source = directory.filePath("system/20260905.log");
+        for (const QByteArray replacement : {QByteArray("REPLACED"), QByteArray("REPLACED AND LONGER")}) {
+            QVERIFY(write(directory.path(), "system/20260905.log", "ORIGINAL"));
+            const auto files = LogArchive::listFiles(directory.path(), {}, QDate(2026,9,5), QDate(2026,9,5));
+            QCOMPARE(files.size(), 1); QVERIFY(!files[0].identity.isEmpty());
+            QVERIFY(QFile::rename(source, source + ".1"));
+            QVERIFY(write(directory.path(), "system/20260905.log", replacement));
+            const auto result = LogArchive::create(files);
+            QVERIFY(result.error.contains("轮转")); QVERIFY(result.data.isEmpty());
+            QVERIFY(QFile::remove(source + ".1"));
+            const auto refreshed = LogArchive::listFiles(directory.path(), {}, QDate(2026,9,5), QDate(2026,9,5));
+            const auto valid = LogArchive::create(refreshed); QVERIFY(valid.error.isEmpty());
+            QBuffer buffer; buffer.setData(valid.data); QVERIFY(buffer.open(QIODevice::ReadOnly));
+            QZipReader zip(&buffer); QCOMPARE(zip.fileData("global/system/20260905.log"), replacement);
+        }
+    }
     void archiveBoundaries()
     {
         QTemporaryDir dir; QVERIFY(write(dir.path(), "system/20260905.log", {}));

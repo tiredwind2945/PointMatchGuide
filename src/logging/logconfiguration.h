@@ -2,5 +2,5 @@
 
 #include <powercomm/logging/LogManager.h>
 
-/// Product-owned routing policy for the shared process logging runtime.
-PowerComm::Logging::LogManagerConfig pointMatchLogConfiguration();
+/// Product-owned routing and retention policy; an empty path uses application logging.ini.
+PowerComm::Logging::LogManagerConfig pointMatchLogConfiguration(const QString &settingsPath = {});
