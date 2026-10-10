@@ -2,7 +2,6 @@
 #include "masterstationmappingpolicy.h"
 
 #include <QtMath>
-#include <limits>
 
 namespace {
 constexpr int maximumPendingPoints = 4096;
@@ -294,15 +293,8 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
         point.result.status = QStringLiteral("INVALID_VALUE");
         point.result.reason = QStringLiteral("遥测值不是有限数");
     } else if (point.dispatchable) {
-        const double converted = static_cast<double>(value) / findRoutes(ioa, PointType::YC).first().mapping.masterRatio;
-        if (!qIsFinite(converted) || qAbs(converted) > std::numeric_limits<float>::max()) {
-            point.dispatchable = false;
-            point.result.status = QStringLiteral("INVALID_VALUE");
-            point.result.reason = QStringLiteral("遥测换算结果超出有限 FLOAT32 范围");
-        } else {
-            point.value = converted;
-            point.result.convertedValue = QString::number(converted, 'g', 12);
-        }
+        point.value = static_cast<double>(value);
+        point.result.convertedValue = point.result.receivedValue;
     }
     enqueue(std::move(point));
 }

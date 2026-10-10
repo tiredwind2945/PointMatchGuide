@@ -48,8 +48,11 @@ else
     FRAMEWORK_URL="${CI_SERVER_URL%/}/jwang3/powercommframework.git"
 fi
 [[ "$FRAMEWORK_URL" != *://*@* ]] || fail "依赖仓库 URL 不得包含凭据，请使用凭据变量。"
-BUILD_JOBS="${BUILD_JOBS:-4}"
-[[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || fail "BUILD_JOBS 必须是正整数。"
+BUILD_JOBS="${BUILD_JOBS:-auto}"
+if [ "$BUILD_JOBS" = auto ]; then
+    BUILD_JOBS="$(nproc)"
+fi
+[[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || fail "BUILD_JOBS 必须是正整数或 auto。"
 export CC="${CC:-gcc-10}" CXX="${CXX:-g++-10}"
 command -v "$CC" >/dev/null || fail "构建环境缺少 C 编译器：$CC。"
 command -v "$CXX" >/dev/null || fail "构建环境缺少 C++ 编译器：$CXX。"
@@ -57,6 +60,17 @@ command -v "$CXX" >/dev/null || fail "构建环境缺少 C++ 编译器：$CXX。
 [ "$("$QT_ROOT/bin/qmake" -query QT_VERSION)" = "$QT_VERSION" ] || fail "Qt SDK 版本与 QT_VERSION 不一致。"
 export PATH="$QT_ROOT/bin:$PATH"
 export LD_LIBRARY_PATH="$QT_ROOT/lib"
+cmake_launcher_options=()
+if command -v ccache >/dev/null 2>&1; then
+    export CCACHE_BASEDIR="$ROOT"
+    export CCACHE_DIR="${CCACHE_DIR:-$ROOT/.cache/ccache}"
+    mkdir -p -- "$CCACHE_DIR"
+    cmake_launcher_options=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    ccache --zero-stats
+else
+    echo "警告：构建镜像缺少 ccache；请按 README 重建镜像以启用跨流水线编译缓存。" >&2
+fi
+echo "编译并行数：$BUILD_JOBS"
 
 FRAMEWORK_DIR="$ROOT/.build/ci-framework"
 BUILD_DIR="$ROOT/.build/ci-release"
@@ -81,8 +95,12 @@ export GIT_TERMINAL_PROMPT=0
 rm -rf -- "$FRAMEWORK_DIR" "$BUILD_DIR" "$INSTALL_DIR" "$PACKAGE_DIR"
 git init "$FRAMEWORK_DIR"
 git -C "$FRAMEWORK_DIR" remote add origin "$FRAMEWORK_URL"
-git -C "$FRAMEWORK_DIR" -c credential.helper= fetch --depth=1 origin "$FRAMEWORK_REF"
-git -C "$FRAMEWORK_DIR" checkout --detach FETCH_HEAD
+git -C "$FRAMEWORK_DIR" sparse-checkout init --cone
+git -C "$FRAMEWORK_DIR" sparse-checkout set core foundation
+git -C "$FRAMEWORK_DIR" config remote.origin.promisor true
+git -C "$FRAMEWORK_DIR" config remote.origin.partialclonefilter blob:none
+git -C "$FRAMEWORK_DIR" -c credential.helper= fetch --depth=1 --filter=blob:none origin "$FRAMEWORK_REF"
+git -C "$FRAMEWORK_DIR" -c credential.helper= checkout --detach FETCH_HEAD
 
 cmake -S "$ROOT/src" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -90,8 +108,12 @@ cmake -S "$ROOT/src" -B "$BUILD_DIR" -G Ninja \
     -DDEP_ROOT="$INSTALL_DIR" \
     -DPMG_QML_POWERCOMM_SOURCE_DIR="$FRAMEWORK_DIR/core" \
     -DPMG_QML_FOUNDATION_SOURCE_DIR="$FRAMEWORK_DIR/foundation" \
-    -DCMAKE_PREFIX_PATH="$QT_ROOT"
+    -DCMAKE_PREFIX_PATH="$QT_ROOT" \
+    "${cmake_launcher_options[@]}"
 cmake --build "$BUILD_DIR" --config Release --target pointmatchguide --parallel "$BUILD_JOBS"
+if [ "${#cmake_launcher_options[@]}" -gt 0 ]; then
+    ccache --show-stats
+fi
 bash "$ROOT/packaging/package_linux.sh" \
     --build-dir="$BUILD_DIR" --qt="$QT_ROOT" --out="$PACKAGE_DIR"
 

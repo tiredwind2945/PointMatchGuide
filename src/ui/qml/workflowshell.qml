@@ -649,6 +649,59 @@ ApplicationWindow {
             }
         }
     }
+    FocusScope {
+        id: serverStartup
+        objectName: "overlay_network_server_starting"
+        parent: window.Overlay.overlay
+        anchors.fill: parent
+        z: 1000001
+        visible: window.imports.network.serverStarting
+        focus: visible
+        onVisibleChanged: if (visible) forceActiveFocus()
+        Keys.onPressed: function(event) { event.accepted = true }
+        Keys.onReleased: function(event) { event.accepted = true }
+        Rectangle { anchors.fill: parent; color: "#99000000" }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            preventStealing: true
+            onPressed: function(mouse) { mouse.accepted = true }
+            onWheel: function(wheel) { wheel.accepted = true }
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(440, serverStartup.width - 48)
+            height: startupContent.implicitHeight + 48
+            radius: 10
+            color: window.surface
+            border.color: window.edge
+            ColumnLayout {
+                id: startupContent
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 14
+                Label {
+                    Layout.fillWidth: true
+                    text: "正在启动 61850 服务"
+                    font.pixelSize: 18
+                    font.bold: true
+                    color: window.ink
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: window.imports.network.serverStatus
+                    wrapMode: Text.Wrap
+                    color: window.muted
+                }
+                ProgressBar {
+                    objectName: "prg_network_server_starting"
+                    Layout.fillWidth: true
+                    indeterminate: true
+                    Accessible.name: "61850 服务启动进度"
+                }
+            }
+        }
+    }
     Dialog {
         id: message
         objectName: "dlg_workflow_message"

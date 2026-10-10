@@ -3,8 +3,6 @@
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointdatarecords.h"
 
-#include <QtMath>
-
 struct MasterStationRoute
 {
     PointMappingRecord mapping;
@@ -39,8 +37,6 @@ inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, 
         && !mapping.rcdComposite
         && (mapping.rcdPointType != PointType::YX
             || mapping.rcdNegative == 0 || mapping.rcdNegative == 1)
-        && (mapping.rcdPointType != PointType::YC
-            || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
         && isMasterStationMappingStatusAccepted(mapping.mappingStatus);
 }
 
@@ -56,7 +52,5 @@ inline bool isMasterStationRouteExecutable(const MasterStationRoute &route, int 
         && mapping.rcdComposite
         && (mapping.masterAsdu <= 0 || mapping.masterAsdu == commonAddress)
         && (mapping.masterPointType == PointType::YX || mapping.masterPointType == PointType::YC)
-        && mapping.scdPointType == mapping.masterPointType
-        && (mapping.masterPointType != PointType::YC
-            || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0));
+        && mapping.scdPointType == mapping.masterPointType;
 }

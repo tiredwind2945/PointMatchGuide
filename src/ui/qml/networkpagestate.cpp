@@ -102,8 +102,8 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         m_busy = false; setMessage(true, text);
         m_serverStartupFailed = !ok && !m_restore;
         if (ok && !m_restore) launchServer(socket);
-        else if (!ok) m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务");
-        else m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理");
+        else if (!ok) { m_serverStarting = false; m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务"); }
+        else { m_serverStarting = false; m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理"); }
         refreshRecovery();
         emit changed();
     });
@@ -196,6 +196,7 @@ void NetworkPageState::reload()
     setLoadMessage({});
     m_serverStartupFailed = false;
     m_serverStartupPending = false;
+    m_serverStarting = false;
     if (m_loading) { emit changed(); return; }
     m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
     m_receivers = Iec61850ReceiverConfigPolicy::defaults(
@@ -585,9 +586,10 @@ void NetworkPageState::confirmNetwork(bool accepted)
     }
     m_preview.clear();
     if (!m_restore) m_serverStartupFailed = false;
+    m_serverStarting = !m_restore;
     m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
-    m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
     emit changed();
+    m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
 }
 void NetworkPageState::restoreNetwork()
 {
@@ -603,8 +605,10 @@ void NetworkPageState::launchServer(qintptr socket)
         m_server = new Server61850(this);
         connect(m_server, &Server61850::stateChanged, this, [this](Server61850::ServerState state) {
             if (state == Server61850::Running) m_serverStartupFailed = false;
-            if (state == Server61850::Running || state == Server61850::Stopped)
+            if (state == Server61850::Running || state == Server61850::Stopped) {
                 m_serverStartupPending = false;
+                m_serverStarting = false;
+            }
             m_serverStatus = state == Server61850::Running ? QStringLiteral("服务端运行中")
                 : state == Server61850::Starting ? QStringLiteral("服务端启动中…")
                 : state == Server61850::Stopping ? QStringLiteral("服务端停止中…") : QStringLiteral("服务端已停止");
@@ -648,7 +652,7 @@ void NetworkPageState::launchServer(qintptr socket)
     if (socket >= 0) m_server->setExternalListenSocket(socket);
     m_serverStartupPending = true;
     const auto result = m_server->startServer("0.0.0.0", s.mmsPort);
-    if (!result) { m_serverStartupPending = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); }
+    if (!result) { m_serverStartupPending = false; m_serverStarting = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); }
 }
 void NetworkPageState::stopServer()
 {

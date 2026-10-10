@@ -14,7 +14,8 @@ int PointMatchTableModel::columnCount(const QModelIndex& p) const
 QHash<int, QByteArray> PointMatchTableModel::roleNames() const
 {
     return { { Qt::DisplayRole, "display" }, { Qt::UserRole, "pointKey" }, { Qt::UserRole + 1, "choices" },
-        { Qt::UserRole + 2, "choice" }, { Qt::UserRole + 3, "choiceEnabled" } };
+        { Qt::UserRole + 2, "choice" }, { Qt::UserRole + 3, "choiceEnabled" },
+        { Qt::UserRole + 4, "pointStatus" } };
 }
 QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
 {
@@ -33,6 +34,8 @@ QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
         return r.choice;
     case Qt::UserRole + 3:
         return r.choiceEnabled;
+    case Qt::UserRole + 4:
+        return r.status;
     default:
         return { };
     }

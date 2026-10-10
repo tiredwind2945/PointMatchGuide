@@ -21,7 +21,7 @@
 <rect x="95" y="382" width="390" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
 <text x="290.0" y="404" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：工程映射与换算</text>
 <text x="290.0" y="426" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">RCD / 主站点表 / SCD 三表关联</text>
-<text x="290.0" y="448" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">本机处理：遥测按变比换算</text>
+<text x="290.0" y="448" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">本机处理：遥测原值转发</text>
 <line x1="260" y1="463" x2="260" y2="514" stroke="#52677d" stroke-width="1.6"/>
 <polygon points="255,513 265,513 260,521" fill="#52677d"/>
 <text x="276" y="487.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">本机处理</text>

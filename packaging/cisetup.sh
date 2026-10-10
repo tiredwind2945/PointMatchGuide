@@ -20,10 +20,10 @@ done
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl python3 ripgrep libxcb-icccm4 \
+    ca-certificates curl python3 ripgrep ccache libxcb-icccm4 \
     xvfb xauth x11-utils xdotool
 
-for command in "$CC" "$CXX" cmake ninja git python3 curl rg readelf objdump ldd \
+for command in "$CC" "$CXX" cmake ninja git python3 curl rg ccache readelf objdump ldd \
     tar gzip realpath awk xvfb-run xauth xwininfo xdotool; do
     command -v "$command" >/dev/null || fail "构建镜像缺少工具：$command。"
 done

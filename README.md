@@ -152,7 +152,7 @@ cmake --build .build/qt6-release --target pointmatchguide --parallel
 
 根目录 `.gitlab-ci.yml` 在默认分支（当前 `main`）推送或正式版本标签（如 `v1.3.0`）推送后自动执行 Linux Release 构建、打包及 Nextcloud 上传。标签必须与 `src/CMakeLists.txt` 的版本完全一致，否则构建失败。Windows 包继续使用下文的本地打包入口。
 
-流水线沿用旧 Docker Runner 标签 `qt5-ubuntu20`，实际构建环境为 Qt `6.10.3` / GCC 10 / Ubuntu 20.04 镜像 `local/qt-builder:6.10.3-pointmatchguide-ubuntu20.04`；标签名称不表示使用 Qt 5。镜像基于现有 `local/qt-builder:5.15.2-6.10.3-ubuntu20.04`，其中 Qt 6 SDK 可在 glibc 2.31 上运行。`packaging/cisetup.sh` 检查完整 SDK，并补齐回归和 Xvfb 启动验证工具。首次准备或更换 Runner 主机时，在 Runner 的 Docker 主机执行：
+流水线沿用旧 Docker Runner 标签 `qt5-ubuntu20`，实际构建环境为 Qt `6.10.3` / GCC 10 / Ubuntu 20.04 镜像 `local/qt-builder:6.10.3-pointmatchguide-ubuntu20.04`；标签名称不表示使用 Qt 5。镜像基于现有 `local/qt-builder:5.15.2-6.10.3-ubuntu20.04`，其中 Qt 6 SDK 可在 glibc 2.31 上运行。`packaging/cisetup.sh` 检查完整 SDK，并补齐 ccache、回归和 Xvfb 启动验证工具。首次准备、更换 Runner 主机或升级此构建镜像时，在 Runner 的 Docker 主机执行：
 
 ```bash
 docker build -f packaging/ciimage.dockerfile \
@@ -161,7 +161,7 @@ docker build -f packaging/ciimage.dockerfile \
 
 准备镜像需要访问 Ubuntu 软件源。已有其他完整 Qt 6 Runner 时可在 GitLab CI/CD Variables 覆盖 `BUILD_RUNNER_TAG`、`BUILD_IMAGE`、`QT_ROOT` 与 `QT_VERSION`；SDK 必须具备前置条件中的模块和工具，且 SDK 与程序均须满足 Ubuntu 20.04 x86_64 / glibc 2.31 基线。高版本 glibc 编译的 Qt 库不能通过仅打包 C++ 运行库兼容旧系统，须使用低基线 SDK 重新编译。
 
-`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，使用固定提交 `954a6ed50f6c85c591efa8ffce0fb07985d24f72`（`codex/qt6-legacy`），同时提供 Core 与 Foundation，仅显式构建 `pointmatchguide`。升级依赖须核验后修改 `POWERCOMM_FRAMEWORK_REF`。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
+`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，使用固定提交 `954a6ed50f6c85c591efa8ffce0fb07985d24f72`（`codex/qt6-legacy`），仅检出 Core 与 Foundation，并在 GitLab 支持时按需下载文件内容，仅显式构建 `pointmatchguide`。升级依赖须核验后修改 `POWERCOMM_FRAMEWORK_REF`。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。默认按 Runner 可用 CPU 数并行编译；安装 ccache 的构建镜像会通过 GitLab Cache 复用编译结果，缓存按 Qt 版本、GCC 10 和依赖提交隔离，首次构建仍需填充缓存。旧镜像缺少 ccache 时构建会继续执行并提示重建镜像。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
 
 GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
 
@@ -170,7 +170,7 @@ GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
 | `GITLAB_DEPENDENCY_USER`、`GITLAB_DEPENDENCY_PASSWORD` | 成对配置，用于读取同 GitLab 的 PowerCommFramework；密码设置为 Masked，不能写入仓库 |
 | `NEXTCLOUD_PASSWORD` | 原 Nextcloud 用户的应用密码，设置为 Masked |
 | `NEXTCLOUD_USER`、`NEXTCLOUD_DAV_URL` | 已保留旧默认用户及“07 产品发布/对点/厂站侧”DAV 目录，可按实际环境覆盖 |
-| `BUILD_JOBS` | 编译并行数，默认 `4` |
+| `BUILD_JOBS` | 编译并行数，默认 `auto`（Runner 可用 CPU 数）；内存不足时可覆盖为较小正整数 |
 
 未配置依赖账号时可使用 `CI_JOB_TOKEN`，需先在 PowerCommFramework 的 Job token permissions 中允许本项目读取。Protected 变量仅在受保护分支/标签可用；使用 `v1.3.0` 发布时须保证该标签能读取发布凭据。Nextcloud 目标目录需已存在。
 

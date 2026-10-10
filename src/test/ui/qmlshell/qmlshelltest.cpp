@@ -22,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QQmlApplicationEngine>
+#include <QQmlProperty>
 #include <QQuickStyle>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -1781,6 +1782,9 @@ private slots:
             QVERIFY(importButton);
             auto *projectManager = root->findChild<QObject *>(QStringLiteral("dlg_project_manager"));
             QVERIFY(projectManager);
+            auto *serverStartup = root->findChild<QObject *>(QStringLiteral("overlay_network_server_starting"));
+            QVERIFY(serverStartup);
+            QVERIFY(!serverStartup->property("visible").toBool());
             QTRY_VERIFY(projectManager->property("visible").toBool());
             QVERIFY(!importButton->isVisible());
             QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
@@ -1940,6 +1944,23 @@ private slots:
             QVERIFY(reportPage);
             QTRY_VERIFY(networkPage->property("visible").toBool());
             QVERIFY(!reportPage->property("visible").toBool());
+            QVERIFY(importButton->isVisible() && importButton->isEnabled());
+            QVERIFY(QQmlProperty::write(serverStartup, QStringLiteral("visible"), true, &engine));
+            QTRY_VERIFY(serverStartup->property("visible").toBool());
+            QTest::qWait(75);
+            QVERIFY(serverStartup->property("visible").toBool());
+            auto *startupOverlay = qobject_cast<QQuickItem *>(serverStartup);
+            QVERIFY(startupOverlay);
+            QVERIFY(startupOverlay->width() >= window->width() - 2);
+            QVERIFY(startupOverlay->height() >= window->height() - 2);
+            clickControl(importButton);
+            QVERIFY(serverStartup->property("visible").toBool());
+            QCOMPARE(state.currentPage(), 2);
+            QVERIFY(QQmlProperty::write(serverStartup, QStringLiteral("visible"), false, &engine));
+            QTRY_VERIFY(!serverStartup->property("visible").toBool());
+            clickControl(importButton);
+            QTRY_COMPARE(state.currentPage(), 0);
+            state.setCurrentPage(2);
             state.setTheme(2);
             QTRY_VERIFY(root->property("dark").toBool());
             state.setTheme(1);

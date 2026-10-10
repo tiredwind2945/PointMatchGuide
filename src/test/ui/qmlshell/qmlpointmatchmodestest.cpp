@@ -239,10 +239,13 @@ private slots:
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(500, true, 0, { });
-        emit transport.ycReceived(0x4000 + 501, 20, 0, { });
+        emit transport.ycReceived(0x4000 + 501, 2.1f, 0, { });
         QTRY_COMPARE(transport.writes, 2);
         QTRY_COMPARE(state->table()->data(state->table()->index(1, 11)).toString(), QStringLiteral("模型已更新"));
-        QCOMPARE(transport.measurement, 10.0);
+        QCOMPARE(transport.measurement, static_cast<double>(2.1f));
+        const auto received = state->table()->data(state->table()->index(1, 6)).toString();
+        QCOMPARE(received, QStringLiteral("2.0999999"));
+        QCOMPARE(state->table()->data(state->table()->index(1, 7)).toString(), received);
         state->pause();
         QVERIFY(state->paused());
         emit transport.yxReceived(500, false, 0, { });
@@ -252,6 +255,8 @@ private slots:
         state->stop();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 3);
+        QCOMPARE(f.scalar("SELECT converted_value FROM master_station_point_match_result "
+                          "WHERE point_type=2").toString(), received);
         report->setActive(true);
         QTRY_VERIFY(!report->busy());
         QCOMPARE(report->summary().value("pass").toInt(), 2);
@@ -431,7 +436,8 @@ private slots:
         const auto scd = ieds.loadAllScdPoints();
         QVERIFY(!scd.isEmpty());
         const QString secondReference = scd.first().reference + QStringLiteral("Alt");
-        QVERIFY(ieds.saveScdPoint(1, scd.first().iedId, QStringLiteral("第二分相动作"), "",
+        QVERIFY(ieds.saveScdPoint(1, scd.first().iedId, QStringLiteral("Op"),
+            QStringLiteral("第二分相动作"),
             PointType::YX, scd.first().fc, scd.first().ldInst, scd.first().lnClass,
             scd.first().lnInst, scd.first().doName, scd.first().daName,
             secondReference, scd.first().iedName) > 0);
@@ -1328,6 +1334,58 @@ private slots:
         QVERIFY(hidden().value("3").toBool());
         QVERIFY(panel->setProperty("tableModel", QVariant::fromValue(model)));
         QTRY_COMPARE(hidden(), defaults);
+        QCOMPARE(warnings.size(), 0);
+    }
+    void masterStatusCellFollowsForwardingResult()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        WorkflowState workflow;
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({ { "imports", QVariant::fromValue(&imports) },
+            { "workflow", QVariant::fromValue(&workflow) } });
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1920, 1100);
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "tbv_master_station_points"));
+        auto* table = findVisualItem(window->contentItem(), "tbv_mode_points");
+        QVERIFY(table);
+        const auto statusCell = [&] { return findVisualItem(table, "cell_mode_status_0"); };
+        QTRY_VERIFY(statusCell());
+        QCOMPARE(statusCell()->property("pointStatus").toString(), QStringLiteral("PENDING"));
+        QCOMPARE(statusCell()->property("color").value<QColor>(), QColor("#ffffff"));
+
+        state->start();
+        QTRY_VERIFY(state->running());
+        emit transport.yxReceived(500, true, 0, { });
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+            QStringLiteral("模型已更新"));
+        QTRY_VERIFY(statusCell());
+        QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#e9f7ef"));
+
+        transport.accept = false;
+        emit transport.yxReceived(500, false, 0, { });
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+            QStringLiteral("SEND_FAILED"));
+        QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fdebec"));
+
+        state->pause();
+        emit transport.yxReceived(500, true, 0, { });
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+            QStringLiteral("暂停未转发"));
+        QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fff4d8"));
+        state->stop();
+        QTRY_VERIFY(!state->busy());
         QCOMPARE(warnings.size(), 0);
     }
     void masterTableFollowsRowsWithinViewport()

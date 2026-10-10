@@ -692,11 +692,22 @@ private slots:
         QCOMPARE(n.serverConnectionPhase(), QString("neutral"));
         QCOMPARE(n.property("serverConnectionStatus").toString(), n.serverConnectionStatus());
         QCOMPARE(n.property("serverConnectionPhase").toString(), n.serverConnectionPhase());
+        using Server = PowerComm::Iec61850::Iec61850Server;
+        bool blockedDuringCoreStart = false;
+        connect(&n, &NetworkPageState::serverAvailable, &n, [&] {
+            connect(n.server(), &Server::stateChanged, &n, [&](Server::ServerState state) {
+                if (state == Server::Starting)
+                    blockedDuringCoreStart = n.serverStarting() && n.busy();
+            });
+        });
         fillServer(&n); n.setField("sync", false); n.startServer(); QTRY_VERIFY(!n.busy());
-        QVERIFY2(!n.preview().isEmpty(), qPrintable(n.message())); n.confirmNetwork(true);
+        QVERIFY2(!n.preview().isEmpty(), qPrintable(n.message()));
+        QVERIFY(!n.serverStarting());
+        n.confirmNetwork(true);
+        QVERIFY(n.serverStarting()); QVERIFY(n.busy());
         QCOMPARE(n.serverConnectionStatus(), QString("启动中"));
         QCOMPARE(n.serverConnectionPhase(), QString("pending"));
-        QTRY_VERIFY(!n.busy()); QCOMPARE(launches, 1); QVERIFY(!n.activeServer());
+        QTRY_VERIFY(!n.busy()); QVERIFY(!n.serverStarting()); QCOMPARE(launches, 1); QVERIFY(!n.activeServer());
         QVERIFY(n.serverMessage().contains("simulated helper failure"));
         QCOMPARE(n.serverConnectionStatus(), QString("启动失败"));
         QCOMPARE(n.serverConnectionPhase(), QString("failed"));
@@ -705,11 +716,13 @@ private slots:
         QCOMPARE(n.serverConnectionPhase(), QString("neutral"));
         QTRY_VERIFY(!n.busy());
         QVERIFY2(!n.preview().isEmpty(), qPrintable(n.message())); n.confirmNetwork(true);
+        QVERIFY(n.serverStarting()); QVERIFY(n.busy());
         QCOMPARE(n.serverConnectionStatus(), QString("启动中"));
         QCOMPARE(n.serverConnectionPhase(), QString("pending"));
         QTRY_VERIFY(!n.busy()); QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
-        using Server = PowerComm::Iec61850::Iec61850Server;
         QTRY_VERIFY(n.server() && n.server()->state() == Server::Running);
+        QVERIFY(blockedDuringCoreStart);
+        QVERIFY(!n.serverStarting());
         QCOMPARE(launches, 2);
         QVERIFY(n.activeServer()); QVERIFY(!n.active104());
         QVERIFY(n.sessions().isEmpty());
@@ -777,9 +790,11 @@ private slots:
             QSignalSpy startupErrors(n.server(), &Server::errorOccurred);
             n.startServer(); QTRY_VERIFY(!n.busy()); QVERIFY(!n.preview().isEmpty());
             n.confirmNetwork(true);
+            QVERIFY(n.serverStarting()); QVERIFY(n.busy());
             QCOMPARE(n.serverConnectionStatus(), QString("启动中"));
             QCOMPARE(n.serverConnectionPhase(), QString("pending"));
             QTRY_VERIFY(!n.busy() && n.server()->state() == Server::Stopped && !startupErrors.isEmpty());
+            QVERIFY(!n.serverStarting());
             QCOMPARE(startupErrors.first().first().value<PowerComm::Error>().code, PowerComm::ErrorCode::ParseError);
             QVERIFY(n.sessions().isEmpty());
             QCOMPARE(n.serverConnectionStatus(), QString("启动失败"));

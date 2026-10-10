@@ -132,6 +132,7 @@ ColumnLayout {
         widths: [100,240,80,100,220,260,110,110,280,280,90,150,300,220]
         defaultHiddenColumns: ({8: true, 9: true})
         choiceColumn: 5
+        statusColumn: 11
         choicePopupWidth: 600
         editable: !page.state.busy && page.imports.accounts.canOperate
         onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }

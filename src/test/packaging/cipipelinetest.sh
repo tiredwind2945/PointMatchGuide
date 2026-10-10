@@ -38,6 +38,8 @@ args = sys.argv[1:]
 with open(os.environ['MOCK_TOOL_LOG'], 'a') as output:
     output.write(json.dumps({'tool': tool, 'args': args,
                              'cc': os.environ.get('CC'), 'cxx': os.environ.get('CXX'),
+                             'ccache_base': os.environ.get('CCACHE_BASEDIR'),
+                             'ccache_dir': os.environ.get('CCACHE_DIR'),
                              'path_first': os.environ['PATH'].split(os.pathsep)[0],
                              'ld_library_path': os.environ.get('LD_LIBRARY_PATH')}) + '\n')
 if tool == 'git':
@@ -75,11 +77,15 @@ elif tool == 'curl':
         sys.exit(0)
     if '--write-out' in args or '-w' in args:
         print(os.environ.get('MOCK_UPLOAD_STATUS', '201'), end='')
+elif tool == 'ccache':
+    pass
 else:
     sys.exit(9)
 TOOL
 chmod +x "$TOOLS/citool"
-for tool in git cmake curl apt-get; do ln -s citool "$TOOLS/$tool"; done
+for tool in git cmake curl apt-get ccache; do ln -s citool "$TOOLS/$tool"; done
+printf '#!/usr/bin/env bash\nprintf "7\\n"\n' > "$TOOLS/nproc"
+chmod +x "$TOOLS/nproc"
 for compiler in gcc-10 g++-10; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$TOOLS/$compiler"
     chmod +x "$TOOLS/$compiler"
@@ -127,6 +133,7 @@ SMOKE
 export PATH="$TOOLS:$PATH" QT_ROOT="$FIXTURE_QT" FIXTURE_REPO
 export MOCK_TOOL_LOG="$TEST_ROOT/tools.jsonl"
 unset GITLAB_DEPENDENCY_USER GITLAB_DEPENDENCY_PASSWORD POWERCOMM_FRAMEWORK_URL CC CXX
+unset CCACHE_BASEDIR CCACHE_DIR
 export QT_VERSION=6.10.3
 export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG=''
 export POWERCOMM_FRAMEWORK_REF='release/framework-fixture' BUILD_JOBS=3
@@ -225,12 +232,17 @@ MOCK_QT_VERSION=6.10.2 expect_build_failure 'Qt SDK 版本不匹配时在克隆�
 assert_no_calls
 
 reset_calls
+mkdir -p "$FIXTURE_REPO/.cache/ccache"
+printf 'cached object\n' > "$FIXTURE_REPO/.cache/ccache/keep"
 if ! CI_COMMIT_TAG=v9.8.7 run_build; then
     echo 'FAIL: matching release tag did not build' >&2
     cat "$TEST_ROOT/build.log" >&2
     exit 1
 fi
 test -s "$PRODUCT"
+test -s "$FIXTURE_REPO/.cache/ccache/keep" || {
+    echo 'FAIL: the build deleted the restored compiler cache' >&2; exit 1
+}
 python3 - "$PACKAGE_DIR" "$(basename "$PRODUCT")" <<'CHECK'
 import pathlib
 import sys
@@ -246,7 +258,10 @@ calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().spli
 root, qt = sys.argv[2:]
 git_calls = [call['args'] for call in calls if call['tool'] == 'git']
 assert any('init' in args and args[-1] == root + '/.build/ci-framework' for args in git_calls), 'isolated dependency checkout'
+assert any('sparse-checkout' in args and 'init' in args and '--cone' in args for args in git_calls), 'cone mode sparse checkout'
+assert any('sparse-checkout' in args and args[-2:] == ['core', 'foundation'] for args in git_calls), 'only required framework modules are checked out'
 assert any('fetch' in args and args[-1] == 'release/framework-fixture' for args in git_calls), 'selected framework ref'
+assert any('fetch' in args and '--filter=blob:none' in args for args in git_calls), 'skip unused framework blobs when the server supports filtering'
 configure = [call['args'] for call in calls if call['tool'] == 'cmake' and '-S' in call['args']]
 assert len(configure) == 1
 configure_call = next(call for call in calls if call['tool'] == 'cmake' and '-S' in call['args'])
@@ -267,6 +282,12 @@ args = builds[0]
 assert args[args.index('--build') + 1] == root + '/.build/ci-release'
 assert args[args.index('--target') + 1] == 'pointmatchguide', 'explicit product target'
 assert args[args.index('--parallel') + 1] == '3', 'selected build parallelism'
+assert '-DCMAKE_C_COMPILER_LAUNCHER=ccache' in configure_call['args'], 'C compiler cache launcher'
+assert '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' in configure_call['args'], 'C++ compiler cache launcher'
+ccache_calls = [call for call in calls if call['tool'] == 'ccache']
+assert [call['args'] for call in ccache_calls] == [['--zero-stats'], ['--show-stats']], 'cache statistics wrap compilation'
+assert all(call['ccache_base'] == root for call in ccache_calls), 'stable source-relative cache keys'
+assert all(call['ccache_dir'] == root + '/.cache/ccache' for call in ccache_calls), 'cache stays in GitLab project directory'
 packages = [call['args'] for call in calls if call['tool'] == 'package']
 assert len(packages) == 1
 assert '--build-dir=' + root + '/.build/ci-release' in packages[0], 'package selected build'
@@ -281,6 +302,18 @@ echo 'PASS: 精确版本标签、Release 主程序目标、依赖及 Qt 路径�
 reset_calls
 if ! CI_COMMIT_TAG= run_build; then echo 'FAIL: branch push did not build' >&2; exit 1; fi
 echo 'PASS: 普通分支推送自动构建'
+reset_calls
+if ! BUILD_JOBS=auto run_build; then echo 'FAIL: auto parallelism did not build' >&2; exit 1; fi
+python3 - "$MOCK_TOOL_LOG" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+build = next(call['args'] for call in calls if call['tool'] == 'cmake' and '--build' in call['args'])
+assert build[build.index('--parallel') + 1] == '7', 'auto uses all available CPUs'
+CHECK
+echo 'PASS: auto 使用 Runner 可用 CPU 数'
 reset_calls
 MOCK_CMAKE_FAIL=configure expect_build_failure 'CMake 配置失败不能报告构建成功'
 reset_calls

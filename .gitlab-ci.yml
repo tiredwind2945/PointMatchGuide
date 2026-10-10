@@ -11,7 +11,11 @@ variables:
   CC: "gcc-10"
   CXX: "g++-10"
   LC_ALL: "C.UTF-8"
-  BUILD_JOBS: "4"
+  BUILD_JOBS: "auto"
+  CCACHE_COMPILERCHECK: "content"
+  CCACHE_COMPRESS: "true"
+  CCACHE_COMPRESSLEVEL: "1"
+  CCACHE_MAXSIZE: "2G"
   # main in the dependency repository still differs from the Qt 6 product branch.
   POWERCOMM_FRAMEWORK_REF: "954a6ed50f6c85c591efa8ffce0fb07985d24f72"
   NEXTCLOUD_USER: "1"
@@ -32,6 +36,11 @@ default:
 
 build_qt6:
   stage: build
+  cache:
+    key: "qt6-$QT_VERSION-gcc10-$POWERCOMM_FRAMEWORK_REF"
+    paths:
+      - .cache/ccache/
+    policy: pull-push
   script:
     - cmake -S src/test/packaging -B .build/ci-packagingtests
     - ctest --test-dir .build/ci-packagingtests -R '^(linuxpackagingdependencies|linuxqmlpackaging|linuxreleasepipeline|linuxpackagingabi)$' --output-on-failure --no-tests=error

@@ -210,7 +210,7 @@ bool valuesQualityAndFifo()
     auto inverted = mapping(1, 7);
     inverted.rcdNegative = 1;
     auto measured = mapping(2, 8, PointType::YC);
-    measured.masterRatio = 2;
+    measured.masterRatio = 160;
     bool ok = require(f.start({inverted, measured}), "启动失败");
     const auto source = QDateTime::currentDateTime().addSecs(-5);
     const auto received = source.addSecs(2);
@@ -231,10 +231,12 @@ bool valuesQualityAndFifo()
     ok &= require(f.results.size() == 4 && f.transport.writes.size() == 4
                   && !f.transport.writes[0].value.toBool() && !f.transport.writes[1].value.toBool()
                   && f.transport.writes[3].value.toBool(), "FIFO应保留重复值且按极性转换");
-    ok &= require(qFuzzyCompare(f.transport.writes[2].value.toDouble(), 6.25)
+    ok &= require(f.transport.writes[2].value.toDouble() == static_cast<double>(12.5f)
                   && f.transport.writes[2].quality == 0x20
                   && f.transport.writes[2].timestamp == received,
-                  "遥测变比、OV品质和冻结的接收时间错误");
+                  "遥测应原值转发并保留 OV 品质和接收时间");
+    ok &= require(f.results[2].receivedValue == f.results[2].convertedValue,
+                  "遥测接收值和转发值应显示一致");
     for (int index = 0; index < f.results.size(); ++index)
         ok &= require(f.results[index].sequence == quint64(index + 1) && f.results[index].status == "UPDATED",
                       "结果必须按接收序号排序并等待实际回执");
@@ -355,8 +357,9 @@ bool masterIoaAndCompositeChild()
                   && measurement.results.first().status == "UPDATED"
                   && measurement.results.first().childMemberId == 43
                   && measurement.transport.writes.size() == 1
-                  && qFuzzyCompare(measurement.transport.writes.first().value.toDouble(), 10.0),
-                  "子信号遥测应按主站变比换算后更新叶子");
+                  && measurement.transport.writes.first().value.toDouble() == 20.0
+                  && measurement.results.first().receivedValue == measurement.results.first().convertedValue,
+                  "子信号遥测应原值更新叶子");
     return ok;
 }
 
@@ -384,32 +387,45 @@ bool mappingAndValueRejections()
     }
     for (double ratio : {0.0, -1.0, std::numeric_limits<double>::infinity(),
                          std::numeric_limits<double>::quiet_NaN()}) {
+        Fixture ratioIgnored;
         auto point = mapping(2, 8, PointType::YC); point.masterRatio = ratio;
-        f.engine.setMappings({point});
-        ok &= require(!f.engine.start(&error), "非法遥测变比不应允许启动");
+        ok &= require(ratioIgnored.start({point}), "遥测变比不参与转发准入");
+        ratioIgnored.transport.receiveYC(0x4008, 12.5f);
+        ok &= require(waitFor([&] { return ratioIgnored.results.size() == 1; })
+                      && ratioIgnored.results.first().status == "UPDATED"
+                      && ratioIgnored.results.first().receivedValue == ratioIgnored.results.first().convertedValue
+                      && ratioIgnored.transport.writes.size() == 1
+                      && ratioIgnored.transport.writes.first().value.toDouble() == 12.5,
+                      "遥测原值转发不得依赖点表变比");
     }
     auto wildcard = mapping(1, 7); wildcard.masterAsdu = 0;
     auto duplicate = mapping(2, 9);
     auto duplicate2 = mapping(3, 9);
-    auto tinyRatio = mapping(4, 8, PointType::YC); tinyRatio.masterRatio = 0.5;
+    auto ignoredRatio = mapping(4, 8, PointType::YC); ignoredRatio.masterRatio = 0.5;
     f.engine.setMappings({duplicate, duplicate2});
     ok &= require(!f.engine.start(&error), "全部歧义映射不得启动");
-    ok &= require(f.start({wildcard, duplicate, duplicate2, tinyRatio}), "有唯一映射时应允许启动");
+    ok &= require(f.start({wildcard, duplicate, duplicate2, ignoredRatio}), "有唯一映射时应允许启动");
     f.transport.receiveYX(999, true);
     f.transport.receiveYX(9, true);
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::infinity());
+    f.transport.receiveYC(0x4008, std::numeric_limits<float>::quiet_NaN());
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
     f.transport.receiveYC(0x4008, -std::numeric_limits<float>::max());
-    ok &= require(waitFor([&] { return f.results.size() == 4; }), "点表内拒绝结果缺失");
-    ok &= require(f.transport.requests.isEmpty() && f.results[0].status == "AMBIGUOUS"
+    ok &= require(waitFor([&] { return f.results.size() == 5; }), "点表内拒绝结果缺失");
+    ok &= require(f.transport.requests.size() == 2 && f.results[0].status == "AMBIGUOUS"
                   && f.results[1].status == "INVALID_VALUE"
-                  && f.results[2].status == "INVALID_VALUE" && f.results[2].mappingId == 4
-                  && f.results[3].status == "INVALID_VALUE", "点表外 IOA 应忽略，歧义和非法 FLOAT32 值不得派发");
+                  && f.results[2].status == "INVALID_VALUE"
+                  && f.results[3].status == "UPDATED" && f.results[3].mappingId == 4
+                  && f.results[4].status == "UPDATED"
+                  && f.transport.writes.size() == 2
+                  && f.transport.writes[0].value.toDouble() == std::numeric_limits<float>::max()
+                  && f.transport.writes[1].value.toDouble() == -std::numeric_limits<float>::max(),
+                  "点表外 IOA 应忽略，非有限遥测拒绝，有限 FLOAT32 值应原样转发");
     f.engine.stop();
     auto maximum = mapping(4, 8, PointType::YC);
     ok &= require(f.start({maximum}), "合法最大值测试启动失败");
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
-    ok &= require(waitFor([&] { return f.results.size() == 5; }) && f.results.last().status == "UPDATED",
+    ok &= require(waitFor([&] { return f.results.size() == 6; }) && f.results.last().status == "UPDATED",
                   "FLOAT32最大有限值应允许转发");
     return ok;
 }

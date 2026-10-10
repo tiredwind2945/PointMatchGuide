@@ -324,8 +324,8 @@ void MasterStationPointMatchState::populate()
         membersById.insert(member.id, member);
     for (const auto& member : m_snapshot.members) {
         const auto scd = m_snapshot.childTargets.value(member.id);
-        const auto name = !scd.name.trimmed().isEmpty() ? scd.name.trimmed()
-            : !scd.description.trimmed().isEmpty() ? scd.description.trimmed()
+        const auto name = !scd.description.trimmed().isEmpty() ? scd.description.trimmed()
+            : !scd.name.trimmed().isEmpty() ? scd.name.trimmed()
             : QStringLiteral("未命名子信号");
         const auto label = scd.id
             ? QStringLiteral("%1 [%2]").arg(name, scd.reference)
@@ -389,7 +389,7 @@ void MasterStationPointMatchState::populate()
             && m.rcdNegative != 0 && m.rcdNegative != 1)
             reason = QStringLiteral("RCD 负极性配置无效");
         else if (!executable)
-            reason = QStringLiteral("类型、公共地址、变比或映射状态无效");
+            reason = QStringLiteral("类型、公共地址或映射状态无效");
         PointMatchTableRow row;
         row.key = QString::number(p.id);
         m_rowsByAddress[address].append(row.key);

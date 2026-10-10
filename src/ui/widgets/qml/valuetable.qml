@@ -7,6 +7,7 @@ ColumnLayout {
     required property QtObject colors
     required property var tableModel
     property int choiceColumn: -1
+    property int statusColumn: -1
     property real choicePopupWidth: 0
     property bool editable: false
     property var widths: []
@@ -24,6 +25,13 @@ ColumnLayout {
     signal rowDoubleClicked(int row, int column)
     signal choiceSelected(int row, int choice)
     spacing: 0
+    function statusTone(status) {
+        if (status === "UPDATED") return "success"
+        if (status === "PAUSED" || status === "CANCELLED") return "warning"
+        if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED"].includes(status))
+            return "failure"
+        return ""
+    }
     function toggleColumn(column) {
         if (column < 0 || column >= header.columns
                 || (!hiddenColumns[column] && visibleColumnCount <= 1)) return
@@ -106,15 +114,25 @@ ColumnLayout {
             required property int row
             required property int column
             required property var display
+            required property string pointStatus
             required property var choices
             required property int choice
             required property bool choiceEnabled
+            readonly property string tone: column === panel.statusColumn ? panel.statusTone(pointStatus) : ""
+            objectName: column === panel.statusColumn ? "cell_mode_status_" + row : ""
             implicitWidth: 180; implicitHeight: panel.rowHeight
-            color: row % 2 ? (panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : panel.colors.surface
+            color: tone === "success" ? panel.colors.themeColor("#174d43", "#e9f7ef", "#183629")
+                : tone === "failure" ? panel.colors.themeColor("#5d2236", "#fdebec", "#452329")
+                : tone === "warning" ? panel.colors.themeColor("#54431c", "#fff4d8", "#42351a")
+                : row % 2 ? panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23") : panel.colors.surface
             Label {
                 anchors.fill: parent; anchors.margins: 8
                 visible: column !== panel.choiceColumn || choices.length === 0
-                text: display; elide: Text.ElideRight; color: panel.colors.ink
+                text: display; elide: Text.ElideRight
+                color: tone === "success" ? panel.colors.themeColor("#a6f0cc", "#176236", "#88d9ae")
+                    : tone === "failure" ? panel.colors.themeColor("#ffc5ce", "#a3293b", "#ffb8c2")
+                    : tone === "warning" ? panel.colors.themeColor("#ffe1a3", "#7a4a00", "#ffd17c")
+                    : panel.colors.ink
                 verticalAlignment: Text.AlignVCenter
             }
             MouseArea {

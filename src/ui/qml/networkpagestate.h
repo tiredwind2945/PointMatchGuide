@@ -24,6 +24,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool serverSupported READ serverSupported NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool serverStarting READ serverStarting NOTIFY changed)
     Q_PROPERTY(bool active104 READ active104 NOTIFY changed)
     Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
@@ -55,10 +56,11 @@ public:
     bool channel104Supported() const;
     bool serverSupported() const;
     bool ready() const { return m_ready; }
-    bool busy() const { return m_busy || m_loading; }
+    bool busy() const { return m_busy || m_loading || m_serverStarting; }
+    bool serverStarting() const { return m_serverStarting; }
     bool active104() const;
     bool activeServer() const;
-    bool protectsProject() const { return m_busy || active104() || activeServer() || !m_preview.isEmpty(); }
+    bool protectsProject() const { return m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
@@ -155,6 +157,7 @@ private:
     bool m_lastFrozen=false;
     bool m_serverStartupFailed = false;
     bool m_serverStartupPending = false;
+    bool m_serverStarting = false;
     bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
     int m_channelCount = 1;
     quint64 m_generation = 0, m_loadGeneration = 0;
