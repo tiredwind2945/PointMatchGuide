@@ -21,8 +21,7 @@ ColumnLayout {
     readonly property QtObject colors: viewport.colors
     readonly property QtObject state: imports.masterPointMatch
     readonly property real fixedContentHeight: toolbar.implicitHeight + filters.implicitHeight
-        + (statusMessage.visible ? statusMessage.implicitHeight : 0)
-        + spacing * (statusMessage.visible ? 3 : 2)
+        + spacing * 2
     Component.onCompleted: page.applyFilter()
     function applyFilter() { page.state.filter(type.currentIndex + 1, search.text, failures.checked) }
     spacing: viewport.availableHeight < 650 ? 8 : 16
@@ -133,9 +132,9 @@ ColumnLayout {
         widths: [100,240,80,100,220,260,110,110,280,280,90,150,300,220]
         defaultHiddenColumns: ({8: true, 9: true})
         choiceColumn: 5
+        choicePopupWidth: 600
         editable: !page.state.busy && page.imports.accounts.canOperate
         onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }
     }
-    Label { id: statusMessage; objectName: "lbl_master_station_message"; visible: text.length > 0; Layout.fillWidth: true; text: page.state.message; wrapMode: Text.Wrap; color: page.colors.accent }
 }
 }

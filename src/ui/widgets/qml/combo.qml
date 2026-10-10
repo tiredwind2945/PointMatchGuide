@@ -5,6 +5,7 @@ import QtQuick.Controls as Controls
 Controls.ComboBox {
     id: control
     required property QtObject colors
+    property real popupPreferredWidth: width
     hoverEnabled: true
     implicitWidth: 150
     implicitHeight: 42
@@ -51,10 +52,12 @@ Controls.ComboBox {
         checkable: true
         autoExclusive: true
         checked: control.currentIndex === index
+        Controls.ToolTip.visible: hovered
+        Controls.ToolTip.text: text
     }
     popup: Controls.Popup {
         y: control.height + 4
-        width: control.width
+        width: Math.max(control.width, control.popupPreferredWidth)
         implicitHeight: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 280)
         padding: 6
         margins: 12

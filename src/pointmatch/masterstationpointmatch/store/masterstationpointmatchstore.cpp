@@ -78,7 +78,9 @@ bool MasterStationPointMatchStore::selectChild(int projectId, int masterPointId,
                   "(master_point_id,project_id,rcd_merged_member_id) "
                   "SELECT mp.id,mp.project_id,mm.id FROM master_point mp,rcd_merged_member mm "
                   "WHERE mp.id=? AND mp.project_id=? AND mm.id=? AND mm.project_id=mp.project_id "
-                  "AND NOT EXISTS (SELECT 1 FROM point_mapping pm WHERE pm.master_point_id=mp.id) "
+                  "AND (NOT EXISTS (SELECT 1 FROM point_mapping pm WHERE pm.master_point_id=mp.id) "
+                  "OR EXISTS (SELECT 1 FROM point_mapping pm WHERE pm.master_point_id=mp.id "
+                  "AND pm.rcd_point_id=mm.rcd_point_id)) "
                   "ON CONFLICT(master_point_id) DO UPDATE SET "
                   "rcd_merged_member_id=excluded.rcd_merged_member_id");
     query.addBindValue(masterPointId);

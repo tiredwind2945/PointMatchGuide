@@ -361,15 +361,19 @@ private slots:
         QTRY_COMPARE(cell(0, 11), QString("模型已更新"));
         QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
         QCOMPARE(cell(0, 9), scdReference);
-        QCOMPARE(cell(0, 10), QString("0x80"));
+        QCOMPARE(cell(0, 10), QStringLiteral("无效"));
         QCOMPARE(cell(0, 13), timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz"));
         state->filter(1, "未知 IOA 99", false);
-        QTRY_COMPARE(model->rowCount(), 1);
-        QVERIFY(cell(0, 8).isEmpty());
-        QVERIFY(cell(0, 9).isEmpty());
-        QCOMPARE(cell(0, 10), QString("0x00"));
-        QVERIFY(!cell(0, 11).isEmpty());
-        QVERIFY(!cell(0, 12).isEmpty());
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(state->counts(), QStringLiteral("点表 4 · 已接收 1 · 模型更新 1 · 异常 0 · 暂停收到 0"));
+        state->filter(2, "RCD2", false);
+        emit transport.ycReceived(0x4000 + 501, 20, 0x01, timestamp);
+        QTRY_COMPARE(cell(0, 10), QStringLiteral("溢出"));
+        emit transport.ycReceived(0x4000 + 501, 20, 0, timestamp);
+        QTRY_COMPARE(cell(0, 10), QStringLiteral("正常"));
+        state->filter(1, "RCD.Mapped.Unique", false);
+        emit transport.yxReceived(500, false, 0xF0, timestamp);
+        QTRY_COMPARE(cell(0, 10), QStringLiteral("无效、非当前值、取代、封锁"));
         state->stop();
         QTRY_VERIFY(!state->busy());
         state->reload();
@@ -379,6 +383,7 @@ private slots:
         QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
         QCOMPARE(cell(0, 9), scdReference);
         QCOMPARE(cell(0, 11), QString("模型已更新"));
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE ioa=99").toInt(), 0);
     }
     void masterFreshRunClearsRowsAndReloadsCounters()
     {
@@ -394,13 +399,13 @@ private slots:
         emit transport.yxReceived(500, true, 0, { });
         emit transport.yxReceived(99, true, 0, { });
         QTRY_VERIFY(state->counts().contains(QStringLiteral("模型更新 1")));
-        QTRY_COMPARE(state->table()->rowCount(), 3);
+        QTRY_COMPARE(state->table()->rowCount(), 2);
         state->stop();
         QTRY_VERIFY(!state->busy());
         state->reload();
         QTRY_VERIFY(!state->busy());
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 2")));
-        QVERIFY(state->counts().contains(QStringLiteral("异常 1")));
+        QVERIFY(state->counts().contains(QStringLiteral("已接收 1")));
+        QVERIFY(state->counts().contains(QStringLiteral("异常 0")));
         state->start();
         QTRY_VERIFY(state->running());
         QCOMPARE(state->table()->rowCount(), 2);
@@ -425,6 +430,11 @@ private slots:
         ieds.setDatabase(f.db);
         const auto scd = ieds.loadAllScdPoints();
         QVERIFY(!scd.isEmpty());
+        const QString secondReference = scd.first().reference + QStringLiteral("Alt");
+        QVERIFY(ieds.saveScdPoint(1, scd.first().iedId, QStringLiteral("第二分相动作"), "",
+            PointType::YX, scd.first().fc, scd.first().ldInst, scd.first().lnClass,
+            scd.first().lnInst, scd.first().doName, scd.first().daName,
+            secondReference, scd.first().iedName) > 0);
         PointTableStore points;
         points.setDatabase(f.db);
         MappingStore maps;
@@ -435,7 +445,10 @@ private slots:
         const int memberId = points.saveRcdMergedMember(1, parentId, 1,
             scd.first().reference, false, "分相动作", "");
         QVERIFY(memberId > 0);
-        QVERIFY(points.saveRcdMergedMember(1, parentId, 2,
+        const int secondMemberId = points.saveRcdMergedMember(1, parentId, 2,
+            secondReference, false, "另一分相动作", "");
+        QVERIFY(secondMemberId > 0);
+        QVERIFY(points.saveRcdMergedMember(1, parentId, 3,
             "MISSING/LD0$ST$Alm$stVal", false, "无目标子信号", "") > 0);
         const int outputId = points.saveMasterPoint(1, 110, "合成输出主站点", "",
             PointType::YX, 530, 1);
@@ -446,10 +459,15 @@ private slots:
         const int unlinkedParentId = points.saveRcdPoint(1, 4, 31, PointType::YX,
             "未关联合成输出", "", "", "NULL", 0, true, "");
         QVERIFY(unlinkedParentId > 0);
-        QVERIFY(points.saveRcdMergedMember(1, unlinkedParentId, 1,
-            scd.first().reference, false, "另一分相动作", "") > 0);
+        const int unlinkedMemberId = points.saveRcdMergedMember(1, unlinkedParentId, 1,
+            scd.first().reference, false, "独立合成点子信号", "");
+        QVERIFY(unlinkedMemberId > 0);
         QVERIFY(points.saveMasterPoint(1, 112, "未关联输出主站点", "",
             PointType::YX, 31, 1) > 0);
+        MasterStationPointMatchStore bindings;
+        bindings.setDatabase(f.db);
+        QVERIFY(bindings.selectChild(1, childId, memberId));
+        QVERIFY(!bindings.selectChild(1, outputId, unlinkedMemberId));
 
         ModeTransport transport;
         ImportPageState imports(nullptr, &transport);
@@ -457,48 +475,69 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->ready());
         QCOMPARE(state->table()->rowCount(), 5);
-        QCOMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("不可转发"));
-        QCOMPARE(state->table()->data(state->table()->index(4, 11)).toString(), QStringLiteral("不可转发"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QStringLiteral("—"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(4, 11)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 9)).toString(), scd.first().reference);
         QCOMPARE(state->table()->data(state->table()->index(3, 0)).toString(), QStringLiteral("111"));
         QCOMPARE(state->table()->data(state->table()->index(3, 1)).toString(), QStringLiteral("子信号主站点"));
-        QCOMPARE(state->table()->data(state->table()->index(3, 5), Qt::UserRole + 1)
-                     .toList().size(), 3);
+        const auto outputChoices = state->table()->data(state->table()->index(2, 5), Qt::UserRole + 1).toList();
+        QCOMPARE(outputChoices.size(), 3);
+        QVERIFY(outputChoices[0].toMap().value("text").toString().contains(scd.first().reference));
+        QCOMPARE(outputChoices[1].toMap().value("text").toString(),
+                 QStringLiteral("第二分相动作 [%1]").arg(secondReference));
+        QVERIFY(outputChoices[2].toMap().value("text").toString().contains(QStringLiteral("未匹配 SCD")));
+        QCOMPARE(state->table()->data(state->table()->index(3, 5), Qt::UserRole + 1).toList().size(), 3);
+        const auto otherChoices = state->table()->data(state->table()->index(4, 5), Qt::UserRole + 1).toList();
+        QCOMPARE(otherChoices.size(), 1);
+        QCOMPARE(otherChoices[0].toMap().value("id").toInt(), unlinkedMemberId);
+        QVERIFY(state->table()->data(state->table()->index(4, 5), Qt::UserRole + 3).toBool());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_child_binding").toInt(), 1);
         state->selectChild(2, 1);
-        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_child_binding").toInt(), 0);
-        state->selectChild(3, 1);
         QTRY_COMPARE(f.scalar("SELECT rcd_merged_member_id FROM master_station_child_binding "
-                              "WHERE master_point_id=" + QString::number(childId)).toInt(), memberId);
+                              "WHERE master_point_id=" + QString::number(outputId)).toInt(), secondMemberId);
         QTRY_VERIFY(state->ready() && !state->busy());
-        QCOMPARE(state->table()->data(state->table()->index(3, 5)).toString(), QStringLiteral("分相动作"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 5)).toString(),
+                 QStringLiteral("第二分相动作 [%1]").arg(secondReference));
+        QCOMPARE(state->table()->data(state->table()->index(3, 5)).toString(),
+                 outputChoices[0].toMap().value("text").toString());
         QCOMPARE(state->table()->data(state->table()->index(3, 3)).toString(), QString("30"));
         QCOMPARE(state->table()->data(state->table()->index(3, 4)).toString(), QStringLiteral("合成输出"));
+        state->selectChild(2, 2);
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("不可转发"));
+        state->selectChild(2, 1);
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("待接收"));
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(530, true, 0, {});
         emit transport.yxReceived(31, true, 0, {});
-        QCOMPARE(transport.writes, 0);
         emit transport.yxReceived(777, true, 0, {});
-        QTRY_COMPARE(transport.writes, 1);
+        QTRY_COMPARE(transport.writes, 3);
         QCOMPARE(transport.current, true);
         state->stop();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(f.scalar("SELECT child_member_id FROM master_station_point_match_result "
+                          "WHERE ioa=530").toInt(), secondMemberId);
+        QCOMPARE(f.scalar("SELECT reference FROM master_station_point_match_result "
+                          "WHERE ioa=530").toString(), secondReference);
+        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result "
+                          "WHERE ioa=530").toString(), QStringLiteral("UPDATED"));
+        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result "
+                          "WHERE ioa=31").toString(), QStringLiteral("UPDATED"));
+        QCOMPARE(f.scalar("SELECT child_member_id FROM master_station_point_match_result "
                           "WHERE ioa=777").toInt(), memberId);
-        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result "
-                          "WHERE ioa=530").toString(), QStringLiteral("UNMAPPED"));
-        QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result "
-                          "WHERE ioa=31").toString(), QStringLiteral("UNMAPPED"));
         state->reload();
         QTRY_VERIFY(state->ready());
-        QCOMPARE(state->table()->data(state->table()->index(3, 5)).toString(), QStringLiteral("分相动作"));
-        state->selectChild(3, 0);
-        QTRY_COMPARE(f.scalar("SELECT count(*) FROM master_station_child_binding").toInt(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(2, 5)).toString(),
+                 QStringLiteral("第二分相动作 [%1]").arg(secondReference));
+        state->selectChild(2, 0);
+        QTRY_COMPARE(f.scalar("SELECT rcd_merged_member_id FROM master_station_child_binding "
+                              "WHERE master_point_id=" + QString::number(outputId)).toInt(), memberId);
         QTRY_VERIFY(state->ready() && !state->busy());
         state->start();
         QTRY_VERIFY(state->running());
-        emit transport.yxReceived(777, false, 0, {});
-        QTRY_COMPARE(state->table()->data(state->table()->index(3, 11)).toString(), QStringLiteral("UNMAPPED"));
-        QCOMPARE(transport.writes, 1);
+        emit transport.yxReceived(530, false, 0, {});
+        QTRY_COMPARE(transport.writes, 4);
         state->stop();
         QTRY_VERIFY(!state->busy());
     }
@@ -946,9 +985,10 @@ private slots:
             QTRY_COMPARE(state->table()->data(state->table()->index(row, 11)).toString(), QString("AMBIGUOUS"));
         emit transport.ycReceived(99, 1, 0, { });
         emit transport.ycReceived(99, 2, 0, { });
-        QTRY_COMPARE(state->table()->rowCount(), 2);
+        QCOMPARE(state->table()->rowCount(), 1);
         state->stop();
         QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE ioa=99").toInt(), 0);
         PointMatchTableModel model;
         PointMatchTableFilter proxy;
         proxy.setSourceModel(&model);
@@ -1314,9 +1354,10 @@ private slots:
         auto* panel = findVisualItem(window->contentItem(), "tbv_master_station_points");
         auto* table = findVisualItem(window->contentItem(), "tbv_mode_points");
         auto* header = findVisualItem(window->contentItem(), "header_mode_points");
-        auto* message = window->findChild<QQuickItem*>("lbl_master_station_message");
+        auto* taskStatus = findVisualItem(window->contentItem(), "lbl_workflow_task_status");
         auto* search = findVisualItem(window->contentItem(), "le_master_station_search");
-        QVERIFY(viewport && panel && table && header && message && search);
+        QVERIFY(viewport && panel && table && header && taskStatus && search);
+        QVERIFY(!window->findChild<QQuickItem*>("lbl_master_station_message"));
         QVERIFY(!window->findChild<QQuickItem*>("lbl_master_station_result_note"));
         auto* page = panel->parentItem();
         QVERIFY(page);
@@ -1344,16 +1385,8 @@ private slots:
         };
         const auto contentFits = [&] {
             const qreal tableBottom = panel->mapToItem(viewport, QPointF(0, panel->height())).y();
-            qreal contentBottom = tableBottom;
-            if (message->isVisible()) {
-                const qreal messageTop = message->mapToItem(viewport, QPointF()).y();
-                if (messageTop < tableBottom || messageTop - tableBottom > page->property("spacing").toReal() + 1
-                    || message->property("contentHeight").toReal() > message->height() + 1)
-                    return false;
-                contentBottom = messageTop + message->height();
-            }
-            return contentBottom <= viewport->property("availableHeight").toReal() + 1
-                && qAbs(page->height() - contentBottom) < 2;
+            return tableBottom <= viewport->property("availableHeight").toReal() + 1
+                && qAbs(page->height() - tableBottom) < 2;
         };
         qreal compactHeight = 0;
         for (const QSize size : { QSize(1920, 1100), QSize(820, 600) })
@@ -1361,7 +1394,6 @@ private slots:
             window->resize(size);
             QTest::qWait(100);
             QTRY_COMPARE(table->property("rows").toInt(), 1);
-            QTRY_VERIFY(!message->isVisible());
             QTRY_VERIFY(panel->height() <= panel->property("contentHeight").toReal() + 1);
             QTRY_VERIFY(viewport->property("contentHeight").toReal()
                 <= viewport->property("availableHeight").toReal() + 1);
@@ -1392,9 +1424,8 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QTRY_COMPARE(state->table()->rowCount(), 1);
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_station_start")));
-        QTRY_VERIFY(state->running() && message->isVisible());
-        QTRY_VERIFY(message->mapToItem(viewport, QPointF()).y()
-            >= panel->mapToItem(viewport, QPointF(0, panel->height())).y());
+        QTRY_VERIFY(state->running());
+        QTRY_COMPARE(taskStatus->property("text").toString(), state->message());
         QTRY_VERIFY(contentFits());
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_station_stop")));
         QTRY_VERIFY(!state->busy());

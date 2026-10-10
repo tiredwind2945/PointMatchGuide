@@ -116,7 +116,8 @@ void MasterStationPointMatchEngine::setRoutes(const QVector<MasterStationRoute> 
         m_mappingIndex[source].append(route);
     }
     for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it)
-        if (it.value().size() == 1 && m_routeCandidates.value(it.key()).size() == 1
+        if (m_masterIndex.contains(it.key()) && it.value().size() == 1
+            && m_routeCandidates.value(it.key()).size() == 1
             && !m_conflictingSources.contains(it.key()))
             ++m_validMappingCount;
 }
@@ -248,7 +249,7 @@ MasterStationPointMatchEngine::PendingPoint MasterStationPointMatchEngine::prepa
         result.reason = QStringLiteral("未找到可执行的主站点路由");
         for (const auto &candidate : m_routeCandidates.value(source)) {
             if (!candidate.isChild() && candidate.mapping.rcdComposite)
-                result.reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
+                result.reason = QStringLiteral("合成点未找到可用子信号");
             else if (candidate.isChild() && candidate.mapping.scdPointId <= 0)
                 result.reason = QStringLiteral("子信号 Reference 未唯一匹配 SCD 点");
         }
@@ -267,7 +268,7 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
-    if (!m_running || m_stopping)
+    if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YX)))
         return;
     auto point = prepare(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
                          quality, timestamp, receivedAt);
@@ -284,7 +285,7 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
-    if (!m_running || m_stopping)
+    if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YC)))
         return;
     auto point = prepare(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
                          timestamp, receivedAt);

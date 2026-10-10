@@ -7,6 +7,7 @@ ColumnLayout {
     required property QtObject colors
     required property var tableModel
     property int choiceColumn: -1
+    property real choicePopupWidth: 0
     property bool editable: false
     property var widths: []
     property var defaultHiddenColumns: ({})
@@ -130,6 +131,7 @@ ColumnLayout {
                 anchors.fill: parent; anchors.margins: 4
                 visible: column === panel.choiceColumn && choices.length > 0
                 enabled: panel.editable && choiceEnabled
+                popupPreferredWidth: panel.choicePopupWidth > 0 ? panel.choicePopupWidth : width
                 model: choices; textRole: "text"; currentIndex: choice
                 onActivated: panel.choiceSelected(row,currentIndex)
             }

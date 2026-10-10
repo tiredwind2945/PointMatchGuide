@@ -23,6 +23,19 @@ QString statusText(const QString& status)
         return QStringLiteral("暂停未转发");
     return status;
 }
+QString qualityText(int pointType, quint8 quality)
+{
+    QStringList flags;
+    if (quality & 0x80) flags.append(QStringLiteral("无效"));
+    if (quality & 0x40) flags.append(QStringLiteral("非当前值"));
+    if (quality & 0x20) flags.append(QStringLiteral("取代"));
+    if (quality & 0x10) flags.append(QStringLiteral("封锁"));
+    if (pointType == PointType::YC && (quality & 0x01))
+        flags.append(QStringLiteral("溢出"));
+    const quint8 known = pointType == PointType::YC ? 0xF1 : 0xF0;
+    if (quality & ~known) flags.append(QStringLiteral("其他标志"));
+    return flags.isEmpty() ? QStringLiteral("正常") : flags.join(QStringLiteral("、"));
+}
 const QStringList headers = { "主站点号", "主站点名", "类型", "RCD点号", "RCD点名",
     "合成点子信号", "接收值", "转换值", "RCD Reference", "SCD 61850 Reference",
     "104品质", "状态", "说明", "时间" };
@@ -95,10 +108,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
             populate();
             for (const auto& r : m_snapshot.results)
-            {
-                apply(r);
-                countResult(r);
-            }
+                if (apply(r))
+                    countResult(r);
             emit changed();
         });
     connect(&m_bindingWriter, &QFutureWatcher<QString>::finished, this,
@@ -311,19 +322,17 @@ void MasterStationPointMatchState::populate()
     }
     for (const auto& member : m_snapshot.members)
         membersById.insert(member.id, member);
-    for (const int type : {PointType::YX, PointType::YC})
-        childChoices[type].append(QVariantMap{{"text", QStringLiteral("未绑定")}, {"id", 0}});
     for (const auto& member : m_snapshot.members) {
         const auto scd = m_snapshot.childTargets.value(member.id);
-        if (!scd.id || (scd.pointType != PointType::YX && scd.pointType != PointType::YC))
-            continue;
-        const auto parent = rcdById.value(member.rcdPointId);
-        const auto label = !member.description.trimmed().isEmpty() ? member.description
-            : !member.alias.trimmed().isEmpty() ? member.alias : member.reference;
-        auto &choices = childChoices[scd.pointType];
-        childChoiceIndexes[scd.pointType].insert(member.id, choices.size());
-        choices.append(QVariantMap{{"text", QStringLiteral("%1 %2 / %3")
-            .arg(parent.pointNo).arg(parent.name, label)}, {"id", member.id}});
+        const auto name = !scd.name.trimmed().isEmpty() ? scd.name.trimmed()
+            : !scd.description.trimmed().isEmpty() ? scd.description.trimmed()
+            : QStringLiteral("未命名子信号");
+        const auto label = scd.id
+            ? QStringLiteral("%1 [%2]").arg(name, scd.reference)
+            : QStringLiteral("未匹配 SCD [%1]").arg(member.reference);
+        auto &choices = childChoices[member.rcdPointId];
+        childChoiceIndexes[member.rcdPointId].insert(member.id, choices.size());
+        choices.append(QVariantMap{{"text", label}, {"id", member.id}});
     }
     for (const auto& master : m_snapshot.master)
         ++sourceCounts[key(master.pointType, normalize104Ioa(master.pointType, master.ioa))];
@@ -365,13 +374,17 @@ void MasterStationPointMatchState::populate()
         else if (!isMasterStationIoaValid(p.pointType, p.ioa))
             reason = QStringLiteral("主站 IOA 超出 IEC 104 有效范围");
         else if (compositeOutput)
-            reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
+            reason = QStringLiteral("合成点未找到可用子信号");
         else if (candidates.isEmpty())
-            reason = displayRcd.id ? QStringLiteral("仅按点号找到 RCD；未建立转发映射")
+            reason = displayRcd.id && childChoices.contains(displayRcd.id)
+                ? QStringLiteral("请选择该 RCD 的子信号以建立转发映射")
+                : displayRcd.id ? QStringLiteral("仅按点号找到 RCD；未建立转发映射")
                                    : QStringLiteral("未找到同点号 RCD，也未绑定子信号");
         else if (!m.scdPointId)
             reason = route.isChild() ? QStringLiteral("子信号 Reference 未唯一匹配 SCD 点")
                                      : QStringLiteral("缺少 SCD 关联");
+        else if (route.isChild() && m.scdPointType != p.pointType)
+            reason = QStringLiteral("子信号 SCD 点类型与主站点类型不一致");
         else if (!route.isChild() && m.rcdPointType == PointType::YX
             && m.rcdNegative != 0 && m.rcdNegative != 1)
             reason = QStringLiteral("RCD 负极性配置无效");
@@ -382,62 +395,67 @@ void MasterStationPointMatchState::populate()
         m_rowsByAddress[address].append(row.key);
         row.type = p.pointType;
         row.status = executable ? "PENDING" : "UNMAPPED";
-        const auto selected = membersById.value(m_snapshot.childBindings.value(p.id));
-        const QString selectedName = !selected.description.trimmed().isEmpty() ? selected.description
-            : !selected.alias.trimmed().isEmpty() ? selected.alias : selected.reference;
-        row.choiceEnabled = (candidates.isEmpty()
-            || (candidates.size() == 1 && candidates.first().isChild())) && !compositeOutput
-            && (p.pointType == PointType::YX || p.pointType == PointType::YC);
-        if (row.choiceEnabled) {
-            row.choices = childChoices.value(p.pointType);
-            row.choice = selected.id ? childChoiceIndexes.value(p.pointType).value(selected.id, -1) : 0;
-            if (selected.id && row.choice < 0) {
+        const int boundId = m_snapshot.childBindings.value(p.id);
+        const int selectedId = boundId > 0 ? boundId : route.childMemberId;
+        row.choices = childChoices.value(displayRcd.id);
+        if (!row.choices.isEmpty()) {
+            const bool needsBinding = candidates.isEmpty();
+            if (needsBinding)
+                row.choices.prepend(QVariantMap{{"text", QStringLiteral("未绑定")}, {"id", 0}});
+            const int memberIndex = childChoiceIndexes.value(displayRcd.id).value(selectedId, -1);
+            row.choice = memberIndex >= 0 ? memberIndex + (needsBinding ? 1 : 0)
+                : needsBinding && boundId == 0 ? 0 : -1;
+            if (boundId > 0 && row.choice < 0) {
+                const auto selected = membersById.value(boundId);
                 row.choice = row.choices.size();
-                row.choices.append(QVariantMap{{"text", QStringLiteral("失效绑定：%1").arg(selectedName)},
-                    {"id", selected.id}});
+                row.choices.append(QVariantMap{{"text", QStringLiteral("失效绑定 [%1]")
+                    .arg(selected.reference)}, {"id", boundId}});
             }
-            row.choiceEnabled = row.choices.size() > 1;
         }
+        if ((p.pointType != PointType::YX && p.pointType != PointType::YC)
+            || (!candidates.isEmpty() && !route.isChild() && !m.rcdComposite)) {
+            row.choices.clear();
+            row.choice = -1;
+        }
+        row.choiceEnabled = !row.choices.isEmpty() && !ambiguous
+            && (candidates.isEmpty() || (candidates.size() == 1
+                && (route.isChild() || m.rcdComposite)));
+        const auto selectedText = row.choice >= 0
+            ? row.choices[row.choice].toMap().value("text").toString() : QStringLiteral("—");
         row.cells = { QString::number(p.masterPointNo), p.name, pointTypeName(p.pointType),
             displayRcd.id ? QString::number(displayRcd.pointNo) : QStringLiteral("—"),
-            displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedName,
+            displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedText,
             "", "", displayRcd.id ? displayRcd.reference : m.rcdReference, m.scdReference,
             "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
         rows.append(row);
     }
     m_model.load(headers, rows);
 }
-void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
+bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
 {
     const auto address = key(r.pointType, r.ioa);
-    auto keys = r.masterPointId > 0 ? QStringList{QString::number(r.masterPointId)}
-                                    : m_rowsByAddress.value(address);
-    if (keys.isEmpty())
-        keys.append(address + ":unknown");
+    const auto addressRows = m_rowsByAddress.value(address);
+    const auto keys = r.masterPointId > 0 ? QStringList{QString::number(r.masterPointId)}
+                                          : addressRows;
+    bool applied = false;
     for (const auto& rowKey : keys)
     {
         auto row = m_model.row(rowKey);
-        if (row.key.isEmpty())
-        {
-            row.key = rowKey;
-            row.type = r.pointType;
-            row.cells = QStringList(headers.size(), QString());
-            row.cells[1] = QStringLiteral("未知 IOA %1").arg(r.ioa);
-            row.cells[2] = pointTypeName(r.pointType);
-            row.cells[3] = QStringLiteral("—");
-            row.cells[4] = QStringLiteral("未关联");
-        }
+        if (row.key.isEmpty() || !addressRows.contains(rowKey))
+            continue;
         row.status = r.status;
         row.cells[receivedColumn] = r.receivedValue;
         row.cells[convertedColumn] = r.convertedValue;
         if (!r.reference.isEmpty())
             row.cells[scdReferenceColumn] = r.reference;
-        row.cells[qualityColumn] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
+        row.cells[qualityColumn] = qualityText(r.pointType, r.quality);
         row.cells[statusColumn] = statusText(r.status);
         row.cells[reasonColumn] = r.reason;
         row.cells[timeColumn] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
         m_model.apply(row);
+        applied = true;
     }
+    return applied;
 }
 void MasterStationPointMatchState::countResult(const MasterStationPointMatchResult& r)
 {

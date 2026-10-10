@@ -78,8 +78,9 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
         QHash<int, QVector<PointMappingRecord>> byMaster;
         QHash<int, RcdPointRecord> rcdById;
         QHash<int, RcdMergedMemberRecord> membersById;
+        QHash<int, QVector<RcdMergedMemberRecord>> membersByRcd;
         QHash<QString, QVector<ScdPointRecord>> scdByReference;
-        QHash<quint64, RcdPointRecord> compositeOutputs;
+        QHash<quint64, QVector<RcdPointRecord>> compositeOutputs;
         for (const auto &mapping : out.mappings)
             if (mapping.masterPointId > 0)
                 byMaster[mapping.masterPointId].append(mapping);
@@ -89,11 +90,13 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
                 && (!point.mergedReferences.isEmpty() || !point.mergedErrors.isEmpty())) {
                 const auto source = (static_cast<quint64>(static_cast<quint32>(point.pointType)) << 32)
                     | static_cast<quint32>(normalize104Ioa(point.pointType, point.pointNo));
-                compositeOutputs.insert(source, point);
+                compositeOutputs[source].append(point);
             }
         }
-        for (const auto &member : out.members)
+        for (const auto &member : out.members) {
             membersById.insert(member.id, member);
+            membersByRcd[member.rcdPointId].append(member);
+        }
         for (const auto &scd : out.scd)
             scdByReference[canonicalMemberReference(scd.reference)].append(scd);
         for (const auto &member : out.members) {
@@ -107,18 +110,69 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
             if (matches.size() == 1)
                 out.childTargets.insert(member.id, matches.first());
         }
+        const auto selectedMember = [&](int masterId, int rcdPointId) {
+            const int boundId = out.childBindings.value(masterId);
+            if (boundId > 0) {
+                const auto bound = membersById.value(boundId);
+                return bound.rcdPointId == rcdPointId ? bound : RcdMergedMemberRecord{};
+            }
+            return membersByRcd.value(rcdPointId).value(0);
+        };
+        const auto childRoute = [&](const MasterPointRecord &master,
+                                    const RcdPointRecord &parent,
+                                    const RcdMergedMemberRecord &member,
+                                    PointMappingRecord mapping = {}) {
+            MasterStationRoute route;
+            route.childMemberId = member.id;
+            route.mapping = mapping;
+            auto &target = route.mapping;
+            target.masterPointId = master.id;
+            target.masterPointNo = master.masterPointNo;
+            target.masterPointName = master.name;
+            target.masterPointType = master.pointType;
+            target.masterIoa = master.ioa;
+            target.masterAsdu = master.asdu;
+            target.masterRatio = master.ratio;
+            target.rcdPointId = parent.id;
+            target.rcdPointNo = parent.pointNo;
+            target.rcdPointName = parent.name;
+            target.rcdPointType = parent.pointType;
+            target.rcdReference = parent.reference;
+            target.rcdComposite = true;
+            const auto scd = out.childTargets.value(member.id);
+            target.scdPointId = scd.id;
+            target.scdPointType = scd.pointType;
+            target.scdReference = scd.reference;
+            target.iedName = scd.iedName;
+            return route;
+        };
         for (const auto &master : out.master) {
-            // A mapped composite row is its output IOA; binding a leaf to that row would
-            // silently implement the unsupported reverse conversion case.
             const auto ordinary = byMaster.value(master.id);
-            for (const auto &mapping : ordinary)
-                out.routes.append({mapping, 0});
-            if (!ordinary.isEmpty())
+            if (!ordinary.isEmpty()) {
+                if (ordinary.size() == 1 && ordinary.first().rcdComposite) {
+                    const auto parent = rcdById.value(ordinary.first().rcdPointId);
+                    const auto member = selectedMember(master.id, parent.id);
+                    if (parent.id && member.id) {
+                        out.routes.append(childRoute(master, parent, member, ordinary.first()));
+                        continue;
+                    }
+                }
+                for (const auto &mapping : ordinary)
+                    out.routes.append({mapping, 0});
                 continue;
+            }
             const auto source = (static_cast<quint64>(static_cast<quint32>(master.pointType)) << 32)
                 | static_cast<quint32>(normalize104Ioa(master.pointType, master.ioa));
-            if (compositeOutputs.contains(source)) {
-                const auto parent = compositeOutputs.value(source);
+            const auto bound = membersById.value(out.childBindings.value(master.id));
+            const auto outputParents = compositeOutputs.value(source);
+            const auto parent = bound.id ? rcdById.value(bound.rcdPointId)
+                : outputParents.size() == 1 ? outputParents.first() : RcdPointRecord{};
+            const auto member = selectedMember(master.id, parent.id);
+            if (parent.id && member.id) {
+                out.routes.append(childRoute(master, parent, member));
+                continue;
+            }
+            if (parent.id && outputParents.size() == 1) {
                 MasterStationRoute output;
                 output.mapping.masterPointId = master.id;
                 output.mapping.masterPointName = master.name;
@@ -131,38 +185,7 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
                 output.mapping.rcdReference = parent.reference;
                 output.mapping.rcdComposite = true;
                 out.routes.append(output);
-                continue;
             }
-            if (!out.childBindings.contains(master.id))
-                continue;
-            const auto member = membersById.value(out.childBindings.value(master.id));
-            const auto parent = rcdById.value(member.rcdPointId);
-            if (!member.id || !parent.id)
-                continue;
-            MasterStationRoute route;
-            auto &mapping = route.mapping;
-            route.childMemberId = member.id;
-            mapping.masterPointId = master.id;
-            mapping.masterPointNo = master.masterPointNo;
-            mapping.masterPointName = master.name;
-            mapping.masterPointType = master.pointType;
-            mapping.masterIoa = master.ioa;
-            mapping.masterAsdu = master.asdu;
-            mapping.masterRatio = master.ratio;
-            mapping.rcdPointId = parent.id;
-            mapping.rcdPointNo = parent.pointNo;
-            mapping.rcdPointName = parent.name;
-            mapping.rcdPointType = parent.pointType;
-            mapping.rcdReference = parent.reference;
-            mapping.rcdComposite = true;
-            if (out.childTargets.contains(member.id)) {
-                const auto scd = out.childTargets.value(member.id);
-                mapping.scdPointId = scd.id;
-                mapping.scdPointType = scd.pointType;
-                mapping.scdReference = scd.reference;
-                mapping.iedName = scd.iedName;
-            }
-            out.routes.append(route);
         }
     }
     if (out.error.isEmpty())

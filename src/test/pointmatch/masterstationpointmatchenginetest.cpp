@@ -271,20 +271,36 @@ bool masterIoaAndCompositeChild()
     bool ok = require(f.engine.validMappingCount() == 2 && f.engine.start(&error),
                       "仅普通点与已绑定子信号可执行");
     f.transport.receiveYX(7, true);
+    f.transport.receiveYC(7, 1);
     f.transport.receiveYX(108, true);
     f.transport.receiveYX(107, true);
     f.transport.receiveYX(208, true);
-    ok &= require(waitFor([&] { return f.results.size() == 4; }), "接收结果缺失");
+    ok &= require(waitFor([&] { return f.results.size() == 3; }), "点表内接收结果缺失");
     ok &= require(f.transport.writes.size() == 2
                   && f.results[0].status == "UNMAPPED"
-                  && f.results[1].status == "UNMAPPED"
-                  && f.results[2].masterPointId == 1
-                  && f.results[3].masterPointId == 3
-                  && f.results[3].childMemberId == 42
+                  && f.results[0].ioa == 108
+                  && f.results[1].masterPointId == 1
+                  && f.results[2].masterPointId == 3
+                  && f.results[2].childMemberId == 42
+                  && f.results[0].sequence == 1 && f.results[1].sequence == 2
+                  && f.results[2].sequence == 3
                   && f.transport.writes[1].reference == child.mapping.scdReference
                   && f.transport.writes[1].value.toBool(),
-                  "应按主站 IOA 寻址、阻断合成输出并直接转发子信号值");
+                  "应忽略点表外 IOA、阻断合成输出并直接转发子信号值");
     f.engine.stop();
+    Fixture selectedOutput;
+    MasterStationRoute outputLeaf{composite, 42};
+    outputLeaf.mapping.scdReference = child.mapping.scdReference;
+    outputLeaf.mapping.rcdNegative = 1;
+    selectedOutput.engine.setRoutes({outputLeaf});
+    ok &= require(selectedOutput.engine.start(&error), "合成输出选中子信号后应可执行");
+    selectedOutput.transport.receiveYX(108, true);
+    ok &= require(waitFor([&] { return selectedOutput.results.size() == 1; })
+                  && selectedOutput.results.first().childMemberId == 42
+                  && selectedOutput.results.first().status == "UPDATED"
+                  && selectedOutput.transport.writes.size() == 1
+                  && selectedOutput.transport.writes.first().value.toBool(),
+                  "合成输出 IOA 应将原始遥信值直接写入选中的 SCD 子信号");
     Fixture duplicate;
     MasterPointRecord first;
     first.id = 1;
@@ -292,21 +308,25 @@ bool masterIoaAndCompositeChild()
     first.ioa = 107;
     MasterPointRecord second = first;
     second.id = 4;
-    duplicate.engine.setRoutes({{ordinary, 0}, child}, {first, second});
+    MasterPointRecord childMaster;
+    childMaster.id = 3;
+    childMaster.pointType = PointType::YX;
+    childMaster.ioa = 208;
+    duplicate.engine.setRoutes({{ordinary, 0}, child}, {first, second, childMaster});
     ok &= require(duplicate.engine.validMappingCount() == 1
                   && duplicate.engine.start(&error), "重复主站 IOA 不得算作可执行点");
     duplicate.transport.receiveYX(107, true);
     ok &= require(waitFor([&] { return duplicate.results.size() == 1; })
                   && duplicate.results.first().status == "AMBIGUOUS"
                   && duplicate.transport.requests.isEmpty(), "重复主站 IOA 不得派发");
+    Fixture orphan;
+    orphan.engine.setRoutes({{ordinary, 0}}, {childMaster});
+    ok &= require(orphan.engine.validMappingCount() == 0 && !orphan.engine.start(&error),
+                  "点表外的映射不得单独使任务可启动");
     Fixture conflictingMapping;
     auto incomplete = ordinary;
     incomplete.id = 9;
     incomplete.scdPointId = 0;
-    MasterPointRecord childMaster;
-    childMaster.id = 3;
-    childMaster.pointType = PointType::YX;
-    childMaster.ioa = 208;
     conflictingMapping.engine.setRoutes({{ordinary, 0}, {incomplete, 0}, child},
                                         {first, childMaster});
     ok &= require(conflictingMapping.engine.validMappingCount() == 1
@@ -380,16 +400,16 @@ bool mappingAndValueRejections()
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::infinity());
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
     f.transport.receiveYC(0x4008, -std::numeric_limits<float>::max());
-    ok &= require(waitFor([&] { return f.results.size() == 5; }), "拒绝结果缺失");
-    ok &= require(f.transport.requests.isEmpty() && f.results[0].status == "UNMAPPED"
-                  && f.results[1].status == "AMBIGUOUS" && f.results[2].status == "INVALID_VALUE"
-                  && f.results[3].status == "INVALID_VALUE" && f.results[3].mappingId == 4
-                  && f.results[4].status == "INVALID_VALUE", "歧义和非法FLOAT32值不得派发");
+    ok &= require(waitFor([&] { return f.results.size() == 4; }), "点表内拒绝结果缺失");
+    ok &= require(f.transport.requests.isEmpty() && f.results[0].status == "AMBIGUOUS"
+                  && f.results[1].status == "INVALID_VALUE"
+                  && f.results[2].status == "INVALID_VALUE" && f.results[2].mappingId == 4
+                  && f.results[3].status == "INVALID_VALUE", "点表外 IOA 应忽略，歧义和非法 FLOAT32 值不得派发");
     f.engine.stop();
     auto maximum = mapping(4, 8, PointType::YC);
     ok &= require(f.start({maximum}), "合法最大值测试启动失败");
     f.transport.receiveYC(0x4008, std::numeric_limits<float>::max());
-    ok &= require(waitFor([&] { return f.results.size() == 6; }) && f.results.last().status == "UPDATED",
+    ok &= require(waitFor([&] { return f.results.size() == 5; }) && f.results.last().status == "UPDATED",
                   "FLOAT32最大有限值应允许转发");
     return ok;
 }

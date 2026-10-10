@@ -51,7 +51,7 @@ signals:
 
 private:
     void populate();
-    void apply(const MasterStationPointMatchResult& result);
+    bool apply(const MasterStationPointMatchResult& result);
     void countResult(const MasterStationPointMatchResult& result);
     void flush();
     bool supported() const;

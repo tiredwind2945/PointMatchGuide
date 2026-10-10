@@ -582,15 +582,22 @@ ApplicationWindow {
             anchors.leftMargin: 24; anchors.rightMargin: 24
             spacing: 12
             Label {
+                objectName: "lbl_workflow_task_status"
                 Layout.maximumWidth: statusRow.width * 0.3
                 Layout.minimumWidth: 0
                 text: {
                     if (imports.accounts.enabled && imports.accounts.message.length > 0) return imports.accounts.message
                     if (!imports.hasProject) return "未打开工程"
                     if (imports.importing) return imports.awaitingConfirmation ? "等待导入确认" : "正在导入文件"
+                    if (imports.projectModeId === "master_station_point_match" && workflow.currentPage === 3
+                            && imports.masterPointMatch.message.length > 0)
+                        return imports.masterPointMatch.message
                     return "就绪 · 已打开工程"
                 }
                 elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
+                ToolTip.visible: taskStatusHover.hovered && text.length > 0
+                ToolTip.text: text
+                HoverHandler { id: taskStatusHover }
             }
             Label {
                 objectName: "lbl_workflow_communication"
