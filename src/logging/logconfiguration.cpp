@@ -3,6 +3,7 @@
 PowerComm::Logging::LogManagerConfig pointMatchLogConfiguration()
 {
     PowerComm::Logging::LogManagerConfig config;
+    config.publishAllStreams = true;
     config.contextCategoryPrefixes = QStringList{
         QStringLiteral("log.project"), QStringLiteral("log.import"),
         QStringLiteral("log.validate"), QStringLiteral("log.comm"),

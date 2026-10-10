@@ -35,10 +35,10 @@ private slots:
         LogExportState state(nullptr, global.path());
         state.refresh(project.path(), "2026-09-05", "2026-09-05"); QVERIFY(state.busy());
         state.toggleAll(); // Busy operations must not race with a new snapshot.
-        QTRY_VERIFY(!state.busy()); QCOMPARE(state.files().size(), 3); QCOMPARE(state.selectedCount(), 2);
-        QCOMPARE(state.selectedBytes(), qint64(10)); QVERIFY(state.scope().contains(project.path()));
-        state.select(-1, true); state.select(999, true); QCOMPARE(state.selectedCount(), 2);
-        state.toggleAll(); QCOMPARE(state.selectedCount(), 3); state.toggleAll(); QCOMPARE(state.selectedCount(), 0);
+        QTRY_VERIFY(!state.busy()); QCOMPARE(state.files().size(), 3); QCOMPARE(state.selectedCount(), 3);
+        QCOMPARE(state.selectedBytes(), qint64(16)); QVERIFY(state.scope().contains(project.path()));
+        state.select(-1, true); state.select(999, true); QCOMPARE(state.selectedCount(), 3);
+        state.toggleAll(); QCOMPARE(state.selectedCount(), 0); state.toggleAll(); QCOMPARE(state.selectedCount(), 3); state.toggleAll(); QCOMPARE(state.selectedCount(), 0);
         state.save(QUrl::fromLocalFile(output.filePath("empty.zip"))); QVERIFY(!state.busy()); QVERIFY(!QFile::exists(output.filePath("empty.zip")));
         state.toggleAll();
         QFile appended(global.filePath("system/20260905.log")); QVERIFY(appended.open(QIODevice::Append)); appended.write("later"); appended.close();
@@ -52,9 +52,35 @@ private slots:
         QCOMPARE(zip.fileData("project/system/20260905.log"), QByteArray("project"));
         state.invalidate(); QCOMPARE(state.files().size(), 0); QCOMPARE(state.selectedCount(), 0);
         state.refresh({}, "2026-09-04", "2026-09-04"); QTRY_VERIFY(!state.busy());
-        QCOMPARE(state.files().size(), 1); QCOMPARE(state.selectedCount(), 0);
+        QCOMPARE(state.files().size(), 1); QCOMPARE(state.selectedCount(), 1);
         state.refresh({}, "2026-02-30", "2026-09-05"); QVERIFY(!state.busy()); QVERIFY(state.files().isEmpty()); QVERIFY(state.message().contains("日期"));
         state.refresh({}, "2026-09-06", "2026-09-05"); QVERIFY(!state.busy()); QVERIFY(state.files().isEmpty());
+    }
+    void csvSnapshotAndFailureContracts()
+    {
+        QTemporaryDir dir; LogExportState state(nullptr, dir.path());
+        QVector<LogRecord> rows{makeLogRecord(QDateTime::currentDateTime(), 1, "log.import", "中文,\"引号\"\n下一行"),
+            makeLogRecord(QDateTime::currentDateTime(), 2, "log.app", "  =SUM(1,2)"),
+            makeLogRecord(QDateTime::currentDateTime(), 1, "log.comm.packet.104", "TX 01 02 FF", 1)};
+        state.prepareCsv(rows, "系统和报文 · 已冻结"); rows[0].text = "mutated";
+        QCOMPARE(state.csvCount(), 3); QCOMPARE(state.csvPreview().size(), 3);
+        QVERIFY(state.csvPreview()[0].toMap().value("message").toString().contains("下一行"));
+        state.saveCsv(QUrl("https://example.org/log.csv")); QVERIFY(!state.busy()); QVERIFY(state.message().contains("本地"));
+        state.saveCsv(QUrl::fromLocalFile(dir.filePath("log.zip"))); QVERIFY(!state.busy());
+        state.saveCsv(QUrl::fromLocalFile(dir.filePath("log.csv"))); QVERIFY(state.busy());
+        state.prepareCsv({}, "ignored while busy"); QCOMPARE(state.csvCount(), 3);
+        QTRY_VERIFY(!state.busy()); QVERIFY(state.message().contains("已保存"));
+        const auto data = read(dir.filePath("log.csv")); QVERIFY(data.startsWith(QByteArray::fromHex("efbbbf")));
+        QVERIFY(data.contains(QString("中文,\"\"引号\"\"\n下一行").toUtf8()));
+        QVERIFY(data.contains("\"'  =SUM(1,2)\"")); QVERIFY(data.contains("TX 01 02 FF")); QVERIFY(!data.contains("mutated"));
+        state.saveCsv(QUrl::fromLocalFile(dir.filePath("missing/log.csv"))); QTRY_VERIFY(!state.busy()); QVERIFY(state.message().contains("失败"));
+        state.prepareCsv({}, "empty"); state.saveCsv(QUrl::fromLocalFile(dir.filePath("empty.csv"))); QVERIFY(!state.busy()); QVERIFY(!QFile::exists(dir.filePath("empty.csv")));
+        QVERIFY(write(dir.path(), "system/20260905.log", "global"));
+        QVERIFY(write(dir.path(), "project/logs/performance/20260905.log", "performance"));
+        state.refresh(dir.filePath("project"), "2026-09-05", "2026-09-05", false, true); QTRY_VERIFY(!state.busy());
+        QCOMPARE(state.files().size(), 1); QVERIFY(state.files()[0].toMap().value("path").toString().startsWith("project/"));
+        QCOMPARE(state.selectedCount(), 1);
+        state.refresh({}, "2026-09-05", "2026-09-05", false, true); QVERIFY(!state.busy()); QVERIFY(state.files().isEmpty()); QVERIFY(state.message().contains("请选择"));
     }
     void failuresPreserveDestination()
     {
@@ -127,15 +153,17 @@ private slots:
         auto *root = engine.rootObjects().first(); auto *window = qobject_cast<QQuickWindow *>(root); QVERIFY(window);
         auto *action = root->findChild<QObject *>("action_export_logs"); QVERIFY(action); QVERIFY(action->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(action, "triggered"));
-        auto *dialog = root->findChild<QObject *>("dlg_log_export"); QVERIFY(dialog); QTRY_VERIFY(dialog->property("visible").toBool());
+        auto *runtime = root->findChild<QObject *>("dlg_application_logs"); QVERIFY(runtime); QTRY_VERIFY(runtime->property("visible").toBool());
+        QCOMPARE(runtime->property("viewMode").toInt(), 2);
+        auto *dialog = runtime->findChild<QObject *>("grp_log_export"); QVERIFY(dialog); QVERIFY(dialog->property("visible").toBool());
         QTRY_VERIFY(!workflow.logExport()->busy());
         QVERIFY(write(directory.path(), "logs/system/20260905.log", "qml export"));
         dialog->setProperty("projectDirectory", directory.path());
         auto *from = dialog->findChild<QObject *>("le_log_export_from"); QVERIFY(from);
         auto *to = dialog->findChild<QObject *>("le_log_export_to"); QVERIFY(to);
         from->setProperty("text", "2026-09-05"); to->setProperty("text", "2026-09-05");
-        auto *refresh = dialog->findChild<QObject *>("btn_log_export_refresh"); QVERIFY(refresh);
-        QVERIFY(QMetaObject::invokeMethod(refresh, "clicked")); QTRY_VERIFY(!workflow.logExport()->busy());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showForProject", Q_ARG(QVariant, QVariant(directory.path()))));
+        QTRY_VERIFY(!workflow.logExport()->busy());
         auto *save = dialog->findChild<QObject *>("btn_log_export_save"); QVERIFY(save); QVERIFY(save->property("enabled").toBool());
         workflow.logExport()->save(QUrl::fromLocalFile(directory.filePath("out.zip"))); QVERIFY(workflow.logExport()->busy());
         QVERIFY(!save->property("enabled").toBool());
@@ -146,8 +174,11 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(notice, "close"));
         for (int theme : {0,1,2}) { workflow.setTheme(theme); QCoreApplication::processEvents(); }
         if (qEnvironmentVariableIsSet("PMG_QML_LOG_EXPORT_CAPTURE")) {
-            window->resize(1920, 1080); QTest::qWait(100);
-            QVERIFY(window->grabWindow().save(qEnvironmentVariable("PMG_QML_LOG_EXPORT_CAPTURE")));
+            const QString path = qEnvironmentVariable("PMG_QML_LOG_EXPORT_CAPTURE");
+            window->resize(1440, 900); workflow.setTheme(1); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(path));
+            workflow.setTheme(2); window->resize(900, 780); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(path + ".narrow.png"));
         }
         from->setProperty("text", "2026-09-06"); QVERIFY(QMetaObject::invokeMethod(from, "textEdited"));
         QCOMPARE(workflow.logExport()->selectedCount(), 0); QVERIFY(workflow.logExport()->files().isEmpty());

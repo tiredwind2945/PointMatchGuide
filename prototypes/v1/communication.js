@@ -117,6 +117,7 @@
   detail(rows.find(r => r.id === view.selected));
  }
  function append(row) {
+  document.dispatchEvent(new CustomEvent('prototype-communication-log', {detail: row}));
   const target = view.paused ? pending : records;
   target.push(row);
   if (target.length > 500) target.shift();

@@ -1,9 +1,55 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PointMatchGuide · 交互原型</title><link rel="stylesheet" href="style.css?v=files1"><link rel="stylesheet" href="communication.css?v=1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PointMatchGuide · 交互原型</title><link rel="stylesheet" href="style.css?v=files1"><link rel="stylesheet" href="communication.css?v=1"><link rel="stylesheet" href="runtimelogs.css?v=2"></head>
 <body>
 <header class="app-header"><div class="brand"><img src="assets/wiscomlogo.png" alt="金智科技 Wiscom System"></div><nav aria-label="工作流程" id="nav"></nav><div class="header-tools" role="group" aria-label="工具栏"><button id="logs" title="日志" aria-label="日志"><span class="log-icon" aria-hidden="true"></span></button><button id="theme" title="主题" aria-label="主题"><span class="theme-icon" aria-hidden="true"></span></button><button id="help" title="帮助" aria-label="帮助"><span class="help-icon" aria-hidden="true"></span></button><div id="toolbar-menu" class="toolbar-menu" hidden></div></div></header>
 <div class="project-bar"><span><strong>500kV 示例变电站</strong><span class="divider">/</span><select id="mode" aria-label="工程模式"><option>站内远动校核</option><option>主站模拟预验收</option><option>主厂站自动对点</option><option>顺序转发</option></select></span><div class="actions"><span class="prototype-badge">交互原型 · 演示数据</span><button id="communication-open" class="communication-launch" aria-controls="communication-body" aria-expanded="false"><span class="log-icon" aria-hidden="true"></span>通信监视<span id="communication-alerts" class="communication-pill warning">1</span></button></div></div>
+<dialog id="runtime-logs" class="runtime-logs" aria-labelledby="runtime-log-title">
+  <header class="runtime-log-header">
+    <div class="runtime-log-title"><span class="log-icon" aria-hidden="true"></span><div><h2 id="runtime-log-title">运行日志</h2><p>查看运行事件、协议报文与性能诊断</p></div></div>
+    <div class="actions"><span class="runtime-log-demo">演示数据</span><button id="runtime-log-export-filtered" class="primary">导出当前筛选（20 条）</button><button id="runtime-log-open-export">打包日志文件（ZIP）</button><button id="runtime-log-close" aria-label="关闭运行日志">关闭</button></div>
+  </header>
+  <div class="runtime-log-session"><span><b>500kV 示例变电站</b> · 当前运行会话 · <span id="runtime-log-session-date"></span></span><span id="runtime-log-live" class="runtime-log-live">实时刷新</span></div>
+  <section id="runtime-log-browse">
+    <div class="runtime-log-tabs" role="tablist" aria-label="日志类型">
+      <button role="tab" data-runtime-kind="system" aria-selected="true" aria-controls="runtime-log-workspace">系统 <span>0</span></button>
+      <button role="tab" data-runtime-kind="packet" aria-selected="false" aria-controls="runtime-log-workspace">通信报文 <span>0</span></button>
+      <button role="tab" data-runtime-kind="performance" aria-selected="false" aria-controls="runtime-log-workspace">性能 <span>0</span></button>
+      <button role="tab" data-runtime-kind="all" aria-selected="false" aria-controls="runtime-log-workspace">全部日志 <span>0</span></button>
+      <span class="runtime-log-alert" id="runtime-log-alert"></span>
+    </div>
+    <div class="runtime-log-filters">
+      <select id="runtime-log-level" aria-label="日志级别"><option value="all">全部级别</option><option>Debug</option><option>Info</option><option>Warning</option><option>Error</option></select>
+      <select id="runtime-log-module" aria-label="日志模块"><option value="all">全部模块</option></select>
+      <select id="runtime-log-protocol" aria-label="日志协议"><option value="all">全部协议</option><option>104</option><option>MMS</option><option>SNTP/NTP</option></select>
+      <select id="runtime-log-channel" aria-label="日志通道" hidden><option value="all">全部通道</option></select>
+      <select id="runtime-log-direction" aria-label="报文方向" hidden><option value="all">全部方向</option><option value="TX">发送 TX</option><option value="RX">接收 RX</option></select>
+      <input id="runtime-log-search" type="search" aria-label="搜索运行日志" placeholder="搜索内容、模块、IOA 或 IED">
+      <label id="runtime-log-issues-label" class="inline"><input id="runtime-log-issues" type="checkbox">仅警告 / 错误</label><button id="runtime-log-reset">重置</button>
+    </div>
+    <div class="runtime-log-toolbar"><span id="runtime-log-count" aria-live="polite"></span><div class="actions"><label class="inline"><input id="runtime-log-follow" type="checkbox" checked>跟随最新</label><button id="runtime-log-pause" aria-pressed="false">暂停刷新</button><button id="runtime-log-detail-toggle" aria-expanded="true" aria-controls="runtime-log-detail">收起详情</button><details id="runtime-log-more" class="runtime-log-more"><summary>更多操作</summary><div><button id="runtime-log-copy">复制筛选结果</button><button id="runtime-log-clear">清空视图</button></div></details></div></div>
+    <div id="runtime-log-workspace" class="runtime-log-workspace" role="tabpanel">
+      <div id="runtime-log-table-wrap" class="runtime-log-table-wrap"><table id="runtime-log-table" aria-label="运行日志记录"><colgroup id="runtime-log-columns"></colgroup><thead id="runtime-log-head"></thead><tbody id="runtime-log-rows"></tbody></table></div>
+      <aside id="runtime-log-detail" class="runtime-log-detail" aria-label="日志详情"></aside>
+    </div>
+    <div class="runtime-log-foot"><span id="runtime-log-retention">每类最近 2000 条 · 最新在前 · 清空视图不影响归档</span><button id="runtime-log-demo">追加演示日志</button></div>
+    <p id="runtime-log-feedback" class="runtime-log-feedback" role="status"></p>
+  </section>
+  <section id="runtime-log-export" aria-label="日志导出" hidden>
+    <div class="runtime-export-content">
+      <div class="runtime-export-heading"><button id="runtime-export-back">返回日志</button><div><h3 id="runtime-export-title">打包日志文件 · ZIP</h3><small id="runtime-export-description">按日期与范围选择归档文件</small></div></div>
+      <div id="runtime-export-archive">
+        <p class="runtime-export-scope-note">包含所选日期与范围内的所有日志类型，与浏览列表的筛选条件无关。</p>
+        <div class="runtime-export-settings"><label>开始日期<input id="runtime-export-from" type="date"></label><label>结束日期<input id="runtime-export-to" type="date"></label><div class="runtime-export-scopes"><label class="inline"><input id="runtime-export-global" type="checkbox" checked>全局日志</label><label class="inline"><input id="runtime-export-project" type="checkbox" checked>工程日志</label></div><button id="runtime-export-refresh">刷新文件</button></div>
+        <div class="row"><h3>可导出的日志文件</h3><small id="runtime-export-file-count"></small></div>
+        <div class="runtime-export-list"><table aria-label="可导出的日志文件"><thead><tr><th><input id="runtime-export-all" type="checkbox" aria-label="选择全部日志文件"></th><th class="runtime-export-path">归档路径</th><th>日志类型</th><th class="runtime-export-count">记录数</th><th>大小</th></tr></thead><tbody id="runtime-export-files"></tbody></table></div>
+      </div>
+      <div id="runtime-export-filtered" hidden><div class="runtime-export-preview"><div class="runtime-export-snapshot"><strong id="runtime-export-row-count"></strong><div><h3>当前筛选结果</h3><p id="runtime-export-filter-description"></p></div></div><p>保存进入导出页面时的列表快照，包含完整文本、报文与性能 JSON。</p></div><div class="row runtime-export-preview-heading"><h3>记录预览</h3><small>最多展示前 5 条</small></div><div class="runtime-export-list"><table aria-label="筛选日志导出预览"><thead><tr><th class="runtime-time">时间</th><th class="runtime-kind">类型</th><th>内容</th></tr></thead><tbody id="runtime-export-preview-rows"></tbody></table></div><p class="muted">CSV 字段：时间、级别、类型、模块、来源、收发方向、字节数、完整内容。</p></div>
+      <p id="runtime-export-status" class="runtime-export-status" role="status"></p>
+    </div>
+    <footer class="runtime-export-footer"><div><span id="runtime-export-selection"></span><p class="muted">仅导出浏览器内演示数据，不读取本机日志文件。</p></div><div class="actions"><button id="runtime-export-cancel">取消</button><button id="runtime-export-save" class="primary">保存 ZIP</button></div></footer>
+  </section>
+</dialog>
 <main>
 <section id="page-import" class="page" aria-label="数据导入" hidden><div id="imports" class="panel"></div></section>
 <section id="page-validation" class="page" hidden>
@@ -67,4 +113,4 @@
     <div class="communication-footnote"><span id="communication-count"></span><span id="communication-feedback" role="status"></span><button id="communication-demo">新增演示事件</button></div>
   </div>
 </section>
-<div class="statusbar"><span id="global-status">● 就绪</span><span id="connection-status">104 未连接　|　61850 未启动</span><span>PointMatchGuide · 网页原型 v1</span></div><div id="toast" role="status" hidden></div><dialog id="dialog"><div class="row"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="关闭">×</button></div><div id="dialog-content"></div></dialog><input type="file" id="file-picker" hidden><script src="app.js?v=files1"></script><script src="coherence.js?v=files1"></script><script src="filevalidation.js?v=files1"></script><script src="communication.js?v=1"></script></body></html>
+<div class="statusbar"><span id="global-status">● 就绪</span><span id="connection-status">104 未连接　|　61850 未启动</span><span>PointMatchGuide · 网页原型 v1</span></div><div id="toast" role="status" hidden></div><dialog id="dialog"><div class="row"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="关闭">×</button></div><div id="dialog-content"></div></dialog><input type="file" id="file-picker" hidden><script src="app.js?v=logs1"></script><script src="coherence.js?v=files1"></script><script src="filevalidation.js?v=files1"></script><script src="communication.js?v=logs1"></script><script src="logzip.js?v=1"></script><script src="runtimelogs.js?v=2"></script></body></html>

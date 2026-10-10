@@ -199,11 +199,15 @@ QML NetworkPageState 复用 ProjectMode::uiPolicy 的 channel104/channel61850 �
 
 默认入口通过 `qmlloggingdependencies.cmake` 使用 PowerCommFoundation 官方 CMake 的 Qt 6 Logging 组件，不启用 Crypto、License、Updater 或复制日志处理器。沿用产品分类、Release 默认过滤规则、logging.ini、普通/报文/性能队列和轮转规则；全局目录为 QML 应用的 AppLocalDataLocation/logs，工程打开/关闭后切换工程上下文。日志运行时在工程状态与 QML 之前创建、之后析构，覆盖后台任务和协议收尾。安装失败明确输出错误并终止启动。
 
-顶部图标打开运行日志窗口，提供级别、模块关键词、内容关键词筛选，跟随最新、选择文本、复制筛选结果和清空视图。LogPageState 在启动消息之前订阅公共批量通知；不重放 recentMessages，避免尚未派发通知的历史重复。模型最多保留 2000 条，显示淘汰数量；异常超长界面文本截断并提示查看落盘日志。窗口隐藏时仍保留有界会话数据。清空以本机时间建立显示截止点，忽略此前排队的通知，不删除文件，也不清空日志服务缓存。消息按纯文本呈现，不解释 HTML。
+顶部图标打开统一运行日志窗口，默认系统，另有报文、性能和全部视图。三类分别保留最近 2000 条且每类表现数据最多 16 MiB，按单调采集序列最新在上，不因系统校时倒序；总览合并各类。系统/性能支持级别、模块、内容和仅警告/错误筛选；报文支持协议、端点、方向、内容筛选；全部支持级别、模块、协议、内容及异常筛选，切换类型清除不适用条件。异常数量只统计当前类型。消息按纯文本呈现，不解释 HTML。
+
+LogPageState 在启动消息前订阅公共 entriesLogged 批量值通知，不重放 recentMessages，避免重复。方向与 HEX 只从现有报文日志提取，缺失端点或长度显示未提供；性能指标只来自有效 JSON 的字段。详情选中后固定完整记录并停止跟随，后续日志不切换内容；元数据默认折叠。每条通知最多保留 maxEntryBytes 个字符，超限明确标记，完整落盘内容经 ZIP 查询。窗口隐藏继续保留有界数据。暂停冻结当前显示，但继续缓存新数据并显示待更新数；恢复替换为最新有界快照。清空从日志服务取得单调消息序列截止点，忽略此前排队通知；同毫秒新消息及系统校时后的消息仍可接收，同时清空显示与待显示缓存，不删除文件、不清空服务缓存。
+
+“导出当前筛选”冻结进入确认页时的可见记录与条件，预览前五条，之后的新日志和筛选变化不改变本次导出。CSV 为 UTF-8 BOM，字段覆盖时间、级别、类型、来源、协议、端点、方向、字节、原始完整内容和截断标记，正确转义引号、逗号和换行；可能触发电子表格公式的内容以单引号前缀转为文本。空记录、非本地目标和非 CSV 后缀由状态层拒绝。后台仅捕获记录值并原子保存，错误保留原目标；与 ZIP 共用忙碌和退出保护。
 
 ## QML 本地日志包导出
 
-“帮助 → 导出日志”已开放。LogExportState 由 WorkflowState 持有，在打开模态弹窗时固定工程目录，后台调用原 LogArchive 枚举日期范围内的全局/工程 system、communication、performance 日志及轮转文件，默认选择系统日志。支持单选、全选/全不选，显示所选数量及原始大小；日期输入修改会使旧列表和选择失效，需刷新后再导出。范围说明始终对应当前列表，不随其他后台工程状态变化而切换。
+“帮助 → 导出日志”已开放。LogExportState 由 WorkflowState 持有，在运行日志窗口的 ZIP 确认页固定工程目录，后台调用原 LogArchive 枚举日期范围内的全局/工程 system、communication、performance 日志及轮转文件，默认选择范围内全部三类日志。支持单选、全选/全不选，显示所选数量及原始大小；日期或全局/工程范围修改会使旧列表和选择失效，需刷新后再导出。范围说明始终对应当前列表，不随其他后台工程状态变化而切换。
 
 选择本地 ZIP 路径后，后台以捕获的文件列表调用 LogArchive::create/save。保留原契约：最多 512 文件、64 MiB 原始内容，读取枚举时记录的字节前缀，不强制排空日志写入器，不包含之后的追加内容。目标覆盖确认由文件选择器处理，最终使用 QSaveFile 原子提交；读取/轮转/路径/写入失败显示真实错误，不报告成功，不破坏原目标。空选择、非法日期、非本地目标及非 ZIP 后缀在状态层拒绝。任务执行期间禁止修改选择、重复刷新/提交、关闭弹窗和正常退出；析构等待后台任务完成。QML 通过 GuiPrivate 的传递依赖使用 Qt 6 的 ZIP 私有接口，未复制 ZIP 实现。
 
@@ -237,7 +241,7 @@ AccountRepository 的每个调用拥有独立连接和事务，账号写入与�
 
 `qmlmain.cpp` 在日志安装及 logging.ini 加载后直接启动原 `PerformanceMonitor`，复用 `ProcessMetricsSampler` 和紧凑 JSON 事件，不新增 UI 轮询、线程或日志写盘实现。探针运行在 GUI 事件循环，与账号开关、工程状态和当前页面无关。主线程每 1000 ms 采样，迟到达到 250 ms 记录卡顿；CPU 峰值达到 20%、RSS 相对窗口起点变化达到 8 MiB 或出现卡顿时，最早 60 秒汇总；空闲 600 秒心跳。CPU 为进程占用，可超过 100%；无法取得的指标省略，不伪造为 0。
 
-`monitor_started`、`runtime_summary`、`monitor_stopped` 仅写全局 `AppLocalDataLocation/logs/performance/YYYYMMDD.log`；`event_loop_stall` 另外写入当时打开工程的 `logs/performance/YYYYMMDD.log`。公共 Logging 继续负责独立性能队列、落盘和轮转，性能事件不进入系统日志窗口。已有日志导出页可选择 performance 文件并导出 ZIP。工程关闭后新告警只写全局；已入队事件保留原目录快照。
+`monitor_started`、`runtime_summary`、`monitor_stopped` 仅写全局 `AppLocalDataLocation/logs/performance/YYYYMMDD.log`；`event_loop_stall` 另外写入当时打开工程的 `logs/performance/YYYYMMDD.log`。公共 Logging 继续负责独立性能队列、落盘和轮转，性能事件显示在运行日志的性能视图。已有日志导出页可选择 performance 文件并导出 ZIP。工程关闭后新告警只写全局；已入队事件保留原目录快照。
 
 探针声明在日志之后、工作流和 QML 引擎之前，因此正常退出或 QML 加载失败都先回收后创建的状态，再记录探针停止事件，最后排空日志。Qt 6 源码清单加入原探针/采样器，Windows 同时链接 psapi。
 

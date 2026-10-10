@@ -10,14 +10,14 @@ LogExportState::LogExportState(QObject *parent, const QString &globalRoot) : QOb
     connect(&m_listing, &QFutureWatcher<QVector<LogArchive::File>>::finished, this, [this] {
         m_files = m_listing.result(); m_selected.clear();
         for (int i = 0; i < m_files.size(); ++i)
-            if (m_files[i].relativePath.startsWith("system/")) m_selected.insert(i);
+            m_selected.insert(i);
         m_busy = false;
-        m_message = QStringLiteral("找到 %1 个日志文件，默认选择系统日志。").arg(m_files.size());
+        m_message = QStringLiteral("找到 %1 个日志文件，已全部选中。").arg(m_files.size());
         emit changed();
     });
     connect(&m_saving, &QFutureWatcher<QString>::finished, this, [this] {
         const QString error = m_saving.result(); m_busy = false;
-        m_message = error.isEmpty() ? QStringLiteral("日志包已保存：%1").arg(m_destination) : error;
+        m_message = error.isEmpty() ? QStringLiteral("日志已保存：%1").arg(m_destination) : error;
         emit changed();
     });
 }
@@ -26,7 +26,9 @@ QVariantList LogExportState::files() const
 {
     QVariantList rows;
     for (int i = 0; i < m_files.size(); ++i)
-        rows.append(QVariantMap{{"path", m_files[i].archivePath}, {"bytes", m_files[i].bytes}, {"selected", m_selected.contains(i)}});
+        rows.append(QVariantMap{{"path", m_files[i].archivePath}, {"bytes", m_files[i].bytes}, {"selected", m_selected.contains(i)},
+            {"typeName", m_files[i].relativePath.startsWith("system/") ? QStringLiteral("系统")
+                : m_files[i].relativePath.startsWith("communication/") ? QStringLiteral("报文") : QStringLiteral("性能")}});
     return rows;
 }
 qint64 LogExportState::selectedBytes() const
@@ -39,9 +41,10 @@ void LogExportState::invalidate()
 {
     if (m_busy) return;
     m_files.clear(); m_selected.clear(); m_scope.clear();
-    m_message = QStringLiteral("日期已修改，请刷新日志列表。"); emit changed();
+    m_message = QStringLiteral("日期或目录范围已修改，请刷新日志列表。"); emit changed();
 }
-void LogExportState::refresh(const QString &projectDirectory, const QString &fromText, const QString &toText)
+void LogExportState::refresh(const QString &projectDirectory, const QString &fromText, const QString &toText,
+    bool includeGlobal, bool includeProject)
 {
     if (m_busy) return;
     m_files.clear(); m_selected.clear(); m_scope.clear();
@@ -49,10 +52,14 @@ void LogExportState::refresh(const QString &projectDirectory, const QString &fro
     if (!from.isValid() || !to.isValid() || from.toString(Qt::ISODate) != fromText || to.toString(Qt::ISODate) != toText || from > to) {
         m_message = QStringLiteral("请输入 YYYY-MM-DD 日期，且开始日期不能晚于结束日期。"); emit changed(); return;
     }
-    const QString projectRoot = projectDirectory.isEmpty() ? QString() : QDir(projectDirectory).filePath("logs");
-    m_scope = fromText + " — " + toText + (projectRoot.isEmpty() ? QStringLiteral(" · 全局日志") : QStringLiteral(" · 全局日志及工程：") + projectDirectory);
+    const QString projectRoot = !includeProject || projectDirectory.isEmpty() ? QString() : QDir(projectDirectory).filePath("logs");
+    const QString global = includeGlobal ? m_globalRoot : QString();
+    if (global.isEmpty() && projectRoot.isEmpty()) {
+        m_message = QStringLiteral("请选择全局日志或当前工程日志。"); emit changed(); return;
+    }
+    m_scope = fromText + " — " + toText + (global.isEmpty() ? QString() : QStringLiteral(" · 全局日志"))
+        + (projectRoot.isEmpty() ? QString() : QStringLiteral(" · 工程：") + projectDirectory);
     m_busy = true; m_message = QStringLiteral("正在读取日志列表…"); emit changed();
-    const QString global = m_globalRoot;
     m_listing.setFuture(QtConcurrent::run([global, projectRoot, from, to] { return LogArchive::listFiles(global, projectRoot, from, to); }));
 }
 void LogExportState::select(int index, bool selected)
@@ -87,5 +94,35 @@ void LogExportState::save(const QUrl &destination)
         auto result = LogArchive::create(selected);
         if (result.error.isEmpty()) LogArchive::save(result.data, path, &result.error);
         return result.error;
+    }));
+}
+
+void LogExportState::prepareCsv(const QVector<LogRecord> &rows, const QString &criteria)
+{
+    if (m_busy) return;
+    m_csvRows = rows; m_csvScope = criteria;
+    m_message = QStringLiteral("已冻结 %1 条筛选记录；后续日志及筛选变化不会改变本次 CSV。").arg(rows.size());
+    emit changed();
+}
+QVariantList LogExportState::csvPreview() const
+{
+    QVariantList rows;
+    for (int i = 0; i < qMin(5, int(m_csvRows.size())); ++i) rows.append(m_csvRows[i].details());
+    return rows;
+}
+void LogExportState::saveCsv(const QUrl &destination)
+{
+    if (m_busy) return;
+    if (m_csvRows.isEmpty()) { m_message = QStringLiteral("当前筛选没有可导出的记录。"); emit changed(); return; }
+    if (!destination.isLocalFile() || QFileInfo(destination.toLocalFile()).suffix().compare("csv", Qt::CaseInsensitive)) {
+        m_message = QStringLiteral("请选择本地 CSV 文件保存位置。"); emit changed(); return;
+    }
+    const auto rows = m_csvRows;
+    m_destination = destination.toLocalFile(); const auto path = m_destination;
+    m_busy = true; m_message = QStringLiteral("正在保存筛选记录…"); emit changed();
+    m_saving.setFuture(QtConcurrent::run([rows, path] {
+        QString error;
+        LogArchive::save(logRecordsCsv(rows), path, &error);
+        return error;
     }));
 }

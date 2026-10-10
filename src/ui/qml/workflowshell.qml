@@ -119,8 +119,7 @@ ApplicationWindow {
         }
     }
     FolderDialog { id: projectFolder; title: "选择包含 project.db 的工程文件夹"; onAccepted: window.imports.openProject(selectedFolder) }
-    Loader { id: logExportWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logexportdialog.qml", {"state":window.workflow.logExport,"colors":window}) }
-    Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"colors":window}) }
+    Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"exportState":window.workflow.logExport,"colors":window}) }
     Loader { id: documentationWindow; objectName: "loader_documentation" }
     function showDocumentCenter() {
         if (!documentationWindow.item)
@@ -475,7 +474,7 @@ ApplicationWindow {
                     Accessible.name: "日志"
                     ToolTip.visible: hovered
                     ToolTip.text: "日志"
-                    onClicked: logWindow.item.open()
+                    onClicked: logWindow.item.showLogs(window.imports.projectDirectory)
                 }
                 ToolButton {
                     objectName: "btn_help"
@@ -545,7 +544,7 @@ ApplicationWindow {
                             text: "软件更新（暂不可用）"
                             onTriggered: { message.title = "软件更新"; messageText.text = "请使用正式发布的安装包更新软件。"; message.open() }
                         }
-                        Ui.MenuItem { colors: window; objectName: "action_export_logs"; text: "导出日志…"; enabled: !window.workflow.logExport.busy; onTriggered: logExportWindow.item.showForProject(window.imports.projectDirectory) }
+                        Ui.MenuItem { colors: window; objectName: "action_export_logs"; text: "导出日志…"; enabled: !window.workflow.logExport.busy; onTriggered: logWindow.item.showForProject(window.imports.projectDirectory) }
                         Ui.MenuSeparator { colors: window }
                         Ui.MenuItem {
                             colors: window
@@ -741,18 +740,115 @@ ApplicationWindow {
     Dialog {
         id: exitPointMatch
         objectName: "dlg_exit_point_match"
+        parent: window.Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(520, window.width - 48)
+        width: Math.min(500, parent.width - 48)
         modal: true
-        title: "结束对点并退出？"
-        contentItem: Label {
-            text: "当前正在对点。结束后将等待在途操作和结果保存完成，再关闭程序。"
-            color: window.ink
-            wrapMode: Text.Wrap
+        focus: true
+        padding: 0
+        spacing: 0
+        title: "结束对点并退出"
+        closePolicy: Popup.CloseOnEscape
+        onOpened: continuePointMatchButton.forceActiveFocus()
+        background: Rectangle {
+            radius: 12
+            color: window.surface
+            border.color: window.edge
+            border.width: 1
         }
-        footer: DialogButtonBox {
-            Ui.Button { colors: window; objectName: "btn_continue_point_match"; text: "继续对点"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: exitPointMatch.reject() }
-            Ui.Button { colors: window; objectName: "btn_end_point_match_exit"; text: "结束对点并退出"; primary: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole; onClicked: exitPointMatch.accept() }
+        header: Item {
+            implicitHeight: 94
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
+                anchors.topMargin: 20
+                anchors.bottomMargin: 16
+                spacing: 14
+                Rectangle {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    radius: 22
+                    color: window.themeColor("#17477e", "#fff4df", "#493a25")
+                    Label {
+                        anchors.centerIn: parent
+                        text: "!"
+                        color: window.themeColor("#ffd082", "#a86200", "#ffca75")
+                        font.pixelSize: 23
+                        font.bold: true
+                        Accessible.ignored: true
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+                    Label {
+                        Layout.fillWidth: true
+                        text: "对点正在进行"
+                        color: window.ink
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: "是否结束本次对点并退出程序？"
+                        color: window.muted
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+        contentItem: Item {
+            implicitHeight: 90
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
+                anchors.topMargin: 2
+                anchors.bottomMargin: 14
+                radius: 8
+                color: window.themeColor("#123b76", "#f3f7fd", "#1c2b3b")
+                border.color: window.edge
+                Label {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    text: "将停止新的对点操作，等待在途操作及结果保存完成后关闭程序。"
+                    color: window.ink
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+        }
+        footer: Item {
+            implicitHeight: 72
+            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: window.edge }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
+                anchors.topMargin: 15
+                anchors.bottomMargin: 16
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                Ui.Button {
+                    id: continuePointMatchButton
+                    colors: window
+                    objectName: "btn_continue_point_match"
+                    text: "继续对点"
+                    Layout.preferredWidth: 112
+                    onClicked: exitPointMatch.reject()
+                }
+                Ui.Button {
+                    colors: window
+                    objectName: "btn_end_point_match_exit"
+                    text: "结束并退出"
+                    primary: true
+                    Layout.preferredWidth: 128
+                    onClicked: exitPointMatch.accept()
+                }
+            }
         }
         onAccepted: {
             window.exitAfterPointMatch = true

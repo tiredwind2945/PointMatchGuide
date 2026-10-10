@@ -112,7 +112,7 @@ bool LogArchive::save(const QByteArray &data, const QString &path, QString *erro
     if (data.isEmpty() || !file.open(QIODevice::WriteOnly)
         || file.write(data) != data.size() || !file.commit()) {
         if (error)
-            *error = QStringLiteral("日志包保存失败：%1").arg(file.errorString());
+            *error = QStringLiteral("日志保存失败：%1").arg(file.errorString());
         return false;
     }
     if (error)

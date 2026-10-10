@@ -82,6 +82,8 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.h
         ${PMG_QML_SOURCE_ROOT}/logging/logarchive.cpp
         ${PMG_QML_SOURCE_ROOT}/logging/logarchive.h
+        ${PMG_QML_SOURCE_ROOT}/logging/logrecord.cpp
+        ${PMG_QML_SOURCE_ROOT}/logging/logrecord.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/logexportstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/logexportstate.h
         ${PMG_QML_SOURCE_ROOT}/logging/logconfiguration.cpp
