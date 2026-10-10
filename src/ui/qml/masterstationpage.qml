@@ -1,7 +1,6 @@
 import QtQuick
 import "controls" as Ui
 import QtQuick.Controls
-import QtQuick.Controls as Controls
 import QtQuick.Layouts
 
 ScrollView {
@@ -50,8 +49,9 @@ ColumnLayout {
         Label { Layout.fillWidth: true; text: page.monitor.message; color: page.colors.muted; wrapMode: Text.Wrap }
     }
     PreAcceptancePanel {imports:page.imports;workflow:page.workflow;colors:page.colors;visible:page.acceptanceView;Layout.fillWidth:true;Layout.fillHeight:true}
-    Controls.Dialog {
+    Ui.PromptDialog {
         id: presetDialog
+        colors: page.colors
         objectName: "dlg_master_preset"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -59,10 +59,12 @@ ColumnLayout {
         title: "确认发送预置"
         modal: true
         visible: page.commands.awaitingConfirmation
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        tone: "warning"
+        iconText: "!"
+        message: page.commands.summary
+        acceptText: "确认发送"
         onAccepted: page.commands.confirmPreset(true)
         onRejected: page.commands.confirmPreset(false)
-        contentItem: Label { text: page.commands.summary; wrapMode: Text.Wrap; color: page.colors.ink }
     }
     ColumnLayout {
         Layout.fillWidth: true

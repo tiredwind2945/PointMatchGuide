@@ -217,8 +217,9 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         Label { Layout.fillWidth: true; text: "点击检查项查看详情 · 表头排序、调宽及右键显隐列"; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; font.pixelSize: 12; color: panel.colors.muted }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: detail
+        colors: panel.colors
         objectName: "dlg_filecheck_detail"
         property var record: ({})
         parent: Overlay.overlay; anchors.centerIn: parent
@@ -234,7 +235,8 @@ ColumnLayout {
                 readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: panel.colors.ink
             }
         }
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: panel.colors
             Ui.Button { colors: panel.colors; text: "复制详情"; objectName: "btn_filecheck_copy"; onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() } }
             Ui.Button { colors: panel.colors; text: "关闭"; onClicked: detail.close() }
         }

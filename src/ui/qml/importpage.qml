@@ -109,7 +109,7 @@ ColumnLayout {
                                         icon.source: "qrc:/qml/assets/info.svg"; icon.color: page.colors.muted; icon.width: 16; icon.height: 16
                                         implicitWidth: 24; implicitHeight: 24
                                         Accessible.name: card.modelData.title + " 文件说明"
-                                        onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelpText.text = ["SCD 描述站内 IED 及其点位。导入时选择 IED，确认后保存到工程。", "RCD 描述远动点位。导入时可确认点号偏移；站内远动校核需先导入 SCD。", "主站点表支持 XLS / XLSX。导入时确认工作表识别结果与点号偏移。", "CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。"][card.index]; fileHelp.open() }
+                                        onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelp.message = ["SCD 描述站内 IED 及其点位。导入时选择 IED，确认后保存到工程。", "RCD 描述远动点位。导入时可确认点号偏移；站内远动校核需先导入 SCD。", "主站点表支持 XLS / XLSX。导入时确认工作表识别结果与点号偏移。", "CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。"][card.index]; fileHelp.open() }
                                     }
                                 }
                                 Label { text: card.modelData.fileType === 4 ? "主站点信息数据文件" : card.modelData.title + " 相关数据文件"; color: page.colors.muted; font.pixelSize: 14 }
@@ -246,12 +246,15 @@ ColumnLayout {
         color: page.colors.accent
         wrapMode: Text.Wrap
     }
-    Dialog {
+    Ui.PromptDialog {
         id: fileHelp
+        colors: page.colors
+        iconText: "i"
+        showCancel: false
+        acceptText: "知道了"
         anchors.centerIn: parent
         width: Math.min(520, page.width - 32)
-        modal: true; standardButtons: Dialog.Ok
-        contentItem: Label { id: fileHelpText; color: page.colors.ink; wrapMode: Text.Wrap }
+        modal: true
     }
     FileDialog {
         id: fileDialog
@@ -266,8 +269,12 @@ ColumnLayout {
             else page.imports.prepareImport(page.selectedFileType, selectedFile)
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: confirmation
+        colors: page.colors
+        iconText: "!"
+        tone: "warning"
+        acceptText: "确认导入"
         title: "导入 CIME"
         readonly property var currentFile: page.imports.files[3] || {}
         anchors.centerIn: parent
@@ -287,8 +294,9 @@ ColumnLayout {
                 text: "确认后将替换当前 CIME 数据并保留历史文件版本；解析或写入失败时保留原数据。" }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: preparation
+        colors: page.colors
         objectName: "dlg_import_preparation"
         property var selectedIeds: []
         property var offsetValues: []
@@ -304,7 +312,8 @@ ColumnLayout {
             iedSearch.text = ""
         }
         onRejected: page.imports.cancelImport()
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: page.colors
             Ui.Button { colors: page.colors; text: "取消"; onClicked: preparation.reject() }
             Ui.Button { colors: page.colors;
                 objectName: "btn_confirm_import"

@@ -179,18 +179,18 @@ ColumnLayout {
         text: panel.state.message
         color: panel.colors.accent
     }
-    Dialog {
+    Ui.PromptDialog {
         id: endRun
+        colors: panel.colors
         parent: Overlay.overlay
         anchors.centerIn: parent
         title: "结束本轮预验收"
         modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        tone: "warning"
+        iconText: "!"
+        message: "结束后保留已接收及人工确认记录，未确认点仍为未测。"
+        acceptText: "结束本轮"
         width: Math.min(520, panel.width)
-        contentItem: Label {
-            text: "结束后保留已接收及人工确认记录，未确认点仍为未测。"
-            wrapMode: Text.Wrap
-        }
         onAccepted: panel.state.finish()
     }
 }

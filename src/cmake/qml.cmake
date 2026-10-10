@@ -316,6 +316,9 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/checkbox.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/qmldir
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/button.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/themeddialog.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/promptdialog.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/dialogfooter.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/field.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/combo.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/tab.qml

@@ -230,14 +230,15 @@ ColumnLayout {
                 Layout.fillWidth: true; model: page.simulation.strategyBatches; textRole: "label"; valueRole: "runId"
                 enabled: !page.simulation.busy && !page.imports.accounts.locked
             }
-            Dialog {
+            Ui.ThemedDialog {
                 id: strategyResume; parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+                colors: page.colors
                 title: "确认现场状态后继验"; standardButtons: Dialog.Ok | Dialog.Cancel
                 width: Math.min(520, page.width)
                 height: Math.min(420, parent.height - 32)
                 contentItem: ScrollView {
                     id: resumeViewport; contentWidth: availableWidth; clip: true
-                    Label { width: resumeViewport.availableWidth; wrapMode: Text.Wrap; text: (strategyBatch.currentIndex >= 0 ? page.simulation.strategyBatches[strategyBatch.currentIndex].detail + "\n\n" : "") + "请先确认现场装置和信号状态。继续使用原点集及参数。普通遥信跳过已通过点，从首个未通过点重做；通讯/遥测策略先重建并重新验证上次已验证全点状态，再执行剩余步骤；不会沿用旧反馈。当前筛选不改变原批次，文件、映射和通道必须保持一致。" }
+                    Label { width: resumeViewport.availableWidth; wrapMode: Text.Wrap; color: page.colors.ink; text: (strategyBatch.currentIndex >= 0 ? page.simulation.strategyBatches[strategyBatch.currentIndex].detail + "\n\n" : "") + "请先确认现场装置和信号状态。继续使用原点集及参数。普通遥信跳过已通过点，从首个未通过点重做；通讯/遥测策略先重建并重新验证上次已验证全点状态，再执行剩余步骤；不会沿用旧反馈。当前筛选不改变原批次，文件、映射和通道必须保持一致。" }
                 }
                 onAccepted: page.simulation.resumeStrategyBatch(strategyBatch.currentValue)
             }
@@ -349,7 +350,7 @@ ColumnLayout {
     }
     Ui.Button { colors: page.colors; id: eventToggle; visible: !page.backendView; text: (checked ? "⌃" : "⌄") + " 执行事件 · " + page.simulation.events.length + " 条"; checkable: true; flat: true }
     ScrollView { visible: !page.backendView && eventToggle.checked; Layout.fillWidth: true; Layout.preferredHeight: 110; TextArea { text: page.simulation.events.join("\n"); readOnly: true; color: page.colors.ink } }
-    Dialog { id: details; objectName: "dlg_simulation_details"; title: "点位与映射详情"; anchors.centerIn: parent; width: Math.min(800,page.width-30); modal: true; standardButtons: Dialog.Close; contentItem: ColumnLayout { TextArea { id: detailText; Layout.fillWidth: true; text: page.simulation.details; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } Action { text: "复制详情"; onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() } } } }
+    Ui.ThemedDialog { id: details; colors: page.colors; objectName: "dlg_simulation_details"; title: "点位与映射详情"; anchors.centerIn: parent; width: Math.min(800,page.width-30); modal: true; standardButtons: Dialog.Close; contentItem: ColumnLayout { TextArea { id: detailText; Layout.fillWidth: true; text: page.simulation.details; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } Action { text: "复制详情"; onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() } } } }
 }
 
 }

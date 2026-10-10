@@ -3,12 +3,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "controls" as Ui
 
-Dialog {
+Ui.ThemedDialog {
     id: dialog
     objectName: "dlg_application_logs"
     required property QtObject state
     required property QtObject exportState
-    required property QtObject colors
     property string projectDirectory: ""
     property int viewMode: 0
     property bool detailVisible: true
@@ -21,7 +20,6 @@ Dialog {
     padding: 20
     modal: true
     closePolicy: exportState.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
-    background: Rectangle { color: dialog.colors.surface; radius: 8; border.color: dialog.colors.edge }
     function followLatest() {
         if (visible && viewMode === 0 && follow.checked && !state.paused) records.positionViewAtBeginning()
     }

@@ -772,8 +772,9 @@ ColumnLayout {
         }
     }
     Ui.Button { colors: page.colors; visible: false; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
-    Dialog {
+    Ui.ThemedDialog {
         id: sessions; title: "Association、RptEna 与 Report 提交"
+        colors: page.colors
         anchors.centerIn: parent; width: Math.min(900,page.width-32); height: Math.min(500,page.height-32)
         standardButtons: Dialog.Close
         contentItem: ScrollView {

@@ -150,31 +150,30 @@ ScrollView {
             text: panel.state.message
             color: panel.colors.accent
         }
-        Dialog {
+        Ui.PromptDialog {
             id: reset
+            colors: panel.colors
             parent: Overlay.overlay
             anchors.centerIn: parent
             modal: true
             title: "重置映射"
-            standardButtons: Dialog.Ok | Dialog.Cancel
+            tone: "danger"
+            iconText: "!"
+            message: "清除 SCD、主站关联并恢复为未映射？历史验收记录仍保留。"
+            acceptText: "重置映射"
             width: Math.min(520, panel.width)
-            contentItem: Label {
-                text: "清除 SCD、主站关联并恢复为未映射？历史验收记录仍保留。"
-                wrapMode: Text.Wrap
-            }
             onAccepted: panel.state.reset()
         }
-        Dialog {
+        Ui.PromptDialog {
             id: confirm
+            colors: panel.colors
             parent: Overlay.overlay
             anchors.centerIn: parent
             modal: true
             title: panel.state.selection.confirmed ? "取消人工确认" : "人工确认已匹配"
-            standardButtons: Dialog.Ok | Dialog.Cancel
-            contentItem: Label {
-                text: "请核对实际关联。此操作只改变静态一致性的人工确认标记，不代表动态验收通过。"
-                wrapMode: Text.Wrap
-            }
+            iconText: "i"
+            message: "请核对实际关联。此操作只改变静态一致性的人工确认标记，不代表动态验收通过。"
+            acceptText: panel.state.selection.confirmed ? "取消确认" : "人工确认"
             width: Math.min(520, panel.width)
             onAccepted: panel.state.confirm(!panel.state.selection.confirmed)
         }

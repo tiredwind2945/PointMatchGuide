@@ -64,7 +64,8 @@ ApplicationWindow {
             close.accepted = false
             if (!exitAfterPointMatch) {
                 message.title = "任务执行中"
-                messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
+                message.message = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
+                message.tone = "warning"
                 message.open()
             }
         }
@@ -97,7 +98,8 @@ ApplicationWindow {
         function onProjectChanged() { window.syncProjectEntry() }
         function onImportSucceeded(details) {
             message.title = "导入成功"
-            messageText.text = details
+            message.message = details
+            message.tone = "info"
             message.open()
         }
     }
@@ -245,8 +247,9 @@ ApplicationWindow {
             }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: sftpDialog
+        colors: window
         objectName: "dlg_sftp_transfer"
         parent: window.Overlay.overlay
         title: "SFTP 文件传输"
@@ -259,7 +262,6 @@ ApplicationWindow {
         focus: true
         closePolicy: Popup.CloseOnEscape
         onClosed: servicesButton.forceActiveFocus()
-        background: Rectangle { radius: 10; color: window.surface; border.color: window.edge }
         footer: Item {
             implicitHeight: 64
             Ui.Button {
@@ -542,14 +544,14 @@ ApplicationWindow {
                         Ui.MenuItem {
                             colors: window
                             text: "软件更新（暂不可用）"
-                            onTriggered: { message.title = "软件更新"; messageText.text = "请使用正式发布的安装包更新软件。"; message.open() }
+                            onTriggered: { message.title = "软件更新"; message.message = "请使用正式发布的安装包更新软件。"; message.tone = "info"; message.open() }
                         }
                         Ui.MenuItem { colors: window; objectName: "action_export_logs"; text: "导出日志…"; enabled: !window.workflow.logExport.busy; onTriggered: logWindow.item.showForProject(window.imports.projectDirectory) }
                         Ui.MenuSeparator { colors: window }
                         Ui.MenuItem {
                             colors: window
                             text: "关于 PointMatchGuide"
-                            onTriggered: { message.title = "关于 PointMatchGuide"; messageText.text = "PointMatchGuide 自动对点向导\n自动对点向导"; message.open() }
+                            onTriggered: { message.title = "关于 PointMatchGuide"; message.message = "PointMatchGuide 自动对点向导\n自动对点向导"; message.tone = "info"; message.open() }
                         }
                     }
                 }
@@ -737,132 +739,37 @@ ApplicationWindow {
             }
         }
     }
-    Dialog {
+    Ui.PromptDialog {
         id: exitPointMatch
         objectName: "dlg_exit_point_match"
         parent: window.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(500, parent.width - 48)
-        modal: true
-        focus: true
-        padding: 0
-        spacing: 0
-        title: "结束对点并退出"
+        colors: window
+        title: "对点正在进行"
+        subtitle: "是否结束本次对点并退出程序？"
+        iconText: "!"
+        tone: "warning"
+        detail: "将停止新的对点操作，等待在途操作及结果保存完成后关闭程序。"
+        rejectText: "继续对点"
+        acceptText: "结束并退出"
+        rejectObjectName: "btn_continue_point_match"
+        acceptObjectName: "btn_end_point_match_exit"
         closePolicy: Popup.CloseOnEscape
-        onOpened: continuePointMatchButton.forceActiveFocus()
-        background: Rectangle {
-            radius: 12
-            color: window.surface
-            border.color: window.edge
-            border.width: 1
-        }
-        header: Item {
-            implicitHeight: 94
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                anchors.topMargin: 20
-                anchors.bottomMargin: 16
-                spacing: 14
-                Rectangle {
-                    Layout.preferredWidth: 44
-                    Layout.preferredHeight: 44
-                    radius: 22
-                    color: window.themeColor("#17477e", "#fff4df", "#493a25")
-                    Label {
-                        anchors.centerIn: parent
-                        text: "!"
-                        color: window.themeColor("#ffd082", "#a86200", "#ffca75")
-                        font.pixelSize: 23
-                        font.bold: true
-                        Accessible.ignored: true
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 3
-                    Label {
-                        Layout.fillWidth: true
-                        text: "对点正在进行"
-                        color: window.ink
-                        font.pixelSize: 18
-                        font.weight: Font.DemiBold
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "是否结束本次对点并退出程序？"
-                        color: window.muted
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-        }
-        contentItem: Item {
-            implicitHeight: 90
-            Rectangle {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                anchors.topMargin: 2
-                anchors.bottomMargin: 14
-                radius: 8
-                color: window.themeColor("#123b76", "#f3f7fd", "#1c2b3b")
-                border.color: window.edge
-                Label {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    text: "将停止新的对点操作，等待在途操作及结果保存完成后关闭程序。"
-                    color: window.ink
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-        footer: Item {
-            implicitHeight: 72
-            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: window.edge }
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                anchors.topMargin: 15
-                anchors.bottomMargin: 16
-                spacing: 10
-                Item { Layout.fillWidth: true }
-                Ui.Button {
-                    id: continuePointMatchButton
-                    colors: window
-                    objectName: "btn_continue_point_match"
-                    text: "继续对点"
-                    Layout.preferredWidth: 112
-                    onClicked: exitPointMatch.reject()
-                }
-                Ui.Button {
-                    colors: window
-                    objectName: "btn_end_point_match_exit"
-                    text: "结束并退出"
-                    primary: true
-                    Layout.preferredWidth: 128
-                    onClicked: exitPointMatch.accept()
-                }
-            }
-        }
         onAccepted: {
             window.exitAfterPointMatch = true
             window.stopCurrentPointMatch()
             window.closeAfterPointMatch()
         }
     }
-    Dialog {
+    Ui.PromptDialog {
         id: message
         objectName: "dlg_workflow_message"
         anchors.centerIn: parent
         width: Math.min(520, window.width - 48)
-        modal: true
-        standardButtons: Dialog.Ok
-        contentItem: Label { id: messageText; color: window.ink; wrapMode: Text.Wrap }
+        colors: window
+        iconText: "i"
+        showCancel: false
+        acceptText: "知道了"
     }
 }

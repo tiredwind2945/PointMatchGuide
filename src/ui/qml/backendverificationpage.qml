@@ -81,5 +81,5 @@ ColumnLayout {
     }
     FileDialog { id: importFile; title: "导入本轮后台日志"; nameFilters: ["后台日志 (*.csv *.txt *.xlsx)"]; onAccepted: page.backend.importLog(selectedFile) }
     FileDialog { id: exportFile; title: "导出后台比对明细"; fileMode: FileDialog.SaveFile; nameFilters: ["Excel 文件 (*.xlsx)"]; defaultSuffix: "xlsx"; onAccepted: page.backend.exportResults(selectedFile) }
-    Dialog { id: details; anchors.centerIn: parent; title: "后台验证记录"; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.backend.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
+    Ui.ThemedDialog { id: details; colors: page.colors; anchors.centerIn: parent; title: "后台验证记录"; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.backend.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
 }

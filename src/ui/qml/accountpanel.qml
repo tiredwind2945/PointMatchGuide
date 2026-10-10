@@ -33,8 +33,9 @@ Item {
             Ui.Button { colors: panel.colors; text: "重试初始化"; visible: !panel.state.initialized && !panel.state.busy && panel.state.message.length > 0; onClicked: panel.state.initialize() }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: passwordDialog; objectName: "dlg_account_password"
+        colors: panel.colors
         anchors.centerIn: parent; width: Math.min(440, panel.width - 40); modal: true; title: "修改密码"
         closePolicy: Popup.NoAutoClose
         ColumnLayout {
@@ -52,8 +53,9 @@ Item {
         }
         onClosed: { oldPassword.clear(); newPassword.clear(); repeatPassword.clear() }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: authorization; objectName: "dlg_account_authorization"
+        colors: panel.colors
         anchors.centerIn: parent; width: Math.min(480, panel.width - 40); modal: true; title: "操作授权"
         closePolicy: Popup.NoAutoClose
         ColumnLayout {
@@ -77,8 +79,9 @@ Item {
             if (!panel.state.pending && authorization.opened) authorization.close()
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: management; objectName: "dlg_account_management"
+        colors: panel.colors
         anchors.centerIn: parent; width: Math.min(820, panel.width - 40); height: Math.min(680, panel.height - 40)
         modal: true; title: "账号与安全审计"; closePolicy: Popup.NoAutoClose
         ColumnLayout {
@@ -132,12 +135,16 @@ Item {
         }
         onClosed: userPassword.clear()
     }
-    Dialog {
+    Ui.PromptDialog {
         id: deleteDialog; anchors.centerIn: parent; width: Math.min(440, panel.width - 40); modal: true; title: "删除账号"
+        colors: panel.colors
+        iconText: "!"
+        tone: "danger"
         property int accountId: 0
         property string accountName: ""
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        Label { textFormat: Text.PlainText; text: "确定删除账号“" + deleteDialog.accountName + "”？\n已有审计记录将保留。"; color: panel.colors.ink }
+        message: "确定删除账号“" + deleteDialog.accountName + "”？"
+        detail: "已有审计记录将保留。"
+        acceptText: "删除账号"
         onAccepted: panel.state.deleteUser(accountId)
     }
 }

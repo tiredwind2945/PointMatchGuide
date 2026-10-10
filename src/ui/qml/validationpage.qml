@@ -36,8 +36,8 @@ ColumnLayout {
     }
     readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
     FileDialog {id:exportDialog;title:page.validation.tab===2?"导出一致性校验":"导出文件校验";fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
-    Dialog {id:mappingDialog;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
-    Dialog {id:comparisonDialog;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
+    Ui.ThemedDialog {id:mappingDialog;colors:page.colors;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
+    Ui.ThemedDialog {id:comparisonDialog;colors:page.colors;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
     spacing: 10
     component ResultText: Label {
         textFormat: Text.PlainText
@@ -323,13 +323,16 @@ ColumnLayout {
             }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: detail
+        colors: page.colors
+        title: "校验详情"
         objectName: "dlg_validation_detail"
         anchors.centerIn: parent
         width: Math.min(860, page.width - 24); height: Math.min(560, page.height - 24)
         modal: true
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: page.colors
             Ui.Button {
                 colors: page.colors; text: "复制详情"
                 objectName: "btn_validation_copy_detail"

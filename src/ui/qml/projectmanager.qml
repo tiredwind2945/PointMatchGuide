@@ -283,8 +283,9 @@ Dialog {
     FileDialog { id: newScdFile; title: "选择新建工程的 SCD 文件"; nameFilters: ["SCD 文件 (*.scd *.SCD)"]; onAccepted: dialog.projects.prepareScd(selectedFile) }
     FolderDialog { id: parentFolder; title: "选择工程保存目录"; currentFolder: dialog.projects.parentDirectory; onAccepted: dialog.projects.parentDirectory = selectedFolder }
     FolderDialog { id: existingFolder; title: "打开已有工程"; onAccepted: { dialog.openingProject = true; dialog.imports.openProject(selectedFolder) } }
-    Dialog {
+    Ui.ThemedDialog {
         id: scdIedPicker
+        colors: dialog.colors
         objectName: "dlg_new_project_ieds"
         property var pendingIeds: []
         parent: Overlay.overlay
@@ -294,7 +295,6 @@ Dialog {
         modal: true
         title: "选择导入的 IED"
         closePolicy: Popup.CloseOnEscape
-        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
         onOpened: {
             pendingIeds = dialog.selectedIeds.slice()
             scdIedSearch.text = ""
@@ -357,7 +357,8 @@ Dialog {
                 }
             }
         }
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: dialog.colors
             Ui.Button { colors: dialog.colors; objectName: "btn_cancel_new_project_ieds"; text: "取消"; onClicked: scdIedPicker.reject() }
             Ui.Button {
                 colors: dialog.colors
@@ -372,8 +373,9 @@ Dialog {
             }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: editProject
+        colors: dialog.colors
         objectName: "dlg_edit_project"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -381,7 +383,6 @@ Dialog {
         modal: true
         title: "编辑工程信息"
         closePolicy: dialog.projects.maintaining ? Popup.NoAutoClose : Popup.CloseOnEscape
-        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
         onClosed: dialog.projects.cancelMaintenance()
         contentItem: ColumnLayout {
             spacing: 12
@@ -402,13 +403,17 @@ Dialog {
                 Ui.Combo { id: editMode; objectName: "cmb_edit_project_mode"; colors: dialog.colors; Layout.fillWidth: true; model: dialog.projects.modes; textRole: "name" }
             }
         }
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: dialog.colors
             Ui.Button { colors: dialog.colors; text: "取消"; enabled: !dialog.projects.maintaining; onClicked: editProject.close() }
             Ui.Button { colors: dialog.colors; objectName: "btn_save_project_edit"; text: dialog.projects.maintaining ? "保存中…" : "保存"; primary: true; enabled: !dialog.projects.maintaining && editName.text.trim().length > 0 && editStation.text.trim().length > 0 && editMode.currentIndex >= 0; onClicked: dialog.projects.saveEdit(editName.text, editStation.text, editVoltage.text, editDescription.text, dialog.projects.modes[editMode.currentIndex].key) }
         }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: deleteProject
+        colors: dialog.colors
+        iconText: "!"
+        tone: "danger"
         objectName: "dlg_delete_project"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -416,7 +421,6 @@ Dialog {
         modal: true
         title: "删除工程"
         closePolicy: dialog.projects.maintaining ? Popup.NoAutoClose : Popup.CloseOnEscape
-        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
         onClosed: dialog.projects.cancelMaintenance()
         contentItem: ColumnLayout {
             spacing: 14
@@ -425,7 +429,8 @@ Dialog {
             Label { Layout.fillWidth: true; text: "请输入工程名称确认删除："; color: dialog.colors.ink }
             Ui.Field { id: deleteName; objectName: "le_delete_project_name"; colors: dialog.colors; Layout.fillWidth: true; enabled: !dialog.projects.maintaining; placeholderText: dialog.projects.pendingDetails.name || "" }
         }
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: dialog.colors
             Ui.Button { colors: dialog.colors; text: "取消"; enabled: !dialog.projects.maintaining; onClicked: deleteProject.close() }
             Ui.Button { colors: dialog.colors; objectName: "btn_confirm_project_delete"; text: dialog.projects.maintaining ? "删除中…" : "确认删除整个工程"; enabled: !dialog.projects.maintaining && deleteName.text.length > 0 && deleteName.text === dialog.projects.pendingDetails.name; onClicked: dialog.projects.confirmDelete() }
         }

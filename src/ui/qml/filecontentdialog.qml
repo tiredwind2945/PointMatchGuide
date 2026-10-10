@@ -4,10 +4,9 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as FileDialogs
 import "controls" as Ui
 
-Dialog {
+Ui.ThemedDialog {
     id: dialog
     required property QtObject state
-    required property QtObject colors
     property var file: ({})
     objectName: "dlg_import_file"
     title: (file.title || "") + " · 文件点位"
@@ -36,7 +35,6 @@ Dialog {
             onClicked: dialog.close()
         }
     }
-    background: Rectangle { color: dialog.colors.surface; radius: 10; border.color: dialog.colors.edge }
     function showFile(selectedFile) {
         if (state.exporting) return
         file = selectedFile

@@ -62,11 +62,13 @@ ColumnLayout {
     }
     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "“已验收”仅表示本工具成功覆盖规定的本地发送值，不代表 Report 已提交或外部系统验收通过。"; color: page.colors.muted }
     Connections { target: page.state; function onChanged() { if(page.state.confirmation.length>0 && !confirmation.visible)confirmation.open() } }
-    Dialog {
+    Ui.PromptDialog {
         id: confirmation; parent: Overlay.overlay; objectName: "dlg_sequence_finish"; title: "本轮手动转发尚未完成"
+        colors: page.colors
         anchors.centerIn: parent; width: Math.min(560,page.width-32); modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: Label { text: page.state.confirmation; wrapMode: Text.Wrap; color: page.colors.ink }
+        tone: "warning"; iconText: "!"
+        message: page.state.confirmation
+        acceptText: "确认结束"
         onAccepted: page.state.finish(true)
         onRejected: page.state.cancelConfirmation()
     }

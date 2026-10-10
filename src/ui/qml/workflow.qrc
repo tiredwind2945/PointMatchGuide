@@ -43,6 +43,9 @@
 <file alias="controls/menuseparator.qml">../widgets/qml/menuseparator.qml</file>
 <file alias="controls/menubackground.qml">../widgets/qml/menubackground.qml</file>
 <file alias="controls/button.qml">../widgets/qml/button.qml</file>
+<file alias="controls/themeddialog.qml">../widgets/qml/themeddialog.qml</file>
+<file alias="controls/promptdialog.qml">../widgets/qml/promptdialog.qml</file>
+<file alias="controls/dialogfooter.qml">../widgets/qml/dialogfooter.qml</file>
 <file alias="controls/field.qml">../widgets/qml/field.qml</file>
 <file alias="controls/combo.qml">../widgets/qml/combo.qml</file>
 <file alias="controls/tab.qml">../widgets/qml/tab.qml</file>

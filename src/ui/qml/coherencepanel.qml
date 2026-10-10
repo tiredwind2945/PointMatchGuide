@@ -275,8 +275,9 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         Label { text: "点号 / 点名固定 · 表头右键显示/隐藏列 · 拖动调宽 · 点击点号查看详情"; color: panel.colors.muted; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
     }
-    Dialog {
+    Ui.ThemedDialog {
         id: detail
+        colors: panel.colors
         objectName: "dlg_coherence_detail"
         property var point: ({})
         parent: Overlay.overlay
@@ -323,7 +324,8 @@ ColumnLayout {
             }
         }
         TextEdit { id: copyText; visible: false; text: detail.point.detail || ""; textFormat: TextEdit.PlainText }
-        footer: DialogButtonBox {
+        footer: Ui.DialogFooter {
+            colors: panel.colors
             Ui.Button { colors: panel.colors; text: "复制详情"; objectName: "btn_coherence_copy"; onClicked: { copyText.selectAll(); copyText.copy(); copyText.deselect() } }
             Ui.Button { colors: panel.colors; text: "关闭"; onClicked: detail.close() }
         }
