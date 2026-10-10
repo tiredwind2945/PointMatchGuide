@@ -95,7 +95,10 @@ ApplicationWindow {
     }
     Connections {
         target: window.imports
-        function onProjectChanged() { window.syncProjectEntry() }
+        function onProjectChanged() {
+            window.workflow.cancelServiceStartup()
+            window.syncProjectEntry()
+        }
         function onImportSucceeded(details) {
             message.title = "导入成功"
             message.message = details
@@ -104,8 +107,31 @@ ApplicationWindow {
         }
     }
     Connections {
+        target: window.imports.network
+        function onServiceStartupStarted() { window.workflow.beginServiceStartup() }
+        function onServiceStartupAborted() { window.workflow.cancelServiceStartup() }
+        function onChanged() {
+            if (window.imports.network.servicesReady)
+                window.workflow.completeServiceStartup()
+        }
+    }
+    Connections {
+        target: window.workflow
+        function onSimulationNavigationCompleted() {
+            pageNavigation.itemAt(3).forceActiveFocus(Qt.OtherFocusReason)
+        }
+        function onSimulationNavigationBlocked(reason) {
+            message.title = "服务已就绪"
+            message.message = "暂不能进入数据模拟：" + reason
+            message.tone = "info"
+            message.open()
+        }
+    }
+    Connections {
         target: window.imports.accounts
         function onChanged() {
+            if (!window.imports.accounts.ready || window.imports.accounts.locked)
+                window.workflow.cancelServiceStartup()
             if (!window.imports.accounts.ready || !window.imports.hasProject)
                 window.syncProjectEntry()
         }
@@ -325,6 +351,7 @@ ApplicationWindow {
                             anchors.margins: 4
                             spacing: window.width > 1100 ? 24 : 17
                             Repeater {
+                                id: pageNavigation
                                 model: window.workflow.pages
                                 delegate: Button {
                                     id: navigation

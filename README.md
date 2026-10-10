@@ -251,9 +251,11 @@ ctest --test-dir .build/qmlshelltests -R '^(qmlshell|qmlengineeringworkflow|qt6s
 步骤准入专项回归：
 
 ```bash
-cmake --build .build/qmlshelltests --target pmg_qmlworkflownavigation_test pmg_qmlshell_test
-ctest --test-dir .build/qmlshelltests -R '^(qmlworkflownavigation|qmlshell)$' --output-on-failure
+cmake --build .build/qmlshelltests --target pmg_qmlworkflownavigation_test pmg_qmlservicestartupnavigation_test pmg_qmlshell_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlworkflownavigation|qmlservicestartupnavigation|qmlshell)$' --output-on-failure --no-tests=error
 ```
+
+通道页主动启动后，当前模式所需服务全部就绪且资料满足步骤准入时，自动进入数据模拟一次。失败、取消、主动离页或返回通道页不会触发重复跳转；进入页面后仍须手动开始任务。`qmlservicestartupnavigation` 覆盖实际 104 握手、单次导航和异常输入；Linux 另以本地临时监听句柄验证四模式的服务就绪、61850 启动失败/取消及两种启动顺序，不修改系统网络。
 
 主题菜单及离线文档中心专项回归（八篇正文与内链、四模式 SVG 流向图、排版与字号调节、滚动目录、正文滚轮与触摸板、长文章节定位、五步四模式本页帮助及 F1、全文搜索和结果定位、Ctrl+F 正文查找、无工程入口与窗口关闭）：
 

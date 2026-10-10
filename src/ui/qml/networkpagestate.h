@@ -27,6 +27,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool serverStarting READ serverStarting NOTIFY changed)
     Q_PROPERTY(bool active104 READ active104 NOTIFY changed)
     Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
+    Q_PROPERTY(bool servicesReady READ servicesReady NOTIFY changed)
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
     Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
     Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
@@ -60,6 +61,7 @@ public:
     bool serverStarting() const { return m_serverStarting; }
     bool active104() const;
     bool activeServer() const;
+    bool servicesReady() const;
     bool protectsProject() const { return m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
@@ -104,6 +106,8 @@ public:
     PowerComm::Iec104::Iec104Client *currentClient() const;
     PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
 signals:
+    void serviceStartupStarted();
+    void serviceStartupAborted();
     void sessionsChanged();
     void serverAvailable();
     void currentInitializationComplete();

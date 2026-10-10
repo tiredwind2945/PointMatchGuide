@@ -266,6 +266,13 @@ add_test(NAME qmlworkflownavigation COMMAND pmg_qmlworkflownavigation_test)
 set_tests_properties(qmlworkflownavigation PROPERTIES TIMEOUT 90 LABELS "ui;workflow;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
+add_executable(pmg_qmlservicestartupnavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlservicestartupnavigationtest.cpp)
+pmg_add_qml_workflow(pmg_qmlservicestartupnavigation_test)
+target_link_libraries(pmg_qmlservicestartupnavigation_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME qmlservicestartupnavigation COMMAND pmg_qmlservicestartupnavigation_test)
+set_tests_properties(qmlservicestartupnavigation PROPERTIES TIMEOUT 90 LABELS "ui;network;workflow;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
 include(${CMAKE_CURRENT_LIST_DIR}/qt6coretests.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/packagingtests.cmake)
 

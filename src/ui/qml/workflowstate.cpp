@@ -20,7 +20,28 @@ void WorkflowState::setCurrentPage(int page)
     if (!canEnter(page) || page == m_currentPage)
         return;
     m_currentPage = page;
+    cancelServiceStartup();
     emit currentPageChanged();
+}
+void WorkflowState::beginServiceStartup()
+{
+    m_serviceStartupPending = m_currentPage == 2;
+}
+void WorkflowState::cancelServiceStartup()
+{
+    m_serviceStartupPending = false;
+}
+void WorkflowState::completeServiceStartup()
+{
+    if (!m_serviceStartupPending || m_currentPage != 2) return;
+    // Consume before navigating or reporting a blocked destination; later updates cannot retry it.
+    cancelServiceStartup();
+    if (!canEnter(3)) {
+        emit simulationNavigationBlocked(blockedReason(3));
+        return;
+    }
+    setCurrentPage(3);
+    emit simulationNavigationCompleted();
 }
 bool WorkflowState::canEnter(int page) const
 {

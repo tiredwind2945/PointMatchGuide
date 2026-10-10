@@ -36,11 +36,16 @@ public:
     void setNavigation(const QVariantList &navigation);
     Q_INVOKABLE bool canEnter(int page) const;
     Q_INVOKABLE QString blockedReason(int page) const;
+    Q_INVOKABLE void beginServiceStartup();
+    Q_INVOKABLE void cancelServiceStartup();
+    Q_INVOKABLE void completeServiceStartup();
 
 signals:
     void currentPageChanged();
     void themeChanged();
     void navigationChanged();
+    void simulationNavigationCompleted();
+    void simulationNavigationBlocked(const QString &reason);
 
 private:
     LogPageState *m_logs;
@@ -49,4 +54,5 @@ private:
     int m_currentPage = 0;
     int m_theme = 1;
     QVariantList m_navigation;
+    bool m_serviceStartupPending = false;
 };
