@@ -8,6 +8,7 @@
 #include "pointmatch/common/core/projectmode.h"
 #include <QHash>
 #include <QSqlError>
+#include <QStringList>
 namespace {
 QString canonicalMemberReference(const QString &reference)
 {
@@ -33,6 +34,19 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
     if (out.error.isEmpty()
         && metadata.value("mode").toString() != QLatin1String(ProjectMode::kMasterStationPointMatch))
         out.error = QStringLiteral("工程不是主厂站对点模式。");
+    if (out.error.isEmpty()) {
+        const auto tables = db.tables();
+        QStringList missing;
+        for (const auto& table : {QStringLiteral("master_station_child_binding"),
+                                  QStringLiteral("master_station_point_match_run"),
+                                  QStringLiteral("master_station_point_match_result")}) {
+            if (!tables.contains(table))
+                missing.append(table);
+        }
+        if (!missing.isEmpty())
+            out.error = QStringLiteral("工程数据库缺少主厂站对点数据表：%1。请使用当前版本新建工程并重新导入点表。")
+                .arg(missing.join(QStringLiteral("、")));
+    }
     PointTableStore points;
     points.setDatabase(db);
     MappingStore mappings;

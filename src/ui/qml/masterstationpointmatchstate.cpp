@@ -75,6 +75,16 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             m_snapshot = m_reader.result();
             m_ready = m_snapshot.error.isEmpty();
             m_message = m_snapshot.error;
+            if (!m_ready) {
+                m_snapshot = {};
+                m_rowsByAddress.clear();
+                m_model.load(headers, {});
+                if (m_protocol)
+                    m_protocol->setPoints({});
+                m_engine.setRoutes({}, {});
+                emit changed();
+                return;
+            }
             if (m_protocol) {
                 QVector<PointMappingRecord> targets;
                 targets.reserve(m_snapshot.routes.size());
@@ -357,8 +367,8 @@ void MasterStationPointMatchState::populate()
         else if (compositeOutput)
             reason = QStringLiteral("合成点输出 IOA 暂不支持；请使用子信号 IOA");
         else if (candidates.isEmpty())
-            reason = displayRcd.id ? QStringLiteral("存在同点号 RCD 候选，尚未建立映射或子信号绑定")
-                                   : QStringLiteral("未找到对应 RCD 点或子信号绑定");
+            reason = displayRcd.id ? QStringLiteral("仅按点号找到 RCD；未建立转发映射")
+                                   : QStringLiteral("未找到同点号 RCD，也未绑定子信号");
         else if (!m.scdPointId)
             reason = route.isChild() ? QStringLiteral("子信号 Reference 未唯一匹配 SCD 点")
                                      : QStringLiteral("缺少 SCD 关联");

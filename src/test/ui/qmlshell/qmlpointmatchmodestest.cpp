@@ -267,6 +267,23 @@ private slots:
         emit transport.channelStateChanged();
         QVERIFY(!state->canStart());
     }
+    void masterIncompleteSchemaDoesNotShowCandidateRows()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("DROP TABLE master_station_child_binding"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->message().contains(QStringLiteral("master_station_child_binding")));
+        QVERIFY(!state->ready());
+        QVERIFY(!state->canStart());
+        QCOMPARE(state->table()->rowCount(), 0);
+        QVERIFY(state->counts().contains(QStringLiteral("点表 0")));
+    }
+
     void masterReferencesIncludeUnmappedAndUnknownPoints()
     {
         ProjectFixture f;
@@ -325,7 +342,7 @@ private slots:
         QCOMPARE(cell(0, 4), QStringLiteral("未映射引用"));
         QVERIFY(cell(0, 9).isEmpty());
         QCOMPARE(cell(0, 11), QStringLiteral("不可转发"));
-        QVERIFY(cell(0, 12).contains(QStringLiteral("候选")));
+        QCOMPARE(cell(0, 12), QStringLiteral("仅按点号找到 RCD；未建立转发映射"));
         state->filter(1, "RCD.Unmapped.Unique", false);
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(cell(0, 3), QString("9"));
