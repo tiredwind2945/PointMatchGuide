@@ -304,26 +304,26 @@ private slots:
         QAbstractItemModelTester tester(
             state->table(), QAbstractItemModelTester::FailureReportingMode::QtTest);
         QCOMPARE(state->table()->rowCount(), 2);
-        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(),
+        QCOMPARE(state->table()->data(state->table()->index(0, 3)).toString(),
                  QString("RCD current name"));
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(500, true, 0, { });
         emit transport.ycReceived(0x4000 + 501, 2.1f, 0, { });
         QTRY_COMPARE(transport.writes, 2);
-        QTRY_COMPARE(state->table()->data(state->table()->index(1, 11)).toString(), QStringLiteral("模型已更新"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(1, 10)).toString(), QStringLiteral("模型已更新"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QStringLiteral("合"));
         QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QStringLiteral("合"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 7)).toString(), QStringLiteral("合"));
         QCOMPARE(transport.measurement, static_cast<double>(2.1f));
-        const auto received = state->table()->data(state->table()->index(1, 6)).toString();
+        const auto received = state->table()->data(state->table()->index(1, 5)).toString();
         QCOMPARE(received, QStringLiteral("2.0999999"));
-        QCOMPARE(state->table()->data(state->table()->index(1, 7)).toString(), received);
+        QCOMPARE(state->table()->data(state->table()->index(1, 6)).toString(), received);
         state->pause();
         QVERIFY(state->paused());
         emit transport.yxReceived(500, false, 0, { });
         QCOMPARE(transport.writes, 2);
-        QTRY_COMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QStringLiteral("分"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 7)).toString(), QString());
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QStringLiteral("分"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString());
         state->pause();
         QVERIFY(!state->paused());
         state->stop();
@@ -395,45 +395,45 @@ private slots:
         QTRY_VERIFY(state->canStart());
         auto* model = state->table();
         QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
-        QCOMPARE(model->columnCount(), 14);
+        QCOMPARE(model->columnCount(), 13);
         QCOMPARE(model->headerData(0, Qt::Horizontal).toString(), QStringLiteral("主站点号"));
         QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), QStringLiteral("主站点名"));
-        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), QStringLiteral("RCD点号"));
-        QCOMPARE(model->headerData(4, Qt::Horizontal).toString(), QStringLiteral("RCD点名"));
-        QCOMPARE(model->headerData(8, Qt::Horizontal).toString(), QString("RCD Reference"));
-        QCOMPARE(model->headerData(9, Qt::Horizontal).toString(), QString("SCD 61850 Reference"));
+        QCOMPARE(model->headerData(2, Qt::Horizontal).toString(), QStringLiteral("RCD点号"));
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), QStringLiteral("RCD点名"));
+        QCOMPARE(model->headerData(7, Qt::Horizontal).toString(), QString("RCD Reference"));
+        QCOMPARE(model->headerData(8, Qt::Horizontal).toString(), QString("SCD 61850 Reference"));
         const auto cell = [&](int row, int column) { return model->data(model->index(row, column)).toString(); };
         state->filter(1, "RCD.Mapped.Unique", false);
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(cell(0, 0), QString("101"));
         QCOMPARE(cell(0, 1), QStringLiteral("主站1"));
-        QCOMPARE(cell(0, 3), QString("7"));
-        QCOMPARE(cell(0, 4), QString("RCD1"));
-        QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
-        QCOMPARE(cell(0, 9), scdReference);
+        QCOMPARE(cell(0, 2), QString("7"));
+        QCOMPARE(cell(0, 3), QString("RCD1"));
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
         state->filter(1, scdReference, false);
         QCOMPARE(model->rowCount(), 1);
-        QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
         state->filter(2, "RCD2", false);
         QCOMPARE(model->rowCount(), 1);
-        QVERIFY(cell(0, 8).isEmpty());
-        QVERIFY(!cell(0, 9).isEmpty());
+        QVERIFY(cell(0, 7).isEmpty());
+        QVERIFY(!cell(0, 8).isEmpty());
         state->filter(1, "未映射主站点", false);
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(cell(0, 1), QStringLiteral("未映射主站点"));
-        QCOMPARE(cell(0, 3), QString("9"));
-        QCOMPARE(cell(0, 4), QStringLiteral("未映射引用"));
-        QVERIFY(cell(0, 9).isEmpty());
-        QCOMPARE(cell(0, 11), QStringLiteral("不可转发"));
-        QCOMPARE(cell(0, 12), QStringLiteral("仅按点号找到 RCD；未建立转发映射"));
+        QCOMPARE(cell(0, 2), QString("9"));
+        QCOMPARE(cell(0, 3), QStringLiteral("未映射引用"));
+        QVERIFY(cell(0, 8).isEmpty());
+        QCOMPARE(cell(0, 10), QStringLiteral("不可转发"));
+        QCOMPARE(cell(0, 11), QStringLiteral("仅按点号找到 RCD；未建立转发映射"));
         state->filter(1, "RCD.Unmapped.Unique", false);
         QCOMPARE(model->rowCount(), 1);
-        QCOMPARE(cell(0, 3), QString("9"));
+        QCOMPARE(cell(0, 2), QString("9"));
         state->filter(1, "无对应RCD点", false);
         QCOMPARE(model->rowCount(), 1);
-        QCOMPARE(cell(0, 3), QStringLiteral("—"));
-        QCOMPARE(cell(0, 4), QStringLiteral("未关联"));
-        QCOMPARE(cell(0, 11), QStringLiteral("不可转发"));
+        QCOMPARE(cell(0, 2), QStringLiteral("—"));
+        QCOMPARE(cell(0, 3), QStringLiteral("未关联"));
+        QCOMPARE(cell(0, 10), QStringLiteral("不可转发"));
         state->start();
         QTRY_VERIFY(state->running());
         const auto timestamp = QDateTime::currentDateTime();
@@ -441,37 +441,37 @@ private slots:
         emit transport.yxReceived(99, true, 0, timestamp);
         QTRY_COMPARE(transport.writes, 1);
         state->filter(1, "RCD.Mapped.Unique", false);
-        QTRY_COMPARE(cell(0, 11), QString("模型已更新"));
+        QTRY_COMPARE(cell(0, 10), QString("模型已更新"));
+        QCOMPARE(cell(0, 5), QStringLiteral("合"));
         QCOMPARE(cell(0, 6), QStringLiteral("合"));
-        QCOMPARE(cell(0, 7), QStringLiteral("合"));
-        QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
-        QCOMPARE(cell(0, 9), scdReference);
-        QCOMPARE(cell(0, 10), QStringLiteral("无效"));
-        QCOMPARE(cell(0, 13), timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz"));
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
+        QCOMPARE(cell(0, 9), QStringLiteral("无效"));
+        QCOMPARE(cell(0, 12), timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz"));
         state->filter(1, "未知 IOA 99", false);
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(state->counts(), QStringLiteral("点表 4 · 已接收 1 · 模型更新 1 · 异常 0 · 暂停收到 0"));
         state->filter(2, "RCD2", false);
         emit transport.ycReceived(0x4000 + 501, 20, 0x01, timestamp);
-        QTRY_COMPARE(cell(0, 10), QStringLiteral("溢出"));
+        QTRY_COMPARE(cell(0, 9), QStringLiteral("溢出"));
         emit transport.ycReceived(0x4000 + 501, 20, 0, timestamp);
-        QTRY_COMPARE(cell(0, 10), QStringLiteral("正常"));
+        QTRY_COMPARE(cell(0, 9), QStringLiteral("正常"));
         state->filter(1, "RCD.Mapped.Unique", false);
         emit transport.yxReceived(500, false, 0xF0, timestamp);
-        QTRY_COMPARE(cell(0, 10), QStringLiteral("无效、非当前值、取代、封锁"));
+        QTRY_COMPARE(cell(0, 9), QStringLiteral("无效、非当前值、取代、封锁"));
+        QCOMPARE(cell(0, 5), QStringLiteral("分"));
         QCOMPARE(cell(0, 6), QStringLiteral("分"));
-        QCOMPARE(cell(0, 7), QStringLiteral("分"));
         state->stop();
         QTRY_VERIFY(!state->busy());
         state->reload();
         QTRY_VERIFY(state->ready());
         state->filter(1, "RCD.Mapped.Unique", false);
         QCOMPARE(model->rowCount(), 1);
-        QCOMPARE(cell(0, 8), QString("RCD.Mapped.Unique"));
-        QCOMPARE(cell(0, 9), scdReference);
-        QCOMPARE(cell(0, 11), QString("模型已更新"));
+        QCOMPARE(cell(0, 7), QString("RCD.Mapped.Unique"));
+        QCOMPARE(cell(0, 8), scdReference);
+        QCOMPARE(cell(0, 10), QString("模型已更新"));
+        QCOMPARE(cell(0, 5), QStringLiteral("分"));
         QCOMPARE(cell(0, 6), QStringLiteral("分"));
-        QCOMPARE(cell(0, 7), QStringLiteral("分"));
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE ioa=99").toInt(), 0);
     }
     void masterFreshRunClearsRowsAndReloadsCounters()
@@ -488,21 +488,40 @@ private slots:
         emit transport.yxReceived(500, true, 0, { });
         emit transport.yxReceived(99, true, 0, { });
         QTRY_VERIFY(state->counts().contains(QStringLiteral("模型更新 1")));
+        transport.accept = false;
+        emit transport.yxReceived(500, false, 0, { });
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QTRY_COMPARE(state->table()->rowCount(), 2);
         state->stop();
         QTRY_VERIFY(!state->busy());
         state->reload();
         QTRY_VERIFY(!state->busy());
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 1")));
-        QVERIFY(state->counts().contains(QStringLiteral("异常 0")));
+        QVERIFY(state->counts().contains(QStringLiteral("已接收 2")));
+        QVERIFY(state->counts().contains(QStringLiteral("异常 1")));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("CREATE TRIGGER reject_restart BEFORE INSERT ON master_station_point_match_run "
+                           "BEGIN SELECT RAISE(ABORT,'injected');END"));
         state->start();
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待接收"));
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->persistenceFailed());
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
+        QVERIFY(state->counts().contains(QStringLiteral("已接收 2")));
+        QVERIFY(query.exec("DROP TRIGGER reject_restart"));
+        state->start();
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 11)).toString(), QString());
         QTRY_VERIFY(state->running());
         QCOMPARE(state->table()->rowCount(), 2);
         QVERIFY(state->counts().contains(QStringLiteral("已接收 0")));
         for (int row = 0; row < state->table()->rowCount(); ++row)
         {
-            QCOMPARE(state->table()->data(state->table()->index(row, 11)).toString(), QStringLiteral("待接收"));
-            for (const int column : { 6, 7, 10, 13 })
+            QCOMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QStringLiteral("待接收"));
+            for (const int column : { 5, 6, 9, 11, 12 })
                 QVERIFY(state->table()->data(state->table()->index(row, column)).toString().isEmpty());
         }
         state->stop();
@@ -565,38 +584,38 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->ready());
         QCOMPARE(state->table()->rowCount(), 5);
-        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QStringLiteral("—"));
-        QCOMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("待接收"));
-        QCOMPARE(state->table()->data(state->table()->index(4, 11)).toString(), QStringLiteral("待接收"));
-        QCOMPARE(state->table()->data(state->table()->index(2, 9)).toString(), scd.first().reference);
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QStringLiteral("—"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(4, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 8)).toString(), scd.first().reference);
         QCOMPARE(state->table()->data(state->table()->index(3, 0)).toString(), QStringLiteral("111"));
         QCOMPARE(state->table()->data(state->table()->index(3, 1)).toString(), QStringLiteral("子信号主站点"));
-        const auto outputChoices = state->table()->data(state->table()->index(2, 5), Qt::UserRole + 1).toList();
+        const auto outputChoices = state->table()->data(state->table()->index(2, 4), Qt::UserRole + 1).toList();
         QCOMPARE(outputChoices.size(), 3);
         QVERIFY(outputChoices[0].toMap().value("text").toString().contains(scd.first().reference));
         QCOMPARE(outputChoices[1].toMap().value("text").toString(),
                  QStringLiteral("第二分相动作 [%1]").arg(secondReference));
         QVERIFY(outputChoices[2].toMap().value("text").toString().contains(QStringLiteral("未匹配 SCD")));
-        QCOMPARE(state->table()->data(state->table()->index(3, 5), Qt::UserRole + 1).toList().size(), 3);
-        const auto otherChoices = state->table()->data(state->table()->index(4, 5), Qt::UserRole + 1).toList();
+        QCOMPARE(state->table()->data(state->table()->index(3, 4), Qt::UserRole + 1).toList().size(), 3);
+        const auto otherChoices = state->table()->data(state->table()->index(4, 4), Qt::UserRole + 1).toList();
         QCOMPARE(otherChoices.size(), 1);
         QCOMPARE(otherChoices[0].toMap().value("id").toInt(), unlinkedMemberId);
-        QVERIFY(state->table()->data(state->table()->index(4, 5), Qt::UserRole + 3).toBool());
+        QVERIFY(state->table()->data(state->table()->index(4, 4), Qt::UserRole + 3).toBool());
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_child_binding").toInt(), 1);
         state->selectChild(2, 1);
         QTRY_COMPARE(f.scalar("SELECT rcd_merged_member_id FROM master_station_child_binding "
                               "WHERE master_point_id=" + QString::number(outputId)).toInt(), secondMemberId);
         QTRY_VERIFY(state->ready() && !state->busy());
-        QCOMPARE(state->table()->data(state->table()->index(2, 5)).toString(),
+        QCOMPARE(state->table()->data(state->table()->index(2, 4)).toString(),
                  QStringLiteral("第二分相动作 [%1]").arg(secondReference));
-        QCOMPARE(state->table()->data(state->table()->index(3, 5)).toString(),
+        QCOMPARE(state->table()->data(state->table()->index(3, 4)).toString(),
                  outputChoices[0].toMap().value("text").toString());
-        QCOMPARE(state->table()->data(state->table()->index(3, 3)).toString(), QString("30"));
-        QCOMPARE(state->table()->data(state->table()->index(3, 4)).toString(), QStringLiteral("合成输出"));
+        QCOMPARE(state->table()->data(state->table()->index(3, 2)).toString(), QString("30"));
+        QCOMPARE(state->table()->data(state->table()->index(3, 3)).toString(), QStringLiteral("合成输出"));
         state->selectChild(2, 2);
-        QTRY_COMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("不可转发"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("不可转发"));
         state->selectChild(2, 1);
-        QTRY_COMPARE(state->table()->data(state->table()->index(2, 11)).toString(), QStringLiteral("待接收"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待接收"));
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(530, true, 0, {});
@@ -618,7 +637,7 @@ private slots:
                           "WHERE ioa=777").toInt(), memberId);
         state->reload();
         QTRY_VERIFY(state->ready());
-        QCOMPARE(state->table()->data(state->table()->index(2, 5)).toString(),
+        QCOMPARE(state->table()->data(state->table()->index(2, 4)).toString(),
                  QStringLiteral("第二分相动作 [%1]").arg(secondReference));
         state->selectChild(2, 0);
         QTRY_COMPARE(f.scalar("SELECT rcd_merged_member_id FROM master_station_child_binding "
@@ -1063,7 +1082,7 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->canStart());
         QCOMPARE(state->table()->rowCount(), 2);
-        QCOMPARE(state->table()->data(state->table()->index(1, 12)).toString(),
+        QCOMPARE(state->table()->data(state->table()->index(1, 11)).toString(),
                  QStringLiteral("同一主站点存在多个映射"));
         state->start();
         QTRY_VERIFY(state->running());
@@ -1072,7 +1091,7 @@ private slots:
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 1);
         for (int row = 0; row < 1; ++row)
-            QTRY_COMPARE(state->table()->data(state->table()->index(row, 11)).toString(), QString("AMBIGUOUS"));
+            QTRY_COMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QString("AMBIGUOUS"));
         emit transport.ycReceived(99, 1, 0, { });
         emit transport.ycReceived(99, 2, 0, { });
         QCOMPARE(state->table()->rowCount(), 1);
@@ -1227,7 +1246,7 @@ private slots:
             return cell;
         };
         const QVariantMap defaults = mode == "master_station_point_match"
-            ? QVariantMap{ { "8", true }, { "9", true } } : QVariantMap{};
+            ? QVariantMap{ { "7", true }, { "8", true } } : QVariantMap{};
         QCOMPARE(hidden(), defaults);
         QCOMPARE(panel->property("visibleColumnCount").toInt(), columnCount - defaults.size());
         const auto capture = [&](const QString& name) {
@@ -1236,13 +1255,13 @@ private slots:
         };
         if (mode == "master_station_point_match")
         {
-            QCOMPARE(columnCount, 14);
-            for (const int column : { 8, 9 })
+            QCOMPARE(columnCount, 13);
+            for (const int column : { 7, 8 })
                 QTRY_VERIFY(!cellAt(table, column) || !cellAt(table, column)->isVisible());
             QVERIFY(search->setProperty("text", QString("RCD.Hidden.Search")));
             QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
             QCOMPARE(model->rowCount(), 1);
-            const auto scdReference = model->data(model->index(0, 9)).toString();
+            const auto scdReference = model->data(model->index(0, 8)).toString();
             QVERIFY(!scdReference.isEmpty());
             QVERIFY(search->setProperty("text", scdReference));
             QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
@@ -1295,12 +1314,12 @@ private slots:
         QTRY_VERIFY(menu->property("opened").toBool());
         if (mode == "master_station_point_match")
         {
-            for (const int column : { 8, 9 })
+            for (const int column : { 7, 8 })
             {
                 auto* referenceColumn = panel->findChild<QObject*>("menu_mode_column_" + QString::number(column));
                 QVERIFY(referenceColumn);
                 QCOMPARE(referenceColumn->property("text").toString(),
-                    column == 8 ? QString("RCD Reference") : QString("SCD 61850 Reference"));
+                    column == 7 ? QString("RCD Reference") : QString("SCD 61850 Reference"));
                 QVERIFY(!referenceColumn->property("checked").toBool());
                 QVERIFY(clickMenuItem(referenceColumn));
                 QTRY_VERIFY(!menu->property("visible").toBool());
@@ -1452,20 +1471,20 @@ private slots:
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(500, true, 0, { });
-        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(),
             QStringLiteral("模型已更新"));
         QTRY_VERIFY(statusCell());
         QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#e9f7ef"));
 
         transport.accept = false;
         emit transport.yxReceived(500, false, 0, { });
-        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(),
             QStringLiteral("SEND_FAILED"));
         QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fdebec"));
 
         state->pause();
         emit transport.yxReceived(500, true, 0, { });
-        QTRY_COMPARE(state->table()->data(state->table()->index(0, 11)).toString(),
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(),
             QStringLiteral("暂停未转发"));
         QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fff4d8"));
         state->stop();

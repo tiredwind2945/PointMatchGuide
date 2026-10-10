@@ -44,16 +44,16 @@ QString tableValueText(int pointType, const QString& value)
     }
     return value;
 }
-const QStringList headers = { "主站点号", "主站点名", "类型", "RCD点号", "RCD点名",
+const QStringList headers = { "主站点号", "主站点名", "RCD点号", "RCD点名",
     "合成点子信号", "接收值", "转换值", "RCD Reference", "SCD 61850 Reference",
     "104品质", "状态", "说明", "时间" };
-constexpr int receivedColumn = 6;
-constexpr int convertedColumn = 7;
-constexpr int scdReferenceColumn = 9;
-constexpr int qualityColumn = 10;
-constexpr int statusColumn = 11;
-constexpr int reasonColumn = 12;
-constexpr int timeColumn = 13;
+constexpr int receivedColumn = 5;
+constexpr int convertedColumn = 6;
+constexpr int scdReferenceColumn = 8;
+constexpr int qualityColumn = 9;
+constexpr int statusColumn = 10;
+constexpr int reasonColumn = 11;
+constexpr int timeColumn = 12;
 }
 MasterStationPointMatchState::MasterStationPointMatchState(
     ImportPageState* imports, PointMatchTransport* transport)
@@ -150,6 +150,11 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_engine.stop();
                 if (!m_runId)
                 {
+                    m_model.load(headers, std::move(m_rowsBeforeStart));
+                    m_received = m_receivedBeforeStart;
+                    m_updated = m_updatedBeforeStart;
+                    m_failed = m_failedBeforeStart;
+                    m_paused = m_pausedBeforeStart;
                     m_stopping = false;
                     m_lock.reset();
                 }
@@ -161,12 +166,11 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             {
                 m_runId = r.runId;
                 m_starting = false;
+                m_rowsBeforeStart.clear();
                 if (m_stopping)
                     flush();
                 else
                 {
-                    populate();
-                    m_received = m_updated = m_failed = m_paused = 0;
                     QString error;
                     if (!m_engine.start(&error))
                     {
@@ -434,7 +438,7 @@ void MasterStationPointMatchState::populate()
                 && (route.isChild() || m.rcdComposite)));
         const auto selectedText = row.choice >= 0
             ? row.choices[row.choice].toMap().value("text").toString() : QStringLiteral("—");
-        row.cells = { QString::number(p.masterPointNo), p.name, pointTypeName(p.pointType),
+        row.cells = { QString::number(p.masterPointNo), p.name,
             displayRcd.id ? QString::number(displayRcd.pointNo) : QStringLiteral("—"),
             displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedText,
             "", "", displayRcd.id ? displayRcd.reference : m.rcdReference, m.scdReference,
@@ -496,6 +500,13 @@ void MasterStationPointMatchState::start()
         emit changed();
         return;
     }
+    m_rowsBeforeStart = m_model.rows();
+    m_receivedBeforeStart = m_received;
+    m_updatedBeforeStart = m_updated;
+    m_failedBeforeStart = m_failed;
+    m_pausedBeforeStart = m_paused;
+    populate();
+    m_received = m_updated = m_failed = m_paused = 0;
     m_stopping = false;
     m_persistenceFailed = false;
     m_finishState.clear();

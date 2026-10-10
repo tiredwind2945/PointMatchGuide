@@ -202,10 +202,10 @@ ColumnLayout {
         Layout.preferredHeight: Math.min(pointTable.contentHeight, Math.max(96, viewport.availableHeight - page.fixedContentHeight))
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
-        widths: [100,240,80,100,220,260,110,110,280,280,90,150,300,220]
-        defaultHiddenColumns: ({8: true, 9: true})
-        choiceColumn: 5
-        statusColumn: 11
+        widths: [100,240,100,220,260,110,110,280,280,90,150,300,220]
+        defaultHiddenColumns: ({7: true, 8: true})
+        choiceColumn: 4
+        statusColumn: 10
         highlightedKey: followReceived.checked && page.receivedPointId > 0
             ? String(page.receivedPointId) : ""
         choicePopupWidth: 600
