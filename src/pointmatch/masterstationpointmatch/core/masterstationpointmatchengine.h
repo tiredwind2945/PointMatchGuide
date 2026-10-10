@@ -62,6 +62,8 @@ public:
 
 signals:
     void stateChanged(const QString &state);
+    /// A uniquely identified table point was accepted; forwarding may still be pending.
+    void pointReceived(int masterPointId);
     void pointProcessed(const MasterStationPointMatchResult &result);
     /// All accepted samples have terminal results before this signal is emitted.
     void finished(MasterStationPointMatchEngine::FinishReason reason);

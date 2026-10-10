@@ -8,6 +8,7 @@ ColumnLayout {
     required property var tableModel
     property int choiceColumn: -1
     property int statusColumn: -1
+    property string highlightedKey: ""
     property real choicePopupWidth: 0
     property bool editable: false
     property var widths: []
@@ -39,6 +40,10 @@ ColumnLayout {
         if (next[column]) delete next[column]
         else next[column] = true
         hiddenColumns = next
+    }
+    function revealRow(row) {
+        if (row >= 0 && row < table.rows)
+            table.positionViewAtRow(row, TableView.Contain)
     }
     function updateColumnLayout() {
         Qt.callLater(function() {
@@ -114,16 +119,19 @@ ColumnLayout {
             required property int row
             required property int column
             required property var display
+            required property string pointKey
             required property string pointStatus
             required property var choices
             required property int choice
             required property bool choiceEnabled
             readonly property string tone: column === panel.statusColumn ? panel.statusTone(pointStatus) : ""
+            readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
             objectName: column === panel.statusColumn ? "cell_mode_status_" + row : ""
             implicitWidth: 180; implicitHeight: panel.rowHeight
             color: tone === "success" ? panel.colors.themeColor("#174d43", "#e9f7ef", "#183629")
                 : tone === "failure" ? panel.colors.themeColor("#5d2236", "#fdebec", "#452329")
                 : tone === "warning" ? panel.colors.themeColor("#54431c", "#fff4d8", "#42351a")
+                : highlighted ? panel.colors.themeColor("#1b497e", "#e8f2ff", "#203851")
                 : row % 2 ? panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23") : panel.colors.surface
             Label {
                 anchors.fill: parent; anchors.margins: 8
@@ -154,6 +162,12 @@ ColumnLayout {
                 onActivated: panel.choiceSelected(row,currentIndex)
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: panel.colors.edge }
+            Rectangle {
+                anchors.top: parent.top
+                width: parent.width; height: 2
+                color: panel.colors.accent
+                visible: highlighted
+            }
         }
     }
     Label {

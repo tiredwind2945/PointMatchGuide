@@ -1388,6 +1388,88 @@ private slots:
         QTRY_VERIFY(!state->busy());
         QCOMPARE(warnings.size(), 0);
     }
+    void masterFollowReceivedPoint()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        int lastPointId = 0;
+        for (int index = 1; index <= 30; ++index)
+        {
+            lastPointId = points.saveMasterPoint(1, 200 + index,
+                QStringLiteral("接收点 %1").arg(index), "", 1, 600 + index, 1);
+            QVERIFY(lastPointId > 0);
+        }
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        WorkflowState workflow;
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        QSignalSpy received(state, &MasterStationPointMatchState::pointReceived);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({ { "imports", QVariant::fromValue(&imports) },
+            { "workflow", QVariant::fromValue(&workflow) } });
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "chk_master_station_follow"));
+        window->resize(1920, 1100);
+        QTest::qWait(100);
+        auto* follow = findVisualItem(window->contentItem(), "chk_master_station_follow");
+        auto* panel = findVisualItem(window->contentItem(), "tbv_master_station_points");
+        auto* table = findVisualItem(window->contentItem(), "tbv_mode_points");
+        auto* search = findVisualItem(window->contentItem(), "le_master_station_search");
+        QVERIFY(follow && panel && table && search);
+        QTRY_COMPARE(state->visibleRowForPoint(lastPointId), 30);
+        QVERIFY(follow->property("checked").toBool());
+        auto* startButton = findVisualItem(window->contentItem(), "btn_master_station_start");
+        QVERIFY(startButton);
+        QSignalSpy clicked(startButton, SIGNAL(clicked()));
+        QVERIFY(clickButton(window, startButton));
+        QTRY_COMPARE(clicked.size(), 1);
+        QTRY_VERIFY2(state->running(), qPrintable(state->message()));
+
+        emit transport.yxReceived(630, true, 0, { });
+        QTRY_COMPARE(received.size(), 1);
+        QTRY_COMPARE(panel->property("highlightedKey").toString(), QString::number(lastPointId));
+        QTRY_VERIFY(table->property("bottomRow").toInt() >= 30);
+        QQuickItem* cell = nullptr;
+        QTRY_VERIFY(QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem*, cell),
+            Q_ARG(QPoint, QPoint(0, 30))) && cell);
+        QVERIFY(cell->property("highlighted").toBool());
+        QTRY_VERIFY(findVisualItem(table, "cell_mode_status_30"));
+        QCOMPARE(findVisualItem(table, "cell_mode_status_30")->property("color").value<QColor>(),
+            QColor("#fdebec"));
+
+        QVERIFY(clickButton(window, follow));
+        QTRY_VERIFY(!follow->property("checked").toBool());
+        QTRY_VERIFY(panel->property("highlightedKey").toString().isEmpty());
+        emit transport.yxReceived(500, false, 0, { });
+        QTRY_COMPARE(received.size(), 2);
+        QTest::qWait(350);
+        QVERIFY(table->property("topRow").toInt() > 0);
+
+        QVERIFY(clickButton(window, follow));
+        QTRY_VERIFY(follow->property("checked").toBool());
+        QVERIFY(search->setProperty("text", QStringLiteral("no matching point")));
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+        QTRY_COMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->visibleRowForPoint(lastPointId), -1);
+        emit transport.yxReceived(630, false, 0, { });
+        QTRY_COMPARE(received.size(), 3);
+        QTRY_COMPARE(table->property("rows").toInt(), 0);
+        QCOMPARE(search->property("text").toString(), QStringLiteral("no matching point"));
+
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(warnings.size(), 0);
+    }
     void masterTableFollowsRowsWithinViewport()
     {
         ProjectFixture f;
@@ -1600,7 +1682,8 @@ private slots:
         QVERIFY(!hasText(page, "刷新点表"));
         QVERIFY(!hasText(page, "查看执行报告"));
         QVERIFY(!hasText(page, "主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。开始后逐条转发收到的初始化和测试点值，本工具不发送总召。"));
-        const QStringList names{ "btn_master_station_start", "btn_master_station_pause",
+        const QStringList names{ "chk_master_station_follow", "sep_master_station_follow",
+            "btn_master_station_start", "btn_master_station_pause",
             "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connection_104",
             "grp_master_station_connection_61850", "btn_master_station_stop_services" };
         auto* counts = findVisualItem(window->contentItem(), "lbl_master_station_counts");

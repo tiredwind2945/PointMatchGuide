@@ -147,14 +147,20 @@ struct Fixture
 bool initializationValuesForwarded()
 {
     Fixture f;
+    QVector<int> receivedPointIds;
+    QObject::connect(&f.engine, &MasterStationPointMatchEngine::pointReceived,
+        [&receivedPointIds](int id) { receivedPointIds.append(id); });
     f.transport.receiveYX(7, true);
     bool ok = require(f.start({mapping(1, 7), mapping(2, 8, PointType::YC)}), "启动失败");
     ok &= require(f.engine.isRunning() && f.transport.requests.isEmpty()
                   && f.results.isEmpty(), "开始时不得遍历点表发送或处理开始前的样本");
     f.transport.autoReply = false;
+    f.transport.receiveYX(999, true);
     f.transport.receiveYX(7, true);
     f.transport.receiveYX(7, false);
     f.transport.receiveYC(0x4008, 20);
+    ok &= require(receivedPointIds == QVector<int>({1, 1, 2}) && f.results.isEmpty(),
+                  "只对表内已接纳点立即通知跟随定位，不等待转发回执");
     ok &= require(waitFor([&] { return f.transport.requests.size() == 1; })
                   && f.results.isEmpty(), "没有完成标志时首个初始化点应直接派发");
     for (int index = 0; index < 3; ++index) {

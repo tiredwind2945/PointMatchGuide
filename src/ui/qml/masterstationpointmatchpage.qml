@@ -20,10 +20,36 @@ ColumnLayout {
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject colors: viewport.colors
     readonly property QtObject state: imports.masterPointMatch
+    property int receivedPointId: 0
     readonly property real fixedContentHeight: toolbar.implicitHeight + filters.implicitHeight
         + spacing * 2
     Component.onCompleted: page.applyFilter()
-    function applyFilter() { page.state.filter(type.currentIndex + 1, search.text, failures.checked) }
+    function applyFilter() {
+        page.receivedPointId = 0
+        followDelay.stop()
+        page.state.filter(type.currentIndex + 1, search.text, failures.checked)
+    }
+    Connections {
+        target: page.state
+        ignoreUnknownSignals: true
+        function onPointReceived(masterPointId) {
+            if (!followReceived.checked) return
+            page.receivedPointId = masterPointId
+            followDelay.restart()
+        }
+    }
+    Connections {
+        target: page.state.table
+        function onModelReset() { page.receivedPointId = 0; followDelay.stop() }
+    }
+    Timer {
+        id: followDelay
+        interval: 250
+        onTriggered: {
+            if (!followReceived.checked || !viewport.visible) return
+            pointTable.revealRow(page.state.visibleRowForPoint(page.receivedPointId))
+        }
+    }
     spacing: viewport.availableHeight < 650 ? 8 : 16
     component ConnectionBadge: Rectangle {
         id: badge
@@ -83,9 +109,54 @@ ColumnLayout {
             objectName: "bar_master_station_actions"
             Layout.fillWidth: toolbar.columns === 1
             Layout.alignment: Qt.AlignRight
-            spacing: 8
+            spacing: 4
             Item { Layout.fillWidth: true }
-            Ui.Button { colors: page.colors; objectName: "btn_master_station_start"; text: "开始转发"; primary: true; enabled: page.state.canStart; onClicked: page.state.start() }
+            Switch {
+                id: followReceived
+                objectName: "chk_master_station_follow"
+                text: "跟随接收"
+                checked: true
+                implicitHeight: 40
+                padding: 4
+                spacing: 8
+                font.pixelSize: 13
+                hoverEnabled: true
+                onCheckedChanged: if (!checked) { page.receivedPointId = 0; followDelay.stop() }
+                ToolTip.visible: hovered
+                ToolTip.text: "收到主站点值后高亮并定位到表格对应行"
+                indicator: Rectangle {
+                    implicitWidth: 38; implicitHeight: 22
+                    x: followReceived.leftPadding
+                    y: (followReceived.height - height) / 2
+                    radius: height / 2
+                    color: followReceived.checked ? page.colors.accent
+                        : page.colors.themeColor("#42648e", "#cbd5e1", "#475569")
+                    border.color: followReceived.activeFocus ? page.colors.ink
+                        : followReceived.checked ? page.colors.accent : page.colors.edge
+                    border.width: followReceived.activeFocus ? 2 : 1
+                    Rectangle {
+                        width: 16; height: 16; radius: 8
+                        y: 3
+                        x: followReceived.checked ? parent.width - width - 3 : 3
+                        color: "white"
+                        Behavior on x { NumberAnimation { duration: 130 } }
+                    }
+                }
+                contentItem: Text {
+                    text: followReceived.text
+                    font: followReceived.font
+                    color: page.colors.ink
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: followReceived.indicator.width + followReceived.spacing
+                }
+            }
+            Rectangle {
+                objectName: "sep_master_station_follow"
+                Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                Layout.leftMargin: 2; Layout.rightMargin: 2
+                color: page.colors.edge
+            }
+            Ui.Button { colors: page.colors; objectName: "btn_master_station_start"; text: "开始转发"; primary: true; enabled: page.state.canStart; onClicked: { page.receivedPointId = 0; followDelay.stop(); page.state.start() } }
             Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; text: page.state.paused ? "继续" : "暂停"; enabled: page.state.running && !page.state.stopping && page.imports.accounts.canOperate; onClicked: page.state.pause() }
             Ui.Button { colors: page.colors; objectName: "btn_master_station_stop"; text: page.state.persistenceFailed ? "重试保存" : "停止转发"; enabled: page.state.canStop; onClicked: page.state.stop() }
             Rectangle {
@@ -133,6 +204,8 @@ ColumnLayout {
         defaultHiddenColumns: ({8: true, 9: true})
         choiceColumn: 5
         statusColumn: 11
+        highlightedKey: followReceived.checked && page.receivedPointId > 0
+            ? String(page.receivedPointId) : ""
         choicePopupWidth: 600
         editable: !page.state.busy && page.imports.accounts.canOperate
         onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }

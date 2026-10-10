@@ -91,6 +91,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             if (!m_ready) {
                 m_snapshot = {};
                 m_rowsByAddress.clear();
+                m_sourceRowByMasterId.clear();
                 m_model.load(headers, {});
                 if (m_protocol)
                     m_protocol->setPoints({});
@@ -189,6 +190,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             }
             emit changed();
         });
+    connect(&m_engine, &MasterStationPointMatchEngine::pointReceived,
+        this, &MasterStationPointMatchState::pointReceived);
     connect(&m_engine, &MasterStationPointMatchEngine::pointProcessed, this,
         [this](const auto& r)
         {
@@ -307,6 +310,7 @@ void MasterStationPointMatchState::populate()
 {
     QVector<PointMatchTableRow> rows;
     m_rowsByAddress.clear();
+    m_sourceRowByMasterId.clear();
     QHash<QString, int> executableCounts;
     QHash<QString, int> sourceCounts;
     QHash<int, QVector<MasterStationRoute>> routes;
@@ -427,6 +431,7 @@ void MasterStationPointMatchState::populate()
             displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedText,
             "", "", displayRcd.id ? displayRcd.reference : m.rcdReference, m.scdReference,
             "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
+        m_sourceRowByMasterId.insert(p.id, rows.size());
         rows.append(row);
     }
     m_model.load(headers, rows);
@@ -564,6 +569,13 @@ void MasterStationPointMatchState::clear()
 void MasterStationPointMatchState::filter(int type, const QString& s, bool f)
 {
     m_filter.filter(type, s, f);
+}
+int MasterStationPointMatchState::visibleRowForPoint(int masterPointId) const
+{
+    const auto sourceRow = m_sourceRowByMasterId.value(masterPointId, -1);
+    if (sourceRow < 0)
+        return -1;
+    return m_filter.mapFromSource(m_model.index(sourceRow, 0)).row();
 }
 void MasterStationPointMatchState::selectChild(int row, int choice)
 {

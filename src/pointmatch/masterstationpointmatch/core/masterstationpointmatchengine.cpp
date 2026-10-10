@@ -301,8 +301,11 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
 
 void MasterStationPointMatchEngine::enqueue(PendingPoint point)
 {
+    const int masterPointId = point.result.masterPointId;
     const bool overflow = m_pendingPoints.size() >= maximumPendingPoints;
     m_pendingPoints.enqueue(std::move(point));
+    if (masterPointId > 0)
+        emit pointReceived(masterPointId);
     if (overflow)
         stop(FinishReason::QueueOverflow);
     else

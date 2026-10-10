@@ -44,9 +44,11 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE void stopServices();
     Q_INVOKABLE void filter(int type, const QString& search, bool failuresOnly);
+    Q_INVOKABLE int visibleRowForPoint(int masterPointId) const;
     Q_INVOKABLE void selectChild(int row, int choice);
 signals:
     void changed();
+    void pointReceived(int masterPointId);
     void resultsSaved();
 
 private:
@@ -63,6 +65,7 @@ private:
     PointMatchTableFilter m_filter;
     MasterStationSnapshot m_snapshot;
     QHash<QString, QStringList> m_rowsByAddress;
+    QHash<int, int> m_sourceRowByMasterId;
     MasterStationWrite m_request;
     QFutureWatcher<MasterStationSnapshot> m_reader;
     QFutureWatcher<MasterStationWriteResult> m_writer;
