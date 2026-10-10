@@ -8,7 +8,7 @@ ApplicationWindow {
     id: window
     required property QtObject workflow
     required property QtObject imports
-    Binding { target: window.workflow; property: "navigation"; value: window.imports.workflowNavigation }
+    Binding { objectName: "binding_workflow_navigation"; target: window.workflow; property: "navigation"; value: window.imports.workflowNavigation }
     objectName: "window_workflow"
     width: 1440
     height: 900
@@ -99,6 +99,36 @@ ApplicationWindow {
                 documentationWindow.item.showNormal()
             documentationWindow.item.requestActivate()
         }
+    }
+    function currentHelpTarget() {
+        if (!imports.hasProject)
+            return {topic: "manual", section: "1. 启动、账号与工程管理"}
+        if (workflow.currentPage === 0)
+            return {topic: "manual", section: "3. 数据导入"}
+        if (workflow.currentPage === 1)
+            return {topic: "manual", section: "4. 静态校验、版本比较与映射"}
+        const modeTargets = {
+            station_remote_check: {topic: "station", sections: ["3. 通道配置与开工核对", "5. 开始对点：四遥测试", "13. 看结果与导出报告"]},
+            master_station_simulation: {topic: "mastersimulation", sections: ["4. 配置并连接 104 通道", "5. 设置参数并开始预验收", "11. 查看和导出报告"]},
+            master_station_point_match: {topic: "masterpointmatch", sections: ["4. 建立两侧通信", "5. 开始转发", "9. 查看报告和历史记录"]},
+            sequence_forwarding: {topic: "sequence", sections: ["4. 建立 61850 通信", "5. 开始一个手动批次", "10. 结束批次与查看报告"]}
+        }
+        const target = modeTargets[imports.projectModeId] || modeTargets.station_remote_check
+        return {topic: target.topic, section: target.sections[workflow.currentPage - 2]}
+    }
+    function showPageHelp() {
+        // Create the reader first so it receives navigation even on its first opening.
+        showDocumentCenter()
+        const target = currentHelpTarget()
+        if (documentationWindow.item)
+            documentationWindow.item.showSection(target.topic, target.section)
+    }
+    Shortcut {
+        sequence: "F1"
+        // Help remains available when the project manager covers the workspace.
+        context: Qt.ApplicationShortcut
+        enabled: window.imports.accounts.ready
+        onActivated: window.showPageHelp()
     }
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
     font.pixelSize: 14
@@ -440,6 +470,7 @@ ApplicationWindow {
                         x: parent.width - width
                         y: parent.height + 8
                         Ui.MenuItem { colors: window; objectName: "act_documentation"; text: "文档中心…"; onTriggered: window.showDocumentCenter() }
+                        Ui.MenuItem { colors: window; objectName: "act_page_documentation"; text: "本页帮助（F1）"; onTriggered: window.showPageHelp() }
                         Ui.MenuSeparator { colors: window }
                         Ui.Menu {
                             id: projectMenu
@@ -588,6 +619,16 @@ ApplicationWindow {
                 ToolTip.visible: statusHover.hovered && details.length > 0
                 ToolTip.text: details
                 HoverHandler { id: statusHover }
+            }
+            Ui.Button {
+                colors: window; objectName: "btn_page_help"
+                text: "本页帮助"
+                flat: true; implicitHeight: 32; font.pixelSize: 12
+                leftPadding: 8; rightPadding: 8
+                onClicked: window.showPageHelp()
+                Accessible.name: "本页帮助（F1）"
+                ToolTip.visible: hovered
+                ToolTip.text: "查看当前步骤的说明（F1）"
             }
             Ui.Button {
                 colors: window; objectName: "btn_workflow_report"

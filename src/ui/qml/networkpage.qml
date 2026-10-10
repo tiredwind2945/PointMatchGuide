@@ -777,21 +777,136 @@ ColumnLayout {
     Dialog {
         id: preview
         objectName: "dlg_network_preview"
+        function escapePreviewText(value) {
+            return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        }
+        function previewMarkup() {
+            const lines = page.network.preview.split("\n").filter(line => line.trim().length > 0)
+            let markup = "<html><body>"
+            let notesStarted = false
+            for (let i = 0; i < lines.length; ++i) {
+                const line = lines[i]
+                const content = escapePreviewText(line.trim())
+                if (page.network.recoveryPreview) {
+                    if (i === 0 || line.startsWith("待清理/恢复"))
+                        markup += "<p style='margin:0 0 12px 0'><b>" + content + "</b></p>"
+                    else
+                        markup += "<p style='margin:0 0 12px 0'>" + content + "</p>"
+                } else if (i === 0) {
+                    markup += "<p style='font-size:16px; margin:0 0 16px 0'><b>" + content + "</b></p>"
+                } else if (line.includes(" 网：承载网卡 ")) {
+                    markup += "<p style='margin:0 0 8px 0'><b>" + content + "</b></p>"
+                } else if (line.startsWith("  ")) {
+                    markup += "<p style='margin:0 0 8px 16px'>" + content + "</p>"
+                } else {
+                    if (!notesStarted) {
+                        markup += "<p style='margin:20px 0 10px 0'><b>为什么需要这些网络配置</b></p>"
+                        markup += "<p style='margin:0 0 16px 0'>本工具在本机模拟所选 IED 的 MMS 服务。接收方会按 SCD 中的 IED 服务 IP 连接，因此本机需要在对应网卡上提供这些地址；接收方跨网段时，还需回程路由，让应答从正确网卡返回。</p>"
+                        markup += "<p style='margin:20px 0 10px 0'><b>应用说明</b></p>"
+                        notesStarted = true
+                    }
+                    markup += "<p style='margin:0 0 12px 0'>• " + content + "</p>"
+                }
+            }
+            return markup + "</body></html>"
+        }
         anchors.centerIn: parent
         title: page.network.recoveryPreview ? "清理临时网络配置" : "应用网络方案"
         width: Math.min(page.network.recoveryPreview ? 680 : 800, page.width - 32)
-        height: Math.min(page.network.recoveryPreview ? Math.max(320, page.network.preview.split("\n").length * 24 + 170) : 560, 560, page.height - 32)
-        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
+        height: Math.min(Math.max(page.network.recoveryPreview ? 440 : 640,
+                                  page.network.preview.split("\n").length * 34 + 230),
+                         720, page.height - 32)
+        modal: true
+        padding: 0
+        background: Rectangle {
+            radius: 10
+            color: page.colors.surface
+            border.color: page.colors.edge
+        }
+        header: Item {
+            implicitHeight: 92
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24; anchors.rightMargin: 24
+                spacing: 4
+                Label {
+                    Layout.fillWidth: true
+                    text: preview.title
+                    font.pixelSize: 19; font.weight: Font.DemiBold
+                    color: page.colors.ink
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: page.network.recoveryPreview
+                        ? "请核对待清理项目，确认后将恢复本工具管理的临时配置。"
+                        : "请核对网卡、服务地址与回程路由，确认后应用配置并启动服务。"
+                    font.pixelSize: 12
+                    color: page.colors.muted
+                    wrapMode: Text.Wrap
+                }
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge }
+        }
         onAccepted: {
             page.network.confirmNetwork(true)
             if (page.network.preview.length > 0) Qt.callLater(function() { preview.open() })
         }
         onRejected: page.network.confirmNetwork(false)
-        onOpened: {
-            standardButton(Dialog.Ok).text = page.network.recoveryPreview ? "确认清理" : "确认应用"
-            standardButton(Dialog.Cancel).text = "取消"
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 16
+                text: page.network.recoveryPreview ? "清理范围" : "方案明细"
+                font.pixelSize: 13; font.bold: true
+                color: page.colors.ink
+            }
+            Rectangle {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 18
+                radius: 7
+                color: page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
+                border.color: page.colors.edge
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    clip: true
+                    TextArea {
+                        objectName: "txb_network_preview"
+                        text: preview.previewMarkup()
+                        textFormat: TextEdit.RichText
+                        readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
+                        leftPadding: 18; rightPadding: 18; topPadding: 16; bottomPadding: 16
+                        font.pixelSize: 14
+                        color: page.colors.ink
+                        background: Item {}
+                    }
+                }
+            }
         }
-        contentItem: ScrollView { TextArea { text: page.network.preview; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
+        footer: Item {
+            implicitHeight: 72
+            Rectangle { width: parent.width; height: 1; color: page.colors.edge }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24; anchors.rightMargin: 24
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                Action {
+                    objectName: "btn_network_preview_cancel"
+                    Layout.minimumWidth: 96
+                    text: "取消"
+                    onClicked: preview.reject()
+                }
+                Action {
+                    objectName: "btn_network_preview_confirm"
+                    Layout.minimumWidth: 112
+                    primary: true
+                    text: page.network.recoveryPreview ? "确认清理" : "确认应用"
+                    onClicked: preview.accept()
+                }
+            }
+        }
     }
     Connections {
         target: page.network

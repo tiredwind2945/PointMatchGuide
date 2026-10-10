@@ -187,13 +187,23 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(cleanup, "clicked")); QVERIFY(n.recoveryPreview());
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool()); QCOMPARE(dialog->property("title").toString(), QString("清理临时网络配置"));
+        auto *cancel = find(window->contentItem(), "btn_network_preview_cancel"); QVERIFY(cancel);
+        auto *confirm = find(window->contentItem(), "btn_network_preview_confirm"); QVERIFY(confirm);
+        QVERIFY(cancel->mapToScene(QPointF()).x() > window->width() / 2);
+        QVERIFY(confirm->mapToScene(QPointF()).x() > cancel->mapToScene(QPointF()).x());
+        QCOMPARE(confirm->property("text").toString(), QString("确认清理"));
         QVERIFY(n.preview().contains("保留原有网络配置"));
         if (!capture.isEmpty()) { QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".cleanupdialog.png")); }
         snapshot.resources.append("网卡启用状态：eth0");
-        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
         QTRY_VERIFY(dialog->property("visible").toBool()); QVERIFY(n.preview().contains("网卡启用状态"));
         QVERIFY(n.message().contains("范围已变化")); QVERIFY(!n.busy());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "reject")); QVERIFY(n.preview().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(cancel, "clicked")); QVERIFY(n.preview().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(cleanup, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(n.preview().isEmpty());
         snapshot = {}; n.refreshRecovery(); QVERIFY(!cleanup->isVisible());
         snapshot.known = false; snapshot.error = "无法读取记录"; n.refreshRecovery(); QVERIFY(cleanup->isVisible());
         QCOMPARE(warnings.size(), 0);
@@ -1938,12 +1948,24 @@ private slots:
         auto *start = find(window->contentItem(), "btn_network_start_server"); QVERIFY(start); QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
         QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog); QVERIFY(dialog->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "reject")); QVERIFY(n->preview().isEmpty());
+        auto *cancel = find(window->contentItem(), "btn_network_preview_cancel"); QVERIFY(cancel);
+        auto *confirm = find(window->contentItem(), "btn_network_preview_confirm"); QVERIFY(confirm);
+        auto *details = find(window->contentItem(), "txb_network_preview"); QVERIFY(details);
+        QVERIFY(details->property("text").toString().contains("为什么需要这些网络配置"));
+        QCOMPARE(confirm->property("text").toString(), QString("确认应用"));
+        QVERIFY(cancel->mapToScene(QPointF()).x() > window->width() / 2);
+        const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
+        if (!capture.isEmpty()) {
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".applydialog.png"));
+            workflow.setTheme(1); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".applydialog.light.png"));
+            workflow.setTheme(0);
+        }
+        QVERIFY(QMetaObject::invokeMethod(cancel, "clicked")); QVERIFY(n->preview().isEmpty());
         workflow.setTheme(2); QCoreApplication::processEvents(); workflow.setTheme(0);
         imports.closeProject(); imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
         QCOMPARE(n->channelCount(), 1);
         QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
-        const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
         if (!capture.isEmpty()) {
             window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture));
             QVERIFY(protocol->setProperty("expanded", true));

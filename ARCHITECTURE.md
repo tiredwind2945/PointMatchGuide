@@ -157,7 +157,7 @@ pointmatchguide/
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
 
-帮助菜单集中提供主题切换和文档中心；工程管理页也提供无工程时的使用说明入口。`WorkflowState` 通过 Qt parent-child 持有 `DocumentationState`，后者只读取固定白名单中的 QRC Markdown 手册资源，不依赖工程、数据库或协议。`documentationwindow.qml` 提供独立非模态阅读窗口、目录、章节定位、正文查找、复制和字号调节，主题色由主窗口注入；`ui/widgets/MarkdownDocumentStyle` 只负责 Qt Quick 文本文档的视觉排版，不改写正文语义或访问业务状态。主窗口退出时关闭阅读窗口。内置正文直接复用 `doc/` 中的现行用户文档，随应用版本编入资源，内部链接仅导航到已收录文章。
+帮助菜单集中提供主题切换、文档中心和“本页帮助”（F1）；工程管理页也提供无工程时的使用说明入口。`WorkflowState` 通过 Qt parent-child 持有 `DocumentationState`，后者只读取固定白名单中的 QRC Markdown 手册资源，不依赖工程、数据库或协议。本页帮助接收当前工作流步骤和模式标识，以固定文档目标定位五步及四模式的文章、章节；不读取业务点表或调用通信。`documentationwindow.qml` 提供独立非模态阅读窗口、目录、章节定位、八篇文档搜索、当前正文查找、复制和字号调节，主题色由主窗口注入。全文搜索只处理内置正文，使用 QtGui 原生 Markdown 解析得到的可见文本建立值数据缓存，结果携带文章、章节、摘要及命中位置供阅读层导航；Ctrl+F 继续查找当前正文。`ui/widgets/MarkdownDocumentStyle` 只负责 Qt Quick 文本文档的视觉排版，不改写正文语义或访问业务状态。主窗口退出时关闭阅读窗口。内置正文直接复用 `doc/` 中的现行用户文档，随应用版本编入资源，内部链接仅导航到已收录文章。
 
 QML 工程管理由 `ProjectManagementState` 编排新建、模式选择、最近工程读取、只读选中预览、移除快捷入口及已关闭工程的编辑/删除确认。预览复用 `ProjectOverviewReader` 的任务内独立只读连接，发布元数据及当前文件值快照；只在选择仍匹配时采纳结果，销毁时等待读取结束，预览不改变活动工程或最近打开记录。
 `store/facade/ProjectSessionRepository` 组合各工程 Store，在同级临时目录完成完整建表、

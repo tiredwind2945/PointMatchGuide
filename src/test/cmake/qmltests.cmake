@@ -12,14 +12,23 @@ add_executable(pmg_documentationstate_test
     ${PMG_SOURCE_ROOT}/ui/qml/documentationstate.cpp
     ${PMG_SOURCE_ROOT}/ui/qml/workflow.qrc)
 target_include_directories(pmg_documentationstate_test PRIVATE ${PMG_SOURCE_ROOT})
-target_link_libraries(pmg_documentationstate_test PRIVATE Qt6::Core Qt6::Test)
+target_link_libraries(pmg_documentationstate_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 target_compile_features(pmg_documentationstate_test PRIVATE cxx_std_17)
 set_target_properties(pmg_documentationstate_test PROPERTIES AUTOMOC ON AUTORCC ON)
 if(MSVC)
     target_compile_options(pmg_documentationstate_test PRIVATE /utf-8)
 endif()
 add_test(NAME documentationstate COMMAND pmg_documentationstate_test)
-set_tests_properties(documentationstate PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6")
+set_tests_properties(documentationstate PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(pmg_documentationnavigation_test
+    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/documentationnavigationtest.cpp)
+pmg_add_qml_workflow(pmg_documentationnavigation_test)
+target_link_libraries(pmg_documentationnavigation_test PRIVATE Qt6::Test)
+add_test(NAME documentationnavigation COMMAND pmg_documentationnavigation_test)
+set_tests_properties(documentationnavigation PROPERTIES TIMEOUT 90 LABELS "ui;help;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_markdowndocumentstyle_test
     ${PMG_SOURCE_ROOT}/test/ui/qmlshell/markdowndocumentstyletest.cpp

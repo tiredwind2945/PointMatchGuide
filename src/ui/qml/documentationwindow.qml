@@ -33,6 +33,10 @@ ApplicationWindow {
     property string displayedTopic: ""
     property int readingFontSize: 16
     property bool stylePending: false
+    property int navigationRevision: 0
+    property var globalSearchResults: []
+    property string searchedQuery: ""
+    property string globalSearchStatus: "输入关键词，搜索八篇内置文档"
     readonly property var sections: {
         const entries = []
         const lines = state.markdown.split("\n")
@@ -100,22 +104,52 @@ ApplicationWindow {
         findStatus = wrapped ? "已从头继续查找" : "已找到"
         return true
     }
+    function searchAllDocuments() {
+        searchedQuery = globalSearchField.text.trim()
+        globalSearchResults = state.search(searchedQuery)
+        globalSearchStatus = !searchedQuery.length ? "请输入搜索内容"
+            : !globalSearchResults.length ? "未找到相关内容"
+            : globalSearchResults.length === 100 ? "显示前 100 条结果，可增加关键词缩小范围"
+            : "找到 " + globalSearchResults.length + " 条结果"
+    }
+    function openSearchResult(result) {
+        if (!state.openAt(result.topicId, result.position, result.length)) return
+        globalSearchDialog.close()
+        findField.text = searchedQuery
+        nextFindPosition = result.position + result.length
+        findStatus = "已定位搜索结果"
+    }
+    function showSection(topic, heading) {
+        globalSearchDialog.close()
+        return state.openSection(topic, heading)
+    }
     Connections {
         target: reader.state
         function onDocumentChanged() {
             reader.scheduleDocumentStyle()
             if (reader.displayedTopic === reader.state.topicId) return
+            ++reader.navigationRevision
             reader.displayedTopic = reader.state.topicId
             findField.clear()
             reader.findStatus = ""
             reader.nextFindPosition = 0
             sectionCombo.currentIndex = -1
+            const revision = reader.navigationRevision
             Qt.callLater(() => {
+                if (revision !== reader.navigationRevision) return
                 body.cursorPosition = 0
                 body.deselect()
                 documentViewport.contentItem.contentY = 0
                 documentViewport.contentItem.contentX = 0
             })
+        }
+        function onNavigationRequested(position, length) {
+            const revision = ++reader.navigationRevision
+            // Markdown import, visual formatting and layout all precede scrolling.
+            Qt.callLater(() => Qt.callLater(() => {
+                if (revision !== reader.navigationRevision) return
+                reader.revealSelection(position, position + length)
+            }))
         }
     }
     MarkdownDocumentStyle { id: documentStyle }
@@ -132,9 +166,147 @@ ApplicationWindow {
         displayedTopic = state.topicId
         scheduleDocumentStyle()
     }
-    Shortcut { sequences: [StandardKey.Find]; onActivated: { findField.forceActiveFocus(); findField.selectAll() } }
-    Shortcut { sequence: "F3"; onActivated: reader.findNext() }
-    Shortcut { sequence: "Escape"; onActivated: reader.close() }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        onActivated: {
+            const field = globalSearchDialog.visible ? globalSearchField : findField
+            field.forceActiveFocus()
+            field.selectAll()
+        }
+    }
+    Shortcut { sequence: "F3"; enabled: !globalSearchDialog.visible; onActivated: reader.findNext() }
+    Shortcut { sequence: "Escape"; enabled: !globalSearchDialog.visible; onActivated: reader.close() }
+    Dialog {
+        id: globalSearchDialog
+        objectName: "dlg_document_global_search"
+        parent: reader.Overlay.overlay
+        title: "搜索全部文档"
+        width: Math.min(800, parent.width - 40)
+        height: Math.min(650, parent.height - 40)
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        padding: 20
+        onOpened: { globalSearchField.forceActiveFocus(); globalSearchField.selectAll() }
+        onClosed: globalSearchButton.forceActiveFocus()
+        background: Rectangle { color: reader.colors.surface; border.color: reader.colors.edge; radius: 10 }
+        header: Label {
+            text: globalSearchDialog.title
+            color: reader.colors.ink
+            font.pixelSize: 20
+            font.weight: Font.DemiBold
+            padding: 20
+            bottomPadding: 0
+        }
+        footer: Item {
+            implicitHeight: 60
+            Ui.Button {
+                colors: reader.colors
+                text: "关闭"
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: globalSearchDialog.close()
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Ui.Field {
+                    id: globalSearchField
+                    objectName: "le_document_global_search"
+                    colors: reader.colors
+                    Layout.fillWidth: true
+                    placeholderText: "搜索使用指南与协议参考"
+                    Accessible.name: "搜索全部文档"
+                    onAccepted: reader.searchAllDocuments()
+                    onTextChanged: {
+                        reader.globalSearchResults = []
+                        reader.globalSearchStatus = text.trim().length ? "按 Enter 或点击搜索" : "输入关键词，搜索八篇内置文档"
+                    }
+                }
+                Ui.Button {
+                    objectName: "btn_document_global_search_submit"
+                    colors: reader.colors
+                    text: "搜索"
+                    onClicked: reader.searchAllDocuments()
+                }
+            }
+            Label {
+                objectName: "lbl_document_global_search_status"
+                Layout.fillWidth: true
+                text: reader.globalSearchStatus
+                color: reader.colors.muted
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+            }
+            ListView {
+                id: searchResultsList
+                objectName: "lsv_document_search_results"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: reader.globalSearchResults
+                ScrollBar.vertical: Ui.ScrollBar {
+                    colors: reader.colors
+                    parent: searchResultsList
+                    anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+                }
+                delegate: Ui.Button {
+                    id: searchResult
+                    required property var modelData
+                    required property int index
+                    objectName: "btn_document_search_result_" + index
+                    colors: reader.colors
+                    width: searchResultsList.width - 12
+                    implicitHeight: resultContent.implicitHeight + topPadding + bottomPadding
+                    padding: 14
+                    flat: true
+                    Accessible.name: modelData.topicTitle + "，" + modelData.section + "，" + modelData.snippet
+                    onClicked: reader.openSearchResult(modelData)
+                    background: Rectangle {
+                        radius: 6
+                        color: reader.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
+                        border.color: searchResult.hovered || searchResult.activeFocus ? reader.colors.accent : reader.colors.edge
+                    }
+                    contentItem: ColumnLayout {
+                        id: resultContent
+                        spacing: 6
+                        Label {
+                            Layout.fillWidth: true
+                            text: searchResult.modelData.topicTitle
+                            textFormat: Text.PlainText
+                            font.weight: Font.DemiBold
+                            color: reader.colors.accent
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: searchResult.modelData.section
+                            textFormat: Text.PlainText
+                            color: reader.colors.muted
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: searchResult.modelData.snippet
+                            textFormat: Text.PlainText
+                            color: reader.colors.ink
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+        }
+    }
     RowLayout {
         anchors.fill: parent
         anchors.margins: 20
@@ -151,6 +323,14 @@ ApplicationWindow {
                 spacing: 14
                 Label { text: "文档中心"; color: reader.colors.ink; font.weight: Font.DemiBold; font.pixelSize: 21 }
                 Label { text: "使用指南与协议参考"; color: reader.colors.muted; font.pixelSize: 12 }
+                Ui.Button {
+                    id: globalSearchButton
+                    objectName: "btn_document_global_search"
+                    colors: reader.colors
+                    Layout.fillWidth: true
+                    text: "搜索全部文档"
+                    onClicked: globalSearchDialog.open()
+                }
                 ListView {
                     id: topicsList
                     objectName: "lsv_document_topics"
@@ -327,6 +507,25 @@ ApplicationWindow {
                         contentWidth: width
                         contentHeight: body.height
                         boundsBehavior: Flickable.StopAtBounds
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            scrollGestureEnabled: false
+                            onWheel: wheel => {
+                                // Keep fine-grained trackpad scrolling on Flickable's native path.
+                                if (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0 || wheel.angleDelta.y === 0) {
+                                    wheel.accepted = false
+                                    return
+                                }
+                                // Advance five body lines per notch without inertia slowing repeated input.
+                                const step = reader.readingFontSize * 1.5 * 5
+                                documentFlickable.cancelFlick()
+                                documentFlickable.contentY = Math.max(0, Math.min(
+                                    documentFlickable.contentY - wheel.angleDelta.y / 120 * step,
+                                    Math.max(0, documentFlickable.contentHeight - documentFlickable.height)))
+                                wheel.accepted = true
+                            }
+                        }
                         TextArea {
                             id: body
                             objectName: "txb_document_body"

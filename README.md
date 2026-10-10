@@ -41,7 +41,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 - 后台验证：导入 CSV/TXT/XLSX 告警记录，与映射点表及测试结果比对。
 - 结果输出：导出校验、文件差异、对点及后台比对结果，以及 Excel/PDF 验收报告。
 - 日志中心：按级别、模块和关键字查看、复制系统日志；性能诊断使用独立目录和写入队列，常驻探测主线程延迟、CPU/RSS，空闲时仅按 10 分钟写入全局心跳，工程目录保留卡顿及 IEC 61850 服务启动、Association 接入、总召和流量窗口等工程性能事件。
-- 帮助菜单：提供离线文档中心、标准/浅色/深色主题选择，以及按日期选择全局/当前工程日志并导出 ZIP（可包含性能诊断文件）；软件内更新暂不可用。
+- 帮助菜单：提供离线文档中心、按当前步骤和模式定位的本页帮助（F1）、标准/浅色/深色主题选择，以及按日期选择全局/当前工程日志并导出 ZIP（可包含性能诊断文件）；文档中心支持八篇正文搜索及当前文章查找，软件内更新暂不可用。
 - 已退役范围：独立工具、顺序自动转发、QR 日志发送、筛选日志 CSV 导出、自定义 MMS 端口和关于窗口版本显示。
 
 > IEC 103 当前不是主程序已交付能力。后续如需接入，应通过 PowerCommCore 的公共门面实现。
@@ -213,7 +213,7 @@ Qt 6/QML 步骤按已导入文件、当前模式的有效映射和已保存报�
 新建工程选择 SCD 和工作台导入工程文件共用最近选择的源目录；目录会在下次打开文件选择框及重启后继续使用。工程创建或文件导入成功后显示“导入成功”提示。
 新建工程在读取 SCD 后可查看解析摘要并选择要导入的 IED；重新导入前显示新旧文件与已知点数，CIME 的新记录数在解析后确定。
 
-工作台“帮助 → 主题”保留三种主题的即时切换、当前项勾选及重启记忆。“帮助 → 文档中心…”以独立非模态窗口提供可滚动目录、章节定位、当前正文查找、文章互链和正文选择复制；未打开工程时可从工程管理页的“使用说明”按钮访问。八篇内置文档随工作流 QRC 离线交付，直接复用 `doc/` 中的[使用说明书](doc/使用说明书.md)、[站内远动校核指南](doc/站内远动校核使用指南.md)、[主站模拟预验收指南](doc/主站模拟预验收使用指南.md)、[主厂站自动对点指南](doc/主厂站自动对点使用指南.md)、[顺序手动转发指南](doc/顺序手动转发使用指南.md)、[104 字段速查](doc/104字段速查.md)、[61850 MMS 字段速查](doc/61850字段速查.md)及[常见问题](doc/常见问题.md)，不维护第二份正文。
+工作台“帮助 → 主题”保留三种主题的即时切换、当前项勾选及重启记忆。“帮助 → 本页帮助”（F1）按五步工作流和当前工程模式定位文章、章节。“帮助 → 文档中心…”以独立非模态窗口提供可滚动目录、章节定位、全文搜索、当前正文查找、文章互链和正文选择复制；未打开工程时可从工程管理页的“使用说明”按钮访问。独立“搜索全部文档”入口检索八篇正文，结果显示文章、章节和摘要，点击定位命中词；Ctrl+F 保留当前正文查找。八篇内置文档随工作流 QRC 离线交付，直接复用 `doc/` 中的[使用说明书](doc/使用说明书.md)、[站内远动校核指南](doc/站内远动校核使用指南.md)、[主站模拟预验收指南](doc/主站模拟预验收使用指南.md)、[主厂站自动对点指南](doc/主厂站自动对点使用指南.md)、[顺序手动转发指南](doc/顺序手动转发使用指南.md)、[104 字段速查](doc/104字段速查.md)、[61850 MMS 字段速查](doc/61850字段速查.md)及[常见问题](doc/常见问题.md)，不维护第二份正文。
 需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。打包入口已迁到 Qt 6；Windows 原生部署及目标发行版验收仍需完成。
 迁移边界和后续步骤见 [迁移验证记录](src/docs/验收记录/qt6qmlmigration.md)。
 
@@ -246,11 +246,11 @@ cmake --build .build/qmlshelltests --target pmg_qmlworkflownavigation_test pmg_q
 ctest --test-dir .build/qmlshelltests -R '^(qmlworkflownavigation|qmlshell)$' --output-on-failure
 ```
 
-主题菜单及离线文档中心专项回归（八篇正文与内链、四模式 SVG 流向图、排版与字号调节、滚动目录、长文章节定位、正文查找、无工程入口与窗口关闭）：
+主题菜单及离线文档中心专项回归（八篇正文与内链、四模式 SVG 流向图、排版与字号调节、滚动目录、正文滚轮与触摸板、长文章节定位、五步四模式本页帮助及 F1、全文搜索和结果定位、Ctrl+F 正文查找、无工程入口与窗口关闭）：
 
 ```bash
-cmake --build .build/qmlshelltests --target pmg_qmlshell_test pmg_documentationstate_test pmg_markdowndocumentstyle_test
-ctest --test-dir .build/qmlshelltests -R '^(qmlshell|documentationstate|markdowndocumentstyle)$' --output-on-failure
+cmake --build .build/qmlshelltests --target pmg_qmlshell_test pmg_documentationstate_test pmg_documentationnavigation_test pmg_markdowndocumentstyle_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlshell|documentationstate|documentationnavigation|markdowndocumentstyle)$' --output-on-failure
 ```
 
 ### 现有业务测试

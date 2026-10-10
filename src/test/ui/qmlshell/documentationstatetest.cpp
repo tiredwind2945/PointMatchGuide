@@ -4,8 +4,13 @@
 #include <QRegularExpression>
 #include <QFile>
 #include <QSet>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QXmlStreamReader>
 #include <QtTest>
+
+#include <limits>
 
 class DocumentationStateTest final : public QObject
 {
@@ -95,6 +100,269 @@ private slots:
             }
         }
         QCOMPARE(diagrams.size(), 4);
+    }
+
+    void searchFindsVisibleTextAcrossAllTopics()
+    {
+        DocumentationState state;
+        const QString original = state.markdown();
+        QSignalSpy changed(&state, &DocumentationState::documentChanged);
+        const QVariantList results = state.search(QStringLiteral("IEC"));
+        QVERIFY(!results.isEmpty());
+        QCOMPARE(state.topicId(), QStringLiteral("manual"));
+        QCOMPARE(state.markdown(), original);
+        QCOMPARE(changed.count(), 0);
+
+        QSet<QString> matchedTopics;
+        QSet<QString> matchedBlocks;
+        int previousPriority = -1;
+        int previousTopicIndex = -1;
+        int previousPosition = -1;
+        for (const auto &entry : results) {
+            const auto result = entry.toMap();
+            const QString topic = result.value(QStringLiteral("topicId")).toString();
+            QVERIFY(state.openTopic(topic));
+            QCOMPARE(result.value(QStringLiteral("topicTitle")).toString(), state.title());
+            const int position = result.value(QStringLiteral("position")).toInt();
+            const int length = result.value(QStringLiteral("length")).toInt();
+            QCOMPARE(length, 3);
+
+            QTextDocument document;
+            document.setMarkdown(state.markdown());
+            QTextCursor cursor(&document);
+            cursor.setPosition(position);
+            const QTextBlock block = cursor.block();
+            QCOMPARE(position, block.position() + block.text().indexOf(QStringLiteral("IEC"), 0, Qt::CaseInsensitive));
+            cursor.setPosition(position + length, QTextCursor::KeepAnchor);
+            QCOMPARE(cursor.selectedText().compare(QStringLiteral("IEC"), Qt::CaseInsensitive), 0);
+            QVERIFY(result.value(QStringLiteral("snippet")).toString().contains(QStringLiteral("IEC"), Qt::CaseInsensitive));
+            QVERIFY(!result.value(QStringLiteral("section")).toString().isEmpty());
+
+            const QString blockKey = topic + QLatin1Char(':') + QString::number(block.position());
+            QVERIFY(!matchedBlocks.contains(blockKey));
+            matchedBlocks.insert(blockKey);
+            matchedTopics.insert(topic);
+
+            const int level = block.blockFormat().headingLevel();
+            const int priority = level == 1 ? 0 : level >= 2 && level <= 3 ? 1 : 2;
+            int topicIndex = 0;
+            const QVariantList topics = state.topics();
+            while (topics.at(topicIndex).toMap().value(QStringLiteral("id")).toString() != topic)
+                ++topicIndex;
+            QVERIFY(priority >= previousPriority);
+            if (priority == previousPriority) {
+                QVERIFY(topicIndex >= previousTopicIndex);
+                if (topicIndex == previousTopicIndex)
+                    QVERIFY(position > previousPosition);
+            }
+            previousPriority = priority;
+            previousTopicIndex = topicIndex;
+            previousPosition = position;
+        }
+        QCOMPARE(matchedTopics.size(), 8);
+        QCOMPARE(results, state.search(QStringLiteral("IEC")));
+    }
+
+    void searchEmptyAndUnknownText_data()
+    {
+        QTest::addColumn<QString>("query");
+        QTest::newRow("empty") << QString();
+        QTest::newRow("spaces") << QStringLiteral(" \t\n ");
+        QTest::newRow("no-match") << QStringLiteral("不存在的搜索短语123456789");
+        QTest::newRow("image-url") << QStringLiteral("diagrams/stationflow.svg");
+        QTest::newRow("link-url") << QStringLiteral("104字段速查.md");
+    }
+
+    void searchEmptyAndUnknownText()
+    {
+        QFETCH(QString, query);
+        DocumentationState state;
+        QVERIFY(state.openTopic(QStringLiteral("faq")));
+        const QString markdown = state.markdown();
+        QSignalSpy changed(&state, &DocumentationState::documentChanged);
+        QVERIFY(state.search(query).isEmpty());
+        QCOMPARE(state.topicId(), QStringLiteral("faq"));
+        QCOMPARE(state.markdown(), markdown);
+        QVERIFY(state.error().isEmpty());
+        QCOMPARE(changed.count(), 0);
+    }
+
+    void searchChineseCaseAndTablePositions()
+    {
+        DocumentationState state;
+        QVERIFY(!state.search(QStringLiteral("保存失败")).isEmpty());
+        QCOMPARE(state.search(QStringLiteral("rCd")), state.search(QStringLiteral(" RCD ")));
+        const auto mixedScriptResults = state.search(QStringLiteral("iec 104 字段速查"));
+        QVERIFY(!mixedScriptResults.isEmpty());
+        QCOMPARE(mixedScriptResults, state.search(QStringLiteral("IEC 104 字段速查")));
+        QCOMPARE(mixedScriptResults.first().toMap().value(QStringLiteral("topicId")).toString(), QStringLiteral("iec104"));
+        const auto results = state.search(QStringLiteral("m_me_tf_1"));
+        QCOMPARE(results.size(), 1);
+        const auto result = results.first().toMap();
+        QCOMPARE(result.value(QStringLiteral("topicId")).toString(), QStringLiteral("iec104"));
+        QCOMPARE(result.value(QStringLiteral("section")).toString(), QStringLiteral("3. 常见类型标识 TI"));
+        QVERIFY(state.openTopic(QStringLiteral("iec104")));
+        QTextDocument document;
+        document.setMarkdown(state.markdown());
+        QTextCursor cursor(&document);
+        cursor.setPosition(result.value(QStringLiteral("position")).toInt());
+        QVERIFY(cursor.currentTable());
+        cursor.setPosition(cursor.position() + result.value(QStringLiteral("length")).toInt(), QTextCursor::KeepAnchor);
+        QCOMPARE(cursor.selectedText(), QStringLiteral("M_ME_TF_1"));
+    }
+
+    void searchResultLimit()
+    {
+        DocumentationState state;
+        int matchingParagraphs = 0;
+        for (const auto &entry : state.topics()) {
+            QVERIFY(state.openTopic(entry.toMap().value(QStringLiteral("id")).toString()));
+            QTextDocument document;
+            document.setMarkdown(state.markdown());
+            for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+                if (block.text().contains(QStringLiteral("的")))
+                    ++matchingParagraphs;
+            }
+        }
+        QVERIFY(matchingParagraphs > 100);
+        QCOMPARE(state.search(QStringLiteral("的")).size(), 100);
+    }
+
+    void openSearchResultAndSameTopicNavigation()
+    {
+        DocumentationState state;
+        const auto results = state.search(QStringLiteral("M_ME_TF_1"));
+        QVERIFY(!results.isEmpty());
+        const auto result = results.first().toMap();
+        const QString topic = result.value(QStringLiteral("topicId")).toString();
+        const int position = result.value(QStringLiteral("position")).toInt();
+        const int length = result.value(QStringLiteral("length")).toInt();
+        QSignalSpy navigation(&state, &DocumentationState::navigationRequested);
+        QSignalSpy changed(&state, &DocumentationState::documentChanged);
+        QVERIFY(state.openAt(topic, position, length));
+        QCOMPARE(state.topicId(), topic);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.at(0), QVariantList({position, length}));
+        QVERIFY(state.openAt(topic, position, length));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(navigation.count(), 2);
+
+        QTextDocument document;
+        document.setMarkdown(state.markdown());
+        const int endPosition = document.characterCount() - 1;
+        QVERIFY(state.openAt(topic, endPosition, 0));
+        QCOMPARE(navigation.last(), QVariantList({endPosition, 0}));
+    }
+
+    void invalidNavigationPreservesCurrentDocument_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::addColumn<int>("position");
+        QTest::addColumn<int>("length");
+        QTest::newRow("unknown-topic") << QStringLiteral("unknown") << 0 << 1;
+        QTest::newRow("resource-path") << QStringLiteral(":/help/iec104.md") << 0 << 1;
+        QTest::newRow("external") << QStringLiteral("https://example.com/manual") << 0 << 1;
+        QTest::newRow("negative-position") << QStringLiteral("iec104") << -1 << 1;
+        QTest::newRow("negative-length") << QStringLiteral("iec104") << 0 << -1;
+        QTest::newRow("position-overflow") << QStringLiteral("iec104") << std::numeric_limits<int>::max() << 1;
+        QTest::newRow("length-overflow") << QStringLiteral("iec104") << 1 << std::numeric_limits<int>::max();
+    }
+
+    void invalidNavigationPreservesCurrentDocument()
+    {
+        QFETCH(QString, topic);
+        QFETCH(int, position);
+        QFETCH(int, length);
+        DocumentationState state;
+        const QString markdown = state.markdown();
+        const QString title = state.title();
+        QSignalSpy navigation(&state, &DocumentationState::navigationRequested);
+        QVERIFY(!state.openAt(topic, position, length));
+        QCOMPARE(state.topicId(), QStringLiteral("manual"));
+        QCOMPARE(state.title(), title);
+        QCOMPARE(state.markdown(), markdown);
+        QVERIFY(!state.error().isEmpty());
+        QCOMPARE(navigation.count(), 0);
+    }
+
+    void selectionPastDocumentEndIsRejected()
+    {
+        DocumentationState state;
+        QVERIFY(state.openTopic(QStringLiteral("iec104")));
+        QTextDocument document;
+        document.setMarkdown(state.markdown());
+        const int end = document.characterCount() - 1;
+        QVERIFY(state.openTopic(QStringLiteral("manual")));
+        QSignalSpy navigation(&state, &DocumentationState::navigationRequested);
+        QVERIFY(!state.openAt(QStringLiteral("iec104"), end, 1));
+        QCOMPARE(state.topicId(), QStringLiteral("manual"));
+        QCOMPARE(navigation.count(), 0);
+    }
+
+    void exactHeadingNavigation_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::addColumn<QString>("heading");
+        QTest::addColumn<int>("level");
+        QTest::newRow("title") << QStringLiteral("iec104") << QStringLiteral("IEC 104 字段速查") << 1;
+        QTest::newRow("section") << QStringLiteral("iec104") << QStringLiteral("1. 通道配置与地址") << 2;
+        QTest::newRow("subsection") << QStringLiteral("station") << QStringLiteral("3.1 IEC 104") << 3;
+    }
+
+    void exactHeadingNavigation()
+    {
+        QFETCH(QString, topic);
+        QFETCH(QString, heading);
+        QFETCH(int, level);
+        DocumentationState state;
+        QSignalSpy navigation(&state, &DocumentationState::navigationRequested);
+        QVERIFY(state.openSection(topic, heading));
+        QCOMPARE(state.topicId(), topic);
+        QCOMPARE(navigation.count(), 1);
+        const int position = navigation.first().at(0).toInt();
+        const int length = navigation.first().at(1).toInt();
+        QCOMPARE(length, heading.length());
+        QTextDocument document;
+        document.setMarkdown(state.markdown());
+        QTextCursor cursor(&document);
+        cursor.setPosition(position);
+        QCOMPARE(cursor.block().blockFormat().headingLevel(), level);
+        cursor.setPosition(position + length, QTextCursor::KeepAnchor);
+        QCOMPARE(cursor.selectedText(), heading);
+
+        QSignalSpy changed(&state, &DocumentationState::documentChanged);
+        QVERIFY(state.openSection(topic, heading));
+        QCOMPARE(navigation.count(), 2);
+        QCOMPARE(changed.count(), 0);
+    }
+
+    void invalidHeadingPreservesCurrentDocument_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::addColumn<QString>("heading");
+        QTest::newRow("unknown-topic") << QStringLiteral("unknown") << QStringLiteral("IEC 104 字段速查");
+        QTest::newRow("missing") << QStringLiteral("iec104") << QStringLiteral("不存在的章节");
+        QTest::newRow("empty") << QStringLiteral("iec104") << QString();
+        QTest::newRow("not-heading") << QStringLiteral("iec104") << QStringLiteral("IOA");
+        QTest::newRow("not-exact") << QStringLiteral("iec104") << QStringLiteral("1. 通道配置与地址 ");
+    }
+
+    void invalidHeadingPreservesCurrentDocument()
+    {
+        QFETCH(QString, topic);
+        QFETCH(QString, heading);
+        DocumentationState state;
+        const QString markdown = state.markdown();
+        QSignalSpy navigation(&state, &DocumentationState::navigationRequested);
+        QVERIFY(!state.openSection(topic, heading));
+        QCOMPARE(state.topicId(), QStringLiteral("manual"));
+        QCOMPARE(state.markdown(), markdown);
+        QVERIFY(!state.error().isEmpty());
+        QCOMPARE(navigation.count(), 0);
+        QVERIFY(state.openSection(QStringLiteral("manual"), QStringLiteral("PointMatchGuide 使用说明书")));
+        QVERIFY(state.error().isEmpty());
+        QCOMPARE(navigation.count(), 1);
     }
 
     void unknownTopicsPreserveDocument_data()
@@ -187,5 +455,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(DocumentationStateTest)
+QTEST_MAIN(DocumentationStateTest)
 #include "documentationstatetest.moc"
