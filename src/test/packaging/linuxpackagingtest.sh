@@ -14,6 +14,8 @@ mkdir -p "$FIXTURE_REPO/packaging" "$FIXTURE_REPO/src/ui/widgets" "$FIXTURE_BUIL
 cp "$TEST_SOURCE_ROOT/packaging/package_linux.sh" "$TEST_SOURCE_ROOT/packaging/linuxdependencies.sh" "$TEST_SOURCE_ROOT/packaging/linuxqmlimports.py" "$TEST_SOURCE_ROOT/packaging/linuxabicheck.py" "$FIXTURE_REPO/packaging/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/qml" "$FIXTURE_REPO/src/ui/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/widgets/qml" "$FIXTURE_REPO/src/ui/widgets/"
+# Executable-registered imports do not have directories in the selected Qt SDK.
+printf '%s\n' 'import PointMatch.Window 1.0' 'import PointMatch.Document 1.0' 'import PointMatch.Clipboard 1.0' > "$FIXTURE_REPO/src/ui/widgets/qml/runtimeimports.qml"
 # This source version intentionally differs; packaging must consume the selected cache version.
 printf 'project(PointMatchGuide VERSION 1.2.0)\n' > "$FIXTURE_REPO/src/CMakeLists.txt"
 mkdir -p "$FIXTURE_QT/bin" "$FIXTURE_QT/lib/cmake/Qt6" "$FIXTURE_QT/libexec" "$FIXTURE_QT/qml" "$FIXTURE_QT/plugins"
@@ -44,9 +46,10 @@ if mode == 'invalid': print('{invalid'); sys.exit(0)
 if mode == 'empty': print('[]'); sys.exit(0)
 names = ['QtQuick', 'QtQuick.Controls', 'QtQuick.Controls.Basic', 'QtQuick.Layouts', 'QtQuick.Shapes', 'QtQuick.Dialogs']
 records = [{'type':'module', 'name':name, 'path':str(prefix/'qml'/name.replace('.', '/')), 'relativePath':name.replace('.', '/'), 'plugin':'qmlfixtureplugin'} for name in names]
-records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'PointMatch.Document', 'QtQuick.Controls.Windows', 'QtQuick.Controls.macOS', 'QtQuick.Controls.iOS']]
+records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'PointMatch.Document', 'PointMatch.Clipboard', 'QtQuick.Controls.Windows', 'QtQuick.Controls.macOS', 'QtQuick.Controls.iOS']]
 records += [{'type':'directory', 'name':'controls', 'path':'qrc:/controls'}]
 if mode == 'unknown': records.append({'type':'module', 'name':'QtQuick.Unresolved'})
+if mode == 'unknown-runtime': records.append({'type':'module', 'name':'PointMatch.Unknown'})
 print(json.dumps(records))
 SCANNER
 for module in QtQuick QtQuick/Controls QtQuick/Controls/Basic QtQuick/Layouts QtQuick/Shapes QtQuick/Dialogs; do
@@ -183,6 +186,8 @@ test "$(cat "$PRODUCT/input-method")" = ibus
 test -d "$PRODUCT/etc"
 test ! -e "$PRODUCT/licenses"
 test ! -e "$PRODUCT/bin/qml/QtQuick/Unused"
+test ! -e "$PRODUCT/bin/qml/PointMatch"
+echo 'PASS: 应用内注册的 Window、Document、Clipboard 无需外部 QML 模块目录'
 test -z "$(find "$PRODUCT" -name '*.debug' -o -name '*.qmltypes')"
 rg -q '^QmlImports=qml$' "$PRODUCT/bin/qt.conf"
 python3 - "$FAKE_SCANNER_LOG" "$FIXTURE_REPO" <<'CHECK'
@@ -242,6 +247,12 @@ FAKE_FIND_FAILED=1 expect_failure '依赖枚举工具失败停止' --dir
 FAKE_ABI_MODE=high expect_failure 'QML 插件超出 Ubuntu20 glibc 基线停止' --dir
 FAKE_ABI_MODE=failed expect_failure 'ABI 检查工具失败停止' --dir
 for mode in failed invalid empty unknown; do FAKE_SCANNER_MODE="$mode" expect_failure "scanner $mode 停止" --dir; done
+FAKE_SCANNER_MODE=unknown-runtime expect_failure '未注册的 PointMatch 模块停止' --dir
+rg -q 'QML 模块未解析：PointMatch.Unknown' "$TEST_ROOT/package.log"
+printf 'import PointMatch.Unknown 1.0\n' > "$FIXTURE_REPO/src/ui/widgets/qml/unknownruntime.qml"
+expect_failure 'scanner 漏报的未注册 PointMatch 导入停止' --dir
+rg -q '缺少实际使用的 QML 模块：PointMatch.Unknown' "$TEST_ROOT/package.log"
+rm "$FIXTURE_REPO/src/ui/widgets/qml/unknownruntime.qml"
 mv "$FIXTURE_QT/qml/QtQuick/Dialogs/libqmlfixtureplugin.so" "$FIXTURE_QT/qml/QtQuick/Dialogs/plugin.saved"
 expect_failure '缺少 Quick Dialogs QML 插件停止' --dir
 mv "$FIXTURE_QT/qml/QtQuick/Dialogs/plugin.saved" "$FIXTURE_QT/qml/QtQuick/Dialogs/libqmlfixtureplugin.so"

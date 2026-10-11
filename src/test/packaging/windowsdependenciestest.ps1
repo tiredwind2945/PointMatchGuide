@@ -208,13 +208,16 @@ try {
 
     $qmlSource = Join-Path $repo 'src/ui'
     New-Item -ItemType Directory -Path $qmlSource -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $qmlSource 'main.qml') -Value @('import QtQuick', 'import QtQuick.Controls', 'import PointMatch.Window 1.0')
+    Set-Content -LiteralPath (Join-Path $qmlSource 'main.qml') -Value @('import QtQuick', 'import QtQuick.Controls',
+        'import PointMatch.Window 1.0', 'import PointMatch.Document 1.0', 'import PointMatch.Clipboard 1.0')
     $modules = @(
         @{ name = 'QtQuick'; type = 'module'; path = (Join-Path $qtQml 'QtQuick'); plugin = 'qtquick2plugin' },
         @{ name = 'QtQuick.Controls'; type = 'module'; path = (Join-Path $qtQml 'QtQuick/Controls') },
         @{ name = 'QtQuick.Controls.Basic'; type = 'module'; path = (Join-Path $qtQml 'QtQuick/Controls/Basic'); components = @((Join-Path $qtQml 'QtQuick/Controls/Basic/Button.qml')) },
         @{ name = 'QtQuick.Controls.macOS'; type = 'module' },
         @{ name = 'PointMatch.Window'; type = 'module' },
+        @{ name = 'PointMatch.Document'; type = 'module' },
+        @{ name = 'PointMatch.Clipboard'; type = 'module' },
         @{ name = 'controls'; type = 'directory'; path = $qmlSource }
     )
     $script:scannerResult = ConvertTo-Json -InputObject $modules -Depth 5
@@ -238,6 +241,13 @@ try {
     Expect-ActionFailure { Get-PmgQmlModules -SourceDirectory $qmlSource -QmlDirectory $qtQml -Scanner $qt.Scanner } 'Required QML import is unresolved'
     $script:scannerResult = ConvertTo-Json -InputObject ($modules + @{ name = 'Unknown.Module'; type = 'module' }) -Depth 5
     Expect-ActionFailure { Get-PmgQmlModules -SourceDirectory $qmlSource -QmlDirectory $qtQml -Scanner $qt.Scanner } 'QML module is unresolved'
+    $script:scannerResult = ConvertTo-Json -InputObject ($modules + @{ name = 'PointMatch.Unknown'; type = 'module' }) -Depth 5
+    Expect-ActionFailure { Get-PmgQmlModules -SourceDirectory $qmlSource -QmlDirectory $qtQml -Scanner $qt.Scanner } 'QML module is unresolved: PointMatch.Unknown'
+    $script:scannerResult = ConvertTo-Json -InputObject $modules -Depth 5
+    $unknownImport = Join-Path $qmlSource 'unknownruntime.qml'
+    Set-Content -LiteralPath $unknownImport -Value 'import PointMatch.Unknown 1.0'
+    Expect-ActionFailure { Get-PmgQmlModules -SourceDirectory $qmlSource -QmlDirectory $qtQml -Scanner $qt.Scanner } 'Required QML import is unresolved: PointMatch.Unknown'
+    Remove-Item -LiteralPath $unknownImport
     $modules[0].path = $qmlSource
     $script:scannerResult = ConvertTo-Json -InputObject $modules -Depth 5
     Expect-ActionFailure { Get-PmgQmlModules -SourceDirectory $qmlSource -QmlDirectory $qtQml -Scanner $qt.Scanner } 'outside the selected Qt SDK'

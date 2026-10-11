@@ -43,8 +43,8 @@ try {
     Set-Content -LiteralPath (Join-Path $output 'pointmatchguide.exe') -Value 'application'
     Set-Content -LiteralPath (Join-Path $output 'Private.dll') -Value 'private dependency'
     Set-Content -LiteralPath (Join-Path $output 'unused.dll') -Value 'unused'
-    Set-Content -LiteralPath (Join-Path $fixture 'src/ui/qml/main.qml') -Value @('import QtQuick', 'import QtQuick.Controls', 'import PointMatch.Window 1.0')
-    Set-Content -LiteralPath (Join-Path $fixture 'src/ui/widgets/qml/combo.qml') -Value 'import QtQuick.Shapes'
+    Set-Content -LiteralPath (Join-Path $fixture 'src/ui/qml/main.qml') -Value @('import QtQuick', 'import QtQuick.Controls', 'import PointMatch.Window 1.0', 'import PointMatch.Document 1.0')
+    Set-Content -LiteralPath (Join-Path $fixture 'src/ui/widgets/qml/combo.qml') -Value @('import QtQuick.Shapes', 'import PointMatch.Clipboard 1.0')
     foreach ($name in @('qmake.exe', 'windeployqt.exe', 'qtpaths.exe', 'qmlimportscanner.exe', 'Qt6Core.dll', 'Qt6Quick.dll', 'Qt6Svg.dll')) {
         Set-Content -LiteralPath (Join-Path $sdkBin $name) -Value $name
     }
@@ -97,6 +97,8 @@ function Invoke-PmgTool {
         @{ name = 'QtQuick.Controls.Basic'; type = 'module'; path = (Join-Path $qmlRoot 'QtQuick/Controls/Basic'); plugin = 'basicplugin'; components = @((Join-Path $qmlRoot 'QtQuick/Controls/Basic/Button.qml')) },
         @{ name = 'QtQuick.Shapes'; type = 'module'; path = (Join-Path $qmlRoot 'QtQuick/Shapes') },
         @{ name = 'PointMatch.Window'; type = 'module' },
+        @{ name = 'PointMatch.Document'; type = 'module' },
+        @{ name = 'PointMatch.Clipboard'; type = 'module' },
         @{ name = 'QtQuick.Controls.macOS'; type = 'module' }
     )
     if ([IO.Path]::GetFileName($Path) -eq 'qmlimportscanner.exe') {

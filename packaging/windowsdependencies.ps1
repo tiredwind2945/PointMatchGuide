@@ -170,6 +170,8 @@ function Assert-PmgQmlExecutable {
 
 function Get-PmgQmlModules {
     param([string]$SourceDirectory, [string]$QmlDirectory, [string]$Scanner)
+    # These types are registered by the executable and have no SDK module directory.
+    $runtimeModules = @('PointMatch.Window', 'PointMatch.Document', 'PointMatch.Clipboard')
     $json = (Invoke-PmgTool -Path $Scanner -Arguments @('-rootPath', $SourceDirectory, '-importPath', $QmlDirectory) | Out-String)
     try { $modules = @($json | ConvertFrom-Json -ErrorAction Stop) } catch { throw "Invalid qmlimportscanner result: $_" }
     $required = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
@@ -178,7 +180,7 @@ function Get-PmgQmlModules {
     foreach ($file in Get-ChildItem -LiteralPath $SourceDirectory -Filter '*.qml' -File -Recurse) {
         foreach ($line in Get-Content -LiteralPath $file.FullName -Encoding UTF8) {
             if ($line -match '^\s*import\s+([\w.]+)(?:\s|$)') {
-                if ($Matches[1] -ne 'PointMatch.Window') { [void]$required.Add($Matches[1]) }
+                if ($runtimeModules -cnotcontains $Matches[1]) { [void]$required.Add($Matches[1]) }
             }
         }
     }
@@ -189,10 +191,10 @@ function Get-PmgQmlModules {
     }
     $qmlRoot = [IO.Path]::GetFullPath($QmlDirectory).TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
     foreach ($module in $modules | Where-Object { $_.type -eq 'module' }) {
+        if ($runtimeModules -ccontains $module.name) { continue }
         if (-not $module.path) {
             # Qt Controls lists optional platform styles even on a different platform.
-            if ($module.name -ceq 'PointMatch.Window' -or
-                ($module.name -cmatch '^QtQuick\.Controls\.(macOS|iOS)(\.impl)?$' -and -not $required.Contains($module.name))) { continue }
+            if ($module.name -cmatch '^QtQuick\.Controls\.(macOS|iOS)(\.impl)?$' -and -not $required.Contains($module.name)) { continue }
             throw "QML module is unresolved: $($module.name)"
         }
         $sourcePath = [IO.Path]::GetFullPath($module.path)

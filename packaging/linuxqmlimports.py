@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 # These types are registered by the executable and have no SDK module directory.
-RUNTIME_MODULES = {"PointMatch.Window", "PointMatch.Document"}
+RUNTIME_MODULES = {"PointMatch.Window", "PointMatch.Document", "PointMatch.Clipboard"}
 NON_LINUX_STYLES = {"QtQuick.Controls.Windows", "QtQuick.Controls.macOS", "QtQuick.Controls.iOS"}
 REQUIRED_MODULES = {"QtQuick", "QtQuick.Controls", "QtQuick.Controls.Basic", "QtQuick.Dialogs",
                     "QtQuick.Layouts", "QtQuick.Shapes"}
