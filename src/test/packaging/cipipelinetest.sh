@@ -139,7 +139,8 @@ export MOCK_TOOL_LOG="$TEST_ROOT/tools.jsonl"
 unset GITLAB_DEPENDENCY_USER GITLAB_DEPENDENCY_PASSWORD POWERCOMM_FRAMEWORK_URL CC CXX
 unset CCACHE_BASEDIR CCACHE_DIR
 export QT_VERSION=6.10.3
-export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG=''
+# Each case selects its own branch/tag context instead of inheriting the Runner's.
+export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG='' CI_COMMIT_BRANCH=''
 export POWERCOMM_FRAMEWORK_REF='release/framework-fixture' BUILD_JOBS=3
 export CI_DEFAULT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF='refs/heads/codex/qt6-legacy'
 export NEXTCLOUD_USER='fixture-user' NEXTCLOUD_PASSWORD='fixture-password'
@@ -236,7 +237,10 @@ assert_no_calls
 MOCK_QT_VERSION=6.10.2 expect_build_failure 'Qt SDK 版本不匹配时在克隆前失败'
 assert_no_calls
 reset_calls
-POWERCOMM_FRAMEWORK_REF= expect_build_failure '标签缺少固定依赖提交时在克隆前失败'
+POWERCOMM_FRAMEWORK_REF= expect_build_failure '本地构建缺少固定依赖提交时在克隆前失败'
+assert_no_calls
+reset_calls
+CI_COMMIT_TAG=v9.8.7 CI_COMMIT_BRANCH=main POWERCOMM_FRAMEWORK_REF= expect_build_failure '标签缺少固定依赖提交时在克隆前失败'
 assert_no_calls
 reset_calls
 CI_COMMIT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF= expect_build_failure 'main 缺少依赖分支时在克隆前失败'
