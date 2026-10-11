@@ -226,7 +226,7 @@ Dialog {
                         Label { Layout.fillWidth: true; text: "先选择 SCD，自动读取站名、说明与厂商，再确认工程名称和保存位置。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
                         RowLayout {
                             Layout.fillWidth: true
-                            Ui.Field { colors: dialog.colors; Layout.fillWidth: true; readOnly: true; text: dialog.projects.scdInformation.source || ""; placeholderText: "必须选择 SCD 文件"; selectByMouse: true }
+                            Ui.Field { objectName: "le_new_project_scd"; colors: dialog.colors; Layout.fillWidth: true; readOnly: true; text: dialog.projects.scdInformation.source || ""; placeholderText: "必须选择 SCD 文件"; selectByMouse: true }
                             Action { objectName: "btn_new_project_scd"; text: dialog.projects.scdBusy ? "正在读取…" : "选择 SCD…"; enabled: !dialog.projects.busy; onClicked: { newScdFile.currentFolder = dialog.imports.importFolder; newScdFile.open() } }
                         }
                         Label { Layout.fillWidth: true; visible: text.length > 0; text: dialog.projects.scdError; wrapMode: Text.Wrap; color: "#c65050" }

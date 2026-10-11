@@ -25,6 +25,9 @@
 #include <QRegularExpression>
 #include <QLockFile>
 #include <QUuid>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QThreadPool>
 
 class QmlProjectManagementTest final : public QObject {
     Q_OBJECT
@@ -539,6 +542,100 @@ private slots:
         QTRY_VERIFY(!imports.busy());
         QVERIFY2(imports.error().isEmpty(), qPrintable(imports.error()));
         QVERIFY(!overlay->property("visible").toBool());
+    }
+    void scdLoadingBlocksFormInput_data() {
+        QTest::addColumn<bool>("validScd");
+        QTest::newRow("successful-read") << true;
+        QTest::newRow("failed-read") << false;
+    }
+    void scdLoadingBlocksFormInput() {
+        QFETCH(bool, validScd);
+        ProjectFixture fixture;
+        const QString source = validScd ? creationScd(fixture) : fixture.write("invalid.scd", "<SCL>");
+        ImportPageState imports;
+        WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1920, 1080);
+        auto *dialog = window->findChild<QObject *>(QStringLiteral("dlg_project_manager"));
+        auto *field = window->findChild<QQuickItem *>(QStringLiteral("le_new_project_scd"));
+        auto *overlay = window->findChild<QQuickItem *>(QStringLiteral("overlay_blocking_progress"));
+        auto *browse = window->findChild<QObject *>(QStringLiteral("btn_project_browse"));
+        QVERIFY(dialog && field && overlay && browse);
+        QTRY_VERIFY(!projects->busy());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showNew"));
+        QVERIFY(dialog->setProperty("creationStep", 1));
+        QTRY_VERIFY(field->isVisible() && field->width() > 0);
+        QTest::qWait(50); // Let the popup transition and form layout finish before hit testing.
+        const QPoint position = field->mapToScene(QPointF(field->width() / 2, field->height() / 2)).toPoint();
+        QTest::mouseMove(window, QPoint(10, 100));
+        QTest::mouseMove(window, position);
+        QTRY_VERIFY(field->property("hovered").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTRY_VERIFY(!projects->busy());
+
+        // Keep the real preview worker queued so input assertions do not race a small SCD read.
+        auto *pool = QThreadPool::globalInstance();
+        const int previousThreadCount = pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        QSemaphore started, proceed;
+        auto blocker = QtConcurrent::run([&] { started.release(); proceed.acquire(); });
+        const auto unblock = [&] {
+            proceed.release();
+            blocker.waitForFinished();
+            pool->setMaxThreadCount(previousThreadCount);
+        };
+        auto resumeWorker = qScopeGuard(unblock);
+        QVERIFY(started.tryAcquire(1, 5000));
+        projects->prepareScd(QUrl::fromLocalFile(source));
+        QVERIFY(projects->scdBusy());
+        QVERIFY(overlay->isVisible());
+        QVERIFY(overlay->hasActiveFocus());
+        const QString previousText = field->property("text").toString();
+        QTest::mouseMove(window, QPoint(10, 100));
+        QTest::mouseMove(window, position);
+        QVERIFY(!field->property("hovered").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, position);
+        for (const char key : QByteArray("blocked"))
+            QTest::keyClick(window, key);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(field->property("text").toString(), previousText);
+        QVERIFY(!field->hasActiveFocus());
+        QVERIFY(overlay->hasActiveFocus());
+        QVERIFY(dialog->property("visible").toBool());
+        QSignalSpy browseClicks(browse, SIGNAL(clicked()));
+        QVERIFY(browseClicks.isValid());
+        auto *browseItem = qobject_cast<QQuickItem *>(browse);
+        QVERIFY(browseItem && browseItem->isEnabled());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          browseItem->mapToScene(QPointF(browseItem->width() / 2, browseItem->height() / 2)).toPoint());
+        QCOMPARE(browseClicks.count(), 0);
+
+        unblock();
+        resumeWorker.dismiss();
+        QTRY_VERIFY(!projects->scdBusy());
+        QVERIFY(!overlay->isVisible());
+        QCOMPARE(projects->scdReady(), validScd);
+        QCOMPARE(projects->scdError().isEmpty(), validScd);
+        if (validScd) {
+            auto *picker = window->findChild<QObject *>(QStringLiteral("dlg_new_project_ieds"));
+            QVERIFY(picker);
+            QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+        }
+        QTest::mouseMove(window, QPoint(10, 100));
+        QTest::mouseMove(window, position);
+        QTRY_VERIFY(field->property("hovered").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position);
+        QTRY_VERIFY(field->hasActiveFocus());
     }
     void scdCreation_data(){
         QTest::addColumn<QString>("mode");

@@ -725,6 +725,7 @@ ApplicationWindow {
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
             preventStealing: true
             onPressed: function(mouse) { mouse.accepted = true }
             onWheel: function(wheel) { wheel.accepted = true }
