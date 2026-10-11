@@ -152,9 +152,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 {
                     m_model.load(headers, std::move(m_rowsBeforeStart));
                     m_received = m_receivedBeforeStart;
-                    m_updated = m_updatedBeforeStart;
-                    m_failed = m_failedBeforeStart;
-                    m_paused = m_pausedBeforeStart;
+                    m_receivedPointIds = m_receivedPointIdsBeforeStart;
                     m_stopping = false;
                     m_lock.reset();
                 }
@@ -288,12 +286,10 @@ bool MasterStationPointMatchState::canStart() const
 }
 QString MasterStationPointMatchState::counts() const
 {
-    return QStringLiteral("点表 %1 · 已接收 %2 · 模型更新 %3 · 异常 %4 · 暂停收到 %5")
+    return QStringLiteral("已收到点数 %1/%2 · 点值接收 %3 次")
+        .arg(m_receivedPointIds.size())
         .arg(m_snapshot.master.size())
-        .arg(m_received)
-        .arg(m_updated)
-        .arg(m_failed)
-        .arg(m_paused);
+        .arg(m_received);
 }
 void MasterStationPointMatchState::reload()
 {
@@ -301,7 +297,8 @@ void MasterStationPointMatchState::reload()
         return;
     ++m_generation;
     m_ready = false;
-    m_received = m_updated = m_failed = m_paused = 0;
+    m_received = 0;
+    m_receivedPointIds.clear();
     m_imports->accounts()->invalidate(this);
     if (m_loading)
         return;
@@ -477,12 +474,8 @@ bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
 void MasterStationPointMatchState::countResult(const MasterStationPointMatchResult& r)
 {
     ++m_received;
-    if (r.status == "UPDATED")
-        ++m_updated;
-    else if (r.status == "PAUSED")
-        ++m_paused;
-    else
-        ++m_failed;
+    if (m_sourceRowByMasterId.contains(r.masterPointId))
+        m_receivedPointIds.insert(r.masterPointId);
 }
 void MasterStationPointMatchState::start()
 {
@@ -502,11 +495,10 @@ void MasterStationPointMatchState::start()
     }
     m_rowsBeforeStart = m_model.rows();
     m_receivedBeforeStart = m_received;
-    m_updatedBeforeStart = m_updated;
-    m_failedBeforeStart = m_failed;
-    m_pausedBeforeStart = m_paused;
+    m_receivedPointIdsBeforeStart = m_receivedPointIds;
     populate();
-    m_received = m_updated = m_failed = m_paused = 0;
+    m_received = 0;
+    m_receivedPointIds.clear();
     m_stopping = false;
     m_persistenceFailed = false;
     m_finishState.clear();
@@ -582,7 +574,8 @@ void MasterStationPointMatchState::clear()
     if (busy() || !m_imports->accounts()->check())
         return;
     populate();
-    m_received = m_updated = m_failed = m_paused = 0;
+    m_received = 0;
+    m_receivedPointIds.clear();
     emit changed();
 }
 void MasterStationPointMatchState::filter(int type, const QString& s, bool f)

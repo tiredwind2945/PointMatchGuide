@@ -4,6 +4,7 @@
 #include "pointmatch/common/models/pointmatchtablemodel.h"
 #include <QFutureWatcher>
 #include <QLockFile>
+#include <QSet>
 #include <memory>
 class ImportPageState;
 class QmlPointMatchTransport;
@@ -74,9 +75,10 @@ private:
     QFutureWatcher<QString> m_bindingWriter;
     QVector<MasterStationPointMatchResult> m_pending;
     std::unique_ptr<QLockFile> m_lock;
-    int m_runId = 0, m_received = 0, m_updated = 0, m_failed = 0, m_paused = 0;
-    int m_receivedBeforeStart = 0, m_updatedBeforeStart = 0,
-        m_failedBeforeStart = 0, m_pausedBeforeStart = 0;
+    QSet<int> m_receivedPointIds;
+    QSet<int> m_receivedPointIdsBeforeStart;
+    int m_runId = 0, m_received = 0;
+    int m_receivedBeforeStart = 0;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,
          m_starting = false, m_stopServices = false,

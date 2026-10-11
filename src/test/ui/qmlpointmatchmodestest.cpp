@@ -364,7 +364,7 @@ private slots:
         QVERIFY(!state->ready());
         QVERIFY(!state->canStart());
         QCOMPARE(state->table()->rowCount(), 0);
-        QVERIFY(state->counts().contains(QStringLiteral("点表 0")));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 0/0 · 点值接收 0 次"));
     }
 
     void masterReferencesIncludeUnmappedAndUnknownPoints()
@@ -450,7 +450,7 @@ private slots:
         QCOMPARE(cell(0, 12), timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz"));
         state->filter(1, "未知 IOA 99", false);
         QCOMPARE(model->rowCount(), 0);
-        QCOMPARE(state->counts(), QStringLiteral("点表 4 · 已接收 1 · 模型更新 1 · 异常 0 · 暂停收到 0"));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 1/4 · 点值接收 1 次"));
         state->filter(2, "RCD2", false);
         emit transport.ycReceived(0x4000 + 501, 20, 0x01, timestamp);
         QTRY_COMPARE(cell(0, 9), QStringLiteral("溢出"));
@@ -487,9 +487,11 @@ private slots:
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(500, true, 0, { });
         emit transport.yxReceived(99, true, 0, { });
-        QTRY_VERIFY(state->counts().contains(QStringLiteral("模型更新 1")));
-        transport.accept = false;
+        QTRY_COMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 1 次"));
         emit transport.yxReceived(500, false, 0, { });
+        QTRY_COMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 2 次"));
+        transport.accept = false;
+        emit transport.yxReceived(500, true, 0, { });
         QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QTRY_COMPARE(state->table()->rowCount(), 2);
@@ -497,8 +499,7 @@ private slots:
         QTRY_VERIFY(!state->busy());
         state->reload();
         QTRY_VERIFY(!state->busy());
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 2")));
-        QVERIFY(state->counts().contains(QStringLiteral("异常 1")));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 3 次"));
         QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QSqlQuery query(f.db);
@@ -510,14 +511,14 @@ private slots:
         QVERIFY(state->persistenceFailed());
         QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 2")));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 3 次"));
         QVERIFY(query.exec("DROP TRIGGER reject_restart"));
         state->start();
         QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待接收"));
         QCOMPARE(state->table()->data(state->table()->index(0, 11)).toString(), QString());
         QTRY_VERIFY(state->running());
         QCOMPARE(state->table()->rowCount(), 2);
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 0")));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 0/2 · 点值接收 0 次"));
         for (int row = 0; row < state->table()->rowCount(); ++row)
         {
             QCOMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QStringLiteral("待接收"));
@@ -528,7 +529,7 @@ private slots:
         QTRY_VERIFY(!state->busy());
         imports.closeProject();
         QTRY_VERIFY(!imports.hasProject());
-        QVERIFY(state->counts().contains(QStringLiteral("已接收 0")));
+        QCOMPARE(state->counts(), QStringLiteral("已收到点数 0/0 · 点值接收 0 次"));
     }
     void masterCompositeChildBindingUsesItsOwnIoa()
     {
@@ -2077,7 +2078,7 @@ QtObject {
             return directory.isEmpty() || window->grabWindow().save(QDir(directory).filePath(name));
         };
         QVERIFY(mockState->setProperty("counts", QString(
-            "点表 123456789123456789 · 已接收 987654321987654321 · 模型更新 987654321987654321 · 异常 123456789123456789 · 暂停收到 123456789123456789")));
+            "已收到点数 1/2 · 点值接收 3 次")));
         workflow.setTheme(0);
         const QStringList controls{ "btn_master_station_start", "btn_master_station_pause",
             "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connection_104",
@@ -2099,7 +2100,7 @@ QtObject {
             QTRY_VERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
             QTRY_VERIFY(counts->property("contentHeight").toReal() <= counts->height() + 1);
             if (size.width() == 820)
-                QVERIFY(counts->property("lineCount").toInt() > 1);
+                QCOMPARE(counts->property("lineCount").toInt(), 1);
             const QRectF countsBounds(counts->mapToScene(QPointF()), QSizeF(counts->width(), counts->height()));
             QVERIFY(QRectF(QPointF(), QSizeF(window->size())).contains(countsBounds));
             qreal previousRight = -1;

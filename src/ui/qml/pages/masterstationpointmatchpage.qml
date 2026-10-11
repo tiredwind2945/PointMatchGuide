@@ -105,6 +105,10 @@ ColumnLayout {
             text: page.state.counts
             wrapMode: Text.Wrap
             color: page.colors.ink
+            HoverHandler { id: countsHover }
+            ToolTip.visible: countsHover.hovered
+            ToolTip.delay: 500
+            ToolTip.text: "已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"
         }
         RowLayout {
             id: actions
