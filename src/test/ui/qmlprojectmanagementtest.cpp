@@ -103,6 +103,148 @@ private slots:
         recent=RecentProjectRepository::remove(config,a.directory);QVERIFY(recent.error.isEmpty());QCOMPARE(recent.projects.size(),1);QVERIFY(QFileInfo::exists(a.directory+"/project.db"));
         QFile bad(dir.filePath("bad.db"));QVERIFY(bad.open(QIODevice::WriteOnly));bad.write("not sqlite");bad.close();QVERIFY(!RecentProjectRepository::read(bad.fileName()).error.isEmpty());
     }
+    void recentSnapshotsEraseMissingDirectoriesPermanently() {
+        QTemporaryDir parent;
+        const auto a = ProjectSessionRepository::create(request(parent.path(), "待移走工程"));
+        const auto b = ProjectSessionRepository::create(request(parent.path(), "保留工程"));
+        QVERIFY(a.error.isEmpty()); QVERIFY(b.error.isEmpty());
+        const auto config = parent.filePath("config.db");
+        const auto original = RecentProjectRepository::remember(config, a.directory);
+        QVERIFY(original.error.isEmpty()); QCOMPARE(original.projects.size(), 1);
+        const auto kept = RecentProjectRepository::remember(config, b.directory);
+        QVERIFY(kept.error.isEmpty());
+        const auto bytes = contents(b.directory + "/project.db");
+        QVERIFY(QDir(a.directory).removeRecursively());
+
+        auto recent = RecentProjectRepository::read(config);
+        QVERIFY2(recent.error.isEmpty(), qPrintable(recent.error));
+        QCOMPARE(recent.projects.size(), 1); QCOMPARE(recent.projects.first().path, b.directory);
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), 1);
+        QCOMPARE(recent.projects.first().id, kept.projects.first().id);
+        QCOMPARE(recent.projects.first().lastOpenTime, kept.projects.first().lastOpenTime);
+        QCOMPARE(contents(b.directory + "/project.db"), bytes);
+        QVERIFY(!QFileInfo::exists(a.directory));
+
+        const auto c = ProjectSessionRepository::create(request(parent.path(), "新增工程"));
+        QVERIFY(c.error.isEmpty());
+        recent = RecentProjectRepository::remember(config, c.directory);
+        QVERIFY(recent.error.isEmpty()); QCOMPARE(recent.projects.size(), 2);
+        QCOMPARE(recent.projects.first().path, c.directory);
+        QCOMPARE(recent.projects.last().path, b.directory);
+        recent = RecentProjectRepository::remove(config, c.directory);
+        QVERIFY(recent.error.isEmpty()); QCOMPARE(recent.projects.size(), 1);
+        QCOMPARE(recent.projects.first().path, b.directory);
+        QVERIFY(QFileInfo::exists(c.directory + "/project.db"));
+        QVERIFY(QDir(b.directory).removeRecursively());
+        recent = RecentProjectRepository::read(config);
+        QVERIFY(recent.error.isEmpty()); QVERIFY(recent.projects.isEmpty());
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), 0);
+
+        const auto restored = ProjectSessionRepository::create(request(parent.path(), "待移走工程"));
+        QVERIFY(restored.error.isEmpty()); QCOMPARE(restored.directory, a.directory);
+        recent = RecentProjectRepository::read(config);
+        QVERIFY(recent.error.isEmpty()); QVERIFY(recent.projects.isEmpty());
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), 0);
+        recent = RecentProjectRepository::remember(config, restored.directory);
+        QVERIFY(recent.error.isEmpty()); QCOMPARE(recent.projects.size(), 1);
+        QVERIFY(QFile::remove(restored.directory + "/project.db"));
+        recent = RecentProjectRepository::read(config);
+        QVERIFY(recent.error.isEmpty()); QCOMPARE(recent.projects.size(), 1);
+        QCOMPARE(recent.projects.first().path, restored.directory);
+    }
+    void recentCleanupFailureRollsBack_data() {
+        QTest::addColumn<int>("operation");
+        QTest::newRow("read") << 0;
+        QTest::newRow("remember") << 1;
+        QTest::newRow("remove") << 2;
+    }
+    void recentCleanupFailureRollsBack() {
+        QFETCH(int, operation);
+        QTemporaryDir parent;
+        const auto a = ProjectSessionRepository::create(request(parent.path(), "工程甲"));
+        const auto b = ProjectSessionRepository::create(request(parent.path(), "工程乙"));
+        const auto c = ProjectSessionRepository::create(request(parent.path(), "工程丙"));
+        QVERIFY(a.error.isEmpty()); QVERIFY(b.error.isEmpty()); QVERIFY(c.error.isEmpty());
+        const auto config = parent.filePath("config.db");
+        QVERIFY(RecentProjectRepository::remember(config, a.directory).error.isEmpty());
+        QVERIFY(RecentProjectRepository::remember(config, b.directory).error.isEmpty());
+        if (operation == 2) QVERIFY(RecentProjectRepository::remember(config, c.directory).error.isEmpty());
+        QVERIFY(QDir(a.directory).removeRecursively()); QVERIFY(QDir(b.directory).removeRecursively());
+        // The second stale-record deletion fails after the first one has succeeded.
+        QVERIFY(execute(config, {"CREATE TRIGGER injected_cleanup BEFORE DELETE ON recent_projects "
+                                 "WHEN OLD.name = '工程甲' BEGIN SELECT RAISE(ABORT,'injected failure'); END"}));
+        const auto result = operation == 0 ? RecentProjectRepository::read(config)
+            : operation == 1 ? RecentProjectRepository::remember(config, c.directory)
+                             : RecentProjectRepository::remove(config, c.directory);
+        QVERIFY(!result.error.isEmpty()); QVERIFY(result.projects.isEmpty());
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), operation == 2 ? 3 : 2);
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects WHERE name = '工程丙'").toInt(), operation == 2 ? 1 : 0);
+        QVERIFY(QFileInfo::exists(c.directory + "/project.db"));
+        QVERIFY(execute(config, {"DROP TRIGGER injected_cleanup"}));
+        const auto refreshed = RecentProjectRepository::read(config);
+        QVERIFY2(refreshed.error.isEmpty(), qPrintable(refreshed.error));
+        QCOMPARE(refreshed.projects.size(), operation == 2 ? 1 : 0);
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), operation == 2 ? 1 : 0);
+    }
+    void openingProjectManagerErasesMissingDirectories_data() {
+        QTest::addColumn<int>("removedCount");
+        QTest::addColumn<bool>("replaceWithFile");
+        QTest::newRow("existing-directories") << 0 << false;
+        QTest::newRow("selected-directory-deleted") << 1 << false;
+        QTest::newRow("all-directories-deleted") << 2 << false;
+        QTest::newRow("directory-replaced-with-file") << 1 << true;
+    }
+    void openingProjectManagerErasesMissingDirectories() {
+        QFETCH(int, removedCount);
+        QFETCH(bool, replaceWithFile);
+        QTemporaryDir parent;
+        const auto a = ProjectSessionRepository::create(request(parent.path(), "工程甲"));
+        const auto b = ProjectSessionRepository::create(request(parent.path(), "工程乙"));
+        QVERIFY(a.error.isEmpty()); QVERIFY(b.error.isEmpty());
+        ImportPageState imports; WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        projects->remember(a.directory); QTRY_VERIFY(!projects->busy());
+        projects->remember(b.directory); QTRY_VERIFY(!projects->busy());
+        projects->selectProject(a.directory); QTRY_VERIFY(!projects->previewBusy());
+        QCOMPARE(projects->details().value("name").toString(), QString("工程甲"));
+        if (removedCount > 0) QVERIFY(QDir(a.directory).removeRecursively());
+        if (removedCount > 1) QVERIFY(QDir(b.directory).removeRecursively());
+        if (replaceWithFile) {
+            QFile file(a.directory); QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("not a project directory"); file.close();
+        }
+
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *dialog = window->findChild<QObject *>("dlg_project_manager"); QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool()); QTRY_VERIFY(!projects->busy());
+        QCOMPARE(projects->recentProjects().size(), 2 - removedCount);
+        const auto config = QDir(m_caseConfigDirectory).filePath("config.db");
+        QCOMPARE(scalar(config, "SELECT COUNT(*) FROM recent_projects").toInt(), 2 - removedCount);
+        auto *list = window->findChild<QObject *>("lsv_recent_projects"); QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 2 - removedCount);
+        QTRY_VERIFY(!projects->previewBusy());
+        QVERIFY(projects->message().isEmpty()); QVERIFY(projects->historyError().isEmpty());
+        QVERIFY(projects->previewError().isEmpty());
+        if (removedCount == 2) {
+            QVERIFY(projects->selectedPath().isEmpty()); QVERIFY(projects->details().isEmpty());
+        } else {
+            QCOMPARE(projects->selectedPath(), removedCount == 0 ? a.directory : b.directory);
+            QCOMPARE(projects->details().value("name").toString(), removedCount == 0 ? QString("工程甲") : QString("工程乙"));
+        }
+        if (removedCount > 0 && !replaceWithFile) {
+            const auto restored = ProjectSessionRepository::create(request(parent.path(), "工程甲"));
+            QVERIFY(restored.error.isEmpty());
+            projects->refresh(); QTRY_VERIFY(!projects->busy()); QTRY_VERIFY(!projects->previewBusy());
+            QCOMPARE(projects->recentProjects().size(), 2 - removedCount);
+            QTRY_COMPARE(list->property("count").toInt(), 2 - removedCount);
+        }
+        QVERIFY(!imports.hasProject()); QCOMPARE(warnings.size(), 0);
+    }
     void metadataEditPreservesEngineeringAndUpdatesAllViews() {
         QTemporaryDir parent;
         const auto created = ProjectSessionRepository::create(request(parent.path(), "原工程"));

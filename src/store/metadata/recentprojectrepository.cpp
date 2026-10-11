@@ -17,8 +17,25 @@ RecentProjectSnapshot access(const QString &path,const std::function<QString(Con
         auto db=QSqlDatabase::addDatabase("QSQLITE",name);db.setDatabaseName(path);db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1000");
         if(!db.open())out.error=db.lastError().text();
         else {
-            ConfigStore store;store.setDatabase(db);store.createTables();out.error=operation(store);
-            if(out.error.isEmpty())out.projects=store.getRecentProjects(&out.error);
+            ConfigStore store;store.setDatabase(db);store.createTables();
+            if (!db.transaction()) out.error = db.lastError().text();
+            else {
+                out.error = operation(store);
+                if (out.error.isEmpty()) {
+                    const auto projects = store.getRecentProjects(&out.error);
+                    for (const auto &project : projects) {
+                        if (!out.error.isEmpty()) break;
+                        if (QFileInfo(project.path).isDir()) out.projects.append(project);
+                        else if (!store.removeRecentProject(project.path))
+                            out.error = QStringLiteral("失效工程记录清除失败：%1").arg(project.path);
+                    }
+                }
+                if (out.error.isEmpty() && !db.commit()) out.error = db.lastError().text();
+                if (!out.error.isEmpty()) {
+                    db.rollback();
+                    out.projects.clear();
+                }
+            }
         }
     }
     QSqlDatabase::removeDatabase(name);return out;
