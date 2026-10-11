@@ -230,7 +230,7 @@ QString SequenceManualState::counts() const
 PointMappingRecord SequenceManualState::effective(int id) const
 {
     return SequenceForwardingMapping::effectiveMapping(
-        m_points.value(id), m_mappings.value(id), m_snapshot.scd);
+        m_points.value(id), m_mappings.value(id), m_scdIndex);
 }
 SequenceForwardingItem SequenceManualState::item(int id) const
 {
@@ -239,7 +239,7 @@ SequenceForwardingItem SequenceManualState::item(int id) const
     const auto gate = gatewayNetworkTarget(p.reference);
     SequenceForwardingItem i;
     i.rcdPointId = id;
-    i.mappingId = SequenceForwardingMapping::usesMergedChild(p, m_snapshot.scd) ? 0 : m.id;
+    i.mappingId = SequenceForwardingMapping::usesMergedChild(p, m_scdIndex) ? 0 : m.id;
     i.scdPointId = gate.isValid() ? 0 : m.scdPointId;
     i.orderIndex = p.orderIndex;
     i.pointNo = p.pointNo;
@@ -252,6 +252,7 @@ SequenceForwardingItem SequenceManualState::item(int id) const
 }
 void SequenceManualState::populate()
 {
+    m_scdIndex = SequenceForwardingMapping::ScdIndex(m_snapshot.scd);
     m_points.clear();
     m_mappings.clear();
     m_rowsByRcd.clear();
@@ -281,6 +282,19 @@ void SequenceManualState::populate()
     QHash<int, MasterPointRecord> master;
     for (const auto& p : m_snapshot.master)
         master.insert(p.id, p);
+    QHash<int, QVariantList> childChoices;
+    QHash<int, int> selectedChoices;
+    for (const auto& member : m_snapshot.members)
+    {
+        auto& choices = childChoices[member.rcdPointId];
+        choices.append(QVariantMap { { "text",
+                                        !member.description.trimmed().isEmpty() ? member.description
+                                            : !member.alias.trimmed().isEmpty() ? member.alias
+                                                                                : member.reference },
+            { "id", member.id }, { "reference", member.reference } });
+        if (member.selected)
+            selectedChoices.insert(member.rcdPointId, choices.size() - 1);
+    }
     QVector<PointMatchTableRow> rows;
     for (int type : { PointType::YX, PointType::YC })
         for (const auto& spec : SequenceForwardingPolicy::buildTaskRows(
@@ -295,19 +309,9 @@ void SequenceManualState::populate()
             row.key = QString::number(spec.masterPointId) + ":" + QString::number(p.id);
             row.type = type;
             row.status = code.isEmpty() ? "PENDING" : "UNAVAILABLE";
-            row.choiceEnabled = p.id && !SequenceForwardingMapping::findScdPoint(p.reference, m_snapshot.scd);
-            for (const auto& member : m_snapshot.members)
-                if (member.rcdPointId == p.id)
-                {
-                    row.choices.append(
-                        QVariantMap { { "text",
-                                          !member.description.trimmed().isEmpty() ? member.description
-                                              : !member.alias.trimmed().isEmpty() ? member.alias
-                                                                                  : member.reference },
-                            { "id", member.id }, { "reference", member.reference } });
-                    if (member.selected)
-                        row.choice = row.choices.size() - 1;
-                }
+            row.choiceEnabled = p.id && !m_scdIndex.find(p.reference);
+            row.choices = childChoices.value(p.id);
+            row.choice = selectedChoices.value(p.id, -1);
             row.cells = {
                 QString::number(qint64(mp.masterPointNo)
                     - (type == PointType::YX ? m_snapshot.offsets.yxOffset : m_snapshot.offsets.ycOffset)),
@@ -337,11 +341,12 @@ void SequenceManualState::updateRow(int id)
     const auto p = m_points.value(id);
     const auto m = effective(id);
     const auto code = SequenceForwardingPolicy::executabilityCode(p.pointType, p, m);
+    const auto current = item(id);
     for (const auto& key : m_rowsByRcd.value(id))
     {
         auto row = m_model.row(key);
-        row.cells[6] = item(id).iedName;
-        row.cells[7] = item(id).scdReference;
+        row.cells[6] = current.iedName;
+        row.cells[7] = current.scdReference;
         row.cells[4] = p.pointType == PointType::YC
             ? SequenceForwardingPolicy::formatYcValue(m_values.value(id).toDouble())
             : m_values.contains(id)
@@ -370,7 +375,7 @@ void SequenceManualState::updateRow(int id)
             }
             if (m_blocked.contains(id))
             {
-                const auto readiness = m_engine.pointReadiness(item(id).scdReference, p.pointType);
+                const auto readiness = m_engine.pointReadiness(current.scdReference, p.pointType);
                 row.cells[10] = readinessText(readiness);
                 if (readiness == PointMatchReadiness::Ready)
                     m_blocked.remove(id);
@@ -396,6 +401,7 @@ void SequenceManualState::reload()
     if (m_loading)
         return;
     m_snapshot = { };
+    m_scdIndex = { };
     m_model.load(headers, { });
     m_results.clear();
     m_attempts.clear();

@@ -165,7 +165,7 @@ bool rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
     // 提前一次性加载全部关联数据，各步骤按需使用（避免重复查询）
     const auto scdPoints      = iedStore.loadAllScdPoints();
     const auto rcdPoints      = ptStore.loadAllRcdPoints();
-    const auto projectMaster  = ptStore.loadMasterPoints(projectId);   // 工程库为单工程，库内 master 点即属当前工程
+    const auto projectMaster  = ptStore.loadAllMasterPoints();   // 工程库为单工程，库内 master 点即属当前工程
 
     // RCD 是唯一行基准；即使尚未导入 SCD，也必须为全部 RCD 点建立核心行。
     if ((flags & RcdToScd) && !rcdPoints.isEmpty()) {

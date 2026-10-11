@@ -1,9 +1,9 @@
 # Shared by the Qt 6 application and its independent tests; no Qt Widgets dependency.
-set(PMG_QML_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
+get_filename_component(PMG_QML_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(PMG_QML_APPLICATION_SOURCES ${PMG_QML_SOURCE_ROOT}/app/qmlmain.cpp)
 include(${CMAKE_CURRENT_LIST_DIR}/qmldatadependencies.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/qmlloggingdependencies.cmake)
-# QZipWriter moved from Gui to Core in recent Qt; private linkage stays local.
+# QZipWriter/QZipReader need Qt private headers in the workflow and its test entries.
 if(NOT TARGET Qt6::GuiPrivate)
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 endif()
@@ -18,7 +18,57 @@ set(PMG_QML_PERFORMANCE_SOURCES
     ${PMG_QML_SOURCE_ROOT}/logging/performancelog.h
     ${PMG_QML_SOURCE_ROOT}/platform/diagnostics/processmetrics.cpp
     ${PMG_QML_SOURCE_ROOT}/platform/diagnostics/processmetrics.h)
-function(pmg_add_qml_workflow target)
+# Independent module implementations are compiled once for the product and regressions.
+# Keep their Qt dependencies small so rule tests do not pull in the workflow or protocols.
+function(pmg_add_shared_module target)
+    set(sources ${ARGN})
+    list(TRANSFORM sources PREPEND "${PMG_QML_SOURCE_ROOT}/")
+    add_library(${target} STATIC EXCLUDE_FROM_ALL ${sources})
+    target_include_directories(${target} PUBLIC ${PMG_QML_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
+    target_compile_features(${target} PUBLIC cxx_std_17)
+    target_link_libraries(${target} PUBLIC Qt6::Core)
+    set_target_properties(${target} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    if(MSVC)
+        target_compile_options(${target} PUBLIC /utf-8)
+    endif()
+    set(PMG_SHARED_MODULE_SOURCES ${PMG_SHARED_MODULE_SOURCES} ${sources} PARENT_SCOPE)
+    set(PMG_SHARED_MODULE_TARGETS ${PMG_SHARED_MODULE_TARGETS} ${target} PARENT_SCOPE)
+endfunction()
+pmg_add_shared_module(pmg_network_rules
+    platform/network/common/networkdhcpconfiguration.cpp
+    platform/network/common/iec61850dualnetworkpolicy.cpp
+    platform/network/common/iec61850networkvalidation.cpp
+    platform/network/common/iec61850receiverconfig.cpp
+    platform/network/common/iec61850timesyncconfig.cpp
+    platform/network/common/receivernetworkplan.cpp)
+pmg_add_shared_module(pmg_reference_rules
+    projectdata/matching/refmatcher.cpp
+    projectdata/matching/gatewaynetworkpolicy.cpp)
+pmg_add_shared_module(pmg_point_name_rules
+    projectdata/matching/powerdictmanager.cpp
+    projectdata/matching/powerpointenginepro.cpp)
+pmg_add_shared_module(pmg_scd_validation
+    projectdata/validate/scdvalidator.cpp)
+pmg_add_shared_module(pmg_point_table_store
+    store/pointdata/pointtablestore.cpp)
+pmg_add_shared_module(pmg_store_schema
+    store/metadata/storeschema.h
+    store/metadata/storeschema.cpp)
+pmg_add_shared_module(pmg_project_mode
+    pointmatch/common/core/projectmode.cpp)
+pmg_add_shared_module(pmg_mms_reference_index
+    simulation/core/mmsreferenceindex.cpp)
+pmg_add_shared_module(pmg_report_integrity
+    report/reportintegrity.cpp)
+pmg_add_shared_module(pmg_sequence_mapping
+    pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp)
+target_link_libraries(pmg_network_rules PUBLIC Qt6::Network)
+target_link_libraries(pmg_store_schema PUBLIC Qt6::Sql)
+target_link_libraries(pmg_point_table_store PUBLIC pmg_store_schema)
+target_link_libraries(pmg_scd_validation PUBLIC pmg_reference_rules)
+target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
+
+function(pmg_configure_qml_workflow target)
     target_sources(${target} PRIVATE
         ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h
         ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
@@ -54,7 +104,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h
-        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationpointmatchstate.h
@@ -124,7 +173,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/report/reportexcelwriter.cpp
         ${PMG_QML_SOURCE_ROOT}/report/reportexcelwriter.h
         ${PMG_QML_SOURCE_ROOT}/report/reportpdfwriter.cpp
-        ${PMG_QML_SOURCE_ROOT}/report/reportintegrity.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/configstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/passwordsecurity.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/reportauditstore.cpp
@@ -148,8 +196,7 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/backendverificationstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/backendverificationstate.h
 
-        ${PMG_QML_SOURCE_ROOT}/simulation/models/simu61850model.h
-        ${PMG_QML_SOURCE_ROOT}/simulation/models/simu61850model.cpp
+        ${PMG_QML_SOURCE_ROOT}/simulation/core/mmsreferenceindex.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/qmlpointmatchtransport.h
@@ -189,15 +236,10 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/qmlnetworkoperation.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/qmlnetworkoperation.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850dualnetworkpolicy.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850dualnetworkpolicy.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850networkvalidation.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850networkvalidation.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850receiverconfig.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850receiverconfig.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850timesyncconfig.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/iec61850timesyncconfig.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkplan.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkplan.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.cpp
@@ -205,7 +247,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkdhcpconfiguration.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkdhcpconfiguration.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxreceivernetworkexecutor.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxreceivernetworkexecutor.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkresourcecodec.h
@@ -247,10 +288,7 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/coherencecheckworker.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/filevalidationworker.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/filevalidationworker.cpp
-        ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validatormanager.h
-        ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validatormanager.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/scdvalidator.h
-        ${PMG_QML_SOURCE_ROOT}/projectdata/validate/scdvalidator.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/rcdvalidator.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/rcdvalidator.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/mappingvalidator.h
@@ -263,8 +301,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/signalreferencecheck.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationstate.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/projectdata/matching/powerdictmanager.cpp
-        ${PMG_QML_SOURCE_ROOT}/projectdata/matching/powerpointenginepro.cpp
 
         ${PMG_QML_SOURCE_ROOT}/ui/qml/importpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/importpagestate.cpp
@@ -281,8 +317,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/rcdpointtablepreview.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/masterpointtablepreview.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/mapping/mappingrebuild.cpp
-        ${PMG_QML_SOURCE_ROOT}/projectdata/matching/refmatcher.cpp
-        ${PMG_QML_SOURCE_ROOT}/projectdata/matching/gatewaynetworkpolicy.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/iedstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/mappingstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/configuration/pointtableimportconfigstore.cpp
@@ -295,8 +329,6 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/metadata/reacceptancestore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/reacceptancestore.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectstore.cpp
-        ${PMG_QML_SOURCE_ROOT}/store/pointdata/pointtablestore.cpp
-        ${PMG_QML_SOURCE_ROOT}/pointmatch/common/core/projectmode.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.h
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.h
@@ -326,25 +358,29 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflow.qrc)
     if(WIN32)
         target_sources(${target} PRIVATE
-        ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.cpp
-        ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.h ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkinterfacequery.cpp)
-        target_link_libraries(${target} PRIVATE iphlpapi ws2_32 advapi32 shell32 psapi dwmapi user32)
+            ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkinterfacequery.cpp)
+        target_link_libraries(${target} PUBLIC iphlpapi ws2_32 advapi32 shell32 psapi dwmapi user32)
     else()
         target_sources(${target} PRIVATE
-        ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.cpp
-        ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.h ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkinterfacequery.cpp)
+            ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkinterfacequery.cpp)
     endif()
-    target_link_libraries(${target} PRIVATE Qt6::GuiPrivate PowerComm::Logging PowerComm::IEC104 PowerComm::IEC61850Server PowerComm::TimeSync)
-    target_include_directories(${target} PRIVATE ${PMG_QML_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
-    target_compile_features(${target} PRIVATE cxx_std_17)
-    target_compile_definitions(${target} PRIVATE POINTMATCH_ENABLE_TEST_SECURITY=$<BOOL:${POINTMATCH_ENABLE_TEST_SECURITY}>)
-    target_link_libraries(${target} PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Sql Qt6::Concurrent Qt6::QuickDialogs2 PowerComm::Data QXlsx::QXlsx)
+    target_link_libraries(${target} PUBLIC ${PMG_SHARED_MODULE_TARGETS})
+    target_link_libraries(${target} PUBLIC Qt6::GuiPrivate PowerComm::Logging PowerComm::IEC104 PowerComm::IEC61850Server PowerComm::TimeSync)
+    target_include_directories(${target} PUBLIC ${PMG_QML_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
+    target_compile_features(${target} PUBLIC cxx_std_17)
+    target_compile_definitions(${target} PUBLIC POINTMATCH_ENABLE_TEST_SECURITY=$<BOOL:${POINTMATCH_ENABLE_TEST_SECURITY}>)
+    target_link_libraries(${target} PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Sql Qt6::Concurrent Qt6::QuickDialogs2 PowerComm::Data QXlsx::QXlsx)
     set_target_properties(${target} PROPERTIES AUTOMOC ON AUTORCC ON)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /utf-8)
+        target_compile_options(${target} PUBLIC /utf-8)
     endif()
+endfunction()
+
+# Link the objects directly so QRC and meta-object registration cannot be discarded.
+# Security settings are shared within one build directory; ON/OFF use separate builds.
+add_library(pmg_qml_workflow OBJECT EXCLUDE_FROM_ALL)
+pmg_configure_qml_workflow(pmg_qml_workflow)
+function(pmg_add_qml_workflow target)
+    target_link_libraries(${target} PRIVATE pmg_qml_workflow)
+    set_target_properties(${target} PROPERTIES AUTOMOC ON AUTORCC ON)
 endfunction()

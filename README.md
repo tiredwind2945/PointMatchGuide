@@ -266,7 +266,7 @@ ctest --test-dir .build/qmlshelltests -R '^(qmlshell|documentationstate|document
 
 ### 现有业务测试
 
-测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`src/test/tests.cmake` 仅按稳定顺序加载这些清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
+测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`qmltests.cmake` 加载共享业务与打包测试清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试，QML 回归复用共享工作流编译对象及资源。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
 
 ### 测试验收安全开关
 

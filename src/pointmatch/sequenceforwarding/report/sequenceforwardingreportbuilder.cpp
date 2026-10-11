@@ -3,7 +3,7 @@
 #include "pointmatch/common/core/projectmode.h"
 #include "projectdata/pointtypes.h"
 
-#include <algorithm>
+#include <QHash>
 
 namespace {
 
@@ -87,6 +87,10 @@ SequenceForwardingReportBuildResult build(
         data.typeStats.append(typeStat);
     }
 
+    QHash<int, qsizetype> attemptsByQueue;
+    for (const auto &attempt : attempts)
+        ++attemptsByQueue[attempt.queueIndex];
+
     for (const auto &result : results) {
         ReportRow row;
         row.status = result.status;
@@ -97,11 +101,7 @@ SequenceForwardingReportBuildResult build(
         row.sent = result.sentValue;
         row.converted = QString::number(result.orderIndex);
         row.ied = result.iedName;
-        const auto attemptCount = std::count_if(
-            attempts.cbegin(), attempts.cend(),
-            [&result](const SequenceForwardingAttemptRecord &attempt) {
-                return attempt.queueIndex == result.queueIndex;
-            });
+        const auto attemptCount = attemptsByQueue.value(result.queueIndex);
         row.reason = result.reason;
         if (attemptCount > 1) {
             const QString retryText = QStringLiteral("共%1次写入尝试").arg(attemptCount);

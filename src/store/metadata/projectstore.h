@@ -7,7 +7,7 @@
 
 /// 工程库存储（project.db）：工程元数据与工程文件
 ///
-/// 负责 project / project_file 两张表以及工程库连接的打开/关闭。
+/// 负责 project / project_file 两张表；连接由调用方管理。
 class ProjectStore
 {
 public:
@@ -37,14 +37,6 @@ public:
     int saveProjectFileInTransaction(int fileType, const QString &version,
                                      const QString &fileName, const QString &filePath,
                                      qint64 fileSize = 0, const QString &md5 = QString());
-    /// 替换型写入：先删除同类型旧记录再插入新记录，避免重复导入时
-    /// UNIQUE(file_type, version) 冲突（适用于 SCD 这类固定单版本的导入）
-    int replaceProjectFile(int fileType, const QString &version,
-                           const QString &fileName, const QString &filePath,
-                           qint64 fileSize = 0, const QString &md5 = QString());
-    bool setProjectFileCurrent(int fileType, int fileId);
-    /// 按 file_type + file_path 删除工程文件记录（用于导入失败时撤销本次登记）
-    bool deleteProjectFile(int fileType, const QString &filePath);
     QVector<QVariantMap> getProjectFiles(int fileType = 0, QString *error = nullptr);
 
     /// Caller owns the staging project and transaction; only internal registered file paths may move.

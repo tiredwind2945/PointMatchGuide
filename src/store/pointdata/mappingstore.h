@@ -14,7 +14,8 @@ public:
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
 
     /// 创建 point_mapping 表（含索引）
-    void createTables();
+    // 只创建缺失的当前表；已有表缺字段或 SQL 失败时返回错误，不迁移历史库。
+    bool createTables(QString *error = nullptr);
 
     int savePointMapping(int projectId,
                          int scdPointId, int rcdPointId,
@@ -38,7 +39,6 @@ public:
     /// 设置"人工确认已匹配"标记（一致性校验页专用，与映射管理 MANUAL 状态解耦）
     bool setMappingManualConfirmed(int mappingId, bool confirmed,
                                    const QString &operatorName);
-    bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool resetMappingTestResult(int mappingId);
     bool updateMappingNotes(int mappingId, const QString &notes);
     /// 写回对点测试结果（状态/发送值/接收值/误差/时间）。
@@ -47,8 +47,6 @@ public:
                                  const QString &sent, const QString &recv, double error,
                                  const QString &reason = QString(),
                                  const PointAcceptanceMetadata &metadata = {}, bool ownTransaction = true);
-    /// 删除单条映射
-    bool deletePointMapping(int mappingId);
     /// 删除指定工程的映射，供导入事务感知并回滚清理失败。
     bool deletePointMappings(int projectId, QString *error = nullptr);
 
@@ -56,5 +54,8 @@ public:
     void clearAll();
 
 private:
+    bool writeMappingLinks(int mappingId, int scdPointId, int rcdPointId,
+                           int masterPointId, const QString *status);
+
     QSqlDatabase m_db;
 };

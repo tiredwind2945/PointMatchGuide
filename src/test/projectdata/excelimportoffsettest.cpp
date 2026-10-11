@@ -64,7 +64,7 @@ void testExcelImportWorkerOffset()
         }
 
         // 读取数据库中的主站点
-        const auto pts = ptStore.loadMasterPoints(projectId);
+        const auto pts = ptStore.loadAllMasterPoints();
         CHECK(pts.size() == 10, "保存 10 个遥信点");
         if (pts.size() == 10) {
             CHECK(pts.first().masterPointNo == 1, "首个遥信点号偏移后为 1 (原 0)");
@@ -112,7 +112,9 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
     if (preview.isValid()) {
         CHECK(preview.yx.pointCount == yxCount, "预览遥信点数正确");
         CHECK(preview.yc.pointCount == ycCount, "预览遥测点数正确");
-        CHECK(!preview.yk.hasPoints, "预览识别无遥控数据");
+        CHECK(!preview.yk.hasPoints && preview.yk.minimumPointNo == 0
+                  && preview.yk.pointCount == 0,
+              "无遥控数据时预览摘要保持空状态、零点号和零点数");
         CHECK(preview.recognitionSummary.contains(QStringLiteral("点号列"))
                   && preview.recognitionSummary.contains(QStringLiteral("信号列")),
               "预览包含实际表头识别信息");
@@ -157,7 +159,7 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
                 CHECK(finishedCount == 1, "每次导入只完成一次");
                 CHECK(succeeded && error.isEmpty(), "简称表头主站点表导入成功");
                 CHECK(savedCount == yxCount + ycCount, "保存点数与工作簿一致");
-                const auto points = store.loadMasterPoints(1);
+                const auto points = store.loadAllMasterPoints();
                 CHECK(points.size() == yxCount + ycCount, "重导后无残留旧点或重复点");
                 QSet<int> yxIds;
                 QSet<int> ycIds;
@@ -255,7 +257,7 @@ void testLegacyXlsImport()
             bool yxAddressValid = false;
             bool ycAddressValid = false;
             bool ykAddressValid = false;
-            for (const auto &point : store.loadMasterPoints(1)) {
+            for (const auto &point : store.loadAllMasterPoints()) {
                 if (point.pointType == PointType::YX) {
                     ++yxCount;
                     if (point.masterPointNo == 1)
@@ -330,7 +332,7 @@ void testFieldXlsImport(const QString &filePath, int yxCount, int ycCount, int y
                 std::printf("导入错误: %s\n", qPrintable(error));
             CHECK(succeeded && error.isEmpty(), "现场 XLS 主站点表写库成功");
             CHECK(saved == expectedCount, "现场 XLS 三类点全部写入");
-            CHECK(store.loadMasterPoints(1).size() == expectedCount,
+            CHECK(store.loadAllMasterPoints().size() == expectedCount,
                   "现场 XLS 入库点数与预览一致");
             db.close();
         }

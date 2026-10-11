@@ -66,11 +66,6 @@ bool SequenceForwardingEngine::isServerRunning() const
     return m_transport && m_transport->is61850ServerRunning();
 }
 
-bool SequenceForwardingEngine::isPointReady(const QString &reference, int pointType) const
-{
-    return pointReadiness(reference, pointType) == PointMatchReadiness::Ready;
-}
-
 PointMatchReadiness SequenceForwardingEngine::pointReadiness(const QString &reference,
                                                              int pointType) const
 {

@@ -21,10 +21,12 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QTemporaryDir>
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 
 namespace {
 
@@ -416,14 +418,14 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             pointMatchConfig.setDatabase(database);
             importConfig.setDatabase(database);
             project.createTables();
-            ied.createTables();
-            points.createTables();
-            mapping.createTables();
+            if (!ied.createTables()) fail(QStringLiteral("IED 建表失败"));
+            if (!points.createTables()) fail(QStringLiteral("点表建表失败"));
+            if (!mapping.createTables()) fail(QStringLiteral("映射建表失败"));
             masterStation.createTables();
             backend.createTables();
             sequence.createTables();
             if (!preAcceptance.createTables()) fail(QStringLiteral("主站预验收建表失败"));
-            channel.createTables();
+            if (!channel.createTables()) fail(QStringLiteral("通道建表失败"));
             pointMatchConfig.createTables();
             importConfig.createTables();
             snapshot = schemaSnapshot(database);
@@ -432,6 +434,116 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
     }
     QSqlDatabase::removeDatabase(connectionName);
     return snapshot;
+}
+
+template<class Store>
+bool createTables(QSqlDatabase db, QString* error)
+{
+    Store store;
+    store.setDatabase(db);
+    return store.createTables(error);
+}
+
+QVariantList tableRows(QSqlDatabase db, const QString& table)
+{
+    QSqlQuery query(db);
+    if (!query.exec("SELECT * FROM " + table + " ORDER BY id")) {
+        fail(query.lastError().text());
+        return {};
+    }
+    QVariantList result;
+    while (query.next())
+        for (int column = 0; column < query.record().count(); ++column)
+            result.append(query.value(column));
+    return result;
+}
+
+void verifyNonMigratingCreation(const QString& directory, const QString& schemaPath)
+{
+    const struct Case {
+        QString table, missingColumn, seed;
+        std::function<bool(QSqlDatabase, QString*)> create;
+    } cases[] = {
+        {"ied", "ip_b", "INSERT INTO ied(id,name) VALUES(1,'preserved')", createTables<IedStore>},
+        {"master_point", "ratio", "INSERT INTO master_point(id,project_id,master_point_no,name) VALUES(1,1,1,'preserved')", createTables<PointTableStore>},
+        {"point_mapping", "manual_confirmed", "INSERT INTO point_mapping(id,project_id,rcd_point_id,notes) VALUES(1,1,1,'preserved')", createTables<MappingStore>},
+        {"protocol_61850_config", "dual_network_enabled", "INSERT INTO protocol_61850_config(id,project_id,scd_file) VALUES(1,1,'preserved')", createTables<ChannelConfigStore>},
+        {"protocol_61850_config", "sntp_server", "INSERT INTO protocol_61850_config(id,project_id,scd_file) VALUES(1,1,'preserved')", createTables<ChannelConfigStore>},
+    };
+    int index = 0;
+    for (const auto& test : cases) {
+        const auto connection = QStringLiteral("schema-no-migration-%1").arg(index++);
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+            db.setDatabaseName(directory + '/' + connection + ".db");
+            if (!db.open() || !executeSchemaFile(db, schemaPath)) {
+                fail(QStringLiteral("无法创建表结构拒绝测试的数据库"));
+            } else {
+                QSqlQuery query(db);
+                const auto check = [&](const QString& sql) {
+                    if (!query.exec(sql)) fail(query.lastError().text());
+                };
+                check("INSERT INTO project(id,name) VALUES(1,'test')");
+                check("INSERT INTO rcd_point(id,project_id,order_index) VALUES(1,1,1)");
+                check(test.seed);
+                // Verify successful repeated creation preserves both schema and existing data.
+                const auto currentSchema = schemaSnapshot(db);
+                const auto currentRows = tableRows(db, test.table);
+                QString error = "stale";
+                if (!test.create(db, &error) || !error.isEmpty()) fail("当前表重复建表失败：" + error);
+                if (schemaSnapshot(db) != currentSchema || tableRows(db, test.table) != currentRows)
+                    fail("重复建表修改了现有结构或数据：" + test.table);
+
+                check("ALTER TABLE " + test.table + " DROP COLUMN " + test.missingColumn);
+                const auto oldSchema = schemaSnapshot(db);
+                const auto oldRows = tableRows(db, test.table);
+                for (bool foreignKeys : {false, true}) {
+                    check(QStringLiteral("PRAGMA foreign_keys=%1").arg(foreignKeys ? "ON" : "OFF"));
+                    error.clear();
+                    if (test.create(db, &error) || !error.contains(test.table)
+                        || !error.contains(test.missingColumn) || !error.contains(QStringLiteral("不迁移历史库")))
+                        fail("未拒绝缺字段表结构：" + test.table + " / " + error);
+                    if (schemaSnapshot(db) != oldSchema || tableRows(db, test.table) != oldRows)
+                        fail("拒绝表结构时修改了原数据或 Schema：" + test.table);
+                    check("PRAGMA foreign_keys");
+                    if (!query.next() || query.value(0).toBool() != foreignKeys)
+                        fail("建表修改了调用方外键设置：" + test.table);
+                }
+            }
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(connection);
+    }
+    const auto connection = QStringLiteral("schema-create-errors");
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+        db.setDatabaseName(":memory:");
+        if (!db.open()) fail(db.lastError().text());
+        QSqlQuery query(db);
+        if (!query.exec("PRAGMA query_only=ON")) fail(query.lastError().text());
+        for (const auto& test : cases) {
+            QString error;
+            if (test.create(db, &error) || error.isEmpty() || !db.tables().isEmpty())
+                fail("只读数据库建表错误未正确返回：" + test.table);
+        }
+        if (!query.exec("PRAGMA query_only=OFF")
+            || !query.exec("CREATE TABLE idx_scd_ref(id INTEGER)"))
+            fail(query.lastError().text());
+        const auto beforeFailure = schemaSnapshot(db);
+        if (!db.transaction()) fail(db.lastError().text());
+        QString creationError;
+        if (createTables<IedStore>(db, &creationError) || creationError.isEmpty())
+            fail(QStringLiteral("索引建表失败未向调用方返回错误"));
+        if (!db.rollback() || schemaSnapshot(db) != beforeFailure)
+            fail(QStringLiteral("调用方回滚未恢复失败建表前的结构"));
+        db.close();
+        for (const auto& test : cases) {
+            QString error;
+            if (test.create(db, &error) || !error.contains(QStringLiteral("未打开")))
+                fail("未打开数据库建表错误未正确返回：" + test.table);
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
 }
 
 } // namespace
@@ -468,6 +580,8 @@ int main(int argc, char *argv[])
         QStringLiteral("schema_runtime_project"),
         directory.filePath(QStringLiteral("runtime-project.db")));
     compareSchemas(QStringLiteral("project.db"), expectedProject, actualProject);
+
+    verifyNonMigratingCreation(directory.path(), databaseDirectory + QStringLiteral("/projectschema.sql"));
 
     std::printf("schema contract: %d failures\n", g_failures);
     return g_failures == 0 ? 0 : 1;

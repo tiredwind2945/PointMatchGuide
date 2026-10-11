@@ -197,7 +197,7 @@ void ExcelImportWorker::process()
                 // 主站关联和点表写入在同一事务，避免失败后映射指向被回滚的点。
                 if (writeOk) {
                     const auto rcdAll = ptStore.loadAllRcdPoints();
-                    const auto masterAll = ptStore.loadMasterPoints(m_projectId);
+                    const auto masterAll = ptStore.loadAllMasterPoints();
                     if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
                         emit progressText(QStringLiteral("正在关联 RCD→主站点表..."));
                         if (MappingRebuild::buildMasterToRcdMapping(

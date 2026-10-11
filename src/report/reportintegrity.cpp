@@ -9,6 +9,12 @@
 
 namespace {
 
+bool removePublishedFile(const QString &path)
+{
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    return QFile::remove(path);
+}
+
 QString fileSha256(const QString &path, QString *error)
 {
     QFile file(path);
@@ -25,6 +31,24 @@ QString fileSha256(const QString &path, QString *error)
 }
 
 } // namespace
+
+ReportPublishResult ReportIntegrity::publish(const QString &reportPath, const QString &destination,
+                                            const QString &manifestPath)
+{
+    // copy 拒绝已有目标，也保护校验目标后并发发布的文件。
+    if (!QFile::copy(reportPath, destination))
+        return {ReportPublishResult::ReportCopyFailed, true};
+    if (!QFile::copy(manifestPath, destination + QStringLiteral(".sha256.json")))
+        return {ReportPublishResult::ManifestCopyFailed, removePublishedFile(destination)};
+    return {};
+}
+
+bool ReportIntegrity::withdraw(const QString &reportPath)
+{
+    const bool reportRemoved = removePublishedFile(reportPath);
+    const bool manifestRemoved = removePublishedFile(reportPath + QStringLiteral(".sha256.json"));
+    return reportRemoved && manifestRemoved;
+}
 
 bool ReportIntegrity::seal(const QString &reportPath, const QString &reportId,
                            const QString &signer, const QString &signedAt,

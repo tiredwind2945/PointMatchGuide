@@ -4,7 +4,11 @@
 
 #include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
-#include "projectdata/validate/validatormanager.h"
+#include "projectdata/validate/scdvalidator.h"
+#include "projectdata/validate/rcdvalidator.h"
+#include "projectdata/validate/mappingvalidator.h"
+#include "projectdata/validate/cimevalidator.h"
+#include "projectdata/validate/pointtablevalidator.h"
 
 FileValidationWorker::FileValidationWorker(const ValidationDataSnapshot &snapshot)
     : m_categories(snapshot.categories)
@@ -19,7 +23,6 @@ FileValidationWorker::FileValidationWorker(const ValidationDataSnapshot &snapsho
 void FileValidationWorker::process()
 {
     ValidateResult result;
-    ValidatorManager vm;
     const int total = m_categories.size();
     int done = 0;
 
@@ -27,7 +30,7 @@ void FileValidationWorker::process()
     // 此处仅处理存在 IED 数据的正常校验）
     if (m_categories.contains("SCD") && !m_ieds.isEmpty()) {
         emit progressText("SCD 校验中...");
-        vm.validateScd(m_ieds, result);
+        ScdValidator(m_ieds).validate(result);
         emit progress(++done, total);
     }
 
@@ -36,11 +39,11 @@ void FileValidationWorker::process()
         emit progressText("RCD 校验中...");
         RcdParser rcdParser;
         if (rcdParser.parse(m_rcdFile)) {
-            vm.validateRcd(rcdParser, result);
+            RcdValidator(rcdParser).validate(result);
 
             // 如果同时选了 SCD，还做一致性校核
             if (m_categories.contains("SCD") && !m_ieds.isEmpty())
-                vm.validateMapping(m_ieds, rcdParser, result);
+                MappingValidator(m_ieds, rcdParser).validate(result);
         } else {
             result.addError(
                 "RCD", "RCD000", "RCD文件解析失败",
@@ -56,7 +59,7 @@ void FileValidationWorker::process()
         CIMEParser cimeParser;
         const PowerComm::Status status = cimeParser.parseFile(m_cimeFile);
         if (status) {
-            vm.validateCime(cimeParser, result);
+            CimeValidator(cimeParser).validate(result);
         } else {
             result.addError(
                 "CIME", "CIME000", "CIME文件解析失败",
@@ -71,7 +74,7 @@ void FileValidationWorker::process()
     // 主站点表校验
     if (m_categories.contains("PointTable")) {
         emit progressText("主站点表校验中...");
-        vm.validatePointTable(m_excelFile, result);
+        PointTableValidator(m_excelFile).validate(result);
         emit progress(++done, total);
     }
 

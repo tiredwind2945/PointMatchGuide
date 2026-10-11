@@ -54,12 +54,11 @@ PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointM
     if(!written)return out;
     ReportSealResult seal;
     if(!ReportIntegrity::seal(temporary,data.reportId,data.signedBy,data.signedAt,&seal)){out.error=seal.error;return out;}
-    auto remove=[](const QString&p){QFile::setPermissions(p,QFile::ReadOwner|QFile::WriteOwner);return QFile::remove(p);};
-    // QFile::copy refuses existing destinations, including a concurrent export's files.
-    if(!QFile::copy(temporary,path)){out.error=QStringLiteral("报告保存失败，未覆盖目标文件。");return out;}
-    if(!QFile::copy(seal.manifestPath,manifest)){remove(path);out.error=QStringLiteral("完整性清单保存失败，报告未发布。");return out;}
+    const auto published=ReportIntegrity::publish(temporary,path,seal.manifestPath);
+    if(published.status==ReportPublishResult::ReportCopyFailed){out.error=QStringLiteral("报告保存失败，未覆盖目标文件。");return out;}
+    if(published.status==ReportPublishResult::ManifestCopyFailed){out.error=QStringLiteral("完整性清单保存失败，报告未发布。");return out;}
     out.error=ReportAuditStore::record(configPath,data.reportId,data.signedBy,path,seal.sha256,user.id);
-    if(!out.error.isEmpty()){const bool a=remove(path),b=remove(manifest);if(!a||!b)out.error+=QStringLiteral(" 部分文件清理失败，请删除目标残留文件。");return out;}
+    if(!out.error.isEmpty()){if(!ReportIntegrity::withdraw(path))out.error+=QStringLiteral(" 部分文件清理失败，请删除目标残留文件。");return out;}
     out.path=path;out.reportId=data.reportId;return out;
 }
 QString PointMatchReportExport::verify(const QString &path,const QString &configPath)

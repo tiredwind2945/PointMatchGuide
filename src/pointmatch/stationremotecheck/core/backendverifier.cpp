@@ -64,7 +64,6 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
     double nameThreshold, int timeWindowSec)
 {
     PowerDictManager::instance().loadFromResources();
-    PowerPointEnginePro::init();
 
     QVector<BackendVerifyResult> results;
     QSet<int> usedBackendRows;

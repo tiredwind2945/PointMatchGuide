@@ -1,3 +1,4 @@
+#include "store/metadata/storeschema.h"
 #include "store/metadata/reacceptancestore.h"
 #include "store/pointdata/mappingstore.h"
 
@@ -8,11 +9,27 @@
 #include <QDebug>
 #include <QVariant>
 
-void MappingStore::createTables()
+bool MappingStore::createTables(QString *error)
 {
+    const QVector<StoreSchema::TableColumns> tables = {
+        {"point_mapping", {
+            "id", "project_id", "scd_point_id", "rcd_point_id",
+            "master_point_id", "cime_record_id", "similarity", "mapping_status",
+            "manual_confirmed", "operator_name", "updated_at", "check_status",
+            "last_test_time", "test_value_sent", "test_value_recv", "test_error",
+            "test_reason", "action_time", "reset_time", "acceptance_time",
+            "acceptor_name", "channel_results", "notes"}},
+        {"point_acceptance_record", {
+            "id", "project_id", "mapping_id", "rcd_point_no",
+            "point_type", "point_name", "scd_reference", "status",
+            "sent_value", "received_value", "test_error", "reason",
+            "action_time", "reset_time", "acceptance_time", "acceptor_name",
+            "channel_results", "created_at"}},
+    };
+    if (!StoreSchema::validateColumns(m_db, tables, true, error)) return false;
     QSqlQuery query(m_db);
     // ---- 点映射 ----
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS point_mapping ("
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id      INTEGER NOT NULL,"
@@ -42,16 +59,15 @@ void MappingStore::createTables()
         "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
         "  FOREIGN KEY(master_point_id) REFERENCES master_point(id) ON DELETE SET NULL,"
         "  FOREIGN KEY(cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL"
-        ")"
-    );
-    query.exec("CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
-    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique "
-               "ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL");
+        ")", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique "
+               "ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL", error)) return false;
 
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS point_acceptance_record ("
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id      INTEGER NOT NULL,"
@@ -71,24 +87,17 @@ void MappingStore::createTables()
         "  acceptor_name   VARCHAR(64) NOT NULL,"
         "  channel_results TEXT,"
         "  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"
-        ")");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_point_acceptance_project "
-               "ON point_acceptance_record(project_id, id)");
-    query.exec("CREATE TRIGGER IF NOT EXISTS point_acceptance_no_update "
+        ")", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_point_acceptance_project "
+               "ON point_acceptance_record(project_id, id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE TRIGGER IF NOT EXISTS point_acceptance_no_update "
                "BEFORE UPDATE ON point_acceptance_record "
-               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END");
-    query.exec("CREATE TRIGGER IF NOT EXISTS point_acceptance_no_delete "
+               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE TRIGGER IF NOT EXISTS point_acceptance_no_delete "
                "BEFORE DELETE ON point_acceptance_record "
-               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END");
+               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END", error)) return false;
 
-    // 旧库迁移：point_mapping 缺 manual_confirmed 列时补列
-    {
-        QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT manual_confirmed FROM point_mapping LIMIT 1")) {
-            QSqlQuery alter(m_db);
-            alter.exec("ALTER TABLE point_mapping ADD COLUMN manual_confirmed INTEGER DEFAULT 0");
-        }
-    }
+    return true;
 }
 
 bool MappingStore::setMappingManualConfirmed(int mappingId, bool confirmed,
@@ -304,48 +313,9 @@ bool MappingStore::hasPointMappings(int projectId)
     return query.exec() && query.next();
 }
 
-bool MappingStore::updateMappingCheckStatus(int mappingId, const QString &status)
-{
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE point_mapping SET check_status = ? WHERE id = ?");
-    query.addBindValue(status);
-    query.addBindValue(mappingId);
-    return query.exec();
-}
-
 bool MappingStore::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId)
 {
-    if (mappingId <= 0 || rcdPointId <= 0) {
-        qWarning() << "Reject mapping update without RCD core, mapping=" << mappingId;
-        return false;
-    }
-    QSqlQuery query(m_db);
-    query.prepare(
-        "UPDATE point_mapping SET"
-        " manual_confirmed=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
-        " THEN manual_confirmed ELSE 0 END,"
-        " operator_name=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
-        " THEN operator_name ELSE NULL END,"
-        " scd_point_id=?, rcd_point_id=?, master_point_id=?,"
-        " updated_at=CURRENT_TIMESTAMP WHERE id=?");
-    const auto toVar = [](int id) {
-        return id > 0 ? QVariant(id) : QVariant(QVariant::Int);   // 0/负值 → SQL NULL
-    };
-    // NULL安全比较：仅实际关联变化时撤销人工确认，无修改的保存保留确认。
-    for (int comparison = 0; comparison < 2; ++comparison) {
-        query.addBindValue(toVar(scdPointId));
-        query.addBindValue(toVar(rcdPointId));
-        query.addBindValue(toVar(masterPointId));
-    }
-    query.addBindValue(toVar(scdPointId));
-    query.addBindValue(toVar(rcdPointId));
-    query.addBindValue(toVar(masterPointId));
-    query.addBindValue(mappingId);
-    if (!query.exec()) {
-        qWarning() << "Update mapping links failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
+    return writeMappingLinks(mappingId, scdPointId, rcdPointId, masterPointId, nullptr);
 }
 
 bool MappingStore::updateMappingRecord(int mappingId,
@@ -353,6 +323,12 @@ bool MappingStore::updateMappingRecord(int mappingId,
                                        int rcdPointId,
                                        int masterPointId,
                                        const QString &status)
+{
+    return writeMappingLinks(mappingId, scdPointId, rcdPointId, masterPointId, &status);
+}
+
+bool MappingStore::writeMappingLinks(int mappingId, int scdPointId, int rcdPointId,
+                                     int masterPointId, const QString *status)
 {
     if (mappingId <= 0 || rcdPointId <= 0) {
         qWarning() << "Reject mapping update without RCD core, mapping=" << mappingId;
@@ -363,14 +339,17 @@ bool MappingStore::updateMappingRecord(int mappingId,
         return id > 0 ? QVariant(id) : QVariant(QVariant::Int);
     };
     QSqlQuery query(m_db);
-    query.prepare(
+    QString sql = QStringLiteral(
         "UPDATE point_mapping SET"
         " manual_confirmed=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
         " THEN manual_confirmed ELSE 0 END,"
         " operator_name=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
         " THEN operator_name ELSE NULL END,"
-        " scd_point_id=?, rcd_point_id=?, master_point_id=?, mapping_status=?,"
-        " updated_at=CURRENT_TIMESTAMP WHERE id=?");
+        " scd_point_id=?, rcd_point_id=?, master_point_id=?");
+    if (status) sql += QStringLiteral(", mapping_status=?");
+    sql += QStringLiteral(", updated_at=CURRENT_TIMESTAMP WHERE id=?");
+    query.prepare(sql);
+    // NULL 安全比较：只有实际关联变化才撤销确认，单独改状态不会撤销。
     for (int comparison = 0; comparison < 2; ++comparison) {
         query.addBindValue(toVar(scdPointId));
         query.addBindValue(toVar(rcdPointId));
@@ -379,10 +358,11 @@ bool MappingStore::updateMappingRecord(int mappingId,
     query.addBindValue(toVar(scdPointId));
     query.addBindValue(toVar(rcdPointId));
     query.addBindValue(toVar(masterPointId));
-    query.addBindValue(status);
+    if (status) query.addBindValue(*status);
     query.addBindValue(mappingId);
     if (!query.exec()) {
-        qWarning() << "Update mapping record failed:" << query.lastError().text();
+        qWarning() << (status ? "Update mapping record failed:" : "Update mapping links failed:")
+                   << query.lastError().text();
         return false;
     }
     return true;
@@ -396,15 +376,6 @@ bool MappingStore::updateMappingStatus(int mappingId, const QString &status)
     query.addBindValue(mappingId);
     return query.exec();
 }
-
-bool MappingStore::deletePointMapping(int mappingId)
-{
-    QSqlQuery query(m_db);
-    query.prepare("DELETE FROM point_mapping WHERE id=?");
-    query.addBindValue(mappingId);
-    return query.exec();
-}
-
 
 bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
 {

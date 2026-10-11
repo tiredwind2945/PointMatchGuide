@@ -1,26 +1,6 @@
 #include "projectdata/import/rcdpointtablepreview.h"
 
-#include <algorithm>
-
 namespace {
-
-template <typename Points, typename PointNumber>
-PointTableTypeSummary summarizePoints(const Points &points, PointNumber pointNumber)
-{
-    PointTableTypeSummary summary;
-    if (points.isEmpty())
-        return summary;
-
-    const auto minimum = std::min_element(
-        points.cbegin(), points.cend(),
-        [pointNumber](const auto &left, const auto &right) {
-            return pointNumber(left) < pointNumber(right);
-        });
-    summary.hasPoints = true;
-    summary.minimumPointNo = pointNumber(*minimum);
-    summary.pointCount = points.size();
-    return summary;
-}
 
 QString formatParseError(const PowerComm::Error &parseError)
 {
@@ -79,13 +59,13 @@ RcdPointTablePreview loadRcdPointTablePreview(const QString &filePath)
     saveMergedErrors(pointTable->yxPoints);
     saveMergedErrors(pointTable->ycPoints);
 
-    preview.yx = summarizePoints(
+    preview.yx = summarizePointTableType(
         pointTable->yxPoints, [](const YXInfo &point) { return point.yxNo; });
-    preview.yc = summarizePoints(
+    preview.yc = summarizePointTableType(
         pointTable->ycPoints, [](const YCInfo &point) { return point.ycNo; });
-    preview.yk = summarizePoints(
+    preview.yk = summarizePointTableType(
         pointTable->ykPoints, [](const YKInfo &point) { return point.ykNo; });
-    preview.yt = summarizePoints(
+    preview.yt = summarizePointTableType(
         pointTable->ytPoints, [](const YTInfo &point) { return point.ytNo; });
     preview.pointTable = std::move(pointTable);
     return preview;

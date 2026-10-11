@@ -48,13 +48,16 @@ int main(int argc, char *argv[])
         QString schemaError;
         ok &= require(store.validateRcdSchema(&schemaError) && schemaError.isEmpty(),
                       "新建工程的 RCD 表结构应通过校验");
+        ok &= require(store.loadAllRcdPoints().isEmpty() && store.loadAllMasterPoints().isEmpty(),
+                      "空点表返回空集合");
 
         // 遥信按 RCD 解析顺序插入为 2、1，读取时必须恢复为 1、2。
         ok &= require(store.saveRcdPoint(1, 2, 1002, PointType::YX,
                                          QStringLiteral("遥信二"), {}, {}, {}, 0, false, {}) > 0,
                       "应保存顺序为 2 的遥信点");
         ok &= require(store.saveRcdPoint(1, 1, 1001, PointType::YX,
-                                         QStringLiteral("遥信一"), {}, {}, {}, 0, false, {}, {"未知参与量 OP404"}) > 0,
+                                         QStringLiteral("遥信一"), "说明", "DST1", "IED/Pos", 1, true,
+                                         "private", {"未知参与量 OP404"}) > 0,
                       "应保存顺序为 1 的遥信点");
         // 遥测允许复用顺序值，因顺序只在同一点类型内唯一。
         ok &= require(store.saveRcdPoint(1, 1, 2001, PointType::YC,
@@ -64,7 +67,22 @@ int main(int argc, char *argv[])
                                          QStringLiteral("其他工程遥信"), {}, {}, {}, 0, false, {}) > 0,
                       "不同工程允许复用同类型顺序");
 
+        QSqlQuery query(database);
+        ok &= require(query.exec("UPDATE rcd_point SET remark='备注' WHERE point_no=1001"),
+                      "保存 RCD 备注");
         const auto points = store.loadRcdPoints(1);
+        for (const auto &point : {points.value(0), store.loadAllRcdPoints().value(0),
+                                 store.loadRcdPointByPointNo(1, 1001)}) {
+            ok &= require(point.id == points.value(0).id && point.id > 0 && point.projectId == 1
+                && point.pointNo == 1001 && point.pointType == PointType::YX && point.orderIndex == 1
+                && point.name == "遥信一" && point.description == "说明" && point.alias == "DST1"
+                && point.reference == "IED/Pos" && point.negative == 1 && point.timeTag
+                && point.privateInfo == "private" && point.remark == "备注",
+                "三种 RCD 读取入口完整保留各字段");
+        }
+        ok &= require(store.loadRcdPoints(99).isEmpty() && store.loadAllRcdPoints().size() == 4
+                          && store.loadRcdPointByPointNo(1, 9999).id == 0,
+                      "工程筛选、全库范围和未知单点行为保持一致");
         ok &= require(points.value(0).mergedErrors == QStringList{"未知参与量 OP404"},
                       "工程RCD查询保留合成公式诊断");
         ok &= require(store.loadRcdPointByPointNo(1, 1001).mergedErrors == points.value(0).mergedErrors,
@@ -118,6 +136,25 @@ int main(int argc, char *argv[])
         ok &= require(members.value(1).selected && !members.value(0).selected
             && members.value(0).description == QStringLiteral("智能终端B事故总信号"),
             "选择切换不丢失描述");
+        for (const auto &point : {store.loadRcdPoints(1).value(0), store.loadAllRcdPoints().value(0),
+                                 store.loadRcdPointByPointNo(1, 1001)})
+            ok &= require(point.mergedReferences == QStringList({"IED/first", "IED/second"})
+                              && point.selectedMergedReference == "IED/second",
+                          "三种 RCD 查询保留参与量顺序和当前选择");
+
+        ok &= require(store.saveMasterPoint(1, 2, "遥信", {}, PointType::YX, 102, 1) > 0,
+                      "保存后排序的主站点");
+        const int masterId = store.saveMasterPoint(1, 1, "电流", "主站说明", PointType::YC, 101, 2, 1.25);
+        ok &= require(masterId > 0 && query.exec("UPDATE master_point SET remark='主站备注' WHERE master_point_no=1"),
+                      "保存主站点字段及备注");
+        const auto master = store.loadAllMasterPoints();
+        ok &= require(master.size() == 2 && master.value(0).id == masterId
+                && master.value(0).projectId == 1 && master.value(0).masterPointNo == 1
+                && master.value(0).name == "电流" && master.value(0).description == "主站说明"
+                && master.value(0).pointType == PointType::YC && master.value(0).ioa == 101
+                && master.value(0).asdu == 2 && master.value(0).ratio == 1.25
+                && master.value(0).remark == "主站备注" && master.value(1).masterPointNo == 2,
+                "主站读取保持全库范围、字段和点号顺序");
 
         QString formulaError;
         const QMap<QString,QString> formulas{{"DST1","A|B"},{"DST2","!DST1"}};
@@ -140,6 +177,11 @@ int main(int argc, char *argv[])
         ok &= require(otherProjectPoints.size() == 1
                           && otherProjectPoints.constFirst().pointNo == 3001,
                       "删除当前工程不能清理其他工程的 RCD 点");
+
+        ok &= require(query.exec("DROP TABLE master_point"), "注入主站查询失败");
+        QString readError;
+        ok &= require(store.loadAllMasterPoints(&readError).isEmpty() && !readError.isEmpty(),
+                      "查询失败仍返回空集合并向显式错误接口报告错误");
 
         database.close();
     }
@@ -173,6 +215,9 @@ int main(int argc, char *argv[])
                           && schemaError.contains(QStringLiteral("alias"))
                           && schemaError.contains(QStringLiteral("不迁移历史库")),
                       "历史库诊断必须列出缺失字段和处理方式");
+        QString readError;
+        ok &= require(store.loadAllRcdPoints(&readError).isEmpty() && !readError.isEmpty(),
+                      "RCD 查询缺失字段时明确返回错误");
         database.close();
     }
     QSqlDatabase::removeDatabase(oldConnectionName);

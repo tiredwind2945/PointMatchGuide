@@ -29,9 +29,8 @@ void CoherenceCheckWorker::process()
         emit finished({});
         return;
     }
-    // 电力词典与匹配引擎初始化（QtCore 静态资源，工作线程首次调用即可）
+    // 电力词典初始化（QtCore 静态资源，工作线程首次调用即可）
     PowerDictManager::instance().loadFromResources();
-    PowerPointEnginePro::init();
 
     if(m_scope==CoherenceCheckScope::MasterToRcd){
         QVector<CoherenceRowResult> results;

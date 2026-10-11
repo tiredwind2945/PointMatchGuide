@@ -121,7 +121,7 @@ MMS 使用原 LEGACY 后端及选中 IED/网侧绑定；本页不启动 GOOSE/SV
 
 `StationRemoteCheckEngine` 使用 `StationRemoteCheckData` 注入接口，执行状态机、YX/YC/YK/YT 判定、重试、暂停恢复及下行不重发规则沿用原实现。`stationremotecheck/store/StationRemoteCheckRepository` 消费工程快照，通过 MappingStore 原事务同步写回单点结果与只追加验收记录；每次写回在调用线程独立开关 SQL 连接，不跨线程持有。写失败仍由原引擎判为失败。默认日常模式署名本地操作员，通道说明固化远动机编号及 IP；没有新增数据库字段。安全模式以本次任务启动时的登录者姓名记录验收人。
 
-`QmlPointMatchTransport` 仅使用通道页的当前 104 Client 和真实 MMS Server。104 遥信/遥测来自当前通道专用事件，目标 IED 的 association 必须在线才可更新；公共门面确认更新后才等待 104 回传，不以发送或模型更新代替通过。MMS 下行回写复用 Simu61850Model 的 P6 引用索引归一到工程引用。现场 Gate 伪点等高级调试行为尚未接入；不能更新的引用明确失败，不伪造结果。
+`QmlPointMatchTransport` 仅使用通道页的当前 104 Client 和真实 MMS Server。104 遥信/遥测来自当前通道专用事件，目标 IED 的 association 必须在线才可更新；公共门面确认更新后才等待 104 回传，不以发送或模型更新代替通过。MMS 下行回写通过 `simulation/core/MmsReferenceIndex` 将 P6 引用归一到工程引用；索引只保存 IED 名和引用，不保存点值或界面状态。现场 Gate 伪点等高级调试行为尚未接入；不能更新的引用明确失败，不伪造结果。
 
 ## 数据模拟第二阶段：后台验证
 
@@ -142,6 +142,8 @@ Excel 导出使用模式内值对象 Writer，经内存生成和原子文件提�
 Excel 使用新增无 Widgets 的 `ReportExcelWriter` 输出总览、完整逐点验收明细和后台事件；PDF 复用 `ReportPdfWriter`。导出消费页面的完整快照，不受筛选影响，以本地操作员署名并生成唯一报告编号；开启安全模式时先复核账号密码，再以实际登录者署名。先在目标目录的临时子目录生成并封存，目标报告或清单已存在时拒绝覆盖；报告及 SHA-256 清单复制成功后，通过 `ReportAuditStore` 在 QML 应用配置目录的 `config.db` 原审计表中事务追加签署和封存记录。失败回收本次新文件，未完成审计不提示成功，不改变已有报告。没有新增表或工程字段。
 
 “校验报告”先验证报告与清单摘要，再匹配本机 QML 配置库的封存编号、路径和摘要。因此仅同时改写文件与旁边清单仍会校验失败；移动文件、跨机器或缺少本机封存审计记录时不能宣称本机审计校验通过。文件摘要不等同于设备验收结论。
+
+静态记录与对点报告共同使用 `ReportIntegrity::publish` 复制已封存文件；清单复制失败仅撤回本次报告，不删除已有清单。审计仍由各导出用例调用 Store，失败后通过 `ReportIntegrity::withdraw` 分别尝试清理本次报告与清单，保留各用例既有错误提示。
 
 ## 工程管理：新建、最近工程与维护
 

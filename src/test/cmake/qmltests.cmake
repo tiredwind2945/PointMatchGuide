@@ -47,11 +47,10 @@ set_tests_properties(markdowndocumentstyle PROPERTIES TIMEOUT 30 LABELS "ui;help
 
 # Reuse the existing Store behavioral regression with the new Qt major version.
 add_executable(pmg_qt6pointtablestore_test
-    ${PMG_SOURCE_ROOT}/test/store/pointtablestoretest.cpp
-    ${PMG_SOURCE_ROOT}/store/pointdata/pointtablestore.cpp)
+    ${PMG_SOURCE_ROOT}/test/store/pointtablestoretest.cpp)
 target_include_directories(pmg_qt6pointtablestore_test PRIVATE
     ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
-target_link_libraries(pmg_qt6pointtablestore_test PRIVATE Qt6::Core Qt6::Sql)
+target_link_libraries(pmg_qt6pointtablestore_test PRIVATE pmg_point_table_store)
 target_compile_features(pmg_qt6pointtablestore_test PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(pmg_qt6pointtablestore_test PRIVATE /utf-8)
@@ -278,11 +277,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/packagingtests.cmake)
 
 add_executable(pmg_sftptransfer_test
     ${PMG_SOURCE_ROOT}/test/platform/sftptransfertest.cpp
-    ${PMG_SOURCE_ROOT}/report/reportintegrity.cpp
     ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
     ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h)
 set_target_properties(pmg_sftptransfer_test PROPERTIES AUTOMOC ON)
 target_include_directories(pmg_sftptransfer_test PRIVATE ${PMG_SOURCE_ROOT})
-target_link_libraries(pmg_sftptransfer_test PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+target_link_libraries(pmg_sftptransfer_test PRIVATE pmg_report_integrity Qt6::Concurrent Qt6::Test)
 add_test(NAME sftptransfer COMMAND pmg_sftptransfer_test)
 set_tests_properties(sftptransfer PROPERTIES TIMEOUT 30 LABELS "platform;filetransfer;qt6")

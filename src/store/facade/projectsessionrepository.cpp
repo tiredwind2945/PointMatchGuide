@@ -25,6 +25,10 @@
 
 namespace {
 template<class Store> void createTables(QSqlDatabase &db){Store store;store.setDatabase(db);store.createTables();}
+template<class Store> bool createCurrentTables(QSqlDatabase &db, QString *error)
+{
+    Store store; store.setDatabase(db); return store.createTables(error);
+}
 QString initialize(const QString &path,const NewProjectRequest &request)
 {
     const auto connection="qml-new-project-"+QUuid::createUuid().toString();QString error;
@@ -35,13 +39,18 @@ QString initialize(const QString &path,const NewProjectRequest &request)
             QSqlQuery settings(db);
             if(!settings.exec("PRAGMA foreign_keys=ON")||!db.transaction())error=db.lastError().text();
             else {
-                createTables<ProjectStore>(db);createTables<IedStore>(db);createTables<PointTableStore>(db);
-                createTables<MappingStore>(db);createTables<PreAcceptanceStore>(db);createTables<YxStrategyStore>(db);createTables<YxBatchStore>(db);createTables<MasterStationPointMatchStore>(db);
-                createTables<BackendVerificationStore>(db);createTables<SequenceForwardingStore>(db);
-                createTables<ChannelConfigStore>(db);createTables<PointMatchConfigStore>(db);createTables<PointTableImportConfigStore>(db);
+                createTables<ProjectStore>(db);
+                if (createCurrentTables<IedStore>(db, &error)
+                    && createCurrentTables<PointTableStore>(db, &error)
+                    && createCurrentTables<MappingStore>(db, &error)
+                    && createCurrentTables<ChannelConfigStore>(db, &error)) {
+                    createTables<PreAcceptanceStore>(db);createTables<YxStrategyStore>(db);createTables<YxBatchStore>(db);createTables<MasterStationPointMatchStore>(db);
+                    createTables<BackendVerificationStore>(db);createTables<SequenceForwardingStore>(db);
+                    createTables<PointMatchConfigStore>(db);createTables<PointTableImportConfigStore>(db);
+                }
                 // Store builders predate error-returning APIs. Refuse an incomplete database.
                 const QStringList required={"reacceptance_task","rcd_logic_expression","station_yx_strategy","station_yx_batch","master_simulation_run","master_simulation_event","master_simulation_confirmation","project","project_file","ied","scd_point","rcd_point","rcd_merged_member","master_point","point_table_import_config","cime_records","point_mapping","point_acceptance_record","backend_verify_run","backend_master_yx_event","backend_history_event","backend_verify_result","iec104_config","protocol_61850_config","point_match_config","master_station_child_binding","master_station_point_match_run","master_station_point_match_result","sequence_forwarding_config","sequence_forwarding_run","sequence_forwarding_result","sequence_forwarding_attempt"};
-                const auto tables=db.tables();for(const auto &table:required)if(!tables.contains(table)){error=QStringLiteral("工程表初始化失败：%1").arg(table);break;}
+                const auto tables=db.tables();if(error.isEmpty())for(const auto &table:required)if(!tables.contains(table)){error=QStringLiteral("工程表初始化失败：%1").arg(table);break;}
                 QSqlQuery triggers(db);
                 if(error.isEmpty()&&(!triggers.exec("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('point_acceptance_no_update','point_acceptance_no_delete','master_simulation_basis_immutable','master_simulation_event_no_update','master_simulation_event_no_delete','master_simulation_confirmation_no_update','master_simulation_confirmation_no_delete','station_yx_batch_no_update','station_yx_batch_no_delete')")||!triggers.next()||triggers.value(0).toInt()!=9))error=QStringLiteral("验收记录保护初始化失败。");
                 ProjectStore project;project.setDatabase(db);

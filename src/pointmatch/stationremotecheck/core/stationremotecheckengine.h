@@ -51,7 +51,6 @@ public slots:
     bool isPaused() const { return m_paused; }
 
     // ---- 链路状态查询（面板状态栏用）----
-    bool link104Connected() const;
     bool serverRunning() const;
     int  serverClientCount() const;
 

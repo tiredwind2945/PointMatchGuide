@@ -42,8 +42,6 @@ public:
     bool isPaused() const { return m_paused; }
     bool isServerRunning() const;
     bool isLinkReady() const;
-    /// 检查目标 Reference、类型及所属 IED 的实时转发就绪状态。
-    bool isPointReady(const QString &reference, int pointType) const;
     /// 返回目标点的结构化实时就绪原因，供 UI 显示准确的不可执行说明。
     PointMatchReadiness pointReadiness(const QString &reference, int pointType) const;
     /// 返回任务项的实时就绪结果，供自动任务按点记录失败并跳过。

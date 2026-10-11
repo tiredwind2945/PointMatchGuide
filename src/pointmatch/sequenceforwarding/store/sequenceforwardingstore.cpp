@@ -5,7 +5,6 @@
 #include <QDebug>
 #include <QSqlError>
 #include <QSqlQuery>
-#include <QSet>
 #include <QVariant>
 
 namespace {
@@ -388,37 +387,6 @@ bool SequenceForwardingStore::recoverInterruptedRuns(int projectId)
             return false;
     }
     return true;
-}
-
-QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadLatestRuns(int projectId) const
-{
-    QVector<SequenceForwardingRunRecord> runs;
-    if (projectId <= 0)
-        return runs;
-
-    QSqlQuery query(m_db);
-    query.prepare(
-        "SELECT id,project_id,point_type,state,total_count,processed_count,succeeded_count,failed_count,"
-        "send_interval_ms,yc_value_offset,retry_count,transfer_mode,"
-        "operator_name,started_at,finished_at FROM sequence_forwarding_run "
-        "WHERE project_id=? AND point_type IN (?,?) ORDER BY id DESC");
-    query.addBindValue(projectId);
-    query.addBindValue(PointType::YX);
-    query.addBindValue(PointType::YC);
-    if (!query.exec())
-        return runs;
-
-    QSet<int> loadedTypes;
-    while (query.next() && loadedTypes.size() < 2) {
-        const int pointType = query.value(2).toInt();
-        if (loadedTypes.contains(pointType))
-            continue;
-        loadedTypes.insert(pointType);
-        SequenceForwardingRunRecord run;
-        readRunRecord(query, run);
-        runs.append(run);
-    }
-    return runs;
 }
 
 QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int runId, QString *error) const

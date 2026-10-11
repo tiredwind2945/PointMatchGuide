@@ -192,11 +192,6 @@ void StationRemoteCheckEngine::resume()
     }
 }
 
-bool StationRemoteCheckEngine::link104Connected() const
-{
-    return m_transport && m_transport->is104Connected();
-}
-
 bool StationRemoteCheckEngine::serverRunning() const
 {
     return m_transport && m_transport->is61850ServerRunning();

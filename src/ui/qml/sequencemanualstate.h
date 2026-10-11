@@ -1,6 +1,7 @@
 #pragma once
 #include "pointmatch/sequenceforwarding/store/sequencemanualrepository.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h"
 #include "pointmatch/common/models/pointmatchtablemodel.h"
 #include <QFutureWatcher>
 #include <QLockFile>
@@ -69,6 +70,7 @@ private:
     PointMatchTableModel m_model;
     PointMatchTableFilter m_filter;
     SequenceManualSnapshot m_snapshot;
+    SequenceForwardingMapping::ScdIndex m_scdIndex;
     QHash<int, RcdPointRecord> m_points;
     QHash<int, PointMappingRecord> m_mappings;
     QHash<int, QVector<QString>> m_rowsByRcd;

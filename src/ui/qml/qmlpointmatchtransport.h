@@ -3,7 +3,7 @@
 #include "store/pointdata/pointdatarecords.h"
 #include <powercomm/iec61850/iec61850server.h>
 #include <QHash>
-#include "simulation/models/simu61850model.h"
+#include "simulation/core/mmsreferenceindex.h"
 class NetworkPageState;
 class QmlPointMatchTransport final : public PointMatchTransport
 {
@@ -35,7 +35,7 @@ public:
 private slots:
     void onMmsWrite(const QString &reference, const QVariant &value);
 private:
-    Simu61850Model m_references;
+    MmsReferenceIndex m_references;
     void bindServer();
     NetworkPageState *m_network;
     QHash<QString, PointMappingRecord> m_points;

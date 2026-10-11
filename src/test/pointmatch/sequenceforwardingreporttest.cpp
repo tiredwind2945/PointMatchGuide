@@ -97,6 +97,25 @@ int runReportBuilderTests()
                       && empty.report.unexecuted == 2 && empty.report.rate == 0.0
                       && empty.report.rows.isEmpty() && empty.report.typeStats.isEmpty(),
                   "无逐点结果时应保留计划总数并安全返回零统计");
+
+    QVector<SequenceForwardingAttemptRecord> scatteredAttempts;
+    for (int queueIndex : {4, 2, 1, 2, 99, 2}) {
+        auto attempt = firstAttempt;
+        attempt.queueIndex = queueIndex;
+        scatteredAttempts.append(attempt);
+    }
+    const auto scattered = SequenceForwardingReportBuilder::build(
+        context, run, results, scatteredAttempts);
+    ok &= require(scattered.report.rows.at(0).reason.isEmpty()
+                      && scattered.report.rows.at(1).reason
+                          == QStringLiteral("写入失败；共3次写入尝试")
+                      && scattered.report.rows.at(2).reason.isEmpty()
+                      && scattered.report.rows.at(3).reason.isEmpty(),
+                  "乱序尝试应按队列归属计数，零次/一次和无对应点的尝试不追加重试说明");
+    const auto noAttempts = SequenceForwardingReportBuilder::build(context, run, results, {});
+    ok &= require(noAttempts.report.rows.at(1).reason == QStringLiteral("写入失败")
+                      && noAttempts.report.rows.at(0).reason.isEmpty(),
+                  "尝试记录为空时应保留原原因，不沿用上次构建的计数");
     return ok ? 0 : 1;
 }
 

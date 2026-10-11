@@ -125,33 +125,6 @@ int ProjectStore::saveProjectFileInTransaction(int fileType, const QString &vers
 }
 
 
-int ProjectStore::replaceProjectFile(int fileType, const QString &version,
-                                     const QString &fileName, const QString &filePath,
-                                     qint64 fileSize, const QString &md5)
-{
-    // 替换型写入：先删除同类型全部旧记录，再插入新记录。
-    // 适用场景：SCD 固定版本 "1.0" 重复导入时，saveProjectFile 会撞
-    // UNIQUE(file_type, version) 约束而静默失败，导致旧行 metadata 陈旧、
-    // 新文件无法入库。
-    if (!m_db.transaction())
-        return -1;
-    QSqlQuery del(m_db);
-    del.prepare("DELETE FROM project_file WHERE file_type = ?");
-    del.addBindValue(fileType);
-    if (!del.exec()) {
-        m_db.rollback();
-        return -1;
-    }
-    const int id = saveProjectFileInTransaction(
-        fileType, version, fileName, filePath, fileSize, md5);
-    if (id <= 0 || !m_db.commit()) {
-        m_db.rollback();
-        return -1;
-    }
-    return id;
-}
-
-
 bool ProjectStore::updateProjectFileScdVersion(const QString &filePath,
                                                const QString &edition,
                                                const QString &scdVersion,
@@ -173,57 +146,6 @@ bool ProjectStore::updateProjectFileScdVersion(const QString &filePath,
 
     if (!query.exec()) {
         qWarning() << "Update project_file scd version failed:" << query.lastError().text();
-        return false;
-    }
-    return query.numRowsAffected() == 1;
-}
-
-
-bool ProjectStore::deleteProjectFile(int fileType, const QString &filePath)
-{
-    QSqlQuery query(m_db);
-    query.prepare("DELETE FROM project_file WHERE file_type = ? AND file_path = ?");
-    query.addBindValue(fileType);
-    query.addBindValue(filePath);
-
-    if (!query.exec()) {
-        qWarning() << "Delete project_file failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-
-bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
-{
-    if (!m_db.transaction())
-        return false;
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE project_file SET is_current = 0 WHERE file_type = ?");
-    query.addBindValue(fileType);
-    if (!query.exec()) {
-        m_db.rollback();
-        return false;
-    }
-
-    if (fileId <= 0) {
-        if (!m_db.commit()) {
-            m_db.rollback();
-            return false;
-        }
-        return true;
-    }
-
-    query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ? AND file_type = ?");
-    query.addBindValue(fileId);
-    query.addBindValue(fileType);
-    if (!query.exec()) {
-        qWarning() << "Set current flag failed:" << query.lastError().text();
-        m_db.rollback();
-        return false;
-    }
-    if (query.numRowsAffected() != 1 || !m_db.commit()) {
-        m_db.rollback();
         return false;
     }
     return query.numRowsAffected() == 1;

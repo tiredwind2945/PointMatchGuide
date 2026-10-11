@@ -4,7 +4,6 @@
 #include "store/metadata/reportauditstore.h"
 #include <QDateTime>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -39,20 +38,15 @@ QString StaticReportExport::write(TableReport report, const QString &path,
     if (!error.isEmpty()) return error;
     ReportSealResult seal;
     if (!ReportIntegrity::seal(temporary, id, signer, time, &seal)) return seal.error;
-    const auto remove = [](const QString &file) {
-        QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner);
-        return QFile::remove(file);
-    };
-    if (!QFile::copy(temporary, destination)) return QStringLiteral("报告发布失败，未覆盖目标文件。");
-    if (!QFile::copy(seal.manifestPath, manifest)) {
-        const bool removed = remove(destination);
-        return removed ? QStringLiteral("清单发布失败，报告已撤回。")
-                       : QStringLiteral("清单发布失败，报告撤回失败，请清理残留文件。");
+    const auto published = ReportIntegrity::publish(temporary, destination, seal.manifestPath);
+    if (published.status == ReportPublishResult::ReportCopyFailed)
+        return QStringLiteral("报告发布失败，未覆盖目标文件。");
+    if (published.status == ReportPublishResult::ManifestCopyFailed) {
+        return published.cleanupComplete ? QStringLiteral("清单发布失败，报告已撤回。")
+                                         : QStringLiteral("清单发布失败，报告撤回失败，请清理残留文件。");
     }
     error = ReportAuditStore::record(configPath, id, signer, destination, seal.sha256, user.id);
-    if (!error.isEmpty()) {
-        const bool reportRemoved = remove(destination), manifestRemoved = remove(manifest);
-        if (!reportRemoved || !manifestRemoved) error += QStringLiteral(" 部分文件清理失败，请清理残留文件。");
-    }
+    if (!error.isEmpty() && !ReportIntegrity::withdraw(destination))
+        error += QStringLiteral(" 部分文件清理失败，请清理残留文件。");
     return error;
 }

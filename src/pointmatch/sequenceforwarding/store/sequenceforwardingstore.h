@@ -40,7 +40,6 @@ public:
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
     /// 按时间倒序读取可供报告页选择的历史运行。
     QVector<SequenceForwardingRunRecord> loadRuns(int projectId, int limit = 100, QString *error = nullptr) const;
-    QVector<SequenceForwardingRunRecord> loadLatestRuns(int projectId) const;
     QVector<SequenceForwardingResultRecord> loadResults(int runId, QString *error = nullptr) const;
     /// 工程重新打开时收口上次异常退出遗留的 RUNNING 运行。
     bool recoverInterruptedRuns(int projectId);

@@ -6,7 +6,7 @@
 
 - [系统架构](../../ARCHITECTURE.md)：系统级边界、目录映射、依赖、运行时与退出。
 - [对点模式结构](../pointmatch/README.md)：四模式及 Common、Store、Report、UI 边界。
-- [Simulation 结构](../simulation/README.md)：模拟规则、快照、Model 与编排归属。
+- [Simulation 结构](../simulation/README.md)：104 命令规则、MMS 引用索引与编排归属。
 - [平台结构](../platform/README.md)：网络、特权、对时与性能采样。
 - [测试目录](../test/README.md)：Qt 6 目标、用例和按需验证入口。
 - [通信架构](架构/通信架构.md)：通信角色及报文方向。

@@ -1,3 +1,4 @@
+#include "store/metadata/storeschema.h"
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointtablestore.h"
 
@@ -5,31 +6,29 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QHash>
-#include <QSet>
 #include <QJsonDocument>
 #include <QJsonArray>
 
 namespace {
 
+const QVector<StoreSchema::TableColumns> rcdTables = {
+    {QStringLiteral("rcd_logic_expression"), {QStringLiteral("project_id"), QStringLiteral("alias"), QStringLiteral("expression")}},
+    {QStringLiteral("rcd_point"),
+     {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("order_index"),
+      QStringLiteral("point_no"), QStringLiteral("point_type"), QStringLiteral("name"),
+      QStringLiteral("description"), QStringLiteral("alias"), QStringLiteral("reference"),
+      QStringLiteral("negative"), QStringLiteral("time_tag"), QStringLiteral("private_info"),
+      QStringLiteral("merged_errors"), QStringLiteral("remark")}},
+    {QStringLiteral("rcd_merged_member"),
+     {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("rcd_point_id"),
+      QStringLiteral("sequence_no"), QStringLiteral("reference"), QStringLiteral("is_selected"),
+      QStringLiteral("description"), QStringLiteral("alias")}}
+};
+
 void assignError(QString *error, const QString &message)
 {
     if (error)
         *error = message;
-}
-
-/// 读取表字段用于当前结构校验；不执行 ALTER 或任何数据迁移。
-bool tableColumns(const QSqlDatabase &db, const QString &table,
-                  QSet<QString> *columns, QString *error)
-{
-    QSqlQuery query(db);
-    if (!query.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table))) {
-        assignError(error, QStringLiteral("无法读取表 %1 结构：%2")
-                               .arg(table, query.lastError().text()));
-        return false;
-    }
-    while (query.next())
-        columns->insert(query.value(1).toString());
-    return true;
 }
 
 // 公式诊断与引用一起作为导入快照保存；损坏的诊断数据不可静默当作无错误。
@@ -40,6 +39,26 @@ QStringList decodeMergedErrors(const QString &json)
     QStringList errors;
     for (const auto &value : doc.array()) errors.append(value.toString());
     return errors;
+}
+
+RcdPointRecord readRcdPoint(const QSqlQuery &query)
+{
+    RcdPointRecord r;
+    r.id          = query.value(0).toInt();
+    r.projectId   = query.value(1).toInt();
+    r.pointNo     = query.value(2).toInt();
+    r.pointType   = query.value(3).toInt();
+    r.name        = query.value(4).toString();
+    r.description = query.value(5).toString();
+    r.orderIndex  = query.value(6).toInt();
+    r.alias       = query.value(7).toString();
+    r.reference   = query.value(8).toString();
+    r.negative    = query.value(9).toInt();
+    r.timeTag     = query.value(10).toInt() != 0;
+    r.privateInfo = query.value(11).toString();
+    r.remark      = query.value(12).toString();
+    r.mergedErrors = decodeMergedErrors(query.value(13).toString());
+    return r;
 }
 
 /// 将合成信号子量附加到 RCD 点记录；读取顺序就是公式展开顺序。
@@ -76,74 +95,33 @@ void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &point
 
 bool PointTableStore::validateRcdSchema(QString *error) const
 {
-    if (!m_db.isValid() || !m_db.isOpen()) {
-        assignError(error, QStringLiteral("工程数据库未打开。"));
-        return false;
-    }
-
-    const struct RequiredTable {
-        QString name;
-        QStringList columns;
-    } requiredTables[] = {
-        {QStringLiteral("rcd_logic_expression"), {QStringLiteral("project_id"), QStringLiteral("alias"), QStringLiteral("expression")}},
-        {QStringLiteral("rcd_point"),
-         {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("order_index"),
-          QStringLiteral("point_no"), QStringLiteral("point_type"), QStringLiteral("name"),
-          QStringLiteral("description"), QStringLiteral("alias"), QStringLiteral("reference"),
-          QStringLiteral("negative"), QStringLiteral("time_tag"), QStringLiteral("private_info"),
-          QStringLiteral("merged_errors"), QStringLiteral("remark")}},
-        {QStringLiteral("rcd_merged_member"),
-         {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("rcd_point_id"),
-          QStringLiteral("sequence_no"), QStringLiteral("reference"), QStringLiteral("is_selected"),
-          QStringLiteral("description"), QStringLiteral("alias")}}
-    };
-
-    QStringList issues;
-    for (const auto &required : requiredTables) {
-        QSet<QString> actual;
-        QString queryError;
-        if (!tableColumns(m_db, required.name, &actual, &queryError)) {
-            assignError(error, queryError);
-            return false;
-        }
-        if (actual.isEmpty()) {
-            issues.append(QStringLiteral("缺少表 %1").arg(required.name));
-            continue;
-        }
-        QStringList missing;
-        for (const auto &column : required.columns) {
-            if (!actual.contains(column))
-                missing.append(column);
-        }
-        if (!missing.isEmpty()) {
-            issues.append(QStringLiteral("%1 缺少字段 %2")
-                              .arg(required.name, missing.join(QStringLiteral("、"))));
-        }
-    }
-
-    if (issues.isEmpty()) {
-        assignError(error, QString());
-        return true;
-    }
-    assignError(error,
-                QStringLiteral("工程数据库不是当前表结构：%1。"
-                               "本程序不迁移历史库，请使用当前版本新建工程后重新导入。")
-                    .arg(issues.join(QStringLiteral("；"))));
-    return false;
+    return StoreSchema::validateColumns(m_db, rcdTables, false, error);
 }
 
-void PointTableStore::createTables()
+bool PointTableStore::createTables(QString *error)
 {
+    const QVector<StoreSchema::TableColumns> tables = rcdTables + QVector<StoreSchema::TableColumns>{
+        {"master_point", {
+            "id", "project_id", "master_point_no", "name",
+            "description", "point_type", "ioa", "asdu",
+            "ratio", "remark"}},
+        {"cime_records", {
+            "id", "cime_type", "mrid", "name",
+            "path_name", "substation_id", "voltage_level_id", "bay_id",
+            "p_measure", "q_measure", "i_measure", "file_md5",
+            "updated_at"}},
+    };
+    if (!StoreSchema::validateColumns(m_db, tables, true, error)) return false;
     QSqlQuery query(m_db);
-    query.exec(R"SQL(CREATE TABLE IF NOT EXISTS rcd_logic_expression (
+    if (!StoreSchema::execute(query, R"SQL(CREATE TABLE IF NOT EXISTS rcd_logic_expression (
     project_id INTEGER NOT NULL,
     alias TEXT NOT NULL,
     expression TEXT NOT NULL,
     PRIMARY KEY(project_id,alias),
     FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
-))SQL");
+))SQL", error)) return false;
     // ---- RCD 点表 ----
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS rcd_point ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id  INTEGER NOT NULL,"
@@ -160,14 +138,13 @@ void PointTableStore::createTables()
         "  merged_errors TEXT NOT NULL DEFAULT '[]',"
         "  remark      TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
-        ")"
-    );
-    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id)");
-    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_project_type_order "
-               "ON rcd_point(project_id, point_type, order_index)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)");
-    query.exec(
+        ")", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_project_type_order "
+               "ON rcd_point(project_id, point_type, order_index)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)", error)) return false;
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS rcd_merged_member ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id INTEGER NOT NULL,"
@@ -180,15 +157,14 @@ void PointTableStore::createTables()
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
         "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
         "  UNIQUE(project_id, rcd_point_id, sequence_no)"
-        ")"
-    );
-    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_merged_member_point "
-               "ON rcd_merged_member(project_id, rcd_point_id, sequence_no)");
-    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_merged_member_selected "
-               "ON rcd_merged_member(rcd_point_id) WHERE is_selected=1");
+        ")", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_rcd_merged_member_point "
+               "ON rcd_merged_member(project_id, rcd_point_id, sequence_no)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_merged_member_selected "
+               "ON rcd_merged_member(rcd_point_id) WHERE is_selected=1", error)) return false;
 
     // ---- 主站点表 ----
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS master_point ("
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id      INTEGER NOT NULL,"
@@ -201,23 +177,13 @@ void PointTableStore::createTables()
         "  ratio           REAL DEFAULT 1.0,"
         "  remark          TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
-        ")"
-    );
-    query.exec("CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa)");
-
-    // 旧库迁移：master_point 缺 ratio 列时补列（SQLite 不支持 ADD COLUMN IF NOT EXISTS）
-    {
-        QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT ratio FROM master_point LIMIT 1")) {
-            QSqlQuery alter(m_db);
-            alter.exec("ALTER TABLE master_point ADD COLUMN ratio REAL DEFAULT 1.0");
-        }
-    }
+        ")", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no)", error)) return false;
+    if (!StoreSchema::execute(query, "CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa)", error)) return false;
 
     // ---- CIME 数据 ----
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS cime_records ("
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  cime_type       VARCHAR(64) NOT NULL,"
@@ -232,8 +198,8 @@ void PointTableStore::createTables()
         "  i_measure       REAL,"
         "  file_md5        VARCHAR(32) NOT NULL,"
         "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-        ")"
-    );
+        ")", error)) return false;
+    return true;
 }
 
 int PointTableStore::saveRcdPoint(int projectId,
@@ -300,24 +266,8 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
     );
     query.addBindValue(projectId);
     if (query.exec())
-        while (query.next()) {
-            RcdPointRecord r;
-            r.id          = query.value(0).toInt();
-            r.projectId   = query.value(1).toInt();
-            r.pointNo     = query.value(2).toInt();
-            r.pointType   = query.value(3).toInt();
-            r.name        = query.value(4).toString();
-            r.description = query.value(5).toString();
-            r.orderIndex  = query.value(6).toInt();
-            r.alias       = query.value(7).toString();
-            r.reference   = query.value(8).toString();
-            r.negative    = query.value(9).toInt();
-            r.timeTag     = query.value(10).toInt() != 0;
-            r.privateInfo = query.value(11).toString();
-            r.remark      = query.value(12).toString();
-            r.mergedErrors = decodeMergedErrors(query.value(13).toString());
-            result.append(r);
-        }
+        while (query.next())
+            result.append(readRcdPoint(query));
     hydrateMergedMembers(m_db, result);
     return result;
 }
@@ -334,24 +284,8 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints(QString *error)
         " FROM rcd_point ORDER BY project_id, point_type, order_index, id"
     );
 
-    while (query.next()) {
-        RcdPointRecord r;
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.pointNo     = query.value(2).toInt();
-        r.pointType   = query.value(3).toInt();
-        r.name        = query.value(4).toString();
-        r.description = query.value(5).toString();
-        r.orderIndex  = query.value(6).toInt();
-        r.alias       = query.value(7).toString();
-        r.reference   = query.value(8).toString();
-        r.negative    = query.value(9).toInt();
-        r.timeTag     = query.value(10).toInt() != 0;
-        r.privateInfo = query.value(11).toString();
-        r.remark      = query.value(12).toString();
-        r.mergedErrors = decodeMergedErrors(query.value(13).toString());
-        result.append(r);
-    }
+    while (query.next())
+        result.append(readRcdPoint(query));
     hydrateMergedMembers(m_db, result, error);
     if (query.lastError().isValid() && error) *error = query.lastError().text();
     return result;
@@ -370,22 +304,8 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
     query.addBindValue(projectId);
     query.addBindValue(pointNo);
 
-    if (query.exec() && query.next()) {
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.pointNo     = query.value(2).toInt();
-        r.pointType   = query.value(3).toInt();
-        r.name        = query.value(4).toString();
-        r.description = query.value(5).toString();
-        r.orderIndex  = query.value(6).toInt();
-        r.alias       = query.value(7).toString();
-        r.reference   = query.value(8).toString();
-        r.negative    = query.value(9).toInt();
-        r.timeTag     = query.value(10).toInt() != 0;
-        r.privateInfo = query.value(11).toString();
-        r.remark      = query.value(12).toString();
-        r.mergedErrors = decodeMergedErrors(query.value(13).toString());
-    }
+    if (query.exec() && query.next())
+        r = readRcdPoint(query);
     if (r.id <= 0)
         return r;
     QVector<RcdPointRecord> points{r};
@@ -558,34 +478,6 @@ int PointTableStore::saveMasterPoint(int projectId,
 }
 
 
-QVector<MasterPointRecord> PointTableStore::loadMasterPoints(int /*projectId*/)
-{
-    QVector<MasterPointRecord> result;
-    QSqlQuery query(m_db);
-    query.exec(
-        "SELECT id, project_id, master_point_no, name, description,"
-        "  point_type, ioa, asdu, ratio, remark"
-        " FROM master_point ORDER BY master_point_no"
-    );
-
-    while (query.next()) {
-        MasterPointRecord r;
-        r.id            = query.value(0).toInt();
-        r.projectId     = query.value(1).toInt();
-        r.masterPointNo = query.value(2).toInt();
-        r.name          = query.value(3).toString();
-        r.description   = query.value(4).toString();
-        r.pointType     = query.value(5).toInt();
-        r.ioa           = query.value(6).toInt();
-        r.asdu          = query.value(7).toInt();
-        r.ratio         = query.value(8).toDouble();
-        r.remark        = query.value(9).toString();
-        result.append(r);
-    }
-    return result;
-}
-
-
 QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints(QString *error)
 {
     QVector<MasterPointRecord> result;
@@ -611,33 +503,6 @@ QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints(QString *error)
         result.append(r);
     }
     return result;
-}
-
-
-MasterPointRecord PointTableStore::loadMasterPointByIoa(int projectId, int ioa)
-{
-    MasterPointRecord r;
-    QSqlQuery query(m_db);
-    query.prepare(
-        "SELECT id, project_id, master_point_no, name, description,"
-        "  point_type, ioa, asdu, remark"
-        " FROM master_point WHERE project_id = ? AND ioa = ?"
-    );
-    query.addBindValue(projectId);
-    query.addBindValue(ioa);
-
-    if (query.exec() && query.next()) {
-        r.id            = query.value(0).toInt();
-        r.projectId     = query.value(1).toInt();
-        r.masterPointNo = query.value(2).toInt();
-        r.name          = query.value(3).toString();
-        r.description   = query.value(4).toString();
-        r.pointType     = query.value(5).toInt();
-        r.ioa           = query.value(6).toInt();
-        r.asdu          = query.value(7).toInt();
-        r.remark        = query.value(8).toString();
-    }
-    return r;
 }
 
 
@@ -683,71 +548,6 @@ int PointTableStore::saveCimeRecord(const QString &cimeType, const QString &mrid
     return query.lastInsertId().toInt();
 }
 
-
-QVector<CimeRecord> PointTableStore::loadCimeRecords(const QString &fileMd5)
-{
-    QVector<CimeRecord> result;
-    QSqlQuery query(m_db);
-    QString sql = "SELECT id, cime_type, mrid, name, path_name, substation_id,"
-                  "  voltage_level_id, bay_id, p_measure, q_measure, i_measure,"
-                  "  file_md5, updated_at FROM cime_records";
-    if (!fileMd5.isEmpty())
-        sql += " WHERE file_md5 = ?";
-    sql += " ORDER BY name";
-
-    query.prepare(sql);
-    if (!fileMd5.isEmpty())
-        query.addBindValue(fileMd5);
-    if (query.exec())
-        while (query.next()) {
-            CimeRecord r;
-            r.id              = query.value(0).toInt();
-            r.cimeType        = query.value(1).toString();
-            r.mrid            = query.value(2).toString();
-            r.name            = query.value(3).toString();
-            r.pathName        = query.value(4).toString();
-            r.substationId    = query.value(5).toString();
-            r.voltageLevelId  = query.value(6).toString();
-            r.bayId           = query.value(7).toString();
-            r.pMeasure        = query.value(8).toDouble();
-            r.qMeasure        = query.value(9).toDouble();
-            r.iMeasure        = query.value(10).toDouble();
-            r.fileMd5         = query.value(11).toString();
-            r.updatedAt       = query.value(12).toString();
-            result.append(r);
-        }
-    return result;
-}
-
-void PointTableStore::deleteCimeRecords()
-{
-    QSqlQuery q(m_db);
-    q.exec("DELETE FROM cime_records");
-}
-
-bool PointTableStore::replaceCimeRecords(const QVector<CimeRecord> &records, QString *error)
-{
-    const auto fail = [&](const QString &message) {
-        if (error) *error = message;
-        return false;
-    };
-    if (records.isEmpty())
-        return fail(QStringLiteral("未解析到有效的 CIME 遥信/遥测记录。"));
-    if (!m_db.transaction())
-        return fail(m_db.lastError().text());
-    QSqlQuery clear(m_db);
-    bool ok = clear.exec(QStringLiteral("DELETE FROM cime_records"));
-    for (const auto &record : records) {
-        if (!ok) break;
-        ok = saveCimeRecord(record.cimeType, record.mrid, record.name, record.pathName,
-                            record.substationId, record.voltageLevelId, record.bayId,
-                            record.fileMd5) > 0;
-    }
-    if (ok && m_db.commit())
-        return true;
-    m_db.rollback();
-    return fail(QStringLiteral("CIME 写库失败，已回滚，原数据保持不变。"));
-}
 
 QMap<QString, qint64> PointTableStore::importedPointCounts(int fileType, QString *error) const
 {

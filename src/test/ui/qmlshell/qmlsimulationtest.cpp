@@ -1292,6 +1292,34 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(&transport,"onMmsWrite",Q_ARG(QString,QString("LD0/CSWI1$CO$Pos$Oper")),Q_ARG(QVariant,QVariant(true))));
         QCOMPARE(writes.size(),1);QCOMPARE(writes.first().first().toString(),m.scdReference);
     }
+    void mmsReferenceIndexReloadAndFallback() {
+        ImportPageState imports;
+        QmlPointMatchTransport transport(qobject_cast<NetworkPageState*>(imports.network()));
+        auto mapping = point(1, PointType::YC);
+        mapping.iedName = "IED";
+        mapping.scdReference = "IEDLD0/MMXU1$MX$A$phsA$stVal";
+        transport.setPoints({mapping});
+        QSignalSpy writes(&transport, &PointMatchTransport::mmsWriteReceived);
+        const auto write = [&](const QString &reference) {
+            return QMetaObject::invokeMethod(&transport, "onMmsWrite",
+                Q_ARG(QString, reference), Q_ARG(QVariant, QVariant(42.0)));
+        };
+        const QString p6Reference = "LD0/MMXU1$MX$A.phsA$mag$f";
+        QVERIFY(write(p6Reference));
+        QCOMPARE(writes.last().at(0).toString(), mapping.scdReference);
+        QCOMPARE(writes.last().at(1).toDouble(), 42.0);
+        QVERIFY(write("unknown"));
+        QCOMPARE(writes.last().at(0).toString(), QString("unknown"));
+        QVERIFY(write(""));
+        QVERIFY(writes.last().at(0).toString().isEmpty());
+        transport.setPoints({});
+        QVERIFY(write(p6Reference));
+        QCOMPARE(writes.last().at(0).toString(), p6Reference);
+        transport.setPoints({mapping});
+        QVERIFY(write(p6Reference));
+        QCOMPARE(writes.last().at(0).toString(), mapping.scdReference);
+        QCOMPARE(writes.size(), 5);
+    }
     void repositoryAndPageExecution(){
         ProjectFixture f;QVERIFY(configure(f));auto snapshot=StationRemoteCheckRepository::read(f.directory.path());QVERIFY2(snapshot.error.isEmpty(),qPrintable(snapshot.error));QCOMPARE(snapshot.rows.size(),5);
         ImportPageState imports;FakeTransport transport;SimulationPageState page(&imports,nullptr,&transport);

@@ -1,7 +1,6 @@
 #include "projectdata/import/masterpointtablepreview.h"
 
 #include <QStringList>
-#include <algorithm>
 
 namespace {
 
@@ -43,21 +42,6 @@ QString formatRecognition(const QString &pointType, const XlsxSheetImportInfo &i
     return text;
 }
 
-MasterPointTypeSummary summarizePoints(const QList<XlsxPoint> &points)
-{
-    MasterPointTypeSummary summary;
-    if (points.isEmpty())
-        return summary;
-
-    const auto minimum = std::min_element(
-        points.cbegin(), points.cend(),
-        [](const XlsxPoint &left, const XlsxPoint &right) { return left.id < right.id; });
-    summary.hasPoints = true;
-    summary.minimumPointNo = minimum->id;
-    summary.pointCount = points.size();
-    return summary;
-}
-
 } // namespace
 
 MasterPointTablePreview loadMasterPointTablePreview(const QString &filePath)
@@ -78,9 +62,10 @@ MasterPointTablePreview loadMasterPointTablePreview(const QString &filePath)
         return preview;
     }
 
-    preview.yx = summarizePoints(pointTable->yxPoints);
-    preview.yc = summarizePoints(pointTable->ycPoints);
-    preview.yk = summarizePoints(pointTable->ykPoints);
+    const auto pointNumber = [](const XlsxPoint &point) { return point.id; };
+    preview.yx = summarizePointTableType(pointTable->yxPoints, pointNumber);
+    preview.yc = summarizePointTableType(pointTable->ycPoints, pointNumber);
+    preview.yk = summarizePointTableType(pointTable->ykPoints, pointNumber);
     preview.recognitionSummary = QStringList{
         formatRecognition(QStringLiteral("遥信"), pointTable->yxInfo),
         formatRecognition(QStringLiteral("遥测"), pointTable->ycInfo),

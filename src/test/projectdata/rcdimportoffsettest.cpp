@@ -117,7 +117,27 @@ void testPreview(const QString &rcdPath)
     CHECK(preview.yc.minimumPointNo == 20 && preview.yk.minimumPointNo == 30
               && preview.yt.minimumPointNo == 40,
           "RCD 预览覆盖遥测、遥控和遥调起始号");
+    CHECK(preview.yc.hasPoints && preview.yc.pointCount == 1
+              && preview.yk.hasPoints && preview.yk.pointCount == 1
+              && preview.yt.hasPoints && preview.yt.pointCount == 1,
+          "RCD 四遥摘要均保留存在标记与点数");
+    CHECK(preview.pointTable && preview.pointTable->yxPoints.value(0).yxNo == 7
+              && preview.pointTable->yxPoints.value(1).yxNo == 3,
+          "计算最小点号不改变 RCD 文件内转发顺序");
+}
 
+void testPartialPreview(QTemporaryDir &directory)
+{
+    auto content = validRcdContent();
+    content.truncate(content.indexOf(QStringLiteral("<遥测转发信息>")));
+    const auto path = writeRcd(directory, QStringLiteral("onlyyx.rcd"), content);
+    const auto preview = loadRcdPointTablePreview(path);
+    CHECK(preview.isValid() && preview.yx.hasPoints && preview.yx.minimumPointNo == 3
+              && preview.yx.pointCount == 2,
+          "仅含遥信的 RCD 保留正确摘要");
+    for (const auto &summary : {preview.yc, preview.yk, preview.yt})
+        CHECK(!summary.hasPoints && summary.minimumPointNo == 0 && summary.pointCount == 0,
+              "RCD 缺失点类型的预览摘要保持空状态、零点号和零点数");
 }
 
 void testWorkerOffsetAndRollback(QTemporaryDir &directory, const QString &rcdPath,
@@ -239,6 +259,7 @@ int main(int argc, char *argv[])
         directory, QStringLiteral("offset.rcd"), validRcdContent());
     CHECK(!rcdPath.isEmpty(), "创建 RCD 偏移测试文件");
     testPreview(rcdPath);
+    testPartialPreview(directory);
     testInvalidPreview(directory);
 
     const QString connectionName = QStringLiteral("rcd_offset_test_setup");

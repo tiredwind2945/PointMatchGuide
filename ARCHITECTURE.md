@@ -124,9 +124,8 @@ pointmatchguide/
 │   │   ├── compare/          SCD/RCD 版本差异纯规则
 │   │   └── mapping/          确定性映射重建与人工维护
 │   ├── report/               共享报告数据及 Excel/PDF 输出
-│   ├── simulation/           104/61850 模拟功能
-│   │   ├── core/             点快照、构建器与模拟规则
-│   │   └── models/           MMS 模拟点值 Model
+│   ├── simulation/           104/61850 模拟共享规则
+│   │   └── core/             104 命令规则与 MMS 引用索引
 │   ├── store/                通用持久化能力
 │   │   ├── facade/           工程创建、会话与维护组合门面
 │   │   ├── metadata/         用户、最近工程及工程元数据
@@ -177,7 +176,7 @@ QML 新建时可选择四种模式；顺序转发工作台只开放手动批次�
 
 模式专属任务放在 `src/pointmatch/*/ui`，例如后台验证及主站点定义转换；这些文件不依赖 Qt Widgets。可复用规则和状态机归所属 Core，不持续堆入页面状态。Model 保存值快照并提供筛选、选择和展示，不直接访问数据库或协议栈。
 
-IEC 61850 模型点值由 `simulation/models/Simu61850Model` 持有。装载快照时建立完整引用、P6 兼容引用和 IED 限定引用索引；持续 MMS Write/控制回写按索引定位行，不为单条通信事件扫描全量点表。
+`simulation/core/MmsReferenceIndex` 只消费 IED 名和工程引用，装载时建立完整及剥 IED 前缀的 P6 兼容引用索引。`QmlPointMatchTransport` 用该索引将 MMS Write/控制回写定位到完整工程引用，不为单条通信事件扫描全量点表。索引不继承 Qt Model，不保存点值或界面状态；原独立模拟点值 Model 及快照类型已退役。
 
 ### 4.3 已退役范围
 
@@ -191,8 +190,7 @@ QR 日志发送、自定义 MMS 端口和关于窗口版本显示已明确退出
 
 - `src/projectdata/pointtypes.h`：供 Store、导入、校验、对点、模拟和报告共同使用的稳定点类型及 IOA 归一化规则；Store 对该文件的类型依赖是允许的共享值类型依赖，不表示 Store 可以依赖 ProjectData 的流程实现。
 - `src/projectdata/matching`：引用、名称及网关通信控制点语义匹配。
-- `src/simulation/core`：QML 使用的稳定模拟值类型及 104 命令规则。
-- `src/simulation/models`：MMS 模拟点值 Model，只消费值快照。
+- `src/simulation/core`：104 命令规则及只消费引用快照的 MMS 引用索引。
 - `src/store/*/*types.h`、`src/store/pointdata/pointdatarecords.h`：按持久化所有权划分的稳定值对象。
 
 共享业务规则不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObject`、signals/slots 或纯数据回调，而不是操作界面控件。
@@ -220,8 +218,8 @@ QR 日志发送、自定义 MMS 端口和关于窗口版本显示已明确退出
 - `src/projectdata/compare`：通过 PowerComm::Data 公共解析门面构建 SCD/RCD 记录并计算版本差异，不依赖 Tools 或 UI；QML 在静态校验页比较稳定副本并导出完整差异快照。
 - `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建和人工映射维护；人工维护必须复核读取快照、点类型及 RCD 唯一聚合根，在同一事务更新关联、备注及人工标记。关联变更清除最近测试缓存，保留追加验收历史；可以依赖 Store 接口，但不承担表级 CRUD。
 - `src/projectdata/report`：编排静态校验与版本差异记录封存，复用共享 Writer/完整性工具和 Store 审计接口。
-- `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
-- `src/report`：集中保存跨功能共享的报告值对象及 Excel/PDF Writer；模式统计与明细构建归入对应 `pointmatch/<mode>/report`，跨模式聚合入口归入 `pointmatch/report`。Writer 只消费稳定报告值对象，不依赖 Qt Widgets 或页面对象。
+- `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。`FileValidationWorker` 按冻结的分类直接调用各 Validator，解析器和校验规则保持独立，不另设纯转调管理器。
+- `src/report`：集中保存跨功能共享的报告值对象及 Excel/PDF Writer；模式统计与明细构建归入对应 `pointmatch/<mode>/report`，跨模式聚合入口归入 `pointmatch/report`。Writer 只消费稳定报告值对象，不依赖 Qt Widgets 或页面对象。`ReportIntegrity` 统一封存、无覆盖文件发布和撤回，不访问 Store；审计由各导出用例通过 Store 完成。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
 
@@ -230,7 +228,7 @@ QR 日志发送、自定义 MMS 端口和关于窗口版本显示已明确退出
 ### 4.7 Store 与数据库门面
 
 - `src/store/facade`：工程会话、创建与维护的组合门面，组合通用 Store，并提供独立连接及值快照；它不是底层 Store 可以反向依赖的基础层。
-- `src/store/metadata`：用户、最近工程、工程元数据和导入文件记录。
+- `src/store/metadata`：用户、最近工程、工程元数据、导入文件记录及连接/Schema 校验基础设施。
 - `src/store/configuration`：通道、自动对点参数和点表导入配置。
 - `src/store/pointdata`：IED、点表及映射 CRUD；映射重建流程位于 `src/projectdata/mapping`。
 - `src/pointmatch/*/store`：只保存对应模式的运行、结果和尝试记录。
@@ -378,6 +376,8 @@ cime_records ─┘                        │
 [projectschema.sql](database/projectschema.sql)；Store 对应关系见
 [数据库设计](database/数据库设计.md)。运行时仍由各 Store 建表，测试比较两条建表路径的
 表、字段、外键、索引和检查约束，并检查设计文档的逐表逐字段覆盖，防止结构定义漂移。
+
+`StoreSchema` 复用当前必需字段校验与建表 SQL 错误处理。IED、点表、映射和通道配置 Store 的 `createTables` 只创建缺失的当前表；已有表缺字段时在执行 DDL 前返回错误，保留原结构、数据和调用方的外键设置，不补列或删表重建。建表 SQL 失败同样返回错误，工程创建门面据此回滚并保留诊断。RCD 导入仍要求全部相关表和字段已存在，复用同一校验器；读取工程不执行建表。
 
 ## 8. 关键业务流程
 
@@ -535,6 +535,8 @@ QML 通道页按模式标注 104 连接对象：主厂站自动对点仅配置�
 
 当前仅提供手动流程，顺序自动转发已退役：`ui/qml/SequenceManualState` 编排原异步引擎，`sequenceforwarding/store/SequenceManualRepository` 组合现有模式 Store 和点表 Store，任务内连接由 `store/metadata/ProjectDatabase` 管理。打开工程只读取；开始批次前在工程锁内恢复遗留运行并保存全量遥信/遥测可执行点快照。可见任务以主站点表为集合，合成子信号解析由 `sequenceforwarding/core/SequenceForwardingMapping` 供 QML 使用。一次单点发送必须先保存 IN_PROGRESS，再提交协议请求；实际回执与尝试/结果事务保存结束后才解除发送互斥。未可靠保存的在途点由模式 Store 标记 UNKNOWN。遥信读取实时模型值反向变位，遥测仅成功后递增；一轮包含两类型，结束时提示未发送和遥信单状态覆盖，确认空批次取消记录。累计历史覆盖不替代本轮覆盖。Model 仅消费共享值行，QML 只负责显示、筛选、输入与触发用例。
 
+`SequenceForwardingMapping::ScdIndex` 为当前只读 SCD 快照建立精确引用及排序前缀索引，缓存命中和未命中结果，随工程重新加载整体替换。匹配顺序保持为原引用、归一化引用、前缀最小 ID、`general/stVal` 叶子兼容；只有原始合成引用未命中时才使用选中的子信号。索引只保存业务值对象，由页面所属线程使用。
+
 `Gate.LD0.<IED>.netAErr/netBErr` 通信控制遥信通过 PowerCommCore 公共门面控制对应 IED 的 A/B 网准入：合位断开现有连接并持续拒绝重连，分位解除禁用。禁用持续到显式分位或通信服务停止后重启；结束转发任务不自动解除，其他 IED 和另一网络不受影响。
 
 单点转发通过 `PointMatchTransport` 的异步更新请求与唯一编号等待协议回执。共享 PowerCommCore 在 Worker 执行入口使用可取消门闩，确保排队超时或取消后不会迟到写入；已开始的原子更新必须结算真实结果后，才允许结束批次、停止通信或关闭工程。断链取消当前子操作并保留手动批次，恢复后由用户重新双击。
@@ -579,6 +581,8 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 生产构建清单与代码模块保持同一边界：`src/CMakeLists.txt` 创建并配置主目标，
 `src/cmake/qml.cmake` 维护共享工作流及 App 的源码清单，数据与日志依赖由对应的依赖 CMake 管理。测试目标继续由
 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 独立组织，避免生产清单与测试清单相互混杂。
+共享工作流编译为 `pmg_qml_workflow` OBJECT 目标，主程序和 QML 回归直接链接同一份对象及资源；App 入口和各测试入口仍独立编译。账号安全开关在同一构建目录中保持一致，开启和关闭安全流程分别使用独立构建目录。
+`qml.cmake` 按模块维护网络规则、引用匹配、名称匹配、SCD 校验、点表 Store、模式标识、MMS 引用索引、报告完整性及顺序转发引用索引的静态目标，工作流和回归复用同一份实现。规则回归在 `qt6coretests.cmake` 中链接所属模块与 Qt Core/Test，网络规则额外链接 Qt Network；Store、导入及协议交互回归复用通用业务测试支撑库。
 当前产品版本由 `src/CMakeLists.txt` 的 `PROJECT_VERSION` 以目标私有编译定义注入 App，
 `qmlmain.cpp` 写入 Qt 应用元数据；发布脚本从同一构建缓存读取版本用于包名。
 更完整的构建来源追溯仍属于版本管理规划。

@@ -2,80 +2,45 @@
 #include "projectdata/matching/powerdictmanager.h"
 
 #include <QRegularExpression>
-#include <QFuture>
-#include <QFutureWatcher>
-#include <QtConcurrent/QtConcurrent>
+#include <QVector>
+#include <algorithm>
 
-// ================= 初始化 =================
-void PowerPointEnginePro::init()
+namespace
 {
-    // 目前不需要额外初始化
-}
-
-// ================= 最大匹配分词 =================
-QStringList PowerPointEnginePro::tokenizeMM(const QString& text)
+struct PowerSemantic
 {
-    QStringList result;
-    auto& dict = PowerDictManager::instance();
+    QString line;
+    QString bay;
+    QString device;
+    QString state;
+    QString phase;
+};
 
-    int i = 0;
-
-    while(i < text.length())
+int levenshtein(const QString& a, const QString& b)
+{
+    const auto& shorter = a.size() <= b.size() ? a : b;
+    const auto& longer = a.size() <= b.size() ? b : a;
+    const int n = shorter.size(), m = longer.size();
+    if (n == 0)
+        return m;
+    // 每行只依赖上一行；沿较短字符串分配，保留 UTF-16 字符比较语义。
+    QVector<int> previous(n + 1), current(n + 1);
+    for (int j = 0; j <= n; ++j)
+        previous[j] = j;
+    for (int i = 1; i <= m; ++i)
     {
-        QString best;
-
-        // 最大长度 6（经验值）
-        for(int len = 6; len > 0; --len)
+        current[0] = i;
+        for (int j = 1; j <= n; ++j)
         {
-            if(i + len > text.length()) continue;
-
-            QString sub = text.mid(i,len);
-
-            if(dict.isDevice(sub) ||
-               dict.isState(sub) ||
-               dict.isPhase(sub) ||
-               dict.isMeasure(sub))
-            {
-                best = sub;
-                break;
-            }
+            const int cost = longer[i - 1] == shorter[j - 1] ? 0 : 1;
+            current[j] = std::min({ previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost });
         }
-
-        if(best.isEmpty())
-            best = text.mid(i,1);
-
-        result << best;
-        i += best.length();
+        previous.swap(current);
     }
-
-    return result;
+    return previous[n];
 }
 
-// ================= 编辑距离 =================
-int PowerPointEnginePro::levenshtein(const QString& a,const QString& b)
-{
-    int n=a.size(), m=b.size();
-    QVector<QVector<int>> dp(n+1, QVector<int>(m+1));
-
-    for(int i=0;i<=n;i++) dp[i][0]=i;
-    for(int j=0;j<=m;j++) dp[0][j]=j;
-
-    for(int i=1;i<=n;i++)
-        for(int j=1;j<=m;j++)
-        {
-            int cost = (a[i-1]==b[j-1])?0:1;
-
-            dp[i][j] = std::min({
-                dp[i-1][j]+1,
-                dp[i][j-1]+1,
-                dp[i-1][j-1]+cost
-            });
-        }
-
-    return dp[n][m];
-}
-
-double PowerPointEnginePro::similarity(const QString& a,const QString& b)
+double similarity(const QString& a,const QString& b)
 {
     int d = levenshtein(a,b);
     int maxLen = qMax(a.size(),b.size());
@@ -85,26 +50,23 @@ double PowerPointEnginePro::similarity(const QString& a,const QString& b)
     return 1.0 - (double)d/maxLen;
 }
 
-// ================= 解析 =================
-PowerSemantic PowerPointEnginePro::parse(const QString& name)
+PowerSemantic parse(const QString& name)
 {
     PowerSemantic s;
-    s.raw = name;
 
     QString text = name;
     auto& dict = PowerDictManager::instance();
 
     // ===== 电压 =====
-    QRegularExpression vRe("(\\d+)(kV|KV)");
+    static const QRegularExpression vRe(QStringLiteral("(\\d+)(kV|KV)"));
     auto mv = vRe.match(text);
     if(mv.hasMatch())
     {
-        s.voltage = mv.captured(0);
-        text.remove(s.voltage);
+        text.remove(mv.captured(0));
     }
 
     // ===== 线路 =====
-    QRegularExpression lineRe("(\\d+线)");
+    static const QRegularExpression lineRe(QStringLiteral("(\\d+线)"));
     auto ml = lineRe.match(text);
     if(ml.hasMatch())
     {
@@ -113,7 +75,7 @@ PowerSemantic PowerPointEnginePro::parse(const QString& name)
     }
 
     // ===== 间隔 =====
-    QRegularExpression bayRe("(\\d{3,4})");
+    static const QRegularExpression bayRe(QStringLiteral("(\\d{3,4})"));
     auto mb = bayRe.match(text);
     if(mb.hasMatch())
     {
@@ -122,11 +84,26 @@ PowerSemantic PowerPointEnginePro::parse(const QString& name)
     }
 
     // ===== 分词 =====
-    auto tokens = tokenizeMM(text);
-
-    for(const auto& t : tokens)
+    int i = 0;
+    while (i < text.length())
     {
-        QString norm = dict.normalize(t);
+        QString best;
+        // 保持原有最长六字符的词典匹配，未知字符逐个处理。
+        for (int len = 6; len > 0; --len)
+        {
+            if (i + len > text.length())
+                continue;
+            const auto sub = text.mid(i, len);
+            if (dict.isDevice(sub) || dict.isState(sub) || dict.isPhase(sub) || dict.isMeasure(sub))
+            {
+                best = sub;
+                break;
+            }
+        }
+        if (best.isEmpty())
+            best = text.mid(i, 1);
+        i += best.length();
+        const auto norm = dict.normalize(best);
 
         if(dict.isDevice(norm))
             s.device = norm;
@@ -136,15 +113,10 @@ PowerSemantic PowerPointEnginePro::parse(const QString& name)
 
         else if(dict.isPhase(norm))
             s.phase = norm;
-
-        else if(dict.isMeasure(norm))
-            s.type = "遥测";
-
-        else
-            s.station += norm;
     }
 
     return s;
+}
 }
 
 // ================= 匹配 =================
@@ -165,41 +137,4 @@ double PowerPointEnginePro::match(const QString& a,const QString& b)
     score += similarity(a,b) * 0.80;
 
     return score;
-}
-
-// ================= 自动对点 =================
-QVector<MatchResult> PowerPointEnginePro::autoMatch(
-        const QStringList& master,
-        const QStringList& slave)
-{
-    QVector<MatchResult> results(master.size());
-
-    QtConcurrent::blockingMap(results, [&](MatchResult &r)
-    {
-        int idx = &r - results.data();
-        QString m = master[idx];
-
-        double bestScore = 0;
-        QString best;
-
-        for(const auto& s : slave)
-        {
-            double sc = match(m,s);
-
-            if(sc > bestScore)
-            {
-                bestScore = sc;
-                best = s;
-            }
-        }
-
-        if(bestScore > 0.6)
-        {
-            r.master = m;
-            r.slave = best;
-            r.score = bestScore;
-        }
-    });
-
-    return results;
 }

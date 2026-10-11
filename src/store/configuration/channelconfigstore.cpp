@@ -1,3 +1,4 @@
+#include "store/metadata/storeschema.h"
 #include "store/configuration/channelconfigstore.h"
 
 #include <QJsonArray>
@@ -7,11 +8,27 @@
 #include <QSqlError>
 #include <QDebug>
 
-void ChannelConfigStore::createTables()
+bool ChannelConfigStore::createTables(QString *error)
 {
+    const QVector<StoreSchema::TableColumns> tables = {
+        {"iec104_config", {
+            "id", "project_id", "netcard", "ip",
+            "mask", "gateway", "remote_ip", "remote_port",
+            "timeout", "asdu", "cot", "sco_format",
+            "channels_json", "active_channel", "update_time"}},
+        {"protocol_61850_config", {
+            "id", "project_id", "version", "mms_port",
+            "timesync", "sntp_server", "sntp_interface", "goose_enabled",
+            "sv_enabled", "scd_file", "subnet", "netcard",
+            "net_type", "dual_network_enabled", "local_ip", "local_mask",
+            "local_gateway", "netcard_b", "local_ip_b", "local_mask_b",
+            "local_gateway_b", "selected_ieds", "remote_device_client_ip", "monitoring_backend_client_ip",
+            "remote_device_interface", "monitoring_backend_interface", "receiver_network_json", "update_time"}},
+    };
+    if (!StoreSchema::validateColumns(m_db, tables, true, error)) return false;
     QSqlQuery query(m_db);
     // ---- 每工程唯一的 IEC104 客户端配置 ----
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS iec104_config ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
@@ -29,21 +46,10 @@ void ChannelConfigStore::createTables()
         "  active_channel INTEGER DEFAULT 0,"
         "  update_time DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
-        ")"
-    );
+        ")", error)) return false;
 
     // ---- IEC61850 协议配置 ----
-    // protocol_61850_config 不做历史迁移：缺少当前结构的任一关键列时 DROP 重建。
-    {
-        QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT dual_network_enabled, sntp_server, sntp_interface "
-                      "FROM protocol_61850_config LIMIT 1")) {
-            query.exec("PRAGMA foreign_keys = OFF");
-            query.exec("DROP TABLE IF EXISTS protocol_61850_config");
-            query.exec("PRAGMA foreign_keys = ON");
-        }
-    }
-    query.exec(
+    if (!StoreSchema::execute(query,
         "CREATE TABLE IF NOT EXISTS protocol_61850_config ("
         "  id             INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id     INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
@@ -74,8 +80,8 @@ void ChannelConfigStore::createTables()
         "  receiver_network_json TEXT DEFAULT '',"
         "  update_time    DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
-        ")"
-    );
+        ")", error)) return false;
+    return true;
 }
 
 bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg, QString *error)

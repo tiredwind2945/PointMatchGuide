@@ -113,11 +113,10 @@ void QmlPointMatchTransport::bindServer()
 void QmlPointMatchTransport::setPoints(const QVector<PointMappingRecord> &points)
 {
     m_points.clear();
-    QVector<Simu61850Point> references;
+    QVector<MmsPointReference> references;
     for (const auto &p : points) if (p.scdPointId > 0 && !m_points.contains(p.scdReference)) {
         m_points.insert(p.scdReference, p);
-        Simu61850Point point; point.reference=p.scdReference; point.iedName=p.iedName; point.pointType=p.scdPointType;
-        references.append(point);
+        references.append({p.iedName, p.scdReference});
     }
     m_references.loadPoints(references);
 }
@@ -157,8 +156,7 @@ bool QmlPointMatchTransport::sendSetpoint(int ioa, double value)
 
 void QmlPointMatchTransport::onMmsWrite(const QString &reference, const QVariant &value)
 {
-    const int row=m_references.findRowByP6Ref(reference);
-    emit mmsWriteReceived(row<0 ? reference : m_references.pointAt(row).reference,value);
+    emit mmsWriteReceived(m_references.normalize(reference),value);
 }
 
 PointMatchReadiness QmlPointMatchTransport::asyncPointReadiness(const QString &ref,int type) const

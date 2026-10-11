@@ -7,7 +7,7 @@
 //   2. 四类主站点均按 (point_type, master_point_no) 附加到 RCD 核心行；
 //      主站无对应 RCD 点时不生成占位行
 //   3. 重建过程中进度/阶段文本回调被调用
-//   4. 工程库单工程假设（loadMasterPoints 不按 projectId 过滤）行为一致
+//   4. 工程库单工程假设（loadAllMasterPoints 读取库内全部主站点）行为一致
 //
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -274,12 +274,34 @@ int main(int argc, char *argv[])
         CHECK(map.setMappingManualConfirmed(mappingId, true, "tester"), "设置人工确认");
         CHECK(map.updateMappingLinks(mappingId, s1, r1, m1) && confirmed(), "原关联不变保留确认");
         CHECK(map.updateMappingLinks(mappingId, s2, r1, m1) && !confirmed(), "SCD关联变更撤销确认");
+        CHECK(map.updateMappingRecord(mappingId, s1, r1, m1, "MANUAL")
+                  && map.setMappingManualConfirmed(mappingId, true, "tester"),
+              "准备带状态的关联更新");
+        CHECK(map.updateMappingRecord(mappingId, s1, r1, m1, "AUTO") && confirmed(),
+              "仅改变映射状态保留人工确认");
+        CHECK(!map.updateMappingRecord(mappingId, s1, 0, m1, "AUTO") && confirmed()
+                  && !map.updateMappingLinks(0, s1, r1, m1),
+              "非法RCD或映射ID拒绝更新并保留原确认");
+        CHECK(q.exec("CREATE TRIGGER reject_mapping_update BEFORE UPDATE ON point_mapping "
+                     "BEGIN SELECT RAISE(ABORT,'injected mapping failure'); END"),
+              "注入映射更新失败");
+        CHECK(!map.updateMappingRecord(mappingId, s2, r1, m1, "UNMAPPED") && confirmed(),
+              "SQL失败不改写关联或撤销原确认");
+        CHECK(q.exec("DROP TRIGGER reject_mapping_update"), "移除映射更新故障");
+        CHECK(map.updateMappingRecord(mappingId, 0, r1, 0, "UNMAPPED") && !confirmed(),
+              "解除可选关联写入NULL并撤销确认");
+        const auto detached = map.loadPointMappings(projectId);
+        const auto detachedIt = std::find_if(detached.cbegin(), detached.cend(),
+            [mappingId](const PointMappingRecord &record) { return record.id == mappingId; });
+        CHECK(detachedIt != detached.cend() && detachedIt->scdPointId == 0
+                  && detachedIt->masterPointId == 0 && detachedIt->mappingStatus == "UNMAPPED",
+              "关联与状态在同次更新中保持一致");
         map.updateMappingLinks(mappingId, s1, r1, m1);
         map.updateMappingStatus(mappingId, "AUTO");
         map.setMappingManualConfirmed(mappingId, true, "tester");
         MappingRebuild::buildRcdToScdMapping(map, projectId, scdPoints, rcdPoints);
         MappingRebuild::buildMasterToRcdMapping(
-            map, projectId, pt.loadMasterPoints(projectId), rcdPoints);
+            map, projectId, pt.loadAllMasterPoints(), rcdPoints);
         CHECK(confirmed(), "无变化自动重建保留确认");
         MappingRebuild::buildRcdToScdMapping(map, projectId, {}, {corePoint});
         CHECK(!confirmed(), "自动SCD关联失效撤销确认");

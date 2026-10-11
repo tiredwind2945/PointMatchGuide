@@ -957,6 +957,63 @@ private slots:
             QString("PERSISTENCE_FAILED"));
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 1);
     }
+    void sequenceChildChoicesKeepPointOrderAndSelection()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        const auto yx = points.loadRcdPointByPointNo(1, 7);
+        const auto yc = points.loadRcdPointByPointNo(1, 8);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        auto* state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->ready());
+        auto* table = state->table();
+        QCOMPARE(table->rowCount(), 1);
+        QVERIFY(table->data(table->index(0, 5), Qt::UserRole + 1).toList().isEmpty());
+        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), -1);
+
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE rcd_point SET reference='DST/synthetic'"));
+        QVERIFY(points.saveRcdMergedMember(1, yc.id, 2, "missing-yc", false, "测量缺失") > 0);
+        const int fallback = points.saveRcdMergedMember(1, yx.id, 3, "fallback-yx", false, "", " ");
+        const int ycMember = points.saveRcdMergedMember(1, yc.id, 1, yc.reference, true);
+        const int described = points.saveRcdMergedMember(1, yx.id, 2, "missing-yx", false, " 描述B ", "ignored");
+        const int aliased = points.saveRcdMergedMember(1, yx.id, 1, yx.reference, true, "   ", " 别名A ");
+        QVERIFY(fallback > 0 && ycMember > 0 && described > 0 && aliased > 0);
+        QVERIFY(points.saveMasterPoint(1, 103, "未关联主站点", "", PointType::YX, 502, 1, 3) > 0);
+        state->reload();
+        QTRY_VERIFY(state->ready());
+        QCOMPARE(table->rowCount(), 2);
+        const auto choices = table->data(table->index(0, 5), Qt::UserRole + 1).toList();
+        QCOMPARE(choices.size(), 3);
+        QCOMPARE(choices[0].toMap().value("id").toInt(), aliased);
+        QCOMPARE(choices[1].toMap().value("id").toInt(), described);
+        QCOMPARE(choices[2].toMap().value("id").toInt(), fallback);
+        QCOMPARE(choices[0].toMap().value("text").toString(), QString(" 别名A "));
+        QCOMPARE(choices[1].toMap().value("text").toString(), QString(" 描述B "));
+        QCOMPARE(choices[2].toMap().value("text").toString(), QString("fallback-yx"));
+        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 0);
+        QCOMPARE(table->data(table->index(0, 7)).toString(), yx.reference);
+        QVERIFY(table->data(table->index(1, 5), Qt::UserRole + 1).toList().isEmpty());
+        QCOMPARE(table->data(table->index(1, 8)).toString(), QString("不可执行"));
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 1);
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString(" 描述B "));
+        QCOMPARE(table->data(table->index(0, 8)).toString(), QString("不可执行"));
+        state->filter(PointType::YC, "", false);
+        QCOMPARE(table->rowCount(), 1);
+        const auto ycChoices = table->data(table->index(0, 5), Qt::UserRole + 1).toList();
+        QCOMPARE(ycChoices.size(), 2);
+        QCOMPARE(ycChoices[0].toMap().value("id").toInt(), ycMember);
+        QCOMPARE(ycChoices[0].toMap().value("text").toString(), yc.reference);
+        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 0);
+        QCOMPARE(table->data(table->index(0, 7)).toString(), yc.reference);
+        QCOMPARE(table->data(table->index(0, 8)).toString(), QString("可执行"));
+    }
     void mergedSelectionAndOffsetAreDurable()
     {
         ProjectFixture f;

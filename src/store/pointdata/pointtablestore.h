@@ -4,7 +4,6 @@
 #include <QMap>
 #include <QString>
 #include <QVector>
-#include <QMap>
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointdatarecords.h"
 
@@ -17,7 +16,8 @@ public:
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
 
     /// 创建 rcd_point / master_point / cime_records 表（含索引）
-    void createTables();
+    // 只创建缺失的当前表；已有表缺字段或 SQL 失败时返回错误，不迁移历史库。
+    bool createTables(QString *error = nullptr);
 
     /// 校验 RCD 导入所需的当前表结构；只诊断，不修改旧库。
     bool validateRcdSchema(QString *error = nullptr) const;
@@ -50,9 +50,7 @@ public:
                         int masterPointNo, const QString &name,
                         const QString &description, int pointType,
                         int ioa, int asdu, double ratio = 1.0);
-    QVector<MasterPointRecord> loadMasterPoints(int projectId);
     QVector<MasterPointRecord> loadAllMasterPoints(QString *error = nullptr);
-    MasterPointRecord loadMasterPointByIoa(int projectId, int ioa);
     void deleteMasterPoints(int projectId);
 
     // ---- CIME ----
@@ -60,11 +58,6 @@ public:
                        const QString &name, const QString &pathName,
                        const QString &substationId, const QString &voltageLevelId,
                        const QString &bayId, const QString &fileMd5);
-    QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
-    void deleteCimeRecords();
-
-    /// 原子替换 CIME，任一记录失败均回滚，保留上一次成功导入的数据。
-    bool replaceCimeRecords(const QVector<CimeRecord> &records, QString *error = nullptr);
     /// 按文件类型统计点数，不加载完整点表；类型编码同 project_file。
     QMap<QString, qint64> importedPointCounts(int fileType, QString *error = nullptr) const;
 

@@ -35,6 +35,32 @@ class QmlValidationTest : public QObject
     { return qobject_cast<ValidationPageState *>(imports.validation()); }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
+    void fileWorkerEmptyAndParserFailures()
+    {
+        FileValidationWorker empty(ValidationDataSnapshot{});
+        QSignalSpy emptyFinished(&empty, &FileValidationWorker::finished);
+        QSignalSpy emptyProgress(&empty, &FileValidationWorker::progress);
+        empty.process();
+        QCOMPARE(emptyFinished.size(), 1);
+        QVERIFY(qvariant_cast<ValidateResult>(emptyFinished.first().first()).items.isEmpty());
+        QVERIFY(emptyProgress.isEmpty());
+
+        ValidationDataSnapshot snapshot;
+        snapshot.categories = {"SCD", "RCD", "CIME", "PointTable"};
+        FileValidationWorker failed(snapshot);
+        QSignalSpy finished(&failed, &FileValidationWorker::finished);
+        QSignalSpy progress(&failed, &FileValidationWorker::progress);
+        failed.process();
+        QCOMPARE(finished.size(), 1);
+        const auto result = qvariant_cast<ValidateResult>(finished.first().first());
+        QCOMPARE(result.errorCount, 3);
+        QStringList codes;
+        for (const auto &item : result.items)
+            if (item.severity == ValidationSeverity::Error) codes.append(item.code);
+        QCOMPARE(codes, (QStringList{"RCD000", "CIME000", "PT001"}));
+        QCOMPARE(progress.size(), 3); // 无 IED 时 SCD 校验由任务入口诊断。
+        QCOMPARE(progress.last(), (QList<QVariant>{3, 4}));
+    }
     void validatesImportedFilesAndOptionalMaster()
     {
         ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd());

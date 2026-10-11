@@ -68,7 +68,7 @@ Qt 6.8+ / QML 是唯一应用入口；C++17、CMake、SQLite，支持 Windows �
 - `src/app`、`src/ui`：应用组装、主工作流页面和共享界面适配。
 - `src/pointmatch`：四种对点模式、共享契约、跨模式报告聚合及模式内 Core/Store/Report/UI。
 - `src/projectdata`：工程数据导入、校验、语义匹配和确定性映射重建。
-- `src/simulation`：共享模拟值类型、104 命令规则和 MMS 点值 Model；页面编排位于 `src/ui/qml`。
+- `src/simulation`：104 命令规则和 MMS 引用索引；页面编排位于 `src/ui/qml`。
 - `src/store`：数据库组合门面、元数据、配置及通用点数据 CRUD；模式专属 Store 位于对应 `pointmatch/<mode>`。
 - `src/report`：跨功能共享的报告值对象与 Excel/PDF Writer。
 - `src/platform`、`src/integration/powercomm`：平台能力及 PowerCommCore 产品侧边界。
