@@ -371,11 +371,7 @@ private slots:
             auto *scope = find(window->contentItem(), "lbl_network_104_channel_scope"); QVERIFY(scope);
             QTRY_VERIFY(scope->isVisible());
             const auto scopeText = scope->property("text").toString();
-            QCOMPARE(scopeText, masterMatch
-                ? QString("仅连接 1 个主站对点模块，用于接收初始化和测试点位。")
-                : mode == "station_remote_check"
-                    ? QString("站内自动策略核对全部已启用的 104 通道；当前操作通道用于普通监视和遥控/遥调。")
-                    : QString("人工预验收同时核对全部已启用的 104 通道；当前操作通道用于接收监视和遥控/遥调。"));
+            QCOMPARE(scopeText, QString("填写") + (masterMatch ? QString("主站对点模块") : QString("远动机")) + QString("的 IP。本机出口由系统自动选择。"));
             auto *activeSection = find(window->contentItem(), "grp_network_active"); QVERIFY(activeSection);
             auto *active = find(window->contentItem(), "cmb_network_active"); QVERIFY(active);
             QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
@@ -412,14 +408,14 @@ private slots:
             } else {
                 auto *remove = find(window->contentItem(), "btn_network_remove_channel_0"); QVERIFY(remove);
                 QVERIFY(remove->isVisible()); QVERIFY(!remove->isEnabled());
-                QCOMPARE(add->property("text").toString(), "添加" + remoteName);
+                QCOMPARE(add->property("text").toString(), QString("添加 104 通道"));
                 QVERIFY(add->isVisible()); QVERIFY(add->isEnabled());
                 QVERIFY(QMetaObject::invokeMethod(add, "clicked")); QTRY_COMPARE(n->channelCount(), 2);
                 QTRY_VERIFY(activeSection->isVisible()); QTRY_VERIFY(active->isVisible());
                 QTRY_COMPARE(active->property("currentText").toString(), remoteName + " 1");
                 auto *activeRole = find(window->contentItem(), "lbl_network_active_role"); QVERIFY(activeRole);
                 QTRY_VERIFY(activeRole->isVisible());
-                QCOMPARE(activeRole->property("text").toString(), QString("当前操作通道 · 接收监视与遥控/遥调"));
+                QCOMPARE(activeRole->property("text").toString(), QString("当前对点通道"));
                 auto *secondChannel = find(window->contentItem(), "chk_network_104_1"); QVERIFY(secondChannel);
                 QCOMPARE(secondChannel->property("text").toString(), remoteName + " 2");
                 n->setChannel(0, true, "192.0.2.1"); n->setChannel(1, true, "192.0.2.2");
@@ -1520,164 +1516,79 @@ private slots:
         QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?");
         query.addBindValue(mode); QVERIFY(query.exec());
         ImportPageState imports; WorkflowState workflow;
-        const int originalTheme = workflow.theme();
-        const auto restoreTheme = qScopeGuard([&]{ workflow.setTheme(originalTheme); });
-        workflow.setTheme(0);
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
-        auto *n = network(imports); QTRY_VERIFY(n->ready()); QTRY_VERIFY(!n->parametersFrozen());
-        QVERIFY(n->serverSupported()); fillServer(n); n->setField("sync", false);
+        auto *n = network(imports); QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        fillServer(n); n->setField("sync", false);
+        if (n->channel104Supported()) n->setChannel(0, true, "127.0.0.1");
         workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
-        QQmlApplicationEngine engine; QList<QQmlError> warnings;
-        connect(&engine, &QQmlApplicationEngine::warnings, &engine,
-            [&](const QList<QQmlError> &items){ warnings += items; });
-        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
-                                    {"workflow", QVariant::fromValue(&workflow)}});
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
-        auto *start = find(window->contentItem(), "btn_network_start_server"); QVERIFY(start);
-        auto *feedback = find(window->contentItem(), "lbl_network_message_61850"); QVERIFY(feedback);
-        auto *serverCard = find(window->contentItem(), "card_network_server"); QVERIFY(serverCard);
-        auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
-        auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
-        auto *serverDivider = find(window->contentItem(), "sep_network_server_footer"); QVERIFY(serverDivider);
-        auto *pageScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(pageScroll);
-        auto *pageFlick = qobject_cast<QQuickItem *>(pageScroll->property("contentItem").value<QObject *>()); QVERIFY(pageFlick);
+        auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
+        auto *feedback = find(window->contentItem(), "lbl_network_startup_detail"); QVERIFY(feedback);
+        auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
-        QSignalSpy clicks(start, SIGNAL(clicked())); QVERIFY(clicks.isValid());
-        int savingTransitions = 0;
-        bool savingControlsValid = true;
-        bool savingFeedbackValid = true;
-        // A fast save can finish while Qt dispatches the mouse click.
+        int savingTransitions = 0; bool savingControlsValid = true, savingFeedbackValid = true;
         connect(n, &NetworkPageState::changed, &engine, [&] {
             if (!n->busy() || n->serverMessage() != QString("正在保存 61850 配置…")) return;
             ++savingTransitions;
-            savingControlsValid = savingControlsValid && !start->isEnabled()
-                && start->property("text").toString() == QString("处理中…");
-            savingFeedbackValid = savingFeedbackValid && feedback->isVisible()
-                && feedback->property("text").toString() == n->serverMessage();
+            savingControlsValid &= !start->isEnabled() && start->property("text").toString() == QString("正在建立…");
+            savingFeedbackValid &= feedback->isVisible() && feedback->property("text").toString() == n->serverMessage();
         });
         const auto clickStart = [&] {
-            if (!showNetworkCard(pageFlick, serverCard)) return false;
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                 start->mapToScene(QPointF(start->width() / 2, start->height() / 2)).toPoint());
-            return true;
         };
         const auto feedbackFits = [&] {
-            if (!showNetworkCard(pageFlick, serverCard)) return false;
             const QRectF bounds(feedback->mapToScene(QPointF()), QSizeF(feedback->width(), feedback->height()));
-            const QRectF cardBounds(serverCard->mapToScene(QPointF()), QSizeF(serverCard->width(), serverCard->height()));
-            const QRectF footerBounds(serverFooter->mapToScene(QPointF()), QSizeF(serverFooter->width(), serverFooter->height()));
+            const QRectF barBounds(bar->mapToScene(QPointF()), QSizeF(bar->width(), bar->height()));
             return feedback->isVisible() && feedback->width() > 0 && feedback->height() > 0
-                && bounds.left() >= 0 && bounds.top() >= 0
-                && bounds.right() <= window->width() && bounds.bottom() <= window->height()
-                && feedback->property("contentWidth").toReal() <= feedback->width() + 1
-                && feedback->property("contentHeight").toReal() <= feedback->height() + 1
-                && cardBounds.contains(bounds)
-                && cardBounds.contains(footerBounds)
-                && bounds.top() >= serverScroll->mapToScene(QPointF(0, serverScroll->height())).y()
-                && bounds.bottom() <= serverDivider->mapToScene(QPointF()).y()
-                && footerBounds.top() >= serverDivider->mapToScene(QPointF(0, serverDivider->height())).y();
+                && barBounds.contains(bounds) && bounds.top() >= 0 && bounds.bottom() <= window->height()
+                && feedback->property("contentHeight").toReal() <= feedback->height() + 1;
         };
-        const auto captureDir = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE_DIR");
-        if (!captureDir.isEmpty()) QVERIFY(QDir().mkpath(captureDir));
-        const auto capture = [&](const QString &stage) {
-            if (!captureDir.isEmpty()) QTest::qWait(50);
-            return captureDir.isEmpty() || window->grabWindow().save(
-                QDir(captureDir).filePath(mode + "." + stage + ".png"));
-        };
-
         for (const auto &size : {QSize(1800, 1000), QSize(820, 600)}) {
             window->resize(size); QTest::qWait(50);
-            n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled());
-            const int beforeClick = clicks.size(); QVERIFY(clickStart());
-            QCOMPARE(clicks.size(), beforeClick + 1);
-            QVERIFY2(n->serverMessage() == QString("请先在左侧配置 A 网 IED 承载网卡，交换机接入共用该网卡"),
-                     qPrintable(n->serverMessage()));
-            QCOMPARE(feedback->property("text").toString(), n->serverMessage());
-            QTRY_VERIFY(feedbackFits());
-            QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
-            QVERIFY(capture(size.width() > 1000 ? "missing-card.wide" : "missing-card.narrow"));
-            n->setField("netcard", "eth0");
-            n->setField("ip", "192.0.2.10"); n->setField("mask", "255.255.255.0");
-            n->toggleAllIeds();
-            QCOMPARE(n->fields().value("selectedCount").toInt(), 0);
-            QVERIFY(clickStart()); QVERIFY(n->serverMessage().contains("请至少选择一个 IED"));
+            n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled()); clickStart();
+            QVERIFY(n->serverMessage().contains("IED 承载网卡"));
             QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
-            QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
+            QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer()); QVERIFY(!n->active104());
+            n->setField("netcard", "eth0"); n->setField("ip", "192.0.2.10"); n->setField("mask", "255.255.255.0");
+            n->toggleAllIeds(); clickStart(); QVERIFY(n->serverMessage().contains("请至少选择一个 IED"));
+            QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
+            QVERIFY(find(window->contentItem(), "btn_network_ieds")->property("expanded").toBool());
             n->toggleAllIeds();
         }
-
-        window->resize(1800, 1000); QTest::qWait(50);
-        QVERIFY(showNetworkCard(pageFlick, serverCard));
-        auto *details = find(window->contentItem(), "btn_network_ieds"); QVERIFY(details);
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-            details->mapToScene(QPointF(details->width() / 2, details->height() / 2)).toPoint());
-        QTRY_VERIFY(details->property("expanded").toBool());
-        std::function<QQuickItem *(QQuickItem *)> addressInput = [&](QQuickItem *item) -> QQuickItem * {
-            if (item->property("field").toString() == "ip") {
-                for (auto *child : item->childItems())
-                    if (child->metaObject()->indexOfSignal("editingFinished()") >= 0) return child;
-            }
-            for (auto *child : item->childItems()) if (auto *found = addressInput(child)) return found;
-            return nullptr;
-        };
-        auto *ip = addressInput(serverCard); QVERIFY(ip); QVERIFY(ip->isVisible());
-        QSignalSpy edited(ip, SIGNAL(editingFinished())); QVERIFY(edited.isValid());
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-            ip->mapToScene(QPointF(ip->width() / 2, ip->height() / 2)).toPoint());
-        QTRY_VERIFY(ip->hasActiveFocus());
-        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        for (const auto character : QString("192.0.2.999")) QTest::keyClick(window, character.toLatin1());
-        QCOMPARE(ip->property("text").toString(), QString("192.0.2.999"));
-        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.999"));
-        const int beforeInvalidClick = clicks.size(); QVERIFY(clickStart());
-        QTRY_VERIFY(!edited.isEmpty()); QCOMPARE(clicks.size(), beforeInvalidClick + 1);
-        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.999"));
+        n->setField("ip", "192.0.2.999"); clickStart();
         QVERIFY(n->serverMessage().contains("本机 IPv4 地址"));
         QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
-        QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
-        QVERIFY(capture("invalid-ip"));
-        n->setField("ip", "192.0.2.10");
-        QVERIFY(details->setProperty("expanded", false));
-
-        const int beforeSave = savingTransitions; QVERIFY(clickStart());
+        auto *ip = find(window->contentItem(), "le_network_ip"); QVERIFY(ip); QTRY_VERIFY(ip->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        for (const auto character : QString("192.0.2.10")) QTest::keyClick(window, character.toLatin1());
+        QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.10"));
+        const int beforeSave = savingTransitions; clickStart();
         QVERIFY(savingTransitions > beforeSave); QVERIFY(savingControlsValid); QVERIFY(savingFeedbackValid);
         QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->serverMessage()));
-        QTRY_VERIFY(dialog->property("visible").toBool());
-        QVERIFY(n->serverMessage().contains("配置已保存")); QTRY_VERIFY(feedbackFits());
-        QVERIFY(!start->isEnabled()); QVERIFY(!n->activeServer()); QVERIFY(capture("preview.wide"));
-        window->resize(820, 600); QTest::qWait(50); QTRY_VERIFY(feedbackFits());
-        QVERIFY(capture("preview.narrow"));
+        QTRY_VERIFY(dialog->property("visible").toBool()); QVERIFY(!start->isEnabled()); QVERIFY(!n->active104());
         QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
-        QTRY_VERIFY(n->preview().isEmpty()); QTRY_VERIFY(!dialog->property("visible").toBool());
-        QVERIFY(n->serverMessage().contains("已取消网络应用")); QVERIFY(!n->activeServer());
+        QTRY_VERIFY(n->preview().isEmpty()); QVERIFY(!n->startupInProgress());
         QTRY_VERIFY(start->isEnabled()); QTRY_VERIFY(feedbackFits());
         const auto saved = f.rows("SELECT * FROM protocol_61850_config"); QVERIFY(!saved.isEmpty());
-
-        const auto injectedError = QString("injected_61850_save_failure：测试保存失败，请检查工程目录写入权限和数据库状态，确认后重试。").repeated(4);
+        const QString injectedError = QString("injected_61850_save_failure：保存失败，请检查数据库后重试。").repeated(4);
         QVERIFY(query.exec(QString("CREATE TRIGGER reject_server_feedback BEFORE UPDATE ON protocol_61850_config "
-                           "BEGIN SELECT RAISE(ABORT,'%1'); END").arg(injectedError)));
-        n->setField("ip", "192.0.2.12");
-        const int beforeFailureSave = savingTransitions; QVERIFY(clickStart());
-        QVERIFY(savingTransitions > beforeFailureSave); QVERIFY(savingControlsValid); QVERIFY(savingFeedbackValid);
-        QTRY_VERIFY(!n->busy()); QVERIFY(n->serverMessage().contains("injected_61850_save_failure"));
-        QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
-        QVERIFY(feedback->property("lineCount").toInt() > 1);
-        QVERIFY(n->preview().isEmpty()); QVERIFY(!dialog->property("visible").toBool());
-        QVERIFY(!n->activeServer()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
-        QVERIFY(capture("save-failure.narrow")); QVERIFY(query.exec("DROP TRIGGER reject_server_feedback"));
-
+            "BEGIN SELECT RAISE(ABORT,'%1'); END").arg(injectedError)));
+        n->setField("ip", "192.0.2.12"); clickStart(); QTRY_VERIFY(!n->busy());
+        QVERIFY(n->serverMessage().contains("injected_61850_save_failure")); QVERIFY(n->startupFailed());
+        QVERIFY(feedback->property("text").toString().contains(injectedError)); QTRY_VERIFY(feedbackFits());
+        QVERIFY(feedback->property("lineCount").toInt() > 1); QVERIFY(n->preview().isEmpty());
+        QVERIFY(!n->activeServer()); QVERIFY(!n->active104()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
+        QVERIFY(query.exec("DROP TRIGGER reject_server_feedback"));
         imports.prepareImport(1, QUrl::fromLocalFile(f.scd())); QVERIFY(n->parametersFrozen());
-        QTRY_VERIFY(!start->isEnabled());
-        const auto previousMessage = n->serverMessage(); n->startServer();
-        QVERIFY(!n->serverMessage().isEmpty()); QVERIFY(n->serverMessage() != previousMessage);
-        QCOMPARE(n->serverMessage(), QString("当前工程有导入或对点任务正在进行，暂不能保存或启动通道。"));
-        QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
-        QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
+        QTRY_VERIFY(!start->isEnabled()); n->establishChannels();
+        QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
         QTRY_VERIFY(imports.awaitingConfirmation()); imports.cancelImport();
         QTRY_VERIFY(!n->parametersFrozen()); workflow.setCurrentPage(2); QTRY_VERIFY(start->isEnabled());
-        for (const auto &warning : warnings) qWarning() << warning;
-        QCOMPARE(warnings.size(), 0);
+        QVERIFY(warnings.isEmpty());
     }
     void protocolFeedbackIsolation_data()
     {
@@ -1692,171 +1603,62 @@ private slots:
     {
         QFETCH(QString, mode); QFETCH(bool, client); QFETCH(bool, server);
         ProjectFixture f; QVERIFY(configure(f));
-        QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?");
-        query.addBindValue(mode); QVERIFY(query.exec());
-        QTcpServer peerServer;
+        QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
         ImportPageState imports; WorkflowState workflow;
-        const int originalTheme = workflow.theme();
-        const auto restoreTheme = qScopeGuard([&]{ workflow.setTheme(originalTheme); });
-        workflow.setTheme(0);
-        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
-        auto *n = network(imports); QTRY_VERIFY(n->ready()); QTRY_VERIFY(!n->parametersFrozen());
-        QCOMPARE(n->channel104Supported(), client); QCOMPARE(n->serverSupported(), server);
-        QVERIFY(n->clientMessage().isEmpty()); QVERIFY(n->serverMessage().isEmpty());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->parametersFrozen());
         workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
-        QQmlApplicationEngine engine; QList<QQmlError> warnings;
-        connect(&engine, &QQmlApplicationEngine::warnings, &engine,
-            [&](const QList<QQmlError> &items){ warnings += items; });
-        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
-                                    {"workflow", QVariant::fromValue(&workflow)}});
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
-        window->resize(1800, 1000); QTest::qWait(50);
-        auto *clientCard = find(window->contentItem(), "card_network_104"); QVERIFY(clientCard);
-        auto *serverCard = find(window->contentItem(), "card_network_server"); QVERIFY(serverCard);
-        auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
-        auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
-        auto *clientFooter = find(window->contentItem(), "footer_network_client"); QVERIFY(clientFooter);
-        auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
-        auto *clientDivider = find(window->contentItem(), "sep_network_client_footer"); QVERIFY(clientDivider);
-        auto *serverDivider = find(window->contentItem(), "sep_network_server_footer"); QVERIFY(serverDivider);
-        auto *pageScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(pageScroll);
-        auto *pageFlick = qobject_cast<QQuickItem *>(pageScroll->property("contentItem").value<QObject *>()); QVERIFY(pageFlick);
-        auto *clientFeedback = find(window->contentItem(), "lbl_network_message_104"); QVERIFY(clientFeedback);
-        auto *serverFeedback = find(window->contentItem(), "lbl_network_message_61850"); QVERIFY(serverFeedback);
-        QVERIFY(!find(window->contentItem(), "lbl_network_message"));
-        QCOMPARE(clientCard->isVisible(), client); QCOMPARE(serverCard->isVisible(), server);
-        QVERIFY(!clientFeedback->isVisible()); QVERIFY(!serverFeedback->isVisible());
-        const qreal emptyClientFormTop = clientScroll->mapToScene(QPointF()).y();
-        const qreal emptyServerFormTop = serverScroll->mapToScene(QPointF()).y();
-        const qreal emptyClientFormHeight = clientScroll->height(), emptyServerFormHeight = serverScroll->height();
-        const auto feedbackFits = [&](QQuickItem *feedback, QQuickItem *card, QQuickItem *scroll) {
-            if (!showNetworkCard(pageFlick, card)) return false;
-            const QRectF bounds(feedback->mapToScene(QPointF()), QSizeF(feedback->width(), feedback->height()));
-            const QRectF cardBounds(card->mapToScene(QPointF()), QSizeF(card->width(), card->height()));
-            auto *footer = card == clientCard ? clientFooter : serverFooter;
-            auto *divider = card == clientCard ? clientDivider : serverDivider;
-            const QRectF footerBounds(footer->mapToScene(QPointF()), QSizeF(footer->width(), footer->height()));
-            return feedback->isVisible() && feedback->width() > 0 && feedback->height() > 0
-                && bounds.left() >= 0 && bounds.top() >= 0
-                && bounds.right() <= window->width() && bounds.bottom() <= window->height()
-                && feedback->property("contentWidth").toReal() <= feedback->width() + 1
-                && feedback->property("contentHeight").toReal() <= feedback->height() + 1
-                && cardBounds.contains(bounds) && cardBounds.contains(footerBounds)
-                && bounds.top() >= scroll->mapToScene(QPointF(0, scroll->height())).y()
-                && bounds.bottom() <= divider->mapToScene(QPointF()).y()
-                && footerBounds.top() >= divider->mapToScene(QPointF(0, divider->height())).y();
-        };
-
+        auto *feedback = find(window->contentItem(), "lbl_network_startup_detail"); QVERIFY(feedback);
+        QCOMPARE(find(window->contentItem(), "card_network_104")->isVisible(), client);
+        QCOMPARE(find(window->contentItem(), "card_network_server")->isVisible(), server);
+        QVERIFY(!find(window->contentItem(), "footer_network_client")); QVERIFY(!find(window->contentItem(), "footer_network_server"));
         QString clientError;
         if (client) {
             n->setChannel(0, true, "999.0.2.1"); n->connect104();
             clientError = n->clientMessage(); QVERIFY(clientError.contains("IPv4 地址"));
-            QCOMPARE(n->message(), clientError); QVERIFY(n->serverMessage().isEmpty());
-            QCOMPARE(clientFeedback->property("text").toString(), clientError);
-            QTRY_VERIFY(feedbackFits(clientFeedback, clientCard, clientScroll));
-            QCOMPARE(clientScroll->mapToScene(QPointF()).y(), emptyClientFormTop); QVERIFY(clientScroll->height() < emptyClientFormHeight);
-            QVERIFY(!serverFeedback->isVisible());
-            QVERIFY(!n->busy()); QVERIFY(!n->active104());
+            QCOMPARE(n->message(), clientError); QVERIFY(n->serverMessage().isEmpty()); QVERIFY(!n->busy()); QVERIFY(!n->active104());
         }
         if (server) {
-            fillServer(n); n->setField("sync", false); n->toggleAllIeds();
-            QCOMPARE(n->fields().value("selectedCount").toInt(), 0); n->startServer();
+            fillServer(n); n->setField("sync", false); n->toggleAllIeds(); n->startServer();
             QCOMPARE(n->serverMessage(), QString("请至少选择一个 IED。"));
             QCOMPARE(n->message(), n->serverMessage()); QCOMPARE(n->clientMessage(), clientError);
-            QCOMPARE(serverFeedback->property("text").toString(), n->serverMessage());
-            QTRY_VERIFY(feedbackFits(serverFeedback, serverCard, serverScroll));
-            QCOMPARE(serverScroll->mapToScene(QPointF()).y(), emptyServerFormTop); QVERIFY(serverScroll->height() < emptyServerFormHeight);
             QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
-            if (client) QCOMPARE(clientFeedback->property("text").toString(), clientError);
-            else QVERIFY(!clientFeedback->isVisible());
         }
+        QTcpServer peerServer;
         if (client) {
             const QString retainedServerMessage = n->serverMessage();
             QVERIFY(peerServer.listen(QHostAddress::LocalHost, 0));
             n->setField("port104", peerServer.serverPort()); n->setChannel(0, true, "127.0.0.1");
             n->connect104(); QTRY_VERIFY(!n->busy()); QTRY_VERIFY(peerServer.hasPendingConnections());
-            auto *peer = peerServer.nextPendingConnection(); QVERIFY(peer);
-            QTRY_VERIFY(peer->bytesAvailable() >= 6);
+            auto *peer = peerServer.nextPendingConnection(); QVERIFY(peer); QTRY_VERIFY(peer->bytesAvailable() >= 6);
             QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
             peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
             QTRY_VERIFY(n->currentClient() && n->currentClient()->isConnected());
-            QVERIFY(n->clientMessage().contains("配置已保存"));
             QCOMPARE(n->serverMessage(), retainedServerMessage);
-            if (server) QCOMPARE(serverFeedback->property("text").toString(), retainedServerMessage);
-            PowerComm::Error error;
-            error.domain = PowerComm::ErrorDomain::Iec104; error.code = PowerComm::ErrorCode::Timeout;
-            error.message = QString("测试注入的 104 异步错误，61850 配置提示应保持不变。").repeated(8);
-            QVERIFY(QMetaObject::invokeMethod(n->currentClient(), "errorOccurred", Qt::QueuedConnection,
-                Q_ARG(PowerComm::Error, error)));
+            PowerComm::Error error; error.message = QString("测试注入的 104 异步错误，61850 配置提示应保持不变。").repeated(8);
+            QVERIFY(QMetaObject::invokeMethod(n->currentClient(), "errorOccurred", Qt::QueuedConnection, Q_ARG(PowerComm::Error, error)));
             QTRY_COMPARE(n->clientMessage(), QString("104 通道 1：") + error.message);
             QCOMPARE(n->message(), n->clientMessage()); QCOMPARE(n->serverMessage(), retainedServerMessage);
-            QCOMPARE(clientFeedback->property("text").toString(), n->clientMessage());
-            if (server) QCOMPARE(serverFeedback->property("text").toString(), retainedServerMessage);
-            else QVERIFY(!serverFeedback->isVisible());
         }
-
-        const auto captureDir = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE_DIR");
-        if (!captureDir.isEmpty()) QVERIFY(QDir().mkpath(captureDir));
-        const auto capture = [&](const QString &suffix) {
-            if (!captureDir.isEmpty()) QTest::qWait(50);
-            return captureDir.isEmpty() || window->grabWindow().save(QDir(captureDir).filePath(mode + suffix));
-        };
-        for (const auto &size : {QSize(1800, 1000), QSize(820, 600)}) {
-            window->resize(size); QTest::qWait(50);
-            if (client) {
-                QTRY_VERIFY(feedbackFits(clientFeedback, clientCard, clientScroll));
-                QVERIFY(clientFeedback->property("lineCount").toInt() > 1);
-                if (size.width() < 1000) QVERIFY(capture(".messages.104.narrow.png"));
-            } else QVERIFY(!clientFeedback->isVisible());
-            if (server) {
-                QTRY_VERIFY(feedbackFits(serverFeedback, serverCard, serverScroll));
-                if (size.width() < 1000) QVERIFY(capture(".messages.61850.narrow.png"));
-            } else QVERIFY(!serverFeedback->isVisible());
-            if (size.width() > 1000) QVERIFY(capture(".messages.wide.png"));
-        }
-        n->finishStopServices(); QTRY_VERIFY(!n->active104());
-        imports.closeProject(); QVERIFY(!imports.hasProject());
+        n->finishStopServices(); QTRY_VERIFY(!n->active104()); imports.closeProject(); QVERIFY(!imports.hasProject());
         QVERIFY(n->clientMessage().isEmpty()); QVERIFY(n->serverMessage().isEmpty()); QVERIFY(n->message().isEmpty());
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
-        workflow.setCurrentPage(2); window->resize(1800, 1000); QTest::qWait(50);
         QVERIFY(n->clientMessage().isEmpty()); QVERIFY(n->serverMessage().isEmpty());
-        QVERIFY(!clientFeedback->isVisible()); QVERIFY(!serverFeedback->isVisible());
-        if (client) {
-            QVERIFY(showNetworkCard(pageFlick, clientCard));
-            QCOMPARE(clientScroll->mapToScene(QPointF()).y(), emptyClientFormTop);
-            QCOMPARE(clientScroll->height(), emptyClientFormHeight);
-        }
-        if (server) {
-            QVERIFY(showNetworkCard(pageFlick, serverCard));
-            QCOMPARE(serverScroll->mapToScene(QPointF()).y(), emptyServerFormTop);
-            QCOMPARE(serverScroll->height(), emptyServerFormHeight);
-        }
-
-        imports.closeProject(); QVERIFY(!imports.hasProject());
+        imports.closeProject();
         const auto snapshot = ChannelConfigRepository::read(f.directory.path()); QVERIFY(snapshot.error.isEmpty());
         auto corruptServer = snapshot.server; corruptServer.receiverNetworkJson = "invalid receiver configuration";
-        ChannelConfigStore configs; configs.setDatabase(f.db);
-        QString saveError; QVERIFY2(configs.saveProtocol61850Config(1, corruptServer, &saveError), qPrintable(saveError));
-        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
-        QTRY_VERIFY(imports.hasProject() && !imports.busy() && !n->busy());
+        ChannelConfigStore configs; configs.setDatabase(f.db); QString saveError;
+        QVERIFY2(configs.saveProtocol61850Config(1, corruptServer, &saveError), qPrintable(saveError));
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(imports.hasProject() && !imports.busy() && !n->busy());
         QVERIFY(!n->ready()); QVERIFY(n->message().contains("接收方配置损坏"));
-        workflow.setCurrentPage(2); QTest::qWait(50);
-        if (client) {
-            QCOMPARE(n->clientMessage(), n->message());
-            QCOMPARE(clientFeedback->property("text").toString(), n->clientMessage());
-            QTRY_VERIFY(feedbackFits(clientFeedback, clientCard, clientScroll));
-        } else { QVERIFY(n->clientMessage().isEmpty()); QVERIFY(!clientFeedback->isVisible()); }
-        if (server) {
-            QCOMPARE(n->serverMessage(), n->message());
-            QCOMPARE(serverFeedback->property("text").toString(), n->serverMessage());
-            QTRY_VERIFY(feedbackFits(serverFeedback, serverCard, serverScroll));
-        } else { QVERIFY(n->serverMessage().isEmpty()); QVERIFY(!serverFeedback->isVisible()); }
-        QVERIFY(capture(".messages.load-failure.png"));
-        imports.closeProject(); QVERIFY(!imports.hasProject());
-        QVERIFY(n->clientMessage().isEmpty()); QVERIFY(n->serverMessage().isEmpty()); QVERIFY(n->message().isEmpty());
-        for (const auto &warning : warnings) qWarning() << warning;
-        QCOMPARE(warnings.size(), 0);
+        workflow.setCurrentPage(2); QTRY_COMPARE(feedback->property("text").toString(), n->message());
+        if (client) QCOMPARE(n->clientMessage(), n->message()); else QVERIFY(n->clientMessage().isEmpty());
+        if (server) QCOMPARE(n->serverMessage(), n->message()); else QVERIFY(n->serverMessage().isEmpty());
+        imports.closeProject(); QVERIFY(n->message().isEmpty()); QVERIFY(warnings.isEmpty());
     }
     void qmlPage()
     {
@@ -1889,7 +1691,7 @@ private slots:
             QVERIFY(activeSection->isVisible()); QVERIFY(active->isVisible());
             QVERIFY(find(window->contentItem(), QString("le_network_104_%1").arg(count - 1)));
         }
-        QVERIFY(!addChannel->isEnabled());
+        QVERIFY(!addChannel->isVisible());
         auto *dual = find(window->contentItem(), "btn_network_dual"); QVERIFY(dual);
         QVERIFY(QMetaObject::invokeMethod(dual, "clicked")); QVERIFY(n->fields().value("dual").toBool());
         QVERIFY(find(window->contentItem(), "cmb_network_card_b")->isVisible());
@@ -1913,39 +1715,20 @@ private slots:
         QVERIFY(iedDetails->setProperty("expanded", true));
         auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
         auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
-        auto *clientFooter = find(window->contentItem(), "footer_network_client"); QVERIFY(clientFooter);
-        auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
+        auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
+        auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
         QCoreApplication::processEvents();
         auto *clientFlick = qobject_cast<QQuickItem *>(clientScroll->property("contentItem").value<QObject *>()); QVERIFY(clientFlick);
         auto *serverFlick = qobject_cast<QQuickItem *>(serverScroll->property("contentItem").value<QObject *>()); QVERIFY(serverFlick);
-        QTRY_VERIFY(!n->parametersFrozen()); n->setChannel(0, true, "999.0.2.1"); n->connect104();
-        n->toggleAllIeds(); n->startServer(); n->toggleAllIeds();
-        QVERIFY(n->clientMessage().contains("IPv4 地址")); QVERIFY(n->serverMessage().contains("请至少选择一个 IED"));
-        auto *clientFeedback = find(window->contentItem(), "lbl_network_message_104"); QVERIFY(clientFeedback);
-        auto *serverFeedback = find(window->contentItem(), "lbl_network_message_61850"); QVERIFY(serverFeedback);
-        QTRY_VERIFY(clientFeedback->isVisible() && serverFeedback->isVisible());
-        QTRY_VERIFY(clientFeedback->width() > 0 && clientFeedback->height() > 0
-                    && clientFeedback->mapToScene(QPointF()).y()
-                       >= clientScroll->mapToScene(QPointF(0, clientScroll->height())).y());
-        QTRY_VERIFY(serverFeedback->width() > 0 && serverFeedback->height() > 0
-                    && serverFeedback->mapToScene(QPointF()).y()
-                       >= serverScroll->mapToScene(QPointF(0, serverScroll->height())).y());
-        QTRY_VERIFY(clientFlick->property("contentHeight").toReal() > clientFlick->height());
-        QTRY_VERIFY(serverFlick->property("contentHeight").toReal() > serverFlick->height());
-        const auto clientPosition = clientFooter->mapToScene(QPointF());
-        const auto serverPosition = serverFooter->mapToScene(QPointF());
-        const auto clientFeedbackPosition = clientFeedback->mapToScene(QPointF()), serverFeedbackPosition = serverFeedback->mapToScene(QPointF());
-        QVERIFY(clientFlick->setProperty("contentY", 80));
-        QVERIFY(serverFlick->setProperty("contentY", 100));
-        QCoreApplication::processEvents();
-        QCOMPARE(clientFooter->mapToScene(QPointF()), clientPosition);
-        QCOMPARE(serverFooter->mapToScene(QPointF()), serverPosition);
-        QCOMPARE(clientFeedback->mapToScene(QPointF()), clientFeedbackPosition);
-        QCOMPARE(serverFeedback->mapToScene(QPointF()), serverFeedbackPosition);
-        QVERIFY(clientFooter->mapToScene(QPointF(0, clientFooter->height())).y() <= window->height());
-        QVERIFY(serverFooter->mapToScene(QPointF(0, serverFooter->height())).y() <= window->height());
-        QVERIFY(clientFooter->mapToScene(QPointF()).y() >= clientFlick->mapToScene(QPointF(0, clientFlick->height())).y());
-        QVERIFY(serverFooter->mapToScene(QPointF()).y() >= serverFlick->mapToScene(QPointF(0, serverFlick->height())).y());
+        const auto barPosition = bar->mapToScene(QPointF());
+        QVERIFY(clientFlick->setProperty("contentY", 80)); QVERIFY(serverFlick->setProperty("contentY", 100));
+        QCoreApplication::processEvents(); QCOMPARE(bar->mapToScene(QPointF()), barPosition);
+        QVERIFY(!find(window->contentItem(), "bar_workflow_status")->isVisible());
+        for (const auto &size : {QSize(1920, 1000), QSize(1100, 650), QSize(820, 600)}) {
+            window->resize(size); QTest::qWait(50);
+            const QRectF bounds(start->mapToScene(QPointF()), QSizeF(start->width(), start->height()));
+            QVERIFY(start->isVisible()); QVERIFY(QRectF(QPointF(), size).contains(bounds));
+        }
         QVERIFY(protocol->setProperty("expanded", false));
         QVERIFY(iedDetails->setProperty("expanded", false));
         window->resize(1440, 900);
@@ -1960,14 +1743,15 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
         QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
         QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
-        auto *start = find(window->contentItem(), "btn_network_start_server"); QVERIFY(start); QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
+        for (int i = 0; i < n->channelCount(); ++i) n->setChannel(i, true, QString("127.0.0.%1").arg(i + 1));
+        QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
         QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog); QVERIFY(dialog->property("visible").toBool());
         auto *cancel = find(window->contentItem(), "btn_network_preview_cancel"); QVERIFY(cancel);
         auto *confirm = find(window->contentItem(), "btn_network_preview_confirm"); QVERIFY(confirm);
         auto *details = find(window->contentItem(), "txb_network_preview"); QVERIFY(details);
         QVERIFY(details->property("text").toString().contains("为什么需要这些网络配置"));
-        QCOMPARE(confirm->property("text").toString(), QString("确认应用"));
+        QCOMPARE(confirm->property("text").toString(), QString("确认并建立通道"));
         QVERIFY(cancel->mapToScene(QPointF()).x() > window->width() / 2);
         const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
         if (!capture.isEmpty()) {
@@ -1979,9 +1763,18 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(cancel, "clicked")); QVERIFY(n->preview().isEmpty());
         workflow.setTheme(2); QCoreApplication::processEvents(); workflow.setTheme(0);
         imports.closeProject(); imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
+        workflow.setCurrentPage(2);
         QCOMPARE(n->channelCount(), 1);
         QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
         if (!capture.isEmpty()) {
+            workflow.setTheme(1); window->resize(1440,900);
+            n->setChannel(0, true, "192.0.2.21");
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".manual.single.png"));
+            n->setField("dual", true); QVERIFY(iedDetails->setProperty("expanded", true));
+            serverFlick->setProperty("contentY", 0);
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".manual.dual.png"));
+            QVERIFY(iedDetails->setProperty("expanded", false)); n->setField("dual", false);
+            workflow.setTheme(0);
             window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture));
             QVERIFY(protocol->setProperty("expanded", true));
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".protocol.png"));

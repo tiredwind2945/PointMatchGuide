@@ -218,7 +218,10 @@ private slots:
         for (int page = 0; page < 5; ++page) {
             workflow.setCurrentPage(page);
             QTRY_COMPARE(workflow.currentPage(), page);
-            QVERIFY(clickItem(window, help));
+            auto *pageHelp = page == 2 ? findItem(window->contentItem(), QStringLiteral("btn_network_help")) : help;
+            QVERIFY(pageHelp);
+            QCOMPARE(pageHelp->property("text").toString(), QStringLiteral("本页帮助"));
+            QVERIFY(clickItem(window, pageHelp));
             QTRY_VERIFY(readerWindow(window));
             auto *reader = readerWindow(window);
             QTRY_VERIFY(reader->isVisible());
@@ -242,7 +245,7 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(body, "deselect"));
                 QVERIFY(viewport->setProperty("contentY", 0));
                 QVERIFY(reader->close());
-                QVERIFY(clickItem(window, help));
+                QVERIFY(clickItem(window, pageHelp));
                 QTRY_VERIFY(reader->isVisible());
                 QTRY_COMPARE(body->property("selectedText").toString(), heading);
                 QCOMPARE(body->property("selectionStart").toInt(), selectionStart);

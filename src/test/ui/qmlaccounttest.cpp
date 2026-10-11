@@ -255,6 +255,8 @@ private slots:
             imports.closeProject();QVERIFY(!imports.hasProject());
         }
         QTRY_VERIFY(projectManager->property("visible").toBool());
+        // Closing the project also drains snapshots guarded by the logout contract.
+        QTRY_VERIFY(!imports.busy() && !network->busy() && !imports.masterMonitor()->property("loading").toBool());
         accounts->logout();QTRY_VERIFY(!accounts->busy());QVERIFY(!accounts->authenticated());
         QTRY_VERIFY(!projectManager->property("visible").toBool());
         QVERIFY(window->isVisible());
@@ -296,6 +298,44 @@ private slots:
         projects->saveEdit("blocked","station","220kV","changed","master_station_simulation");
         QVERIFY(!projects->maintaining());QCOMPARE(ProjectOverviewReader::read(created.directory).name,QString("existing"));
         projects->cancelMaintenance();QVERIFY(!projects->mutationPending());
+    }
+    void unifiedChannelAuthorization()
+    {
+        QCoreApplication::setApplicationName("QmlUnifiedChannels-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ImportPageState imports; auto *accounts = imports.accounts(); accounts->initialize(); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->login("admin", "admin123"); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->changePassword("admin123", password()); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 20000); QVERIFY(accounts->ready());
+        ProjectFixture fixture; QVERIFY(fixture.init()); ChannelConfigStore config; config.setDatabase(fixture.db); config.createTables();
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *network = qobject_cast<NetworkPageState *>(imports.network());
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
+        network->setField("port104", peer.server.serverPort()); network->setChannel(0, true, "127.0.0.1");
+        QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
+        network->establishChannels(); QVERIFY(accounts->pending()); QVERIFY(accounts->operation().contains("建立当前模式通道"));
+        QVERIFY(!network->busy()); QVERIFY(!network->startupInProgress()); QCOMPARE(started.size(), 0); QVERIFY(!peer.socket);
+        network->setChannel(0, true, "192.0.2.99"); QCOMPARE(network->channels()[0].toMap().value("ip").toString(), QString("127.0.0.1"));
+        accounts->confirmOperation("wrong"); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        QVERIFY(accounts->pending()); QVERIFY(!network->active104()); QCOMPARE(started.size(), 0);
+        accounts->cancelOperation(); QTRY_VERIFY(!accounts->busy());
+        network->establishChannels(); QVERIFY(accounts->pending());
+        bool lockOnce = true;
+        const auto connection = connect(network, &NetworkPageState::changed, accounts, [&] {
+            if (lockOnce && network->busy() && network->startupInProgress()) { lockOnce = false; accounts->refreshUsers(); }
+        });
+        accounts->confirmOperation(password()); QTRY_COMPARE(started.size(), 1);
+        QTRY_VERIFY(!network->busy() && !accounts->busy()); QVERIFY(!network->startupInProgress()); QVERIFY(!peer.socket);
+        disconnect(connection);
+        network->establishChannels(); QVERIFY(accounts->pending()); QCOMPARE(started.size(), 1);
+        accounts->confirmOperation(password()); QTRY_VERIFY_WITH_TIMEOUT(network->servicesReady() && !network->startupInProgress(), 15000);
+        QVERIFY(!accounts->pending()); QCOMPARE(started.size(), 2); QVERIFY(peer.socket); QVERIFY(network->active104());
+        network->finishStopServices(); QTRY_VERIFY(!network->active104());
+        accounts->addUser("channel-reader", password(), "只读用户"); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        imports.closeProject(); accounts->logout(); QTRY_VERIFY(!accounts->busy());
+        accounts->login("channel-reader", password()); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(network->ready());
+        network->establishChannels(); QVERIFY(!network->startupInProgress()); QVERIFY(!network->active104()); QVERIFY(!accounts->pending());
+        QCOMPARE(started.size(), 2);
     }
     void authorizedProtocolAndReport(){
         QCoreApplication::setApplicationName("QmlAccountProtocol-"+QUuid::createUuid().toString(QUuid::WithoutBraces));

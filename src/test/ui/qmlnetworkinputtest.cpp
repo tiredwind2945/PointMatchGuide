@@ -267,6 +267,7 @@ private slots:
         if (page.network->serverSupported()) {
             page.network->setField("dual", true); page.network->setField("sync", true);
             QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+            QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
             QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
             names << "le_network_ip" << "le_network_mask" << "le_network_ipB" << "le_network_maskB"
                   << "le_network_sntpIp" << "le_network_receiver_a_0" << "le_network_receiver_b_0";
@@ -325,17 +326,18 @@ private slots:
     void suppressedValidation()
     {
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
-        auto *ip = page.item("le_network_ip"); auto *ipB = page.item("le_network_ipB");
+        auto *ip = page.item("le_network_mask"); auto *ipB = page.item("le_network_ipB");
         auto *sntp = page.item("le_network_sntpIp"); auto *receiver = page.item("le_network_receiver_a_0");
         auto *channel = page.item("le_network_104_0");
         QVERIFY(ip); QVERIFY(ipB); QVERIFY(sntp); QVERIFY(receiver); QVERIFY(channel);
-        page.network->setField("ip", "192.0.2.999");
+        QVERIFY(page.item("le_network_ip")->isVisible());
+        page.network->setField("mask", "255.0.255.0");
         QVERIFY(!ip->isVisible()); QVERIFY(error(ip).isEmpty());
-        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
         QTRY_VERIFY(!error(ip).isEmpty());
-        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", false));
-        QTRY_VERIFY(error(ip).isEmpty()); QVERIFY(!page.item("lbl_le_network_ip_error")->isVisible());
-        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
+        QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", false));
+        QTRY_VERIFY(error(ip).isEmpty()); QVERIFY(!page.item("lbl_le_network_mask_error")->isVisible());
+        QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
         QTRY_VERIFY(!error(ip).isEmpty());
         page.network->setField("ipB", "198.51.100.999");
         QVERIFY(!ipB->isVisible()); QVERIFY(error(ipB).isEmpty());
@@ -396,7 +398,7 @@ private slots:
             QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
         } else page.network->setChannel(0, true, "192.0.2.10");
         auto *input = page.item(server ? "le_network_ip" : "le_network_104_0"); QVERIFY(input);
-        auto *button = page.item(server ? "btn_network_start_server" : "btn_network_connect104"); QVERIFY(button);
+        auto *button = page.item("btn_network_establish"); QVERIFY(button);
         const auto saved = page.fixture.rows(server ? "SELECT * FROM protocol_61850_config" : "SELECT * FROM iec104_config");
         QVERIFY(page.type(input, "")); QCOMPARE(input->property("text").toString(), QString());
         QCOMPARE(page.draft(input), QString()); QVERIFY(input->hasActiveFocus());
@@ -404,13 +406,62 @@ private slots:
         QTRY_VERIFY(button->isEnabled() && page.reveal(button));
         QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
                           button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
-        QTRY_COMPARE(clicked.size(), 1); QTRY_VERIFY(!input->hasActiveFocus());
+        QTRY_COMPARE(clicked.size(), 1); QTRY_VERIFY(input->hasActiveFocus());
         QVERIFY(!page.draft(input).size()); QTRY_VERIFY(!error(input).isEmpty());
         QVERIFY(!(server ? page.network->serverMessage() : page.network->clientMessage()).isEmpty());
         QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104()); QVERIFY(!page.network->activeServer());
         QVERIFY(page.network->preview().isEmpty());
         QCOMPARE(page.fixture.rows(server ? "SELECT * FROM protocol_61850_config" : "SELECT * FROM iec104_config"), saved);
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+    void dualIedDisplay_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::newRow("wide") << 1800; QTest::newRow("narrow") << 820;
+    }
+    void dualIedDisplay()
+    {
+        QFETCH(int, width);
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", width, 1000));
+        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(details->setProperty("expanded", true));
+        QTRY_VERIFY(page.item("lbl_network_ied_a_0"));
+        auto *a = page.item("lbl_network_ied_a_0"), *b = page.item("lbl_network_ied_b_0"); QVERIFY(b);
+        auto *ied = page.item("chk_network_ied_0"); QVERIFY(ied);
+        const auto model = page.network->ieds().first().toMap();
+        QCOMPARE(a->property("text").toString(), QString("A 网 ") + model.value("ip").toString());
+        QVERIFY(a->isVisible()); QVERIFY(!b->isVisible()); QVERIFY(details->property("text").toString().contains("单网"));
+        page.network->setField("dual", true); QTRY_VERIFY(b->isVisible());
+        QCOMPARE(b->property("text").toString(), QString("B 网 ") + model.value("ipB").toString());
+        QVERIFY(details->property("text").toString().contains("双网"));
+        QVERIFY(ied->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(ied, "toggle")); QVERIFY(QMetaObject::invokeMethod(ied, "clicked"));
+        QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
+        const int selected = page.network->fields().value("selectedCount").toInt();
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search);
+        QVERIFY(page.type(search, model.value("ipB").toString())); QTRY_VERIFY(ied->isVisible());
+        QVERIFY(page.type(search, "does-not-match")); QTRY_VERIFY(!ied->isVisible());
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
+        QVERIFY(page.type(search, model.value("ip").toString())); QTRY_VERIFY(ied->isVisible());
+        page.network->setField("dual", false); QTRY_VERIFY(!b->isVisible()); QVERIFY(a->isVisible());
+        QVERIFY(!ied->property("checked").toBool()); QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
+        QVERIFY(page.type(search, "")); page.network->setField("dual", true);
+        QVERIFY(page.capture(".dualied")); QVERIFY(page.warnings.isEmpty());
+    }
+    void inactiveChannelReuse()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_simulation"));
+        auto *n = page.network; n->setChannel(0, true, "192.0.2.10"); n->addChannel(); n->setChannel(1, true, "192.0.2.20");
+        auto *second = page.item("le_network_104_1"); QVERIFY(second); QVERIFY(second->isVisible());
+        n->setField("activeChannel", 1); n->setChannel(1, false, "192.0.2.20");
+        QTRY_VERIFY(!second->isVisible()); QCOMPARE(n->fields().value("activeChannel").toInt(), 0);
+        QTRY_COMPARE(page.item("cmb_network_active")->property("count").toInt(), 1);
+        QVERIFY(!page.item("grp_network_active")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(page.item("btn_network_add_channel"), "clicked"));
+        QCOMPARE(n->channelCount(), 2); QTRY_VERIFY(second->isVisible());
+        QCOMPARE(second->property("text").toString(), QString("192.0.2.20"));
+        QTRY_COMPARE(page.item("cmb_network_active")->property("count").toInt(), 2);
+        QVERIFY(page.item("grp_network_active")->isVisible()); QVERIFY(page.warnings.isEmpty());
     }
 
     void receiverDefaults_data()
@@ -444,7 +495,8 @@ private slots:
         QCOMPARE(network->receivers()[0].toMap().value("role").toString(), QString("remote"));
         network->setField("netcard", "eth0"); network->setField("ip", "192.0.2.10");
         network->setField("mask", "255.255.255.0"); network->setReceiver(0, "ip", "192.0.2.21");
-        auto *button = page.item("btn_network_start_server"); QVERIFY(button);
+        network->setChannel(0, true, "127.0.0.1");
+        auto *button = page.item("btn_network_establish"); QVERIFY(button);
         QSignalSpy clicked(button, SIGNAL(clicked())); QVERIFY(clicked.isValid());
         QTRY_VERIFY(button->isEnabled() && page.reveal(button));
         QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,

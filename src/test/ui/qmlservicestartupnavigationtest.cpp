@@ -204,7 +204,192 @@ private slots:
         network->finishStopServices(); QTRY_VERIFY(!network->active104());
         QVERIFY(warnings.isEmpty());
     }
+    void unifiedSaveCancellation()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        network->setField("port104", server.serverPort()); network->setChannel(0, true, "127.0.0.1");
+        QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
+        network->establishChannels(); QVERIFY(network->busy()); QVERIFY(network->startupInProgress());
+        // A stop during asynchronous persistence must not dispatch its completion.
+        network->finishStopServices(); QVERIFY(!network->startupInProgress()); QTRY_VERIFY(!network->busy());
+        QVERIFY(!network->active104()); QVERIFY(!server.hasPendingConnections()); QCOMPARE(started.size(), 1);
+        QCOMPARE(network->startupStatus(), QString("本次建立已取消"));
+        network->establishChannels(); QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer); QTRY_VERIFY(peer->bytesAvailable() >= 6);
+        QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+        QTRY_VERIFY(network->servicesReady() && !network->startupInProgress());
+        network->finishStopServices(); QTRY_VERIFY(!network->active104());
+    }
+    void unified104Retry()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::AnyIPv4, 0));
+        ImportPageState imports; auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        WorkflowState workflow; QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *firstInput = find(window->contentItem(), "le_network_104_0"); QVERIFY(firstInput); QVERIFY(!firstInput->isEnabled());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        workflow.setCurrentPage(2); QTRY_VERIFY(firstInput->isEnabled());
+        QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
+        network->setField("port104", server.serverPort()); network->setChannel(0, true, "127.0.0.1");
+        network->addChannel(); network->setChannel(1, true, "127.0.0.2");
+        QCoreApplication::processEvents();
+        firstInput = find(window->contentItem(), "le_network_104_0"); QVERIFY(firstInput);
+        network->establishChannels(); QVERIFY(network->startupInProgress()); network->establishChannels(); QCOMPARE(started.size(), 1);
+        QList<QTcpSocket *> peers;
+        QTRY_VERIFY(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 2; })());
+        QTcpSocket *retainedPeer = nullptr, *failedPeer = nullptr;
+        for (auto *peer : peers) {
+            QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+            if (peer->localAddress().toString().endsWith(".1")) retainedPeer = peer; else failedPeer = peer;
+        }
+        QVERIFY(retainedPeer); QVERIFY(failedPeer);
+        retainedPeer->write(QByteArray::fromHex("68040b000000")); retainedPeer->flush();
+        QTRY_VERIFY(network->channels()[0].toMap().value("connected").toBool());
+        auto *retainedClient = network->currentClient(); QVERIFY(retainedClient);
+        failedPeer->abort(); QTRY_VERIFY(!network->startupInProgress()); QVERIFY(network->startupFailed());
+        QVERIFY(network->channels()[1].toMap().value("failed").toBool()); QVERIFY(!network->servicesReady());
+        QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
+        QVERIFY(!network->canEditChannel(0)); QVERIFY(!network->canEditChannel(1));
+        auto *secondInput = find(window->contentItem(), "le_network_104_1"); QVERIFY(secondInput);
+        QVERIFY(!firstInput->isEnabled()); QVERIFY(!secondInput->isEnabled());
+        auto *edit = find(window->contentItem(), "btn_network_edit_failed"); QVERIFY(edit); QTRY_VERIFY(edit->isVisible() && edit->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(edit, "clicked")); QVERIFY(network->editingFailedConfiguration());
+        QVERIFY(!network->canEditChannel(0)); QVERIFY(network->canEditChannel(1));
+        QTRY_VERIFY(!firstInput->isEnabled() && secondInput->isEnabled());
+        network->setChannel(0, true, "127.0.0.9"); network->setField("port104", 1);
+        QCOMPARE(network->channels()[0].toMap().value("ip").toString(), QString("127.0.0.1"));
+        QCOMPARE(network->fields().value("port104").toInt(), int(server.serverPort()));
+        network->setChannel(1, true, "127.0.0.3");
+        QSqlQuery query(f.db); QVERIFY(query.exec("CREATE TRIGGER reject_retry BEFORE UPDATE ON iec104_config BEGIN SELECT RAISE(ABORT,'retry save failure'); END"));
+        network->establishChannels(); QTRY_VERIFY(!network->startupInProgress());
+        QVERIFY(network->startupFailed()); QVERIFY(network->startupDetail().contains("retry save failure"));
+        QCOMPARE(network->currentClient(), retainedClient); QVERIFY(retainedClient->isConnected()); QVERIFY(!server.hasPendingConnections());
+        QVERIFY(query.exec("DROP TRIGGER reject_retry"));
+        network->establishChannels(); QTRY_VERIFY(server.hasPendingConnections()); auto *retryPeer = server.nextPendingConnection(); QVERIFY(retryPeer);
+        QCOMPARE(retryPeer->localAddress().toString(), QString("127.0.0.3"));
+        QTRY_VERIFY(retryPeer->bytesAvailable() >= 6); QCOMPARE(retryPeer->read(6), QByteArray::fromHex("680407000000"));
+        retryPeer->write(QByteArray::fromHex("68040b000000")); retryPeer->flush();
+        QTRY_VERIFY(network->servicesReady() && !network->startupInProgress()); QVERIFY(!network->startupFailed());
+        QCOMPARE(network->currentClient(), retainedClient); QVERIFY(retainedClient->isConnected());
+        QCOMPARE(retainedPeer->state(), QAbstractSocket::ConnectedState); QVERIFY(!server.hasPendingConnections());
+        QCOMPARE(started.size(), 3); QCOMPARE(completed.size(), 1); QCOMPARE(workflow.currentPage(), 3);
+        QVERIFY(!imports.preAcceptance()->property("active").toBool());
+        retryPeer->abort(); QTRY_VERIFY(!network->servicesReady());
+        QVERIFY(network->startupStatus().contains("尚未全部就绪"));
+        network->finishStopServices(); QTRY_VERIFY(!network->active104()); QVERIFY(warnings.isEmpty());
+    }
 #ifdef Q_OS_LINUX
+    void unifiedStartup_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<QString>("scenario");
+        for (const auto &mode : {ProjectMode::kStationRemoteCheck, ProjectMode::kMasterStationPointMatch,
+                                ProjectMode::kMasterStationSimulation, ProjectMode::kSequenceForwarding})
+            QTest::newRow(mode) << QString(mode) << QString("success");
+        for (const auto *scenario : {"leave-return", "cancel", "helper-failure", "save-failure", "client-save-failure", "bad-104", "bad-server"})
+            QTest::newRow(scenario) << QString(ProjectMode::kStationRemoteCheck) << QString(scenario);
+    }
+    void unifiedStartup()
+    {
+        QFETCH(QString, mode); QFETCH(QString, scenario);
+        ProjectFixture f; QVERIFY(initialize(f, mode));
+        ImportPageState imports; QString helperError; int helperCalls = 0;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                ++helperCalls;
+                if (scenario != "helper-failure") {
+                    QFile request(path);
+                    if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
+                    else {
+                        const auto socketPath = QJsonDocument::fromJson(request.readAll()).object().value("socket").toString();
+                        if (!PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &helperError) && helperError.isEmpty())
+                            helperError = "Cannot transfer test listener";
+                    }
+                }
+                process->start(QCoreApplication::applicationFilePath(), {"--fake-network-helper",
+                    scenario == "helper-failure" || !helperError.isEmpty() ? "failure" : "success", path});
+            });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network.ready() && !network.parametersFrozen());
+        WorkflowState workflow; workflow.setNavigation(imports.workflowNavigation()); QTRY_VERIFY(workflow.canEnter(3)); workflow.setCurrentPage(2);
+        connect(&network, &NetworkPageState::serviceStartupStarted, &workflow, &WorkflowState::beginServiceStartup);
+        connect(&network, &NetworkPageState::serviceStartupAborted, &workflow, &WorkflowState::cancelServiceStartup);
+        connect(&network, &NetworkPageState::changed, &workflow, [&] { if (network.servicesReady()) workflow.completeServiceStartup(); });
+        QSignalSpy started(&network, &NetworkPageState::serviceStartupStarted), invalid(&network, &NetworkPageState::configurationInvalid);
+        QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
+        const auto policy = ProjectMode::uiPolicy(mode);
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::AnyIPv4, 0));
+        if (policy.channel104) { network.setField("port104", server.serverPort()); network.setChannel(0, true, "127.0.0.1"); }
+        network.setField("netcard", "eth0"); network.setField("ip", "192.0.2.10"); network.setField("mask", "255.255.255.0"); network.setField("sync", false);
+        network.setReceiver(0, "ip", "192.0.2.21"); if (network.receivers().size() > 1) network.setReceiver(1, "ip", "203.0.113.30");
+        QSqlQuery query(f.db);
+        if (scenario == "bad-104") network.setChannel(0, true, "999.0.0.1");
+        if (scenario == "bad-server") network.setField("netcard", "");
+        if (scenario == "save-failure") QVERIFY(query.exec("CREATE TRIGGER reject_unified BEFORE INSERT ON protocol_61850_config BEGIN SELECT RAISE(ABORT,'unified save failure'); END"));
+        if (scenario == "client-save-failure") QVERIFY(query.exec("CREATE TRIGGER reject_client BEFORE INSERT ON iec104_config BEGIN SELECT RAISE(ABORT,'client save failure'); END"));
+        network.establishChannels();
+        if (scenario.startsWith("bad-")) {
+            QCOMPARE(started.size(), 0); QCOMPARE(invalid.size(), 1); QCOMPARE(invalid.first().first().toBool(), scenario == "bad-server");
+            QVERIFY(!network.busy()); QVERIFY(!network.startupInProgress()); QVERIFY(network.preview().isEmpty());
+            QCOMPARE(f.rows("SELECT * FROM iec104_config").size(), 0); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config").size(), 0);
+        } else {
+            QCOMPARE(started.size(), 1); QVERIFY(network.startupInProgress()); network.establishChannels(); QCOMPARE(started.size(), 1);
+            QTRY_VERIFY(!network.busy());
+            if (scenario == "save-failure") {
+                QVERIFY(network.serverMessage().contains("unified save failure")); QTRY_VERIFY(!network.startupInProgress()); QVERIFY(network.startupFailed());
+                QVERIFY(network.preview().isEmpty()); QCOMPARE(helperCalls, 0);
+            } else {
+                if (policy.channel61850) {
+                    QVERIFY(!network.preview().isEmpty()); QVERIFY(!server.hasPendingConnections()); QVERIFY(!network.active104());
+                    if (scenario == "leave-return") { workflow.setCurrentPage(0); workflow.setCurrentPage(2); }
+                    network.confirmNetwork(scenario != "cancel");
+                    if (scenario == "cancel") { QVERIFY(!network.startupInProgress()); QCOMPARE(helperCalls, 0); }
+                    else if (scenario == "helper-failure") {
+                        QTRY_VERIFY(!network.busy()); QVERIFY(network.startupFailed()); QVERIFY(!network.startupInProgress());
+                    } else { QTRY_VERIFY(network.server() && network.server()->isRunning()); QVERIFY2(helperError.isEmpty(), qPrintable(helperError)); }
+                }
+                if (scenario == "client-save-failure") {
+                    QTRY_VERIFY(!network.startupInProgress()); QVERIFY(network.startupFailed()); QVERIFY(network.activeServer());
+                    QVERIFY(!network.active104()); QVERIFY(!server.hasPendingConnections()); QCOMPARE(completed.size(), 0);
+                    auto *retainedServer = network.server();
+                    QVERIFY(query.exec("DROP TRIGGER reject_client")); network.establishChannels();
+                    QTRY_VERIFY(server.hasPendingConnections()); auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+                    QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+                    peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+                    QTRY_VERIFY(network.servicesReady() && !network.startupInProgress());
+                    QCOMPARE(network.server(), retainedServer); QCOMPARE(helperCalls, 1); QCOMPARE(started.size(), 2);
+                    QCOMPARE(completed.size(), 1); QCOMPARE(workflow.currentPage(), 3); QVERIFY(!network.startupFailed());
+                }
+                if (scenario == "success" || scenario == "leave-return") {
+                    if (policy.channel104) {
+                        QTRY_VERIFY(server.hasPendingConnections()); auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+                        QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+                        QVERIFY(!network.servicesReady()); peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+                    }
+                    QTRY_VERIFY(network.servicesReady() && !network.startupInProgress()); QVERIFY(!network.startupFailed());
+                    QCOMPARE(started.size(), 1); QCOMPARE(completed.size(), scenario == "success" ? 1 : 0);
+                    QCOMPARE(workflow.currentPage(), scenario == "success" ? 3 : 2);
+                    // A subsequent notification cannot re-arm navigation; an explicit ready action can.
+                    workflow.setCurrentPage(2); network.refreshRecovery(); QCOMPARE(workflow.currentPage(), 2);
+                    network.establishChannels(); QCOMPARE(workflow.currentPage(), 3); QCOMPARE(started.size(), 2);
+                    QCOMPARE(completed.size(), scenario == "success" ? 2 : 1);
+                }
+            }
+        }
+        if (scenario != "success" && scenario != "leave-return" && scenario != "client-save-failure") {
+            QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
+            QVERIFY(!network.active104()); QVERIFY(!network.activeServer()); QVERIFY(!server.hasPendingConnections());
+        }
+        QVERIFY(!imports.preAcceptance()->property("active").toBool());
+        network.finishStopServices(); QTRY_VERIFY(!network.active104() && !network.activeServer());
+    }
     void modeServiceReadiness_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("serverFirst");

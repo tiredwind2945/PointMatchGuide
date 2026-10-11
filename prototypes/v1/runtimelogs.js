@@ -343,16 +343,6 @@
   const now = new Date(); append(make('system', 'Info', e.detail.category || 'log.sim', e.detail.text,
    {time:timestamp(now), date:now.toLocaleDateString('sv-SE'), source:state.tab}));
  });
- document.addEventListener('prototype-communication-log', e => {
-  const row = e.detail, now = new Date();
-  // Connection changes already enter through the operation log above.
-  if (row.category === '连接状态') return;
-  const kind = row.kind === 'frames' ? 'packet' : 'system';
-  append(make(kind, {info:'Info', warning:'Warning', error:'Error'}[row.severity] || 'Info',
-   kind === 'packet' ? 'powercomm.comm.packet.' + (row.protocol === 'IEC104' ? '104' : 'mms') : 'log.comm', row.summary,
-   {protocol:row.protocol === 'IEC104' ? '104' : 'MMS', source:row.channel + ' · ' + row.endpoint,
-    time:timestamp(now), date:now.toLocaleDateString('sv-SE'), raw:row.raw, fields:row.fields, direction:row.direction}));
- });
  // The existing Help entry opens the same export workspace.
  document.addEventListener('prototype-open-log-export', () => openExport('archive'));
  render();

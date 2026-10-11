@@ -10,10 +10,77 @@ ColumnLayout {
     readonly property string remoteRole: masterMatch ? "主站对点模块" : "远动机"
     required property QtObject network
     required property QtObject colors
+    signal helpRequested()
     readonly property var f: network.fields
-    readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.parametersFrozen && !network.busy && !network.active104 && !network.preview
-    readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.activeServer && !network.preview
+    readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.active104 && !network.preview
+    readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.activeServer && !network.preview
     readonly property bool wide: page.width >= 1052
+    readonly property var enabledChannels: network.channels.slice(0, network.max104Channels).filter(channel => channel.enabled)
+    function revealInput(input) {
+        if (!input) return
+        if (input.objectName === "le_network_mask" || input.objectName === "le_network_maskB") serverProtocol.expanded = true
+        if (input.objectName === "le_network_sntpIp") sntpSettings.expanded = true
+        if (["le_network_port104", "le_network_asdu", "le_network_timeout"].includes(input.objectName)) protocol.expanded = true
+        if (input.validationRequested !== undefined) input.validationRequested = true
+        Qt.callLater(function() {
+            input.forceActiveFocus(Qt.OtherFocusReason)
+            for (let ancestor = input.parent; ancestor; ancestor = ancestor.parent) {
+                if (ancestor.contentY === undefined || ancestor.contentHeight === undefined || !ancestor.mapFromItem) continue
+                const top = ancestor.mapFromItem(input, 0, 0).y + ancestor.contentY
+                ancestor.contentY = Math.max(0, Math.min(top - 8, ancestor.contentHeight - ancestor.height))
+            }
+        })
+    }
+    function findInput(root, name) {
+        if (root.objectName === name) return root
+        const children = root.children || []
+        for (let i = 0; i < children.length; ++i) {
+            const found = findInput(children[i], name)
+            if (found) return found
+        }
+        return null
+    }
+    function revealConfigurationError(serverSection) {
+        if (!serverSection) {
+            const channels = page.network.channels
+            const used = []
+            for (let i = 0; i < page.network.max104Channels; ++i) {
+                if (!channels[i].enabled) continue
+                if (page.network.addressInputError("104", channels[i].ip) || used.includes(channels[i].ip)) {
+                    revealInput(findInput(page, "le_network_104_" + i)); return
+                }
+                used.push(channels[i].ip)
+            }
+            for (const entry of [["port104", 1, 65535], ["asdu", 1, 65535], ["timeout", 100, 60000]]) {
+                if (page.f[entry[0]] < entry[1] || page.f[entry[0]] > entry[2]) {
+                    revealInput(findInput(page, "le_network_" + entry[0])); return
+                }
+            }
+            revealInput(findInput(page, used.length > 0 ? "cmb_network_active" : page.network.max104Channels === 1 ? "chk_network_104_0" : "btn_network_add_channel"))
+            return
+        }
+        if (!page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
+        if (page.f.dual && (!page.f.netcardB || page.f.netcard === page.f.netcardB)) { revealInput(findInput(page, "cmb_network_card_b")); return }
+        if (page.f.selectedCount === 0 || page.network.serverMessage.includes("IED")) {
+            details.expanded = true; revealInput(findInput(page, "btn_network_ied_all")); return
+        }
+        const names = ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
+        for (const name of names) {
+            const kind = name.startsWith("mask") ? "mask" : name === "sntpIp" ? "sntpIp" : "ip"
+            if (page.network.addressInputError(kind, String(page.f[name] || ""))) {
+                revealInput(findInput(page, "le_network_" + name)); return
+            }
+        }
+        const receivers = page.network.receivers
+        for (let i = 0; i < receivers.length; ++i) {
+            if (!receivers[i].enabled) continue
+            for (const side of page.f.dual ? ["a", "b"] : ["a"]) {
+                if (page.network.addressInputError("receiver", receivers[i][side === "a" ? "ip" : "ipB"])) {
+                    revealInput(findInput(page, "le_network_receiver_" + side + "_" + i)); return
+                }
+            }
+        }
+    }
     Component.onCompleted: network.refreshRecovery()
     spacing: 10
     component NetInput: Ui.Field {
@@ -225,18 +292,25 @@ ColumnLayout {
         onActivated: page.network.setField(field, currentValue)
     }
     component Divider: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
-    component ChannelFeedback: Label {
-        Layout.fillWidth: true; Layout.minimumWidth: 0
-        Layout.leftMargin: 24; Layout.rightMargin: 24
-        Layout.topMargin: 8; Layout.bottomMargin: 8
-        visible: text.length > 0
-        color: page.colors.accent
-        wrapMode: Text.Wrap
-    }
     Label {
         visible: !page.network.channel104Supported && !page.network.serverSupported
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
         color: page.colors.muted
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: page.network.channel104Supported || page.network.serverSupported
+        Label {
+            objectName: "lbl_network_service_scope"; Layout.fillWidth: true
+            text: "本模式需要 " + [page.network.channel104Supported ? "104" : "", page.network.serverSupported ? "61850" : ""].filter(name => name).join(" + ")
+            color: page.colors.muted; font.pixelSize: 13
+        }
+        Ui.Button {
+            objectName: "btn_network_help"; colors: page.colors
+            text: "本页帮助"; flat: true; implicitHeight: 32; font.pixelSize: 12
+            Accessible.name: "本页帮助（F1）"
+            onClicked: page.helpRequested()
+        }
     }
     ScrollView {
         id: channelScroll
@@ -333,7 +407,7 @@ ColumnLayout {
                                 Layout.fillWidth: true; Layout.margins: 24; spacing: 16
                                 Layout.topMargin: 12
                                 RowLayout {
-                                    Label { text: "通道配置"; font.bold: true; color: page.colors.ink }
+                                    Label { text: page.remoteRole + "地址"; font.bold: true; color: page.colors.ink }
                                     Item { Layout.fillWidth: true }
                                 }
                                 GridLayout {
@@ -346,6 +420,7 @@ ColumnLayout {
                                         delegate: ColumnLayout {
                                             required property int index
                                             readonly property var channel: page.network.channels[index]
+                                            visible: page.network.max104Channels === 1 || channel.enabled
                                             Layout.fillWidth: true; spacing: 4
                                             RowLayout {
                                                 Ui.CheckBox { colors: page.colors;
@@ -386,7 +461,11 @@ ColumnLayout {
                                                 id: channelInput
                                                 objectName: "le_network_104_" + index
                                                 Layout.fillWidth: true
-                                                enabled: page.edit104 && channel.enabled
+                                                // Observable guards keep the state-layer decision current after loading, locking, and retrying.
+                                                enabled: page.network.ready && page.network.canOperate && !page.network.busy
+                                                    && !page.network.parametersFrozen && !page.network.startupInProgress && !page.network.preview
+                                                    && channel.enabled && (page.edit104 || page.network.editingFailedConfiguration)
+                                                    && page.network.canEditChannel(index)
                                                 addressKind: "104"
                                                 configuredAddress: channel.ip
                                                 placeholderText: "填写" + page.remoteRole + " IP 地址"
@@ -400,61 +479,42 @@ ColumnLayout {
                                 }
                                 AddAction {
                                     objectName: "btn_network_add_channel"
-                                    visible: page.network.max104Channels > 1
-                                    text: page.network.channelCount < page.network.max104Channels ? "添加" + page.remoteRole : "已达 " + page.network.max104Channels + " 个通道上限"
-                                    enabled: page.edit104 && page.network.channelCount < page.network.max104Channels
+                                    visible: page.network.max104Channels > 1 && page.network.channels.slice(0, page.network.max104Channels).some(channel => !channel.enabled)
+                                    text: "添加 104 通道"
+                                    enabled: page.edit104 && page.network.max104Channels > 1 && page.enabledChannels.length < page.network.max104Channels
                                     onClicked: page.network.addChannel()
                                 }
                                 ColumnLayout {
                                     objectName: "grp_network_active"
                                     Layout.fillWidth: true; spacing: 16
-                                    visible: page.network.max104Channels > 1 && page.network.channelCount > 1
+                                    visible: page.network.max104Channels > 1 && page.enabledChannels.length > 1
                                     Label {
                                         objectName: "lbl_network_active_role"
                                         Layout.fillWidth: true
-                                        text: page.masterMatch ? "当前通道 · 主站数据接收" : "当前操作通道 · 接收监视与遥控/遥调"
+                                        text: "当前对点通道"
                                         color: page.colors.muted; wrapMode: Text.Wrap
                                     }
                                     NetCombo {
                                         objectName: "cmb_network_active"
                                         Layout.maximumWidth: page.network.serverSupported ? page.width : 400
                                         Layout.fillWidth: true; enabled: page.edit104
-                                        model: Array.from({length: page.network.channelCount}, (_, i) => page.remoteRole + " " + (i + 1))
-                                        currentIndex: page.f.activeChannel
-                                        onActivated: page.network.setField("activeChannel", currentIndex)
+                                        model: page.network.channels.slice(0, page.network.max104Channels).map((channel, i) => ({title: page.remoteRole + " " + (i + 1), channel: i, enabled: channel.enabled})).filter(channel => channel.enabled)
+                                        textRole: "title"; valueRole: "channel"
+                                        currentIndex: model.findIndex(channel => channel.channel === page.f.activeChannel)
+                                        onActivated: page.network.setField("activeChannel", currentValue)
                                     }
-                                    Label { text: "切换当前通道前，请先断开连接。"; color: page.colors.muted }
                                 }
                                 Label {
                                     objectName: "lbl_network_104_channel_scope"
                                     Layout.fillWidth: true
-                                    text: page.masterMatch ? "仅连接 1 个主站对点模块，用于接收初始化和测试点位。"
-                                        : page.network.serverSupported ? "站内自动策略核对全部已启用的 104 通道；当前操作通道用于普通监视和遥控/遥调。"
-                                        : "人工预验收同时核对全部已启用的 104 通道；当前操作通道用于接收监视和遥控/遥调。"
+                                    text: "填写" + page.remoteRole + "的 IP。本机出口由系统自动选择。"
                                     color: page.colors.muted; wrapMode: Text.Wrap
                                 }
                             }
                             Item { Layout.fillHeight: true; Layout.minimumHeight: 12 }
                         }
                     }
-                    ChannelFeedback {
-                        objectName: "lbl_network_message_104"
-                        text: page.network.clientMessage
-                    }
-                    Divider { objectName: "sep_network_client_footer" }
-                    RowLayout {
-                        objectName: "footer_network_client"
-                        Layout.fillWidth: true; Layout.margins: 20
-                        Label { Layout.fillWidth: true; text: "本机出口由系统自动选择"; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
-                        Action {
-                            objectName: "btn_network_connect104"
-                            primary: true
-                            Layout.alignment: Qt.AlignRight
-                            text: page.network.active104 ? "断开全部通道" : "保存并连接"
-                            enabled: (page.network.canOperate || page.network.active104 || page.network.activeServer) && page.network.ready && !page.network.busy
-                            onClicked: page.network.active104 ? page.network.disconnect104() : page.network.connect104()
-                        }
-                    }
+
                 }
             }
             Rectangle {
@@ -468,7 +528,7 @@ ColumnLayout {
                     id: serverColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { title: "61850 服务端"; subtitle: "模拟 IED，向接收方提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg" }
+                    PanelHeader { title: "61850 服务端"; subtitle: "模拟 IED，向接收设备提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg" }
                     Divider {}
                     ScrollView {
                         id: serverScroll
@@ -494,7 +554,7 @@ ColumnLayout {
                                     Layout.topMargin: 16; spacing: 12
                                     Layout.alignment: Qt.AlignTop
                                     SectionHeading {
-                                        title: "服务端网络配置"
+                                        title: "本机网络"
                                         Action {
                                             id: refreshCards
                                             objectName: "btn_network_refresh"
@@ -546,38 +606,31 @@ ColumnLayout {
                                         }
                                     }
                                     GridLayout {
-                                        Layout.fillWidth: true; columns: 2; columnSpacing: 14
+                                        Layout.fillWidth: true; columns: serverCard.width >= 700 ? 2 : 1; columnSpacing: 14; rowSpacing: 12
                                         ColumnLayout {
-                                            Layout.fillWidth: true; Layout.preferredWidth: 1
-                                            enabled: page.editServer
+                                            Layout.fillWidth: true; Layout.preferredWidth: 1; enabled: page.editServer
                                             Label { text: "服务网卡 A"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_a"; field: "netcard"; implicitWidth: 100 }
                                         }
+                                        Entry { enabled: page.editServer; label: "服务 IP A"; field: "ip"; Layout.preferredWidth: 1 }
                                         ColumnLayout {
-                                            Layout.fillWidth: true; Layout.preferredWidth: 1
-                                            visible: page.f.dual; enabled: page.editServer
+                                            Layout.fillWidth: true; Layout.preferredWidth: 1; visible: page.f.dual; enabled: page.editServer
                                             Label { text: "服务网卡 B"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_b"; field: "netcardB"; implicitWidth: 100 }
                                         }
-                                        Item { visible: !page.f.dual; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                                        Entry { visible: page.f.dual; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
                                     }
+                                    Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡与地址。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider {}
                                     SectionToggle {
-                                        id: details; objectName: "btn_network_ieds"; secondary: true
-                                        text: "IED 地址与协议参数 · 已选 " + page.f.selectedCount + " / " + page.network.ieds.length
+                                        id: details; objectName: "btn_network_ieds"
+                                        text: "模拟 IED · " + (page.f.dual ? "双网" : "单网") + " · 已选 " + page.f.selectedCount + " / " + page.network.ieds.length
                                     }
                                     ColumnLayout {
                                         visible: details.expanded; enabled: page.editServer
                                         Layout.fillWidth: true; spacing: 12
-                                        GridLayout {
-                                            columns: 2; columnSpacing: 12
-                                            Entry { label: "服务地址 A"; field: "ip" }
-                                            Entry { label: "子网掩码 A"; field: "mask" }
-                                            Entry { visible: page.f.dual; label: "服务地址 B"; field: "ipB" }
-                                            Entry { visible: page.f.dual; label: "子网掩码 B"; field: "maskB" }
-                                        }
                                         RowLayout {
-                                            NetInput { id: iedSearch; Layout.fillWidth: true; placeholderText: "搜索 SCD 中的 IED" }
+                                            NetInput { id: iedSearch; objectName: "le_network_ied_search"; Layout.fillWidth: true; placeholderText: "搜索 IED 或 IP" }
                                             Ui.CheckBox {
                                                 objectName: "btn_network_ied_all"
                                                 colors: page.colors
@@ -601,17 +654,39 @@ ColumnLayout {
                                             Layout.fillWidth: true; Layout.preferredHeight: 180; clip: true
                                             model: page.network.ieds.length
                                             ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
-                                            delegate: Ui.CheckBox { colors: page.colors;
-                                                required property int index
+                                            delegate: Ui.CheckBox {
+                                                id: iedControl
+                                                colors: page.colors; required property int index
                                                 readonly property var ied: page.network.ieds[index]
+                                                objectName: "chk_network_ied_" + index
                                                 width: ListView.view.width
-                                                visible: ied.name.toLowerCase().includes(iedSearch.text.toLowerCase())
+                                                visible: (ied.name + " " + (ied.ip || "") + (page.f.dual ? " " + (ied.ipB || "") : "")).toLowerCase().includes(iedSearch.text.trim().toLowerCase())
                                                 height: visible ? implicitHeight : 0
-                                                text: ied.name + "   A: " + (ied.ip || "—") + (page.f.dual ? "   B: " + (ied.ipB || "—") : "")
+                                                text: ied.name + " A 网 " + (ied.ip || "—") + (page.f.dual ? " B 网 " + (ied.ipB || "—") : "")
                                                 checked: ied.selected
                                                 onClicked: page.network.selectIed(ied.name, checked)
+                                                contentItem: RowLayout {
+                                                    spacing: 8
+                                                    Item { Layout.preferredWidth: iedControl.indicator.width + iedControl.spacing }
+                                                    Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: iedControl.ied.name; color: page.colors.ink; font.pixelSize: 13; wrapMode: Text.WrapAnywhere }
+                                                    ColumnLayout {
+                                                        spacing: 2
+                                                        Label { objectName: "lbl_network_ied_a_" + iedControl.index; text: "A 网 " + (iedControl.ied.ip || "—"); color: page.colors.muted; font.pixelSize: 12 }
+                                                        Label { objectName: "lbl_network_ied_b_" + iedControl.index; visible: page.f.dual; text: "B 网 " + (iedControl.ied.ipB || "—"); color: page.colors.muted; font.pixelSize: 12 }
+                                                    }
+                                                }
                                             }
                                         }
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.margins: 24; Layout.topMargin: 0; spacing: 12
+                                    SectionToggle { id: serverProtocol; objectName: "btn_network_server_protocol"; text: "协议参数 · MMS 102"; implicitHeight: 34 }
+                                    GridLayout {
+                                        visible: serverProtocol.expanded; enabled: page.editServer
+                                        Layout.fillWidth: true; columns: serverCard.width >= 700 ? 2 : 1; columnSpacing: 12
+                                        Entry { label: "子网掩码 A"; field: "mask"; Layout.preferredWidth: 1 }
+                                        Entry { visible: page.f.dual; label: "子网掩码 B"; field: "maskB"; Layout.preferredWidth: 1 }
                                     }
                                 }
                                 Divider {}
@@ -619,7 +694,7 @@ ColumnLayout {
                                     Layout.fillWidth: true; Layout.fillHeight: false; Layout.margins: 24; spacing: 14
                                     SectionToggle {
                                         id: sntpSettings; objectName: "btn_network_sntp"
-                                        text: "SNTP 对时"; implicitHeight: 28
+                                        text: "对时设置 · " + (page.f.sync ? (page.f.sntpIp || "待填写地址") : "未启用"); implicitHeight: 34
                                     }
                                     ColumnLayout {
                                         objectName: "grp_network_sntp_details"
@@ -647,14 +722,15 @@ ColumnLayout {
                                 Layout.topMargin: 16; spacing: 12
                                 SectionHeading {
                                     title: "接入方案配置"
-                                    Label { text: page.network.receivers.length + " 个接收方"; font.pixelSize: 13; color: page.colors.muted }
+                                    Label { text: page.network.receivers.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
                                 }
-                                RowLayout {
-                                    Label { text: "交换机接入"; color: page.colors.ink }
-                                    Item { Layout.fillWidth: true }
-                                    Label { text: "共用同一台交换机"; font.pixelSize: 12; color: page.colors.muted }
+                                Label {
+                                    objectName: "lbl_network_receiver_hint"
+                                    Layout.fillWidth: true; text: page.network.projectMode === "station_remote_check"
+                                        ? "填写接收 61850 数据的设备 IP；同一台远动机也使用 104 时，可与左侧地址一致。"
+                                        : "填写接收 61850 数据的设备 IP。"
+                                    color: page.colors.muted; wrapMode: Text.Wrap
                                 }
-                                Label { Layout.fillWidth: true; text: "本机 ↔ 交换机 ↔ 各接收方（可处于不同网段）"; wrapMode: Text.Wrap; color: page.colors.muted }
                                 Repeater {
                                     model: page.network.receivers.length
                                     delegate: Rectangle {
@@ -667,14 +743,14 @@ ColumnLayout {
                                             id: receiverFields
                                             anchors.fill: parent; anchors.margins: 10; spacing: 6
                                             RowLayout {
-                                                Ui.CheckBox { colors: page.colors; text: receiver.name; enabled: page.editServer; checked: receiver.enabled; onClicked: page.network.setReceiver(index, "enabled", String(checked)) }
+                                                Ui.CheckBox { colors: page.colors; text: "设备 " + (index + 1); enabled: page.editServer; checked: receiver.enabled; onClicked: page.network.setReceiver(index, "enabled", String(checked)) }
                                                 Item { Layout.fillWidth: true }
                                                 Action {
                                                     id: removeReceiver
                                                     objectName: "btn_network_remove_receiver_" + index
                                                     Layout.preferredWidth: 28; Layout.preferredHeight: 28
                                                     implicitWidth: 28; implicitHeight: 28; padding: 0
-                                                    Accessible.name: "删除接收方"
+                                                    Accessible.name: "删除接收设备 " + (index + 1)
                                                     ToolTip.visible: hovered; ToolTip.text: Accessible.name
                                                     enabled: page.editServer
                                                     onClicked: page.network.removeReceiver(index)
@@ -705,12 +781,12 @@ ColumnLayout {
                                                 enabled: page.editServer && receiver.enabled
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: page.f.dual ? 2 : 1
-                                                    Label { text: "角色"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    Label { text: "设备类型"; color: page.colors.muted; font.pixelSize: 13 }
                                                     NetCombo { onCard: true; implicitHeight: 34; Layout.fillWidth: true; implicitWidth: 100; model: ["远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
-                                                    Label { text: page.f.dual ? "源 IP 地址 A" : "源 IP 地址"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    Label { text: page.f.dual ? "A 网设备 IP" : "设备 IP"; color: page.colors.muted; font.pixelSize: 13 }
                                                     NetInput {
                                                         id: receiverInputA
                                                         objectName: "le_network_receiver_a_" + index
@@ -718,7 +794,7 @@ ColumnLayout {
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ip
-                                                        placeholderText: "源 IP 地址 A"
+                                                        placeholderText: "填写接收设备 IP"
                                                         onTextEdited: page.network.setReceiverDraft(index, "ip", text)
                                                         onEditingFinished: { page.network.setReceiver(index, "ip", text); draftPending = false; editedLength = -1 }
                                                     }
@@ -727,7 +803,7 @@ ColumnLayout {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
                                                     visible: page.f.dual
-                                                    Label { text: page.f.dual ? "源 IP 地址 B" : "源 IP 地址"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    Label { text: "B 网设备 IP"; color: page.colors.muted; font.pixelSize: 13 }
                                                     NetInput {
                                                         id: receiverInputB
                                                         objectName: "le_network_receiver_b_" + index
@@ -735,7 +811,7 @@ ColumnLayout {
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ipB
-                                                        placeholderText: "源 IP 地址 B"
+                                                        placeholderText: "填写 B 网设备 IP"
                                                         onTextEdited: page.network.setReceiverDraft(index, "ipB", text)
                                                         onEditingFinished: { page.network.setReceiver(index, "ipB", text); draftPending = false; editedLength = -1 }
                                                     }
@@ -745,28 +821,80 @@ ColumnLayout {
                                         }
                                     }
                                 }
-                                AddAction { objectName: "btn_network_add_receiver"; text: "添加接收方"; enabled: page.editServer; onClicked: page.network.addReceiver() }
+                                AddAction { objectName: "btn_network_add_receiver"; text: "添加接收设备"; enabled: page.editServer; onClicked: page.network.addReceiver() }
                             }
                         }
                     }
-                    ChannelFeedback {
-                        objectName: "lbl_network_message_61850"
-                        text: page.network.serverMessage
-                    }
-                    Divider { objectName: "sep_network_server_footer" }
-                    RowLayout {
-                        objectName: "footer_network_server"
-                        Layout.fillWidth: true; Layout.margins: 20
-                        Label { Layout.fillWidth: true; text: page.network.serverStatus; wrapMode: Text.Wrap; color: page.colors.muted }
-                        Action {
-                            objectName: "btn_network_start_server"
-                            primary: true
-                            Layout.minimumWidth: 120; Layout.maximumWidth: 120
-                            text: page.network.activeServer ? "停止服务" : page.network.busy ? "处理中…" : "保存并启动"
-                            enabled: page.network.activeServer ? page.network.ready && !page.network.busy && !page.network.preview : page.editServer
-                            onClicked: page.network.activeServer ? page.network.stopServer() : page.network.startServer()
+
+                }
+            }
+        }
+    }
+    Rectangle {
+        objectName: "bar_network_startup"
+        Layout.fillWidth: true; implicitHeight: startupLayout.implicitHeight + 28
+        visible: page.network.channel104Supported || page.network.serverSupported
+        color: page.colors.surface
+        Rectangle { width: parent.width; height: 1; color: page.colors.edge }
+        GridLayout {
+            id: startupLayout
+            anchors.fill: parent; anchors.margins: 14
+            columns: page.wide ? 3 : 1; columnSpacing: 24; rowSpacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.preferredWidth: 2; spacing: 3
+                Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
+                Label { objectName: "lbl_network_startup_detail"; Layout.fillWidth: true; text: page.network.startupDetail; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Action {
+                    objectName: "btn_network_edit_failed"
+                    flat: true; text: "修改失败配置"; padding: 0
+                    visible: page.network.startupFailed && !page.network.startupInProgress && !page.network.editingFailedConfiguration
+                    enabled: page.network.canOperate && !page.network.busy && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: {
+                        page.network.editFailedConfiguration()
+                        const channels = page.network.channels
+                        for (let i = 0; i < page.network.max104Channels; ++i) {
+                            if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
                         }
+                        revealInput(findInput(page, "le_network_ip"))
                     }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 22
+                ColumnLayout {
+                    visible: page.network.channel104Supported; spacing: 2
+                    Label { text: "104"; color: page.colors.ink; font.pixelSize: 12; font.bold: true }
+                    Label { objectName: "lbl_network_104_status"; text: page.enabledChannels.filter(channel => channel.connected).length + " / " + page.enabledChannels.length + " 已连接"; color: page.colors.muted; font.pixelSize: 12 }
+                }
+                ColumnLayout {
+                    visible: page.network.serverSupported; spacing: 2
+                    Label { text: "61850"; color: page.colors.ink; font.pixelSize: 12; font.bold: true }
+                    Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: page.colors.muted; font.pixelSize: 12 }
+                }
+                Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
+                Action {
+                    id: moreOperations; objectName: "btn_network_more"
+                    text: "更多操作"
+                    visible: page.network.active104 || page.network.activeServer
+                    enabled: !page.network.busy && !page.network.startupInProgress && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: operations.popup(moreOperations, 0, -operations.height)
+                    Ui.Menu {
+                        id: operations; objectName: "menu_network_operations"; colors: page.colors
+                        onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_stop_all"; text: page.network.channel104Supported && page.network.serverSupported ? "停止全部通信" : page.network.channel104Supported ? "断开 104" : "停止 61850"; onTriggered: page.network.stopAllServices() }
+                    }
+                }
+                Action {
+                    id: establishButton; objectName: "btn_network_establish"
+                    primary: true; Layout.fillWidth: !page.wide; Layout.minimumWidth: 164
+                    text: page.network.startupInProgress || page.network.busy ? "正在建立…" : page.network.servicesReady ? "进入数据模拟" : page.network.startupFailed ? "重试失败项" : "建立通道"
+                    enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: page.network.establishChannels()
                 }
             }
         }
@@ -831,7 +959,7 @@ ColumnLayout {
             return markup + "</body></html>"
         }
         anchors.centerIn: parent
-        title: page.network.recoveryPreview ? "清理临时网络配置" : "应用网络方案"
+        title: page.network.recoveryPreview ? "清理临时网络配置" : "确认网络方案并建立通道"
         width: Math.min(page.network.recoveryPreview ? 680 : 800, page.width - 32)
         height: Math.min(Math.max(page.network.recoveryPreview ? 440 : 640,
                                   page.network.preview.split("\n").length * 34 + 230),
@@ -922,7 +1050,7 @@ ColumnLayout {
                     objectName: "btn_network_preview_confirm"
                     Layout.minimumWidth: 112
                     primary: true
-                    text: page.network.recoveryPreview ? "确认清理" : "确认应用"
+                    text: page.network.recoveryPreview ? "确认清理" : "确认并建立通道"
                     onClicked: preview.accept()
                 }
             }
@@ -930,6 +1058,7 @@ ColumnLayout {
     }
     Connections {
         target: page.network
+        function onConfigurationInvalid(serverSection) { page.revealConfigurationError(serverSection) }
         function onChanged() {
             if (page.network.preview.length > 0 && !preview.opened) preview.open()
             else if (page.network.preview.length === 0 && preview.opened) preview.close()

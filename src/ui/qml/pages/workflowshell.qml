@@ -614,6 +614,7 @@ ApplicationWindow {
             objectName: "page_network"
             visible: workflow.currentPage === 2
             Component.onCompleted: setSource("qrc:/qml/networkpage.qml", {"network": window.imports.network, "colors": window})
+            onLoaded: item.helpRequested.connect(function() { window.showPageHelp() })
         }
         Loader {
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -632,7 +633,7 @@ ApplicationWindow {
     }
     footer: Rectangle {
         objectName: "bar_workflow_status"
-        visible: window.workspaceReady && !(projectManager.item && projectManager.item.visible)
+        visible: window.workspaceReady && window.workflow.currentPage !== 2 && !(projectManager.item && projectManager.item.visible)
         implicitHeight: 42
         color: window.surface
         Rectangle { width: parent.width; height: 1; color: window.edge }

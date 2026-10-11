@@ -28,6 +28,11 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool active104 READ active104 NOTIFY changed)
     Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
     Q_PROPERTY(bool servicesReady READ servicesReady NOTIFY changed)
+    Q_PROPERTY(bool startupInProgress READ startupInProgress NOTIFY changed)
+    Q_PROPERTY(bool startupFailed READ startupFailed NOTIFY changed)
+    Q_PROPERTY(bool editingFailedConfiguration READ editingFailedConfiguration NOTIFY changed)
+    Q_PROPERTY(QString startupStatus READ startupStatus NOTIFY changed)
+    Q_PROPERTY(QString startupDetail READ startupDetail NOTIFY changed)
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
     Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
     Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
@@ -62,7 +67,12 @@ public:
     bool active104() const;
     bool activeServer() const;
     bool servicesReady() const;
-    bool protectsProject() const { return m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
+    bool startupInProgress() const { return m_startupStage != StartupStage::Idle; }
+    bool startupFailed() const;
+    bool editingFailedConfiguration() const { return m_editFailedConfiguration; }
+    QString startupStatus() const;
+    QString startupDetail() const;
+    bool protectsProject() const { return startupInProgress() || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
@@ -96,6 +106,10 @@ public:
     Q_INVOKABLE void refreshInterfaces();
     Q_INVOKABLE void refreshRecovery();
     Q_INVOKABLE void connect104();
+    Q_INVOKABLE void establishChannels();
+    Q_INVOKABLE void editFailedConfiguration();
+    Q_INVOKABLE bool canEditChannel(int index) const;
+    Q_INVOKABLE void stopAllServices();
     Q_INVOKABLE void disconnect104();
     Q_INVOKABLE void startServer();
     Q_INVOKABLE void stopServer();
@@ -108,6 +122,7 @@ public:
 signals:
     void serviceStartupStarted();
     void serviceStartupAborted();
+    void configurationInvalid(bool serverSection);
     void sessionsChanged();
     void serverAvailable();
     void currentInitializationComplete();
@@ -129,7 +144,11 @@ private:
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
     void reload();
-    void save(bool serverSection);
+    void save(bool serverSection, bool startupAuthorized = false);
+    void advanceStartup();
+    void cancelStartup();
+    bool clientChannelsReady() const;
+    bool clientsConnecting() const;
     QString validate104() const;
     QString prepareServer();
     void launchServer(qintptr socket);
@@ -149,6 +168,7 @@ private:
     QFutureWatcher<QString> m_saver;
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
     std::array<QDateTime, 4> m_connectedAt{};
+    std::array<QString, 4> m_channelErrors{};
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
     QMap<quint64,QVariantMap> m_sessions;
@@ -159,6 +179,13 @@ private:
     QString m_serverStatus = QStringLiteral("服务端未启动");
     QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
     bool m_lastFrozen=false;
+    enum class StartupStage { Idle, Server, Clients };
+    StartupStage m_startupStage = StartupStage::Idle;
+    bool m_startupFailed = false;
+    bool m_editFailedConfiguration = false;
+    bool m_saveStartup = false;
+    QString m_startupStatus = QStringLiteral("准备建立通道");
+    QString m_startupDetail = QStringLiteral("配置自动保存，全部就绪后进入数据模拟。");
     bool m_serverStartupFailed = false;
     bool m_serverStartupPending = false;
     bool m_serverStarting = false;
