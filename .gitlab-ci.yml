@@ -16,8 +16,9 @@ variables:
   CCACHE_COMPRESS: "true"
   CCACHE_COMPRESSLEVEL: "1"
   CCACHE_MAXSIZE: "2G"
-  # main in the dependency repository still differs from the Qt 6 product branch.
-  POWERCOMM_FRAMEWORK_REF: "e62c12cbd74a07c192d03790c84149305f4bea47"
+  # Release tags retain the verified dependency commit; main follows the Qt 6 branch.
+  POWERCOMM_FRAMEWORK_REF: "bb2a37ada500439c87c26f0f1df5dd12d4d8f4e1"
+  POWERCOMM_FRAMEWORK_MAIN_REF: "refs/heads/codex/qt6-legacy"
   NEXTCLOUD_USER: "1"
   NEXTCLOUD_DAV_URL: "http://172.18.87.100/remote.php/dav/files/1/07%20%E4%BA%A7%E5%93%81%E5%8F%91%E5%B8%83/%E5%AF%B9%E7%82%B9/%E5%8E%82%E7%AB%99%E4%BE%A7"
 
@@ -37,7 +38,7 @@ default:
 build_qt6:
   stage: build
   cache:
-    key: "qt6-$QT_VERSION-gcc10-$POWERCOMM_FRAMEWORK_REF"
+    key: "qt6-$QT_VERSION-gcc10-powercomm"
     paths:
       - .cache/ccache/
     policy: pull-push

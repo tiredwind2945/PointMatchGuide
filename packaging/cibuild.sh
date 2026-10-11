@@ -37,10 +37,16 @@ QT_VERSION="${QT_VERSION:-6.10.3}"
 QT_ROOT="${QT_ROOT:-/opt/Qt/$QT_VERSION/gcc_64}"
 [ -d "$QT_ROOT" ] || fail "Qt SDK 目录不存在，请配置 QT_ROOT 或安装所需 Qt SDK。"
 QT_ROOT="$(cd "$QT_ROOT" && pwd)"
-FRAMEWORK_REF="${POWERCOMM_FRAMEWORK_REF:-}"
-[ -n "$FRAMEWORK_REF" ] || fail "请设置 POWERCOMM_FRAMEWORK_REF。"
+if [ -z "${CI_COMMIT_TAG:-}" ] && [ -n "${CI_COMMIT_BRANCH:-}" ] &&
+    [ "${CI_COMMIT_BRANCH}" = "${CI_DEFAULT_BRANCH:-}" ]; then
+    FRAMEWORK_REF="${POWERCOMM_FRAMEWORK_MAIN_REF:-}"
+    [ -n "$FRAMEWORK_REF" ] || fail "请设置 POWERCOMM_FRAMEWORK_MAIN_REF。"
+else
+    FRAMEWORK_REF="${POWERCOMM_FRAMEWORK_REF:-}"
+    [ -n "$FRAMEWORK_REF" ] || fail "请设置 POWERCOMM_FRAMEWORK_REF。"
+fi
 [[ "$FRAMEWORK_REF" != -* && "$FRAMEWORK_REF" != *[[:space:]]* ]] ||
-    fail "POWERCOMM_FRAMEWORK_REF 不是有效的 Git 引用。"
+    fail "PowerCommFramework 引用不是有效的 Git 引用。"
 if [ -n "${POWERCOMM_FRAMEWORK_URL:-}" ]; then
     FRAMEWORK_URL="$POWERCOMM_FRAMEWORK_URL"
 else
@@ -101,6 +107,9 @@ git -C "$FRAMEWORK_DIR" config remote.origin.promisor true
 git -C "$FRAMEWORK_DIR" config remote.origin.partialclonefilter blob:none
 git -C "$FRAMEWORK_DIR" -c credential.helper= fetch --depth=1 --filter=blob:none origin "$FRAMEWORK_REF"
 git -C "$FRAMEWORK_DIR" -c credential.helper= checkout --detach FETCH_HEAD
+FRAMEWORK_COMMIT="$(git -C "$FRAMEWORK_DIR" rev-parse HEAD)"
+[[ "$FRAMEWORK_COMMIT" =~ ^[0-9a-f]{40,64}$ ]] || fail "无法确认 PowerCommFramework 的检出提交。"
+echo "PowerCommFramework：$FRAMEWORK_REF -> $FRAMEWORK_COMMIT"
 
 cmake -S "$ROOT/src" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \

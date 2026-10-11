@@ -47,6 +47,10 @@ if tool == 'git':
         root = pathlib.Path(args[-1])
         for component in ['core', 'foundation']:
             (root / component).mkdir(parents=True, exist_ok=True)
+    elif 'rev-parse' in args:
+        print('0123456789abcdef0123456789abcdef01234567')
+    elif 'fetch' in args and os.environ.get('MOCK_GIT_FETCH_FAIL') == '1':
+        sys.exit(7)
 elif tool == 'cmake':
     if '--build' in args:
         if os.environ.get('MOCK_CMAKE_FAIL') == 'build':
@@ -137,6 +141,7 @@ unset CCACHE_BASEDIR CCACHE_DIR
 export QT_VERSION=6.10.3
 export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG=''
 export POWERCOMM_FRAMEWORK_REF='release/framework-fixture' BUILD_JOBS=3
+export CI_DEFAULT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF='refs/heads/codex/qt6-legacy'
 export NEXTCLOUD_USER='fixture-user' NEXTCLOUD_PASSWORD='fixture-password'
 export NEXTCLOUD_DAV_URL='https://nextcloud.invalid/remote.php/dav/files/fixture-user/releases/'
 BUILD_SCRIPT="$FIXTURE_REPO/packaging/cibuild.sh"
@@ -230,11 +235,17 @@ CXX="$TOOLS/missing-cxx" expect_build_failure '编译器缺失时在克隆前失
 assert_no_calls
 MOCK_QT_VERSION=6.10.2 expect_build_failure 'Qt SDK 版本不匹配时在克隆前失败'
 assert_no_calls
+reset_calls
+POWERCOMM_FRAMEWORK_REF= expect_build_failure '标签缺少固定依赖提交时在克隆前失败'
+assert_no_calls
+reset_calls
+CI_COMMIT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF= expect_build_failure 'main 缺少依赖分支时在克隆前失败'
+assert_no_calls
 
 reset_calls
 mkdir -p "$FIXTURE_REPO/.cache/ccache"
 printf 'cached object\n' > "$FIXTURE_REPO/.cache/ccache/keep"
-if ! CI_COMMIT_TAG=v9.8.7 run_build; then
+if ! CI_COMMIT_TAG=v9.8.7 CI_COMMIT_BRANCH=main run_build; then
     echo 'FAIL: matching release tag did not build' >&2
     cat "$TEST_ROOT/build.log" >&2
     exit 1
@@ -249,19 +260,21 @@ import sys
 
 assert {file.name for file in pathlib.Path(sys.argv[1]).iterdir()} == {sys.argv[2]}, 'build emits only the run artifact'
 CHECK
-python3 - "$MOCK_TOOL_LOG" "$FIXTURE_REPO" "$FIXTURE_QT" <<'CHECK'
+python3 - "$MOCK_TOOL_LOG" "$FIXTURE_REPO" "$FIXTURE_QT" "$TEST_ROOT/build.log" <<'CHECK'
 import json
 import pathlib
 import sys
 
 calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
-root, qt = sys.argv[2:]
+root, qt, build_log = sys.argv[2:]
 git_calls = [call['args'] for call in calls if call['tool'] == 'git']
 assert any('init' in args and args[-1] == root + '/.build/ci-framework' for args in git_calls), 'isolated dependency checkout'
 assert any('sparse-checkout' in args and 'init' in args and '--cone' in args for args in git_calls), 'cone mode sparse checkout'
 assert any('sparse-checkout' in args and args[-2:] == ['core', 'foundation'] for args in git_calls), 'only required framework modules are checked out'
 assert any('fetch' in args and args[-1] == 'release/framework-fixture' for args in git_calls), 'selected framework ref'
 assert any('fetch' in args and '--filter=blob:none' in args for args in git_calls), 'skip unused framework blobs when the server supports filtering'
+assert any('rev-parse' in args and args[-1] == 'HEAD' for args in git_calls), 'report resolved dependency commit'
+assert 'PowerCommFramework：release/framework-fixture -> 0123456789abcdef0123456789abcdef01234567' in pathlib.Path(build_log).read_text(), 'tag logs the pinned dependency commit'
 configure = [call['args'] for call in calls if call['tool'] == 'cmake' and '-S' in call['args']]
 assert len(configure) == 1
 configure_call = next(call for call in calls if call['tool'] == 'cmake' and '-S' in call['args'])
@@ -300,8 +313,39 @@ CHECK
 echo 'PASS: 精确版本标签、Release 主程序目标、依赖及 Qt 路径、打包目录一致且只生成 .run'
 
 reset_calls
-if ! CI_COMMIT_TAG= run_build; then echo 'FAIL: branch push did not build' >&2; exit 1; fi
-echo 'PASS: 普通分支推送自动构建'
+if ! CI_COMMIT_TAG= CI_COMMIT_BRANCH=main run_build; then
+    echo 'FAIL: main branch push did not build' >&2
+    cat "$TEST_ROOT/build.log" >&2
+    exit 1
+fi
+python3 - "$MOCK_TOOL_LOG" "$TEST_ROOT/build.log" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+fetch_index = next(index for index, call in enumerate(calls)
+                   if call['tool'] == 'git' and 'fetch' in call['args'])
+configure_index = next(index for index, call in enumerate(calls)
+                       if call['tool'] == 'cmake' and '-S' in call['args'])
+build_index = next(index for index, call in enumerate(calls)
+                   if call['tool'] == 'cmake' and '--build' in call['args'])
+assert calls[fetch_index]['args'][-1] == 'refs/heads/codex/qt6-legacy', 'main fetches the latest dependency branch'
+assert fetch_index < configure_index < build_index, 'dependency fetch precedes configure and compile'
+assert 'PowerCommFramework：refs/heads/codex/qt6-legacy -> 0123456789abcdef0123456789abcdef01234567' in pathlib.Path(sys.argv[2]).read_text(), 'main logs resolved dependency commit'
+CHECK
+echo 'PASS: main 推送先拉取依赖分支，再配置和编译'
+reset_calls
+CI_COMMIT_BRANCH=main MOCK_GIT_FETCH_FAIL=1 expect_build_failure '依赖分支拉取失败时禁止编译'
+python3 - "$MOCK_TOOL_LOG" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+assert any(call['tool'] == 'git' and 'fetch' in call['args'] for call in calls)
+assert not any(call['tool'] == 'cmake' for call in calls), 'failed fetch must prevent configuration and compilation'
+CHECK
 reset_calls
 if ! BUILD_JOBS=auto run_build; then echo 'FAIL: auto parallelism did not build' >&2; exit 1; fi
 python3 - "$MOCK_TOOL_LOG" <<'CHECK'
