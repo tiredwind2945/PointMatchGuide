@@ -49,19 +49,22 @@ public:
         if (!index.isValid() || index.row() != 0 || index.column() != 0) return {};
         switch (role) {
         case Qt::DisplayRole: return QStringLiteral("未测");
+        case Qt::UserRole: return QStringLiteral("choice-row");
         case Qt::UserRole + 1:
             return QVariantList{QVariantMap{{"text", QStringLiteral("未测")}},
                                 QVariantMap{{"text", QStringLiteral("通过")}},
                                 QVariantMap{{"text", QStringLiteral("失败")}}};
         case Qt::UserRole + 2: return 0;
         case Qt::UserRole + 3: return true;
+        case Qt::UserRole + 4: return QString();
         default: return {};
         }
     }
     QHash<int, QByteArray> roleNames() const override
     {
-        return {{Qt::DisplayRole, "display"}, {Qt::UserRole + 1, "choices"},
-                {Qt::UserRole + 2, "choice"}, {Qt::UserRole + 3, "choiceEnabled"}};
+        return {{Qt::DisplayRole, "display"}, {Qt::UserRole, "pointKey"}, {Qt::UserRole + 1, "choices"},
+                {Qt::UserRole + 2, "choice"}, {Qt::UserRole + 3, "choiceEnabled"},
+                {Qt::UserRole + 4, "pointStatus"}};
     }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override
     {

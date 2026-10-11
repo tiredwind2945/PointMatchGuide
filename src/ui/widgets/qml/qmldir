@@ -12,6 +12,8 @@ MenuItem 1.0 menuitem.qml
 MenuSeparator 1.0 menuseparator.qml
 MenuBackground 1.0 menubackground.qml
 ValueTable 1.0 valuetable.qml
+TableCopyMenu 1.0 tablecopymenu.qml
+TableCopyHandler 1.0 tablecopyhandler.qml
 ThemedDialog 1.0 themeddialog.qml
 PromptDialog 1.0 promptdialog.qml
 DialogFooter 1.0 dialogfooter.qml

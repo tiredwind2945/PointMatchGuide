@@ -228,6 +228,44 @@ private slots:
         QVERIFY(!logs.available());
         logs.copyVisible(); QCOMPARE(QGuiApplication::clipboard()->text(), QString());
     }
+    void rightClickCopiesFullMessageAcrossRefresh()
+    {
+        QTemporaryDir directory;
+        auto config = pointMatchLogConfiguration(); config.baseDirectory = directory.path(); config.notificationIntervalMs = 10;
+        LogManager logger(config); QVERIFY(logger.install());
+        WorkflowState workflow; workflow.logs()->attach(&logger);
+        ImportPageState imports;
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(QMetaObject::invokeMethod(window->findChild<QObject *>("btn_logs"), "clicked"));
+        auto *dialog = window->findChild<QObject *>("dlg_application_logs"); QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        const QString message = QStringLiteral("copy-long-target ") + QString(1800, QChar(u'中')) + " 原文结尾";
+        qCInfo(appCategory).noquote() << message;
+        auto *search = dialog->findChild<QObject *>("le_log_search"); QVERIFY(search);
+        QVERIFY(search->setProperty("text", "copy-long-target"));
+        QTRY_COMPARE(workflow.logs()->visibleCount(), 1);
+        const auto id = workflow.logs()->table()->index(0, 0).data(LogListModel::RecordId).toString();
+        QQuickItem *content = nullptr;
+        QTRY_VERIFY((content = visualItem(window->contentItem(), "lbl_log_content_" + id)));
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+            content->mapToScene(QPointF(content->width() / 2, content->height() / 2)).toPoint());
+        auto *menu = dialog->findChild<QObject *>("menu_table_copy"); QVERIFY(menu);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QVERIFY(workflow.logs()->selected().isEmpty());
+        auto *copy = menu->findChild<QObject *>("menu_table_copy_cell"); QVERIFY(copy);
+        QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), message);
+        workflow.logs()->clear();
+        QTRY_COMPARE(workflow.logs()->visibleCount(), 0);
+        copy = menu->findChild<QObject *>("menu_table_copy_row"); QVERIFY(copy);
+        QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
+        QVERIFY(QGuiApplication::clipboard()->text().endsWith('\t' + message));
+        QCOMPARE(warnings.count(), 0);
+    }
     void toolbarAndDialog()
     {
         QTemporaryDir directory;

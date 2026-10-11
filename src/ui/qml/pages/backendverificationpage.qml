@@ -11,6 +11,7 @@ ColumnLayout {
     spacing: 12
     component Action: Ui.Button { colors: page.colors }
     function updateFilter() { backend.filter(view.currentIndex,search.text,problems.checked) }
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
     Label { Layout.fillWidth: true; text: backend.message; visible: text.length>0; wrapMode: Text.Wrap; color: page.colors.accent }
     Rectangle {
         Layout.fillWidth: true; Layout.fillHeight: true; color: page.colors.surface; border.color: page.colors.edge; radius: 8
@@ -65,7 +66,12 @@ ColumnLayout {
                     ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors } ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
                         required property int row
+                        required property int column
                         required property var display
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: eventPoint => tableCopyMenu.openModelCell(parent, eventPoint.position, page.backend.table, row, column)
+                        }
                         implicitHeight: 38; implicitWidth: 180
                         color: cellHover.hovered ? (page.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : row%2 ? (page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : page.colors.surface
                         HoverHandler { id: cellHover }

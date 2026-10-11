@@ -41,6 +41,11 @@ ColumnLayout {
         table.contentX = Math.min(table.contentX, Math.max(0, tableWidth - table.width))
     }
     function clearFilters() { sourceFilter = ""; levelFilter = ""; search = "" }
+    function cellText(record, column) {
+        return column === 2 ? record.title + "\n" + record.code : String(record[keys[column]] || "—")
+    }
+    function copyTexts(record) { return keys.map((key, column) => cellText(record, column)) }
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: panel.colors }
     function tone(level) { return level === "错误" ? (colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : level === "警告" ? (colors.themeColor("#ffd082", "#c77800", "#ffae26")) : colors.muted }
     function openDetail(record) { detail.record = record; detail.open() }
     spacing: 8
@@ -179,6 +184,7 @@ ColumnLayout {
                         required property int index
                         required property string modelData
                         width: panel.columnWidth(index); height: 52; visible: !panel.hiddenColumns[index]
+                        Ui.TableCopyHandler { copyMenu: tableCopyMenu; cellText: panel.cellText(recordRow.modelData, cell.index); rowProvider: () => panel.copyTexts(recordRow.modelData) }
                         Label {
                             anchors.fill: parent; leftPadding: 10; rightPadding: 10
                             visible: cell.index !== 2

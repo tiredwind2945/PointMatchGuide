@@ -13,6 +13,14 @@ Ui.ThemedDialog {
     property bool detailVisible: true
     readonly property bool packet: state.kind === 1
     readonly property bool narrow: width < 1120
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: dialog.colors }
+    component LogCell: Label {
+        required property var copySource
+        property string copyText: text
+        Layout.fillHeight: true
+        verticalAlignment: Text.AlignVCenter
+        Ui.TableCopyHandler { copyMenu: tableCopyMenu; cellText: parent.copyText; rowProvider: () => parent.copySource.copyTexts() }
+    }
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(1480, parent.width - 40)
@@ -168,16 +176,26 @@ Ui.ThemedDialog {
                                 required property string direction
                                 required property int byteCount
                                 required property string summary
+                                required property string message
+                                function copyTexts() {
+                                    const cells = [recordedAt, dialog.packet ? protocol : ["Debug", "Info", "Warning", "Error"][severity],
+                                                   dialog.packet ? channel || "未提供" : category]
+                                    if (dialog.packet || dialog.state.kind === -1)
+                                        cells.push(dialog.packet ? direction === "TX" ? "发送 TX" : direction === "RX" ? "接收 RX" : "—" : ["系统", "报文", "性能"][kind])
+                                    if (dialog.packet) cells.push(byteCount < 0 ? "—" : String(byteCount))
+                                    cells.push(message)
+                                    return cells
+                                }
                                 width: records.width; height: 42
                                 color: dialog.state.selected.recordId === recordId ? dialog.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : index % 2 ? dialog.colors.color : dialog.colors.surface
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
-                                    Label { text: entry.recordedAt; Layout.preferredWidth: 92; font.pixelSize: 12; color: dialog.colors.muted }
-                                    Label { text: dialog.packet ? entry.protocol : ["Debug", "Info", "Warning", "Error"][entry.severity]; Layout.preferredWidth: dialog.packet ? 70 : 64; font.pixelSize: 12; color: entry.severity >= 2 ? dialog.colors.themeColor("#ffd179", "#885510", "#ffd179") : dialog.colors.accent; elide: Text.ElideRight }
-                                    Label { text: dialog.packet ? entry.channel || "未提供" : entry.category; Layout.preferredWidth: dialog.narrow ? 130 : 170; font.pixelSize: 12; color: dialog.colors.muted; textFormat: Text.PlainText; elide: Text.ElideRight }
-                                    Label { visible: dialog.packet || dialog.state.kind === -1; text: dialog.packet ? entry.direction === "TX" ? "发送 TX" : entry.direction === "RX" ? "接收 RX" : "—" : ["系统", "报文", "性能"][entry.kind]; Layout.preferredWidth: 65; font.pixelSize: 12; color: dialog.colors.accent }
-                                    Label { visible: dialog.packet; text: entry.byteCount < 0 ? "—" : entry.byteCount; Layout.preferredWidth: 42; font.pixelSize: 12; color: dialog.colors.muted }
-                                    Label { text: entry.summary; Layout.fillWidth: true; font.pixelSize: 13; color: dialog.colors.ink; textFormat: Text.PlainText; elide: Text.ElideRight }
+                                    LogCell { copySource: entry; text: entry.recordedAt; Layout.preferredWidth: 92; font.pixelSize: 12; color: dialog.colors.muted }
+                                    LogCell { copySource: entry; text: dialog.packet ? entry.protocol : ["Debug", "Info", "Warning", "Error"][entry.severity]; Layout.preferredWidth: dialog.packet ? 70 : 64; font.pixelSize: 12; color: entry.severity >= 2 ? dialog.colors.themeColor("#ffd179", "#885510", "#ffd179") : dialog.colors.accent; elide: Text.ElideRight }
+                                    LogCell { copySource: entry; text: dialog.packet ? entry.channel || "未提供" : entry.category; Layout.preferredWidth: dialog.narrow ? 130 : 170; font.pixelSize: 12; color: dialog.colors.muted; textFormat: Text.PlainText; elide: Text.ElideRight }
+                                    LogCell { copySource: entry; visible: dialog.packet || dialog.state.kind === -1; text: dialog.packet ? entry.direction === "TX" ? "发送 TX" : entry.direction === "RX" ? "接收 RX" : "—" : ["系统", "报文", "性能"][entry.kind]; Layout.preferredWidth: 65; font.pixelSize: 12; color: dialog.colors.accent }
+                                    LogCell { copySource: entry; visible: dialog.packet; text: entry.byteCount < 0 ? "—" : entry.byteCount; Layout.preferredWidth: 42; font.pixelSize: 12; color: dialog.colors.muted }
+                                    LogCell { objectName: "lbl_log_content_" + entry.recordId; copySource: entry; text: entry.summary; copyText: entry.message; Layout.fillWidth: true; font.pixelSize: 13; color: dialog.colors.ink; textFormat: Text.PlainText; elide: Text.ElideRight }
                                 }
                                 MouseArea { anchors.fill: parent; onClicked: { follow.checked = false; dialog.state.selectRow(entry.index) } }
                             }

@@ -26,6 +26,7 @@ ColumnLayout {
     spacing: 10
     component Action: Ui.Button { colors: page.colors }
     function applyFilter() { report.filter(resultFilter, type.currentIndex ? type.currentText : "", search.text) }
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
     RowLayout {
         Layout.fillWidth: true
         ColumnLayout {
@@ -123,7 +124,12 @@ ColumnLayout {
                     ScrollBar.vertical: Ui.ScrollBar { colors: page.colors } ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
                         required property int row
+                        required property int column
                         required property var display
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: eventPoint => tableCopyMenu.openModelCell(parent, eventPoint.position, page.report.table, row, column)
+                        }
                         implicitHeight: 46; implicitWidth: 180; color: cellHover.hovered ? (page.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : row%2 ? (page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : page.colors.surface
                         HoverHandler { id: cellHover }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }

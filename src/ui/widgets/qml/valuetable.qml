@@ -57,6 +57,7 @@ ColumnLayout {
     onHighlightedKeyChanged: if (highlightedKey === "") selectedRow = -1
     onDefaultHiddenColumnsChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
     onTableModelChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: panel.colors }
     Ui.Menu {
         id: columnMenu
         objectName: "menu_mode_columns"
@@ -129,6 +130,20 @@ ColumnLayout {
             readonly property string tone: column === panel.statusColumn ? panel.statusTone(pointStatus) : ""
             readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
             readonly property bool selected: highlighted && row === panel.selectedRow
+            readonly property string currentChoiceText: choiceControl.currentText
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: eventPoint => {
+                    const cells = tableCopyMenu.modelRowTexts(panel.tableModel, row)
+                    if (panel.choiceColumn >= 0 && choices.length > 0) {
+                        // An async selection write may leave the displayed option ahead of the model.
+                        const choiceCell = table.itemAtCell(Qt.point(panel.choiceColumn, row))
+                        cells[panel.choiceColumn] = choiceCell ? choiceCell.currentChoiceText
+                            : choice >= 0 && choice < choices.length ? choices[choice].text : ""
+                    }
+                    tableCopyMenu.openCell(parent, eventPoint.position, cells[column], cells)
+                }
+            }
             objectName: column === panel.statusColumn ? "cell_mode_status_" + row : ""
             implicitWidth: 180; implicitHeight: panel.rowHeight
             color: tone === "success" ? panel.colors.themeColor("#174d43", "#e9f7ef", "#183629")
@@ -158,6 +173,7 @@ ColumnLayout {
                 ToolTip.text: String(display)
             }
             Ui.Combo {
+                id: choiceControl
                 colors: panel.colors
                 anchors.fill: parent; anchors.margins: 4
                 visible: column === panel.choiceColumn && choices.length > 0

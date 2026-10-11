@@ -39,7 +39,14 @@ ColumnLayout {
     Ui.ThemedDialog {id:mappingDialog;colors:page.colors;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
     Ui.ThemedDialog {id:comparisonDialog;colors:page.colors;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
     spacing: 10
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
     component ResultText: Label {
+        property var copySource: null
+        Ui.TableCopyHandler {
+            enabled: parent.copySource !== null
+            copyMenu: tableCopyMenu; cellText: parent.text
+            rowProvider: () => parent.copySource.copyTexts()
+        }
         textFormat: Text.PlainText
         elide: Text.ElideRight
         ToolTip.visible: truncated && (hover.hovered || activeFocus)
@@ -283,18 +290,21 @@ ColumnLayout {
                 ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
                 ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                 delegate: Rectangle {
+                    id: resultRow
                     required property var modelData
+                    function copyTexts() { return [modelData.title, modelData.source, modelData.result, modelData.description] }
                     width: page.tableWidth; height: 46
                     color: modelData.issue ? (page.colors.themeColor("#4b253c", "#fff0f2", "#382029")) : "transparent"
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge }
                     Row {
                         anchors.fill: parent
-                        ResultText { objectName: "cell_validation_title"; width: page.columnWidth(0); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.title; color: page.colors.ink; font.bold: true }
-                        ResultText { width: page.columnWidth(1); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.source; color: page.colors.muted }
-                        ResultText { width: page.columnWidth(2); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.result; color: !page.validation.completed ? page.colors.muted : modelData.issue ? (modelData.warning ? "#bd8627" : "#dc6464") : page.colors.accent }
-                        ResultText { width: page.columnWidth(3); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.description; color: page.colors.muted }
+                        ResultText { copySource: resultRow; objectName: "cell_validation_title"; width: page.columnWidth(0); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.title; color: page.colors.ink; font.bold: true }
+                        ResultText { copySource: resultRow; width: page.columnWidth(1); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.source; color: page.colors.muted }
+                        ResultText { copySource: resultRow; width: page.columnWidth(2); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.result; color: !page.validation.completed ? page.colors.muted : modelData.issue ? (modelData.warning ? "#bd8627" : "#dc6464") : page.colors.accent }
+                        ResultText { copySource: resultRow; width: page.columnWidth(3); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.description; color: page.colors.muted }
                         Ui.Button { colors: page.colors;
                             objectName: "btn_validation_detail"
+                            Ui.TableCopyHandler { copyMenu: tableCopyMenu; cellText: ""; cellCopyable: false; rowProvider: () => resultRow.copyTexts() }
                             leftPadding: 0; rightPadding: 0
                             flat: true
                             text: modelData.issue ? "查看问题" : "查看详情"

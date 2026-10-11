@@ -8,6 +8,7 @@ Ui.ThemedDialog {
     id: dialog
     required property QtObject state
     property var file: ({})
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: dialog.colors }
     objectName: "dlg_import_file"
     title: (file.title || "") + " · 文件点位"
     modal: true
@@ -197,6 +198,7 @@ Ui.ThemedDialog {
                                     HoverHandler { id: cellHover }
                                     ToolTip.visible: cellHover.hovered && truncated
                                     ToolTip.text: text
+                                    Ui.TableCopyHandler { copyMenu: tableCopyMenu; cellText: parent.text; rowProvider: () => pointRow.cells }
                                 }
                             }
                         }

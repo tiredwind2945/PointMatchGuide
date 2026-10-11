@@ -350,6 +350,10 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.h
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/tableclipboard.h
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/tableclipboard.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/tablecopymenu.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/tablecopyhandler.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/windowchrome.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/spinbox.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/scrollbar.qml

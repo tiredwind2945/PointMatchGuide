@@ -1,6 +1,7 @@
 #include "pointmatch/common/core/projectmode.h"
 #include "pointmatch/report/pointmatchreportbuilder.h"
 #include <QStandardPaths>
+#include <QClipboard>
 #include <algorithm>
 #include <limits>
 #include "pointmatch/stationremotecheck/core/stationsequence.h"
@@ -1434,6 +1435,25 @@ private slots:
             return item;
         };
         auto *cell=nameCell(); QVERIFY(cell);
+        const auto selectionBeforeCopy = s->visibleSelectionState();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+            cell->mapToScene(QPointF(cell->width()/2, cell->height()/2)).toPoint());
+        auto *copyMenu = window->findChild<QObject *>("menu_simulation_cell"); QVERIFY(copyMenu);
+        QTRY_VERIFY(copyMenu->property("visible").toBool());
+        auto *copyCell = copyMenu->findChild<QObject *>("menu_table_copy_cell"); QVERIFY(copyCell);
+        QVERIFY(QMetaObject::invokeMethod(copyCell, "triggered"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("信号A"));
+        QCOMPARE(s->visibleSelectionState(), selectionBeforeCopy);
+        QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
+        QQuickItem *selectionCell = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(pointTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, selectionCell), Q_ARG(QPoint, QPoint(0, 0))));
+        QVERIFY(selectionCell);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+            selectionCell->mapToScene(QPointF(selectionCell->width()/2, selectionCell->height()/2)).toPoint());
+        QTRY_VERIFY(copyMenu->property("visible").toBool());
+        QVERIFY(!copyCell->property("enabled").toBool());
+        QCOMPARE(s->visibleSelectionState(), selectionBeforeCopy);
+        QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
         cell->forceActiveFocus(); QTest::keyClick(window,Qt::Key_Return);
         auto *detail=window->findChild<QObject*>("dlg_simulation_details"); QVERIFY(detail); QTRY_VERIFY(detail->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(detail,"close"));

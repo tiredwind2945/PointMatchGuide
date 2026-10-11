@@ -27,6 +27,8 @@ ColumnLayout {
     readonly property QtObject network: imports.network
     Component.onCompleted: monitor.filter(monitorType.currentIndex + 1, monitorSearch.text)
     spacing: 16
+    Ui.TableCopyMenu { id: monitorCopyMenu; colors: page.colors }
+    Ui.TableCopyMenu { id: recordsCopyMenu; colors: page.colors }
     component ViewTab: Ui.Tab {
         colors: page.colors
         property bool active: false
@@ -138,6 +140,7 @@ ColumnLayout {
                     required property string quality
                     required property string timestamp
                     required property double updates
+                    function copyTexts() { return [pointType, String(ioa), pointName, pointValue, quality, timestamp, String(updates)] }
                     width: list.width; height: 44
                     color: index%2 ? page.colors.surface : page.colors.color
                     MouseArea {
@@ -153,7 +156,9 @@ ColumnLayout {
                     RowLayout {
                         anchors.fill: parent
                         Repeater { model: [pointType, String(ioa), pointName, pointValue, quality, timestamp, String(updates)]
-                            Label { Layout.fillWidth: true; Layout.preferredWidth: index===5 ? 280 : index===2 ? 220 : 85; text: modelData; color: page.colors.ink; elide: Text.ElideRight }
+                            Label { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: index===5 ? 280 : index===2 ? 220 : 85; text: modelData; color: page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                                Ui.TableCopyHandler { copyMenu: monitorCopyMenu; cellText: parent.text; rowProvider: () => pointRow.copyTexts() }
+                            }
                         }
                     }
                 }
@@ -187,14 +192,21 @@ ColumnLayout {
                     required property string recordedAt
                     required property string kind
                     required property string content
+                    function copyTexts() { return [recordedAt, kind, content] }
                     width: records.width
                     height: Math.max(48, recordText.implicitHeight+16)
                     color: index%2 ? page.colors.surface : page.colors.color
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 8; spacing: 12
-                        Label { Layout.preferredWidth: 200; Layout.alignment: Qt.AlignTop; text: record.recordedAt; color: page.colors.muted; font.pixelSize: 12 }
-                        Label { Layout.preferredWidth: 45; Layout.alignment: Qt.AlignTop; text: record.kind; color: page.colors.accent }
-                        TextEdit { id: recordText; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; text: record.content; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; color: page.colors.ink; font.family: "monospace"; font.pixelSize: 13 }
+                        Label { Layout.preferredWidth: 200; Layout.fillHeight: true; Layout.alignment: Qt.AlignTop; text: record.recordedAt; color: page.colors.muted; font.pixelSize: 12
+                            Ui.TableCopyHandler { copyMenu: recordsCopyMenu; cellText: parent.text; rowProvider: () => record.copyTexts() }
+                        }
+                        Label { Layout.preferredWidth: 45; Layout.fillHeight: true; Layout.alignment: Qt.AlignTop; text: record.kind; color: page.colors.accent
+                            Ui.TableCopyHandler { copyMenu: recordsCopyMenu; cellText: parent.text; rowProvider: () => record.copyTexts() }
+                        }
+                        TextEdit { id: recordText; Layout.fillWidth: true; Layout.fillHeight: true; Layout.alignment: Qt.AlignTop; text: record.content; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; color: page.colors.ink; font.family: "monospace"; font.pixelSize: 13
+                            Ui.TableCopyHandler { copyMenu: recordsCopyMenu; cellText: parent.text; rowProvider: () => record.copyTexts() }
+                        }
                     }
                 }
                 Label { anchors.centerIn: parent; visible: records.count===0; text: "暂无匹配记录"; color: page.colors.muted }

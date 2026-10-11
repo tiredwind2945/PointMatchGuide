@@ -66,6 +66,8 @@ ColumnLayout {
         table.contentX = Math.min(table.contentX, Math.max(0, tableWidth - table.width))
     }
     function openDetail(row) { detail.point = row; detail.open() }
+    function copyTexts(point) { return keys.map((key, column) => cell(point, column)) }
+    Ui.TableCopyMenu { id: tableCopyMenu; colors: panel.colors }
     spacing: 8
 
     Flow {
@@ -127,6 +129,13 @@ ColumnLayout {
         Ui.Button { colors: panel.colors; text: "清空筛选"; objectName: "btn_coherence_clear"; onClicked: panel.clearFilters() }
     }
     component CellLabel: Label {
+        property var copyPoint: null
+        property int copyColumn: -1
+        Ui.TableCopyHandler {
+            enabled: parent.copyPoint !== null && parent.copyColumn >= 0
+            copyMenu: tableCopyMenu; cellText: parent.text
+            rowProvider: () => panel.copyTexts(parent.copyPoint)
+        }
         elide: Text.ElideRight; textFormat: Text.PlainText
         leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter
         font.pixelSize: 12
@@ -239,6 +248,7 @@ ColumnLayout {
                         visible: !panel.hiddenColumns[index]
                         width: panel.columnWidth(index); height: 36
                         text: panel.cell(pointRow.modelData, index)
+                        copyPoint: pointRow.modelData; copyColumn: index
                         color: index === 9 || (index === 7 && pointRow.modelData.role === "diff")
                             || (index === 4 && (pointRow.modelData.reasons.indexOf("引用不匹配") >= 0 || pointRow.modelData.reasons.indexOf("无SCD对应点") >= 0))
                             ? panel.tone(pointRow.modelData) : panel.colors.ink
@@ -255,9 +265,10 @@ ColumnLayout {
                         visible: !panel.hiddenColumns[0]
                         width: panel.columnWidth(0); height: 36
                         text: panel.cell(pointRow.modelData, 0)
+                        Ui.TableCopyHandler { copyMenu: tableCopyMenu; cellText: parent.text; rowProvider: () => panel.copyTexts(pointRow.modelData) }
                         onClicked: panel.openDetail(pointRow.modelData)
                     }
-                    CellLabel { visible: !panel.hiddenColumns[1]; width: panel.columnWidth(1); height: 36; text: panel.cell(pointRow.modelData, 1); color: panel.colors.ink }
+                    CellLabel { visible: !panel.hiddenColumns[1]; width: panel.columnWidth(1); height: 36; text: panel.cell(pointRow.modelData, 1); color: panel.colors.ink; copyPoint: pointRow.modelData; copyColumn: 1 }
                 }
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: panel.colors.edge }
             }

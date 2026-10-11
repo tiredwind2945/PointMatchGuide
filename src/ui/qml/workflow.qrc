@@ -39,6 +39,8 @@
 <file alias="assets/windowclose.svg">../../resources/theme/windowclose.svg</file>
 <file alias="controls/qmldir">../widgets/qml/qmldir</file>
 <file alias="controls/menu.qml">../widgets/qml/menu.qml</file>
+<file alias="controls/tablecopymenu.qml">../widgets/qml/tablecopymenu.qml</file>
+<file alias="controls/tablecopyhandler.qml">../widgets/qml/tablecopyhandler.qml</file>
 <file alias="controls/menuitem.qml">../widgets/qml/menuitem.qml</file>
 <file alias="controls/menuseparator.qml">../widgets/qml/menuseparator.qml</file>
 <file alias="controls/menubackground.qml">../widgets/qml/menubackground.qml</file>

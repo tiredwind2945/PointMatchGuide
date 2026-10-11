@@ -80,12 +80,10 @@ ColumnLayout {
     }
     onHiddenColumnsChanged: updateColumnLayout()
     onResizedColumnWidthsChanged: updateColumnLayout()
-    TextEdit { id: cellCopy; visible: false; textFormat: TextEdit.PlainText }
-    Ui.Menu {
-        id: cellMenu
+    Ui.TableCopyMenu {
+        id: tableCopyMenu
         objectName: "menu_simulation_cell"
         colors: page.colors
-        Ui.MenuItem { colors: page.colors; text: "复制单元格"; onTriggered: { cellCopy.selectAll(); cellCopy.copy(); cellCopy.deselect() } }
     }
     Ui.Menu {
         id: columnMenu
@@ -321,6 +319,15 @@ ColumnLayout {
                         required property bool executable
                         required property string sessionText
                         required property bool currentPoint
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: eventPoint => {
+                                const cells = tableCopyMenu.modelRowTexts(page.simulation.table, row, [0])
+                                const session = page.simulation.paused && currentPoint ? "本轮已暂停" : sessionText
+                                cells[7] += session ? " · " + session : ""
+                                tableCopyMenu.openCell(parent, eventPoint.position, column > 0 ? cells[column - 1] : "", cells, column !== 0)
+                            }
+                        }
                         implicitWidth: table.columnWidthProvider(column); implicitHeight: 46
                         activeFocusOnTab: column !== 0
                         Accessible.role: Accessible.Button
@@ -337,7 +344,7 @@ ColumnLayout {
                         ToolTip.visible: cellHover.hovered && column!==0 && String(display).length>0
                         ToolTip.delay: 500
                         ToolTip.text: String(display) + (column===8 ? " · " + sessionText : "") + "\n双击或按 Enter 查看详情；右键复制"
-                        MouseArea { anchors.fill: parent; enabled: column!==0; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(mouse) { pointCell.forceActiveFocus(); if (mouse.button === Qt.RightButton) { cellCopy.text = String(display); cellMenu.popup() } }; onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) page.openDetails(row) } }
+                        MouseArea { anchors.fill: parent; enabled: column!==0; onClicked: pointCell.forceActiveFocus(); onDoubleClicked: page.openDetails(row) }
                     }
                     Label { anchors.centerIn: parent; visible: table.rows===0; text: page.simulation.loading ? "正在加载点表…" : "没有符合条件的 RCD 点位"; color: page.colors.muted }
                 }

@@ -412,6 +412,7 @@ ColumnLayout {
             ColumnLayout {
                 visible: page.imports.pendingType !== 1
                 Layout.fillWidth: true
+                Ui.TableCopyMenu { id: offsetCopyMenu; colors: page.colors }
                 RowLayout {
                     Label { text: "类型 / 数量"; Layout.preferredWidth: 120; color: page.colors.muted }
                     Label { text: "原始最小点号"; Layout.preferredWidth: 140; color: page.colors.muted }
@@ -421,11 +422,19 @@ ColumnLayout {
                 Repeater {
                     model: page.imports.offsetRows
                     delegate: RowLayout {
+                        id: offsetRow
                         required property int index
                         required property var modelData
-                        Label { text: modelData.title + " / " + modelData.count; Layout.preferredWidth: 120; color: page.colors.ink }
-                        Label { text: modelData.count ? modelData.minimum : "—"; Layout.preferredWidth: 140; color: page.colors.ink }
+                        function copyTexts() { return [offsetTitle.text, offsetMinimum.text, offsetInput.text, offsetResult.text] }
+                        Label { id: offsetTitle; text: modelData.title + " / " + modelData.count; Layout.preferredWidth: 120; Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; color: page.colors.ink
+                            Ui.TableCopyHandler { copyMenu: offsetCopyMenu; cellText: parent.text; rowProvider: () => offsetRow.copyTexts() }
+                        }
+                        Label { id: offsetMinimum; text: modelData.count ? modelData.minimum : "—"; Layout.preferredWidth: 140; Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; color: page.colors.ink
+                            Ui.TableCopyHandler { copyMenu: offsetCopyMenu; cellText: parent.text; rowProvider: () => offsetRow.copyTexts() }
+                        }
                         Ui.Field { colors: page.colors;
+                            id: offsetInput
+                            Ui.TableCopyHandler { copyMenu: offsetCopyMenu; cellText: parent.text; rowProvider: () => offsetRow.copyTexts() }
                             objectName: "le_import_offset_" + index
                             Layout.preferredWidth: 160
                             text: preparation.offsetValues[index] || "0"
@@ -438,6 +447,8 @@ ColumnLayout {
                             }
                         }
                         Label {
+                            id: offsetResult
+                            Ui.TableCopyHandler { copyMenu: offsetCopyMenu; cellText: parent.text; rowProvider: () => offsetRow.copyTexts() }
                             text: {
                                 const value = preparation.offsetValues[index]
                                 const offset = Number(value)
