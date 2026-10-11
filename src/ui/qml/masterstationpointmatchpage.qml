@@ -130,14 +130,14 @@ ColumnLayout {
                     implicitWidth: 38; implicitHeight: 22
                     x: followReceived.leftPadding
                     y: (followReceived.height - height) / 2
-                    radius: height / 2
+                    radius: 6
                     color: followReceived.checked ? page.colors.accent
                         : page.colors.themeColor("#42648e", "#cbd5e1", "#475569")
-                    border.color: followReceived.activeFocus ? page.colors.ink
+                    border.color: followReceived.visualFocus ? page.colors.accent
                         : followReceived.checked ? page.colors.accent : page.colors.edge
-                    border.width: followReceived.activeFocus ? 2 : 1
+                    border.width: followReceived.visualFocus ? 2 : 1
                     Rectangle {
-                        width: 16; height: 16; radius: 8
+                        width: 16; height: 16; radius: 3
                         y: 3
                         x: followReceived.checked ? parent.width - width - 3 : 3
                         color: "white"
