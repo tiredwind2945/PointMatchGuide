@@ -142,7 +142,6 @@
    if (!state.ieds.some(ied => ied.selected)) return invalid('请至少选择一个 IED。', find('ied-all'));
    if (!validIp(find('service-ip').value)) return invalid('请填写有效的 61850 服务地址 A。', find('service-ip'));
    if (!validMask(find('mask').value)) return invalid('请填写有效的子网掩码。', find('mask'));
-   if (!find('mms-port').checkValidity()) return invalid('MMS 端口应在 1～65535 范围内。', find('mms-port'));
    if (state.dual && (find('server-card').value === find('server-card-b').value || !validIp(find('service-ip-b').value)))
     return invalid('双网需要使用不同网卡，并填写有效的 B 网服务地址。', find('service-ip-b'));
    if (!state.receivers.length) return invalid('请添加至少一个接收设备。', find('add-receiver'));
@@ -285,7 +284,7 @@
   startup.detail = '修改未就绪服务的配置后重试，已连接的通道保持运行。';
   render();
   const failed = enabledChannels().find(channel => startup.channels[channel.index] === 'failed');
-  const input = failed ? document.querySelector(`[data-channel-ip="${failed.index}"]`) : find('mms-port');
+  const input = failed ? document.querySelector(`[data-channel-ip="${failed.index}"]`) : find('mask');
   for (let ancestor = input.parentElement; ancestor; ancestor = ancestor.parentElement)
    if (ancestor.tagName === 'DETAILS') ancestor.open = true;
   input.focus();

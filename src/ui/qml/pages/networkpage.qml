@@ -683,10 +683,19 @@ ColumnLayout {
                                     Layout.fillWidth: true; Layout.margins: 24; Layout.topMargin: 0; spacing: 12
                                     SectionToggle { id: serverProtocol; objectName: "btn_network_server_protocol"; text: "协议参数 · MMS 102"; implicitHeight: 34 }
                                     GridLayout {
-                                        visible: serverProtocol.expanded; enabled: page.editServer
+                                        visible: serverProtocol.expanded
                                         Layout.fillWidth: true; columns: serverCard.width >= 700 ? 2 : 1; columnSpacing: 12
-                                        Entry { label: "子网掩码 A"; field: "mask"; Layout.preferredWidth: 1 }
-                                        Entry { visible: page.f.dual; label: "子网掩码 B"; field: "maskB"; Layout.preferredWidth: 1 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.preferredWidth: 1
+                                            Label { text: "MMS 端口（固定）"; color: page.colors.muted }
+                                            Ui.Field {
+                                                objectName: "le_network_port"; colors: page.colors
+                                                Layout.fillWidth: true; text: String(page.f.port)
+                                                readOnly: true
+                                            }
+                                        }
+                                        Entry { label: "子网掩码 A"; field: "mask"; enabled: page.editServer; Layout.preferredWidth: 1 }
+                                        Entry { visible: page.f.dual; label: "子网掩码 B"; field: "maskB"; enabled: page.editServer; Layout.preferredWidth: 1 }
                                     }
                                 }
                                 Divider {}
