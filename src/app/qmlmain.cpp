@@ -1,5 +1,5 @@
-#include "ui/qml/workflowstate.h"
-#include "ui/qml/importpagestate.h"
+#include "ui/qml/states/workflowstate.h"
+#include "ui/qml/states/importpagestate.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>

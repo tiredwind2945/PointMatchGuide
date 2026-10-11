@@ -89,7 +89,6 @@ try {
     $etcDir = Join-Path $pkgRoot 'etc'
     New-Item -ItemType Directory -Path $binDir, $etcDir -Force | Out-Null
     Copy-Item -LiteralPath $exePath -Destination (Join-Path $binDir 'pointmatchguide.exe') -ErrorAction Stop
-    Copy-Item -LiteralPath (Join-Path $RepoRoot '3rdparty/licenses') -Destination (Join-Path $pkgRoot 'licenses') -Recurse -ErrorAction Stop
     $runtimeSearchDirectories = @((Split-Path -Parent $exePath), $qt.BinDirectory)
     Copy-PmgRuntimeDependencies -EntryFiles @($exePath) -Destination $binDir `
         -SearchDirectories $runtimeSearchDirectories -Dumpbin $Dumpbin -QtBin $qt.BinDirectory -QtVersion $qt.Version

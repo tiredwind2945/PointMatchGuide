@@ -1,0 +1,331 @@
+#include "test/projectdata/qmlimportfixture.h"
+#include "ui/qml/states/importpagestate.h"
+#include "ui/qml/states/networkpagestate.h"
+#include "ui/qml/states/workflowstate.h"
+#include "ui/context/workflowprerequisites.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "store/configuration/channelconfigstore.h"
+#include "store/configuration/pointmatchconfigstore.h"
+#include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
+#include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
+#include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
+#include "platform/privilege/privilegedsockettransfer.h"
+#include <QQmlApplicationEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QJsonDocument>
+#include <QStandardPaths>
+#include <cstdio>
+
+class QmlServiceStartupNavigationTest final : public QObject
+{
+    Q_OBJECT
+    static bool initialize(ProjectFixture &f, const QString &mode, bool withPoints = true)
+    {
+        if (!f.init()) return false;
+        ChannelConfigStore channels; channels.setDatabase(f.db); channels.createTables();
+        PointMatchConfigStore config; config.setDatabase(f.db); config.createTables();
+        BackendVerificationStore backend; backend.setDatabase(f.db); backend.createTables();
+        MasterStationPointMatchStore master; master.setDatabase(f.db); master.createTables();
+        SequenceForwardingStore sequence; sequence.setDatabase(f.db); sequence.createTables();
+        PreAcceptanceStore pre; pre.setDatabase(f.db); if (!pre.createTables()) return false;
+        QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?");
+        query.addBindValue(mode); if (!query.exec()) return false;
+        const auto scd = f.write("startup.scd", R"(<SCL><IED name="IED1"><AccessPoint name="S1"><Server>
+<LDevice inst="LD0"><LN0 lnClass="LLN0" inst="" lnType="ln0">
+<DataSet name="ds"><FCDA ldInst="LD0" lnClass="LLN0" doName="Ind" daName="stVal" fc="ST"/></DataSet>
+<ReportControl name="report" buffered="false" datSet="ds" confRev="1" bufTime="0" intgPd="0">
+<TrgOps dchg="true" gi="true"/><OptFields seqNum="true" reasonCode="true" dataSet="true" dataRef="true"/>
+<RptEnabled max="1"/></ReportControl></LN0></LDevice></Server></AccessPoint></IED>
+<DataTypeTemplates><LNodeType id="ln0" lnClass="LLN0"><DO name="Ind" type="sps"/></LNodeType>
+<DOType id="sps" cdc="SPS"><DA name="stVal" bType="BOOLEAN" fc="ST" dchg="true"/>
+<DA name="q" bType="Quality" fc="ST"/><DA name="t" bType="Timestamp" fc="ST"/>
+</DOType></DataTypeTemplates></SCL>)");
+        const auto preview = EngineeringImportTask::prepare(f.directory.path(), scd, 1);
+        if (!preview.isValid() || !EngineeringImportTask::commit(preview.prepared, {0}, {}).committed
+            || !query.exec("UPDATE ied SET ip='192.0.2.11'")) return false;
+        if (!withPoints) return true;
+        ProjectStore files; files.setDatabase(f.db);
+        PointTableStore points; points.setDatabase(f.db);
+        IedStore ieds; ieds.setDatabase(f.db);
+        MappingStore mappings; mappings.setDatabase(f.db);
+        const auto scdPoints = ieds.loadAllScdPoints();
+        if (scdPoints.isEmpty()) return false;
+        const auto point = scdPoints.first();
+        const int rcd = points.saveRcdPoint(1, 1, 7, 1, "signal", "", "", point.reference, 0, true, "");
+        const int masterPoint = points.saveMasterPoint(1, 1, "signal", "", 1, 7, 1);
+        return rcd > 0 && masterPoint > 0
+            && files.saveProjectFile(2, "1", "points.rcd", f.rcd()) > 0
+            && files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0
+            && mappings.savePointMapping(1, point.id, rcd, masterPoint, 0, 1, "AUTO") > 0;
+    }
+    static QQuickItem *find(QQuickItem *root, const QString &name)
+    {
+        if (root->objectName() == name) return root;
+        for (auto *child : root->childItems()) if (auto *item = find(child, name)) return item;
+        return nullptr;
+    }
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Basic");
+    }
+    void singleStartupNavigation()
+    {
+        WorkflowPrerequisites prerequisites;
+        prerequisites.hasProject = true;
+        prerequisites.mode = ProjectMode::kStationRemoteCheck;
+        prerequisites.fileTypes = {1, 2}; prerequisites.simulationAvailable = true;
+        WorkflowState workflow; workflow.setNavigation(prerequisites.navigation());
+        QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
+        QSignalSpy blocked(&workflow, &WorkflowState::simulationNavigationBlocked);
+        workflow.setCurrentPage(2);
+        workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
+        workflow.beginServiceStartup(); workflow.completeServiceStartup();
+        QCOMPARE(workflow.currentPage(), 3); QCOMPARE(completed.size(), 1);
+        workflow.setCurrentPage(2); workflow.completeServiceStartup();
+        QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 1);
+        workflow.beginServiceStartup(); workflow.cancelServiceStartup(); workflow.completeServiceStartup();
+        QCOMPARE(workflow.currentPage(), 2);
+        workflow.beginServiceStartup(); workflow.setCurrentPage(0); workflow.setCurrentPage(2);
+        workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
+        workflow.setCurrentPage(0); workflow.beginServiceStartup(); workflow.setCurrentPage(2);
+        workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
+        prerequisites.simulationAvailable = false; workflow.setNavigation(prerequisites.navigation());
+        workflow.beginServiceStartup(); workflow.completeServiceStartup();
+        QCOMPARE(workflow.currentPage(), 2); QCOMPARE(blocked.size(), 1);
+        QCOMPARE(blocked.first().first().toString(), workflow.blockedReason(3));
+        prerequisites.simulationAvailable = true; workflow.setNavigation(prerequisites.navigation());
+        workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
+        workflow.beginServiceStartup(); workflow.completeServiceStartup();
+        QCOMPARE(workflow.currentPage(), 3); QCOMPARE(completed.size(), 2);
+    }
+    void unknownModeCannotStartNavigation()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, "unknown_mode", false));
+        ImportPageState imports;
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QVERIFY(!network->servicesReady());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network->ready());
+        QVERIFY(!network->servicesReady());
+        QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy aborted(network, &NetworkPageState::serviceStartupAborted);
+        network->connect104(); network->startServer();
+        QCOMPARE(started.size(), 0); QCOMPARE(aborted.size(), 2); QVERIFY(!network->servicesReady());
+    }
+    void qml104Navigation_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto *scenario : {"success", "missing-data", "leave-return", "stop", "partial-failure", "save-failure", "start-on-import"})
+            QTest::newRow(scenario) << QString::fromLatin1(scenario);
+    }
+    void qml104Navigation()
+    {
+        QFETCH(QString, scenario);
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation, scenario != "missing-data"));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::AnyIPv4, 0));
+        ImportPageState imports; WorkflowState workflow;
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        if (scenario != "missing-data") QTRY_VERIFY(workflow.canEnter(3));
+        else QVERIFY(!workflow.canEnter(3));
+        workflow.setCurrentPage(scenario == "start-on-import" ? 0 : 2);
+        network->setField("port104", server.serverPort()); network->addChannel();
+        network->setChannel(0, true, "127.0.0.1"); network->setChannel(1, true, "127.0.0.2");
+        QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
+        QSignalSpy blocked(&workflow, &WorkflowState::simulationNavigationBlocked);
+        QSignalSpy aborted(network, &NetworkPageState::serviceStartupAborted);
+        if (scenario == "save-failure") {
+            QSqlQuery query(f.db);
+            QVERIFY(query.exec("CREATE TRIGGER reject_startup BEFORE INSERT ON iec104_config BEGIN SELECT RAISE(ABORT,'startup save failure'); END"));
+        }
+        network->connect104(); QVERIFY2(network->busy(), qPrintable(network->clientMessage())); QVERIFY(!network->servicesReady());
+        QTRY_VERIFY(!network->busy());
+        if (scenario == "save-failure") {
+            QVERIFY(network->clientMessage().contains("startup save failure"));
+            QVERIFY(!aborted.isEmpty()); QVERIFY(!server.hasPendingConnections());
+            QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
+            return;
+        }
+        QList<QTcpSocket *> peers;
+        QTRY_VERIFY(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 2; })());
+        for (auto *peer : peers) {
+            QTRY_VERIFY(peer->bytesAvailable() >= 6);
+            QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        }
+        QVERIFY(network->active104()); QVERIFY(!network->servicesReady());
+        peers[0]->write(QByteArray::fromHex("68040b000000")); peers[0]->flush();
+        QTRY_VERIFY(network->channels()[0].toMap().value("connected").toBool()
+            || network->channels()[1].toMap().value("connected").toBool());
+        QVERIFY(!network->servicesReady()); QCOMPARE(completed.size(), 0);
+        if (scenario == "leave-return") { workflow.setCurrentPage(0); workflow.setCurrentPage(2); }
+        if (scenario == "stop") {
+            network->disconnect104(); QTRY_VERIFY(!network->active104());
+            QVERIFY(!aborted.isEmpty()); QCOMPARE(workflow.currentPage(), 2);
+        } else {
+            if (scenario == "partial-failure") {
+                // A failed required channel cancels this startup even if a later notification recovers it.
+                PowerComm::Error error; error.message = "injected startup error";
+                QVERIFY(QMetaObject::invokeMethod(network->currentClient(), "errorOccurred", Qt::DirectConnection,
+                    Q_ARG(PowerComm::Error, error)));
+                QVERIFY(!aborted.isEmpty());
+            }
+            peers[1]->write(QByteArray::fromHex("68040b000000")); peers[1]->flush();
+            QTRY_VERIFY(network->servicesReady());
+            if (scenario == "success") {
+                QTRY_COMPARE(workflow.currentPage(), 3); QCOMPARE(completed.size(), 1);
+                auto *button = find(window->contentItem(), "btn_page_3"); QVERIFY(button);
+                QTRY_VERIFY(button->hasActiveFocus());
+                QVERIFY(!imports.preAcceptance()->property("active").toBool());
+                workflow.setCurrentPage(2); network->refreshRecovery();
+                QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 1);
+            } else {
+                QCOMPARE(workflow.currentPage(), scenario == "start-on-import" ? 0 : 2);
+                QCOMPARE(completed.size(), 0);
+                if (scenario == "missing-data") {
+                    QCOMPARE(blocked.size(), 1);
+                    auto *dialog = window->findChild<QObject *>("dlg_workflow_message"); QVERIFY(dialog);
+                    QTRY_VERIFY(dialog->property("visible").toBool());
+                    QVERIFY(dialog->property("message").toString().contains(workflow.blockedReason(3)));
+                    network->refreshRecovery(); QCOMPARE(blocked.size(), 1);
+                }
+            }
+        }
+        network->finishStopServices(); QTRY_VERIFY(!network->active104());
+        QVERIFY(warnings.isEmpty());
+    }
+#ifdef Q_OS_LINUX
+    void modeServiceReadiness_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("serverFirst");
+        QTest::newRow("station-104-first") << QString(ProjectMode::kStationRemoteCheck) << false;
+        QTest::newRow("station-61850-first") << QString(ProjectMode::kStationRemoteCheck) << true;
+        QTest::newRow("master-match-104-first") << QString(ProjectMode::kMasterStationPointMatch) << false;
+        QTest::newRow("master-match-61850-first") << QString(ProjectMode::kMasterStationPointMatch) << true;
+        QTest::newRow("master-simulation") << QString(ProjectMode::kMasterStationSimulation) << false;
+        QTest::newRow("sequence") << QString(ProjectMode::kSequenceForwarding) << true;
+    }
+    void modeServiceReadiness()
+    {
+        QFETCH(QString, mode); QFETCH(bool, serverFirst);
+        ProjectFixture f; QVERIFY(initialize(f, mode));
+        ImportPageState imports; QString helperError; bool helperFailure = true;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                if (!helperFailure) {
+                    QFile request(path);
+                    if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
+                    else {
+                        const auto socketPath = QJsonDocument::fromJson(request.readAll()).object().value("socket").toString();
+                        if (!PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &helperError)
+                            && helperError.isEmpty()) helperError = "Cannot transfer test listener";
+                    }
+                }
+                process->start(QCoreApplication::applicationFilePath(),
+                    {"--fake-network-helper", helperFailure || !helperError.isEmpty() ? "failure" : "success", path});
+            });
+        QVERIFY(!network.servicesReady());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(network.ready() && !network.parametersFrozen());
+        QVERIFY(!network.servicesReady());
+        WorkflowState workflow;
+        const auto updateNavigation = [&] { workflow.setNavigation(imports.workflowNavigation()); };
+        connect(&imports, &ImportPageState::workflowNavigationChanged, &workflow, updateNavigation);
+        updateNavigation(); QTRY_VERIFY(workflow.canEnter(3)); workflow.setCurrentPage(2);
+        connect(&network, &NetworkPageState::serviceStartupStarted, &workflow, &WorkflowState::beginServiceStartup);
+        connect(&network, &NetworkPageState::serviceStartupAborted, &workflow, &WorkflowState::cancelServiceStartup);
+        connect(&network, &NetworkPageState::changed, &workflow, [&] {
+            if (network.servicesReady()) workflow.completeServiceStartup();
+        });
+        QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
+        QSignalSpy started(&network, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy aborted(&network, &NetworkPageState::serviceStartupAborted);
+        const auto policy = ProjectMode::uiPolicy(mode);
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::AnyIPv4, 0));
+        if (policy.channel104) {
+            network.setField("port104", server.serverPort());
+            network.setChannel(0, true, "127.0.0.1");
+            for (int i = 1; i < policy.max104Channels; ++i) {
+                network.addChannel(); network.setChannel(i, true, QString("127.0.0.%1").arg(i + 1));
+            }
+        }
+        network.setField("netcard", "eth0"); network.setField("ip", "192.0.2.10");
+        network.setField("mask", "255.255.255.0"); network.setField("sync", false);
+        network.setReceiver(0, "ip", "192.0.2.21");
+        if (network.receivers().size() > 1) network.setReceiver(1, "ip", "203.0.113.30");
+        bool clientReady = !policy.channel104, serverReady = !policy.channel61850;
+        for (int stage = 0; stage < 2; ++stage) {
+            if ((stage == 0) == serverFirst) {
+                if (!policy.channel61850) continue;
+                // Saving and cancelling the preview cannot count as a running service.
+                network.startServer(); QVERIFY(network.busy()); QTRY_VERIFY(!network.busy());
+                QVERIFY(!network.preview().isEmpty()); QVERIFY(!network.servicesReady());
+                QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
+                network.confirmNetwork(false); QVERIFY(!aborted.isEmpty()); QVERIFY(!network.servicesReady());
+                network.startServer(); QTRY_VERIFY(!network.busy());
+                QVERIFY(!network.preview().isEmpty()); network.confirmNetwork(true);
+                QVERIFY(network.busy()); QVERIFY(!network.servicesReady());
+                QTRY_VERIFY(!network.busy()); QVERIFY(!network.activeServer()); QVERIFY(!network.servicesReady());
+                QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
+                helperFailure = false; network.startServer(); QTRY_VERIFY(!network.busy());
+                QVERIFY(!network.preview().isEmpty()); network.confirmNetwork(true);
+                QVERIFY(!network.servicesReady());
+                QTRY_VERIFY(network.server() && network.server()->isRunning());
+                QTRY_VERIFY(!network.busy());
+                QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
+                QVERIFY(network.sessions().isEmpty()); serverReady = true;
+            } else {
+                if (!policy.channel104) continue;
+                network.connect104(); QVERIFY2(network.busy(), qPrintable(network.clientMessage())); QTRY_VERIFY(!network.busy());
+                QList<QTcpSocket *> peers;
+                const int count = policy.max104Channels;
+                QTRY_VERIFY(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == count; })());
+                for (int i = 0; i < peers.size(); ++i) {
+                    auto *peer = peers[i]; QTRY_VERIFY(peer->bytesAvailable() >= 6);
+                    QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+                    QVERIFY(!network.servicesReady());
+                    peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+                    QTRY_COMPARE(([&] { int connected = 0; for (const auto &row : network.channels()) connected += row.toMap().value("connected").toBool(); return connected; })(), i + 1);
+                }
+                clientReady = true;
+            }
+            QCOMPARE(network.servicesReady(), clientReady && serverReady);
+            QCOMPARE(workflow.currentPage(), clientReady && serverReady ? 3 : 2);
+        }
+        QVERIFY(network.servicesReady());
+        QCOMPARE(completed.size(), 1);
+        workflow.setCurrentPage(2); network.refreshRecovery();
+        QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 1);
+        QCOMPARE(started.size(), (policy.channel104 ? 1 : 0) + (policy.channel61850 ? 3 : 0));
+        network.finishStopServices(); QTRY_VERIFY(!network.active104() && !network.activeServer());
+        QVERIFY(!network.servicesReady());
+        if (policy.channel104) {
+            for (int i = 0; i < network.max104Channels(); ++i) network.setChannel(i, false, {});
+            QVERIFY(!network.servicesReady());
+        }
+    }
+#endif
+};
+
+int main(int argc, char **argv)
+{
+    if (argc >= 4 && QByteArray(argv[1]) == "--fake-network-helper") {
+        QCoreApplication app(argc, argv);
+        if (QByteArray(argv[2]) == "failure") { std::fputs("simulated helper failure", stderr); return 1; }
+        std::fputs("{}", stdout); std::fflush(stdout); return 0;
+    }
+    QGuiApplication app(argc, argv);
+    QmlServiceStartupNavigationTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "qmlservicestartupnavigationtest.moc"

@@ -1,9 +1,9 @@
 #include <QStandardPaths>
 #include "qmlimportfixture.h"
 #include "projectdata/validate/validationtask.h"
-#include "ui/qml/validationpagestate.h"
-#include "ui/qml/importpagestate.h"
-#include "ui/qml/workflowstate.h"
+#include "ui/qml/states/validationpagestate.h"
+#include "ui/qml/states/importpagestate.h"
+#include "ui/qml/states/workflowstate.h"
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>

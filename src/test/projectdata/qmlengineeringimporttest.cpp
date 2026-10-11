@@ -1,6 +1,6 @@
 #include <QStandardPaths>
 #include "projectdata/import/engineeringimporttask.h"
-#include "ui/qml/importpagestate.h"
+#include "ui/qml/states/importpagestate.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/pointtablestore.h"
@@ -16,7 +16,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
-#include "ui/qml/workflowstate.h"
+#include "ui/qml/states/workflowstate.h"
 #include <QtTest>
 #include <xlsxdocument.h>
 #include <limits>

@@ -4,13 +4,16 @@
 
 ## 当前版本：v1
 
-打开 [v1/index.html](v1/index.html) 即可体验，无须安装依赖或构建。也可在项目根目录运行：
+先在项目根目录同步导入图标，再打开 [v1/index.html](v1/index.html) 即可体验。无须安装依赖或编译 Qt；也可启动本地服务器：
 
 ```bash
+python3 prototypes/syncassets.py
 python3 -m http.server 8767 --directory prototypes
 ```
 
 随后访问 `http://localhost:8767/v1/`。默认进入通道建立页。
+
+`syncassets.py` 从 `src/resources/import/` 复制六个图标及授权文本到 `v1/assets/generated/import/`；生成目录不入库。修改源图标后重新同步，可用 `python3 prototypes/syncassets.py --check` 验证副本。资源归属见 [资源说明](v1/assets/README.md)。
 
 ### 页面与交互
 
@@ -38,7 +41,7 @@ python3 -m http.server 8767 --directory prototypes
 - `v1/runtimelogs.js`、`v1/runtimelogs.css`、`v1/logzip.js`：运行日志评审窗口、演示记录及浏览器内 ZIP 导出。
 - `v1/assets/wiscomlogo.png`：从项目现有品牌资源复制。
 
-依据：[QML 工作流契约](../src/docs/运行契约/qml工作流契约.md)与确认的通道建立方案。地址使用文档示例地址段。原型用于交互评审；不执行 SCD/RCD 解析、协议通信、系统网络配置或真实 SNTP 校时，不能作为现场验收结果。
+依据：[QML 工作流契约](../docs/development/workflow.md)与确认的通道建立方案。地址使用文档示例地址段。原型用于交互评审；不执行 SCD/RCD 解析、协议通信、系统网络配置或真实 SNTP 校时，不能作为现场验收结果。
 
 ### 顶部工具栏
 

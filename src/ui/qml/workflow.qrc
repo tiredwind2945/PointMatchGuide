@@ -1,16 +1,16 @@
-<RCC><qresource prefix="/qml"><file alias="FileTransferPanel.qml">filetransferpanel.qml</file></qresource><qresource prefix="/qml"><file alias="PreAcceptancePanel.qml">preacceptancepanel.qml</file></qresource><qresource prefix="/qml"><file alias="MappingPanel.qml">mappingpanel.qml</file><file alias="FileComparisonPanel.qml">filecomparisonpanel.qml</file></qresource><qresource prefix="/qml"><file>masterstationpointmatchpage.qml</file><file>sequencemanualpage.qml</file><file alias="controls/valuetable.qml">../widgets/qml/valuetable.qml</file></qresource><qresource prefix="/qml"><file>accountpanel.qml</file></qresource><qresource prefix="/qml"><file alias="LogExportPanel.qml">logexportdialog.qml</file><file alias="LogDetailPanel.qml">logdetailpanel.qml</file></qresource><qresource prefix="/qml"><file>logwindow.qml</file></qresource><qresource prefix="/qml"><file>masterstationpage.qml</file></qresource><qresource prefix="/qml"><file>projectmodepicker.qml</file><file alias="projectmanager.qml">projectmanager.qml</file><file alias="reportpage.qml">reportpage.qml</file>
-<file alias="backendverificationpage.qml">backendverificationpage.qml</file>
-<file alias="simulationpage.qml">simulationpage.qml</file>
+<RCC><qresource prefix="/qml"><file alias="FileTransferPanel.qml">pages/filetransferpanel.qml</file></qresource><qresource prefix="/qml"><file alias="PreAcceptancePanel.qml">pages/preacceptancepanel.qml</file></qresource><qresource prefix="/qml"><file alias="MappingPanel.qml">pages/mappingpanel.qml</file><file alias="FileComparisonPanel.qml">pages/filecomparisonpanel.qml</file></qresource><qresource prefix="/qml"><file alias="masterstationpointmatchpage.qml">pages/masterstationpointmatchpage.qml</file><file alias="sequencemanualpage.qml">pages/sequencemanualpage.qml</file><file alias="controls/valuetable.qml">../widgets/qml/valuetable.qml</file></qresource><qresource prefix="/qml"><file alias="accountpanel.qml">pages/accountpanel.qml</file></qresource><qresource prefix="/qml"><file alias="LogExportPanel.qml">pages/logexportdialog.qml</file><file alias="LogDetailPanel.qml">pages/logdetailpanel.qml</file></qresource><qresource prefix="/qml"><file alias="logwindow.qml">pages/logwindow.qml</file></qresource><qresource prefix="/qml"><file alias="masterstationpage.qml">pages/masterstationpage.qml</file></qresource><qresource prefix="/qml"><file alias="projectmodepicker.qml">pages/projectmodepicker.qml</file><file alias="projectmanager.qml">pages/projectmanager.qml</file><file alias="reportpage.qml">pages/reportpage.qml</file>
+<file alias="backendverificationpage.qml">pages/backendverificationpage.qml</file>
+<file alias="simulationpage.qml">pages/simulationpage.qml</file>
 <file alias="assets/networktransfer.svg">../../resources/network/transfer.svg</file>
 <file alias="assets/networkserver.svg">../../resources/network/server.svg</file>
 <file alias="assets/networktransferdark.svg">../../resources/network/transferdark.svg</file>
 <file alias="assets/networkserverdark.svg">../../resources/network/serverdark.svg</file>
-<file alias="networkpage.qml">networkpage.qml</file>
-<file alias="filecheckpanel.qml">filecheckpanel.qml</file>
-<file alias="coherencepanel.qml">coherencepanel.qml</file>
-<file alias="validationpage.qml">validationpage.qml</file>
-<file>filecontentdialog.qml</file>
-<file alias="importpage.qml">importpage.qml</file>
+<file alias="networkpage.qml">pages/networkpage.qml</file>
+<file alias="filecheckpanel.qml">pages/filecheckpanel.qml</file>
+<file alias="coherencepanel.qml">pages/coherencepanel.qml</file>
+<file alias="validationpage.qml">pages/validationpage.qml</file>
+<file alias="filecontentdialog.qml">pages/filecontentdialog.qml</file>
+<file alias="importpage.qml">pages/importpage.qml</file>
 <file alias="assets/mode/stationremotecheck.png">../../resources/mode/stationremotecheck.png</file>
 <file alias="assets/mode/masterstationsimulation.png">../../resources/mode/masterstationsimulation.png</file>
 <file alias="assets/mode/masterstationpointmatch.png">../../resources/mode/masterstationpointmatch.png</file>
@@ -28,7 +28,7 @@
 <file alias="assets/chevrondown.svg">../../resources/theme/chevrondown.svg</file>
 <file alias="assets/networkrefresh.svg">../../resources/network/refresh.svg</file>
 <file alias="assets/networkcleanup.svg">../../resources/network/cleanup.svg</file>
-<file alias="assets/chevrondowndark.svg">../../resources/login/chevrondown.svg</file>
+<file alias="assets/chevrondowndark.svg">../../resources/theme/chevrondowndark.svg</file>
 <file alias="assets/fluentlicense.txt">../../resources/import/fluentlicense.txt</file>
 <file alias="assets/lucidelicense.txt">../../resources/import/lucidelicense.txt</file>
 <file alias="controls/windowchrome.qml">../widgets/qml/windowchrome.qml</file>
@@ -56,8 +56,8 @@
 <file alias="assets/chartcolumn.svg">../../resources/import/chartcolumn.svg</file>
 <file alias="assets/info.svg">../../resources/import/info.svg</file>
 <file alias="assets/eye.svg">../../resources/import/eye.svg</file>
-<file alias="workflowshell.qml">workflowshell.qml</file>
-<file alias="documentationwindow.qml">documentationwindow.qml</file>
+<file alias="workflowshell.qml">pages/workflowshell.qml</file>
+<file alias="documentationwindow.qml">pages/documentationwindow.qml</file>
 <file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/services.svg">../../resources/theme/services.svg</file>
 <file alias="assets/log.svg">../../resources/theme/log.svg</file>
@@ -70,16 +70,16 @@
 <file alias="dict/measure.dict">../../resources/dict/measure.dict</file>
 <file alias="dict/synonym.dict">../../resources/dict/synonym.dict</file>
 </qresource><qresource prefix="/help">
-<file alias="manual.md">../../../doc/使用说明书.md</file>
-<file alias="station.md">../../../doc/站内远动校核使用指南.md</file>
-<file alias="mastersimulation.md">../../../doc/主站模拟预验收使用指南.md</file>
-<file alias="masterpointmatch.md">../../../doc/主厂站自动对点使用指南.md</file>
-<file alias="sequence.md">../../../doc/顺序手动转发使用指南.md</file>
-<file alias="iec104.md">../../../doc/104字段速查.md</file>
-<file alias="iec61850.md">../../../doc/61850字段速查.md</file>
-<file alias="faq.md">../../../doc/常见问题.md</file>
-<file alias="diagrams/stationflow.svg">../../../doc/diagrams/stationflow.svg</file>
-<file alias="diagrams/mastersimulationflow.svg">../../../doc/diagrams/mastersimulationflow.svg</file>
-<file alias="diagrams/masterpointmatchflow.svg">../../../doc/diagrams/masterpointmatchflow.svg</file>
-<file alias="diagrams/sequenceflow.svg">../../../doc/diagrams/sequenceflow.svg</file>
+<file alias="manual.md">../../../docs/user/使用说明书.md</file>
+<file alias="station.md">../../../docs/user/站内远动校核使用指南.md</file>
+<file alias="mastersimulation.md">../../../docs/user/主站模拟预验收使用指南.md</file>
+<file alias="masterpointmatch.md">../../../docs/user/主厂站自动对点使用指南.md</file>
+<file alias="sequence.md">../../../docs/user/顺序手动转发使用指南.md</file>
+<file alias="iec104.md">../../../docs/user/104字段速查.md</file>
+<file alias="iec61850.md">../../../docs/user/61850字段速查.md</file>
+<file alias="faq.md">../../../docs/user/常见问题.md</file>
+<file alias="diagrams/stationflow.svg">../../../docs/user/diagrams/stationflow.svg</file>
+<file alias="diagrams/mastersimulationflow.svg">../../../docs/user/diagrams/mastersimulationflow.svg</file>
+<file alias="diagrams/masterpointmatchflow.svg">../../../docs/user/diagrams/masterpointmatchflow.svg</file>
+<file alias="diagrams/sequenceflow.svg">../../../docs/user/diagrams/sequenceflow.svg</file>
 </qresource></RCC>

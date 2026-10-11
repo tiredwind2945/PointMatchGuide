@@ -10,11 +10,10 @@ FIXTURE_BUILD="$FIXTURE_REPO/.build/linux-qt6-release"
 FIXTURE_DEP="$FIXTURE_REPO/install"
 TOOLS="$TEST_ROOT/tools"
 SYSTEM_LIBS="$TEST_ROOT/system libs"
-mkdir -p "$FIXTURE_REPO/packaging" "$FIXTURE_REPO/src/ui/widgets" "$FIXTURE_REPO/3rdparty/licenses" "$FIXTURE_BUILD" "$FIXTURE_DEP/bin" "$TOOLS" "$SYSTEM_LIBS"
+mkdir -p "$FIXTURE_REPO/packaging" "$FIXTURE_REPO/src/ui/widgets" "$FIXTURE_BUILD" "$FIXTURE_DEP/bin" "$TOOLS" "$SYSTEM_LIBS"
 cp "$TEST_SOURCE_ROOT/packaging/package_linux.sh" "$TEST_SOURCE_ROOT/packaging/linuxdependencies.sh" "$TEST_SOURCE_ROOT/packaging/linuxqmlimports.py" "$TEST_SOURCE_ROOT/packaging/linuxabicheck.py" "$FIXTURE_REPO/packaging/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/qml" "$FIXTURE_REPO/src/ui/"
 cp -R "$TEST_SOURCE_ROOT/src/ui/widgets/qml" "$FIXTURE_REPO/src/ui/widgets/"
-printf 'fixture license\n' > "$FIXTURE_REPO/3rdparty/licenses/LICENSE.txt"
 # This source version intentionally differs; packaging must consume the selected cache version.
 printf 'project(PointMatchGuide VERSION 1.2.0)\n' > "$FIXTURE_REPO/src/CMakeLists.txt"
 mkdir -p "$FIXTURE_QT/bin" "$FIXTURE_QT/lib/cmake/Qt6" "$FIXTURE_QT/libexec" "$FIXTURE_QT/qml" "$FIXTURE_QT/plugins"
@@ -172,6 +171,7 @@ expect_failure() {
     echo "PASS: $label（原发布包保留）"
 }
 write_cache
+test ! -e "$FIXTURE_REPO/3rdparty"
 if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
 for file in bin/pointmatchguide bin/qt.conf bin/libstdc++.so.6 bin/libgcc_s.so.1 bin/libQt6QuickDialogs2QuickImpl.so.6 bin/libFixturePrivate.so.1 bin/libQt6Svg.so.6 bin/libQt6Sql.so.6 bin/plugins/platforms/libqxcb.so bin/plugins/sqldrivers/libqsqlite.so bin/qml/QtQuick/Controls/Basic/qmldir bin/qml/QtQuick/Dialogs/libqmlfixtureplugin.so; do test -f "$PRODUCT/$file"; done
 for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0; do
@@ -181,6 +181,7 @@ done
 echo 'PASS: 完整目录包含系统 XCB cursor、helper 链、XKB 及 PCRE2-16 运行库'
 test "$(cat "$PRODUCT/input-method")" = ibus
 test -d "$PRODUCT/etc"
+test ! -e "$PRODUCT/licenses"
 test ! -e "$PRODUCT/bin/qml/QtQuick/Unused"
 test -z "$(find "$PRODUCT" -name '*.debug' -o -name '*.qmltypes')"
 rg -q '^QmlImports=qml$' "$PRODUCT/bin/qt.conf"

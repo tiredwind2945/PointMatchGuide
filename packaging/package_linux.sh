@@ -116,7 +116,6 @@ step "部署 Qt $qt_version / QML Release"
 echo "   构建：$BUILD_DIR"
 echo "   程序：$EXE"
 cp -f -- "$EXE" "$BIN_DIR/pointmatchguide"
-cp -R -- "$REPO_ROOT/3rdparty/licenses" "$PKG_ROOT/licenses"
 collect_application_runtime "$EXE" "$BIN_DIR" "$QT_LIB_DIR"
 python3 "$SCRIPT_DIR/linuxqmlimports.py" --scanner "$SCANNER" --qt-prefix "$QT_DIR" --qt-qml "$QT_QML_DIR" \
     --qml-root "$REPO_ROOT/src/ui/qml" --qml-root "$REPO_ROOT/src/ui/widgets/qml" --destination "$BIN_DIR/qml"

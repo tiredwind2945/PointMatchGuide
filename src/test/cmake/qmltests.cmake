@@ -1,5 +1,5 @@
 # Shared by the independent Qt 6 tests and the Qt 6 application with BUILD_TESTING.
-add_executable(pmg_qmlshell_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlshelltest.cpp)
+add_executable(pmg_qmlshell_test ${PMG_SOURCE_ROOT}/test/ui/qmlshelltest.cpp)
 pmg_add_qml_workflow(pmg_qmlshell_test)
 target_link_libraries(pmg_qmlshell_test PRIVATE Qt6::Test)
 add_test(NAME qmlshell COMMAND pmg_qmlshell_test)
@@ -7,9 +7,9 @@ set_tests_properties(qmlshell PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_documentationstate_test
-    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/documentationstatetest.cpp
-    ${PMG_SOURCE_ROOT}/ui/qml/documentationstate.h
-    ${PMG_SOURCE_ROOT}/ui/qml/documentationstate.cpp
+    ${PMG_SOURCE_ROOT}/test/ui/documentationstatetest.cpp
+    ${PMG_SOURCE_ROOT}/ui/qml/states/documentationstate.h
+    ${PMG_SOURCE_ROOT}/ui/qml/states/documentationstate.cpp
     ${PMG_SOURCE_ROOT}/ui/qml/workflow.qrc)
 target_include_directories(pmg_documentationstate_test PRIVATE ${PMG_SOURCE_ROOT})
 target_link_libraries(pmg_documentationstate_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
@@ -23,7 +23,7 @@ set_tests_properties(documentationstate PROPERTIES TIMEOUT 30 LABELS "ui;help;qt
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(pmg_documentationnavigation_test
-    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/documentationnavigationtest.cpp)
+    ${PMG_SOURCE_ROOT}/test/ui/documentationnavigationtest.cpp)
 pmg_add_qml_workflow(pmg_documentationnavigation_test)
 target_link_libraries(pmg_documentationnavigation_test PRIVATE Qt6::Test)
 add_test(NAME documentationnavigation COMMAND pmg_documentationnavigation_test)
@@ -31,7 +31,7 @@ set_tests_properties(documentationnavigation PROPERTIES TIMEOUT 90 LABELS "ui;he
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_markdowndocumentstyle_test
-    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/markdowndocumentstyletest.cpp
+    ${PMG_SOURCE_ROOT}/test/ui/markdowndocumentstyletest.cpp
     ${PMG_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.h
     ${PMG_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp)
 target_include_directories(pmg_markdowndocumentstyle_test PRIVATE ${PMG_SOURCE_ROOT})
@@ -90,42 +90,42 @@ pmg_add_qml_workflow(pmg_qt6coherence_test)
 add_test(NAME qt6coherence COMMAND pmg_qt6coherence_test)
 set_tests_properties(qt6coherence PROPERTIES TIMEOUT 60 LABELS "projectdata;validation;qt6")
 
-add_executable(pmg_qmlnetwork_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlnetworktest.cpp)
+add_executable(pmg_qmlnetwork_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworktest.cpp)
 pmg_add_qml_workflow(pmg_qmlnetwork_test)
 target_link_libraries(pmg_qmlnetwork_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetwork COMMAND pmg_qmlnetwork_test)
 set_tests_properties(qmlnetwork PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlnetworkinput_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlnetworkinputtest.cpp)
+add_executable(pmg_qmlnetworkinput_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworkinputtest.cpp)
 pmg_add_qml_workflow(pmg_qmlnetworkinput_test)
 target_link_libraries(pmg_qmlnetworkinput_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetworkinput COMMAND pmg_qmlnetworkinput_test)
 set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlsimulationtest.cpp)
+add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlsimulationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlsimulation_test)
 target_link_libraries(pmg_qmlsimulation_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlsimulation COMMAND pmg_qmlsimulation_test)
 set_tests_properties(qmlsimulation PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlbackendverification_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlbackendverificationtest.cpp)
+add_executable(pmg_qmlbackendverification_test ${PMG_SOURCE_ROOT}/test/ui/qmlbackendverificationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlbackendverification_test)
 target_link_libraries(pmg_qmlbackendverification_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlbackendverification COMMAND pmg_qmlbackendverification_test)
 set_tests_properties(qmlbackendverification PROPERTIES TIMEOUT 120 LABELS "ui;backend;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlreport_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlreporttest.cpp)
+add_executable(pmg_qmlreport_test ${PMG_SOURCE_ROOT}/test/ui/qmlreporttest.cpp)
 pmg_add_qml_workflow(pmg_qmlreport_test)
 target_link_libraries(pmg_qmlreport_test PRIVATE Qt6::Test)
 add_test(NAME qmlreport COMMAND pmg_qmlreport_test)
 set_tests_properties(qmlreport PROPERTIES TIMEOUT 120 LABELS "ui;report;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlprojectmanagement_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlprojectmanagementtest.cpp)
+add_executable(pmg_qmlprojectmanagement_test ${PMG_SOURCE_ROOT}/test/ui/qmlprojectmanagementtest.cpp)
 pmg_add_qml_workflow(pmg_qmlprojectmanagement_test)
 target_link_libraries(pmg_qmlprojectmanagement_test PRIVATE Qt6::Test)
 target_compile_definitions(pmg_qmlprojectmanagement_test PRIVATE PMG_PROJECT_SCHEMA="${PMG_SOURCE_ROOT}/../database/projectschema.sql")
@@ -133,35 +133,35 @@ add_test(NAME qmlprojectmanagement COMMAND pmg_qmlprojectmanagement_test)
 set_tests_properties(qmlprojectmanagement PROPERTIES TIMEOUT 120 LABELS "ui;project;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlfilecontent_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlfilecontenttest.cpp)
+add_executable(pmg_qmlfilecontent_test ${PMG_SOURCE_ROOT}/test/ui/qmlfilecontenttest.cpp)
 pmg_add_qml_workflow(pmg_qmlfilecontent_test)
 target_link_libraries(pmg_qmlfilecontent_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlfilecontent COMMAND pmg_qmlfilecontent_test)
 set_tests_properties(qmlfilecontent PROPERTIES TIMEOUT 120 LABELS "ui;import;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlmastercommand_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlmastercommandtest.cpp)
+add_executable(pmg_qmlmastercommand_test ${PMG_SOURCE_ROOT}/test/ui/qmlmastercommandtest.cpp)
 pmg_add_qml_workflow(pmg_qmlmastercommand_test)
 target_link_libraries(pmg_qmlmastercommand_test PRIVATE Qt6::Test)
 add_test(NAME qmlmastercommand COMMAND pmg_qmlmastercommand_test)
 set_tests_properties(qmlmastercommand PROPERTIES TIMEOUT 60 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmllogging_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlloggingtest.cpp)
+add_executable(pmg_qmllogging_test ${PMG_SOURCE_ROOT}/test/ui/qmlloggingtest.cpp)
 pmg_add_qml_workflow(pmg_qmllogging_test)
 target_link_libraries(pmg_qmllogging_test PRIVATE Qt6::Test)
 add_test(NAME qmllogging COMMAND pmg_qmllogging_test)
 set_tests_properties(qmllogging PROPERTIES TIMEOUT 60 LABELS "logging;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmllogexport_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmllogexporttest.cpp)
+add_executable(pmg_qmllogexport_test ${PMG_SOURCE_ROOT}/test/ui/qmllogexporttest.cpp)
 pmg_add_qml_workflow(pmg_qmllogexport_test)
 target_link_libraries(pmg_qmllogexport_test PRIVATE Qt6::Test)
 add_test(NAME qmllogexport COMMAND pmg_qmllogexport_test)
 set_tests_properties(qmllogexport PROPERTIES TIMEOUT 60 LABELS "logging;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlaccount_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlaccounttest.cpp)
+add_executable(pmg_qmlaccount_test ${PMG_SOURCE_ROOT}/test/ui/qmlaccounttest.cpp)
 pmg_add_qml_workflow(pmg_qmlaccount_test)
 target_link_libraries(pmg_qmlaccount_test PRIVATE Qt6::Test)
 add_test(NAME qmlaccount COMMAND pmg_qmlaccount_test)
@@ -189,7 +189,7 @@ set_tests_properties(qt6performance PROPERTIES TIMEOUT 30 LABELS "logging;perfor
 
 # Pure Qt Quick window integration; no production application is built or launched.
 add_executable(pmg_qmlwindowchrome_test
-    ${PMG_SOURCE_ROOT}/test/ui/qmlshell/quickwindowchrometest.cpp
+    ${PMG_SOURCE_ROOT}/test/ui/quickwindowchrometest.cpp
     ${PMG_SOURCE_ROOT}/ui/widgets/quickwindowchrome.cpp
     ${PMG_SOURCE_ROOT}/ui/widgets/quickwindowchrome.h)
 target_include_directories(pmg_qmlwindowchrome_test PRIVATE ${PMG_SOURCE_ROOT})
@@ -209,7 +209,7 @@ if(NOT WIN32)
     set_property(TEST qmlwindowchrome APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-add_executable(pmg_qmlpointmatchmodes_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlpointmatchmodestest.cpp)
+add_executable(pmg_qmlpointmatchmodes_test ${PMG_SOURCE_ROOT}/test/ui/qmlpointmatchmodestest.cpp)
 pmg_add_qml_workflow(pmg_qmlpointmatchmodes_test)
 target_link_libraries(pmg_qmlpointmatchmodes_test PRIVATE Qt6::Test)
 add_test(NAME qmlpointmatchmodes COMMAND pmg_qmlpointmatchmodes_test)
@@ -245,7 +245,7 @@ if(MSVC)
     target_compile_options(pmg_qt6sequenceengine_test PRIVATE /utf-8)
 endif()
 
-add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlengineeringworkflowtest.cpp)
+add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmlengineeringworkflowtest.cpp)
 pmg_add_qml_workflow(pmg_qmlengineeringworkflow_test)
 target_link_libraries(pmg_qmlengineeringworkflow_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlengineeringworkflow COMMAND pmg_qmlengineeringworkflow_test)
@@ -258,14 +258,14 @@ target_compile_definitions(pmg_qt6schemacontract_test PRIVATE PMG_DATABASE_DIR="
 add_test(NAME qt6schemacontract COMMAND pmg_qt6schemacontract_test)
 set_tests_properties(qt6schemacontract PROPERTIES TIMEOUT 60 LABELS "store;qt6")
 
-add_executable(pmg_qmlworkflownavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlworkflownavigationtest.cpp)
+add_executable(pmg_qmlworkflownavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlworkflownavigationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlworkflownavigation_test)
 target_link_libraries(pmg_qmlworkflownavigation_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlworkflownavigation COMMAND pmg_qmlworkflownavigation_test)
 set_tests_properties(qmlworkflownavigation PROPERTIES TIMEOUT 90 LABELS "ui;workflow;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
-add_executable(pmg_qmlservicestartupnavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlservicestartupnavigationtest.cpp)
+add_executable(pmg_qmlservicestartupnavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlservicestartupnavigationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlservicestartupnavigation_test)
 target_link_libraries(pmg_qmlservicestartupnavigation_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlservicestartupnavigation COMMAND pmg_qmlservicestartupnavigation_test)

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(PointMatchQmlShellTests LANGUAGES CXX)
+enable_testing()
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 QuickDialogs2 Svg Sql Concurrent Test)
+get_filename_component(PMG_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+include(${PMG_SOURCE_ROOT}/cmake/qml.cmake)
+include(${PMG_SOURCE_ROOT}/test/cmake/qmltests.cmake)

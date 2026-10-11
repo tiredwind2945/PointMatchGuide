@@ -41,3 +41,5 @@ mms.log
 dist/
 # GitLab release artifacts produced by packaging/cibuild.sh.
 package/
+# Generated prototype copies; maintained sources live in src/resources/import/.
+prototypes/v1/assets/generated/

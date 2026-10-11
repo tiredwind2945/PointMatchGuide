@@ -27,7 +27,7 @@ $savedEnvironment = @{}
 try {
     foreach ($directory in @($testRoot, $output, $build, $sdkBin, $sdkQml, (Split-Path -Parent $helperPath),
         (Join-Path $fixture 'src/ui/qml'), (Join-Path $fixture 'src/ui/widgets/qml'),
-        (Join-Path $fixture '3rdparty/licenses'), (Join-Path $fixture 'windows/System32'))) {
+        (Join-Path $fixture 'windows/System32'))) {
         New-Item -ItemType Directory -Path $directory -Force | Out-Null
     }
     [IO.File]::WriteAllText($entryPath, $scriptText, (New-Object Text.UTF8Encoding($true)))
@@ -43,7 +43,6 @@ try {
     Set-Content -LiteralPath (Join-Path $output 'pointmatchguide.exe') -Value 'application'
     Set-Content -LiteralPath (Join-Path $output 'Private.dll') -Value 'private dependency'
     Set-Content -LiteralPath (Join-Path $output 'unused.dll') -Value 'unused'
-    Set-Content -LiteralPath (Join-Path $fixture '3rdparty/licenses/LICENSE') -Value 'license'
     Set-Content -LiteralPath (Join-Path $fixture 'src/ui/qml/main.qml') -Value @('import QtQuick', 'import QtQuick.Controls', 'import PointMatch.Window 1.0')
     Set-Content -LiteralPath (Join-Path $fixture 'src/ui/widgets/qml/combo.qml') -Value 'import QtQuick.Shapes'
     foreach ($name in @('qmake.exe', 'windeployqt.exe', 'qtpaths.exe', 'qmlimportscanner.exe', 'Qt6Core.dll', 'Qt6Quick.dll', 'Qt6Svg.dll')) {
@@ -153,13 +152,15 @@ function Invoke-PmgTool {
             -SevenZip (Join-Path $testRoot '7z.exe') -SfxModule (Join-Path $testRoot '7zSD.sfx') @ExtraArguments 2>&1
         return [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($outputText | Out-String) }
     }
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture '3rdparty'))) 'Fixture unexpectedly needs a third-party source directory'
     $result = Invoke-Entry -ExtraArguments @('-Directory', '-NoZip', '-Build')
     Assert-True ($result.Code -eq 0 -and $result.Text -like '*Package complete:*') "Directory packaging failed: $($result.Text)"
     $package = Join-Path $fixture 'dist/PointMatchGuide_1.2.3'
     foreach ($file in @('bin/pointmatchguide.exe', 'bin/Private.dll', 'bin/vcruntime140.dll', 'bin/sqldrivers/qsqlite.dll',
-        'bin/qml/QtQuick/Controls/Basic/basicplugin.dll', 'bin/qml/QtQuick/Controls/Basic/Button.qml', 'bin/Qt6Svg.dll', 'bin/qt.conf', 'licenses/LICENSE')) {
+        'bin/qml/QtQuick/Controls/Basic/basicplugin.dll', 'bin/qml/QtQuick/Controls/Basic/Button.qml', 'bin/Qt6Svg.dll', 'bin/qt.conf')) {
         Assert-True (Test-Path -LiteralPath (Join-Path $package $file)) "Not deployed: $file"
     }
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $package 'licenses'))) 'Removed license directory was deployed'
     Assert-True (Test-Path -LiteralPath (Join-Path $package 'etc') -PathType Container) 'No writable 61850 etc layout'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $package 'bin/unused.dll'))) 'Extraneous source DLL was copied'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $package 'bin/sqldrivers/qsqlpsql.dll'))) 'Unused SQL driver was copied'

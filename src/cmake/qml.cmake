@@ -57,7 +57,7 @@ pmg_add_shared_module(pmg_store_schema
 pmg_add_shared_module(pmg_project_mode
     pointmatch/common/core/projectmode.cpp)
 pmg_add_shared_module(pmg_mms_reference_index
-    simulation/core/mmsreferenceindex.cpp)
+    simulation/mmsreferenceindex.cpp)
 pmg_add_shared_module(pmg_report_integrity
     report/reportintegrity.cpp)
 pmg_add_shared_module(pmg_sequence_mapping
@@ -70,16 +70,24 @@ target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
 
 function(pmg_configure_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/filecontentmodel.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/filecontentmodel.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/loglistmodel.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/loglistmodel.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/masterstationvalues.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/masterstationvalues.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/masterstationlogmodel.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/masterstationlogmodel.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h
         ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filetransferstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filetransferstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filetransferstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filetransferstate.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.cpp
 
         ${PMG_QML_SOURCE_ROOT}/ui/context/workflowprerequisites.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/preacceptancestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/preacceptancestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/preacceptancestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/preacceptancestate.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancetypes.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancestore.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancestore.cpp
@@ -96,20 +104,20 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/report/staticreportexport.cpp
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.h
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/mappingpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/mappingpagestate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecomparisonstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecomparisonstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/mappingpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/mappingpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filecomparisonstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filecomparisonstate.cpp
 
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationpointmatchstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationpointmatchstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/sequencemanualstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/sequencemanualstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationpointmatchstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationpointmatchstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/sequencemanualstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/sequencemanualstate.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectdatabase.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectdatabase.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/common/models/pointmatchtablemodel.h
@@ -127,28 +135,28 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_PERFORMANCE_SOURCES}
         ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/accountstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/accountstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/accountstate.h
         ${PMG_QML_SOURCE_ROOT}/logging/logarchive.cpp
         ${PMG_QML_SOURCE_ROOT}/logging/logarchive.h
         ${PMG_QML_SOURCE_ROOT}/logging/logrecord.cpp
         ${PMG_QML_SOURCE_ROOT}/logging/logrecord.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/logexportstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/logexportstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/logexportstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/logexportstate.h
         ${PMG_QML_SOURCE_ROOT}/logging/logconfiguration.cpp
         ${PMG_QML_SOURCE_ROOT}/logging/logconfiguration.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/logpagestate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/logpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationdiagnostics.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationdiagnostics.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationcommandstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationcommandstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/logpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/logpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationdiagnostics.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationdiagnostics.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationcommandstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationcommandstate.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/masterstationpointrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/masterstationpointrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/ui/masterstationpointimport.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/ui/masterstationpointimport.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationmonitor.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationmonitor.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationmonitor.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationmonitor.h
         ${PMG_QML_SOURCE_ROOT}/store/facade/projectsessionrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/store/facade/projectsessionrepository.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/recentprojectrepository.cpp
@@ -157,8 +165,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/facade/projectmaintenancerepository.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/filecontenttask.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/filecontenttask.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/projectmanagementstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/projectmanagementstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/projectmanagementstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/projectmanagementstate.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
@@ -177,8 +185,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/metadata/passwordsecurity.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/reportauditstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/reportauditstore.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/reportpagestate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/reportpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/reportpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/reportpagestate.h
 
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/backendverifier.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/backendverifier.h
@@ -193,20 +201,20 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/models/backendverificationmodel.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/report/backendverificationexport.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/report/backendverificationexport.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/backendverificationstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/backendverificationstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/backendverificationstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/backendverificationstate.h
 
-        ${PMG_QML_SOURCE_ROOT}/simulation/core/mmsreferenceindex.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationpagestate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/qmlpointmatchtransport.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/qmlpointmatchtransport.cpp
+        ${PMG_QML_SOURCE_ROOT}/simulation/mmsreferenceindex.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/simulationpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/simulationpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/qmlpointmatchtransport.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/qmlpointmatchtransport.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckdata.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxautoresetpolicy.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxautoresetpolicy.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationsequence.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/simulationsequence.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxbatchstore.h
@@ -229,8 +237,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/configuration/pointmatchconfigstore.cpp
         ${PMG_QML_SOURCE_ROOT}/logging/logcategories.cpp
 
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/networkpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/networkpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkhelper.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkhelper.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/qmlnetworkoperation.h
@@ -278,10 +286,10 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuitem.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuseparator.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menubackground.qml
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecheckpanel.qml
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/coherencepanel.qml
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/filecheckpanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/coherencepanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/validationpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/validationpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationtask.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationtask.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/coherencecheckworker.h
@@ -302,8 +310,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationstate.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationstate.cpp
 
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/importpagestate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/importpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/importpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/importpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/projectcreationtask.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/projectcreationtask.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/engineeringimporttask.h
@@ -331,13 +339,13 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.h
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationstate.h
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationstate.cpp
-        ${PMG_QML_SOURCE_ROOT}/ui/qml/documentationwindow.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filecontentstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filecontentstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/workflowstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/workflowstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/documentationstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/documentationstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/documentationwindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.h
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.h

@@ -1,4 +1,4 @@
-#include "simulation/core/mmsreferenceindex.h"
+#include "simulation/mmsreferenceindex.h"
 
 #include <QtTest>
 

@@ -22,11 +22,11 @@
 #page-import .file-3 .file-icon img { filter: hue-rotate(39deg); }
 #page-import .file-3 .file-extension { background: #7950e8; }
 .import-icon { display: inline-block; flex-shrink: 0; width: 20px; height: 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; -webkit-mask: var(--icon) center / contain no-repeat; }
-.icon-eye { --icon: url('assets/import/eye.svg'); }
-.icon-upload { --icon: url('assets/import/upload.svg'); }
-.icon-info { --icon: url('assets/import/info.svg'); }
-.icon-location { --icon: url('assets/import/location.svg'); }
-.icon-chartcolumn { --icon: url('assets/import/chartcolumn.svg'); }
+.icon-eye { --icon: url('assets/generated/import/eye.svg'); }
+.icon-upload { --icon: url('assets/generated/import/upload.svg'); }
+.icon-info { --icon: url('assets/generated/import/info.svg'); }
+.icon-location { --icon: url('assets/generated/import/location.svg'); }
+.icon-chartcolumn { --icon: url('assets/generated/import/chartcolumn.svg'); }
 #page-import .file-icon .icon-location { width: 54px; height: 54px; }
 #page-import .file-help { border: 0; background: none; color: #627a9b; padding: 4px; display: inline-flex; }
 #page-import .file-help .import-icon { width: 16px; height: 16px; }

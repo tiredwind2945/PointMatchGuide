@@ -1,4 +1,4 @@
-#include "simulation/core/simu104commandpolicy.h"
+#include "simulation/simu104commandpolicy.h"
 
 #include <QCoreApplication>
 #include <QDebug>
