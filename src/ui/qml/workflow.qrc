@@ -82,4 +82,18 @@
 <file alias="diagrams/mastersimulationflow.svg">../../../docs/user/diagrams/mastersimulationflow.svg</file>
 <file alias="diagrams/masterpointmatchflow.svg">../../../docs/user/diagrams/masterpointmatchflow.svg</file>
 <file alias="diagrams/sequenceflow.svg">../../../docs/user/diagrams/sequenceflow.svg</file>
+<file alias="screenshots/coherence.png">../../../docs/user/screenshots/coherence.png</file>
+<file alias="screenshots/dataimport.png">../../../docs/user/screenshots/dataimport.png</file>
+<file alias="screenshots/dualnetwork.png">../../../docs/user/screenshots/dualnetwork.png</file>
+<file alias="screenshots/helpcenter.png">../../../docs/user/screenshots/helpcenter.png</file>
+<file alias="screenshots/iedselection.png">../../../docs/user/screenshots/iedselection.png</file>
+<file alias="screenshots/logs.png">../../../docs/user/screenshots/logs.png</file>
+<file alias="screenshots/network.png">../../../docs/user/screenshots/network.png</file>
+<file alias="screenshots/pointtable.png">../../../docs/user/screenshots/pointtable.png</file>
+<file alias="screenshots/projectcreation.png">../../../docs/user/screenshots/projectcreation.png</file>
+<file alias="screenshots/projectmanager.png">../../../docs/user/screenshots/projectmanager.png</file>
+<file alias="screenshots/projectmode.png">../../../docs/user/screenshots/projectmode.png</file>
+<file alias="screenshots/report.png">../../../docs/user/screenshots/report.png</file>
+<file alias="screenshots/simulation.png">../../../docs/user/screenshots/simulation.png</file>
+<file alias="screenshots/validation.png">../../../docs/user/screenshots/validation.png</file>
 </qresource></RCC>

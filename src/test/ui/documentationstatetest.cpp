@@ -3,6 +3,7 @@
 #include <QSignalSpy>
 #include <QRegularExpression>
 #include <QFile>
+#include <QImageReader>
 #include <QSet>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -78,28 +79,58 @@ private slots:
         }
     }
 
-    void bundledDiagramsAreReadableSvgResources()
+    void bundledIllustrationsAreReadableResources()
     {
         DocumentationState state;
         const QRegularExpression images(QStringLiteral("!\\[[^\\]]*\\]\\(([^)]+)\\)"));
         QSet<QString> diagrams;
+        QSet<QString> screenshots;
         for (const auto &entry : state.topics()) {
             QVERIFY(state.openTopic(entry.toMap().value(QStringLiteral("id")).toString()));
             auto matches = images.globalMatch(state.markdown());
             while (matches.hasNext()) {
                 const QString target = matches.next().captured(1);
-                QVERIFY2(target.startsWith(QStringLiteral("diagrams/")), qPrintable(target));
                 QFile file(QStringLiteral(":/help/") + target);
                 QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(target));
-                QXmlStreamReader svg(file.readAll());
-                QVERIFY(svg.readNextStartElement());
-                QCOMPARE(svg.name(), QStringLiteral("svg"));
-                while (!svg.atEnd()) svg.readNext();
-                QVERIFY2(!svg.hasError(), qPrintable(target + QStringLiteral(": ") + svg.errorString()));
-                diagrams.insert(target);
+                if (target.startsWith(QStringLiteral("diagrams/"))) {
+                    QXmlStreamReader svg(file.readAll());
+                    QVERIFY(svg.readNextStartElement());
+                    QCOMPARE(svg.name(), QStringLiteral("svg"));
+                    while (!svg.atEnd()) svg.readNext();
+                    QVERIFY2(!svg.hasError(), qPrintable(target + QStringLiteral(": ") + svg.errorString()));
+                    diagrams.insert(target);
+                } else {
+                    QVERIFY2(target.startsWith(QStringLiteral("screenshots/")), qPrintable(target));
+                    QImageReader reader(&file);
+                    QCOMPARE(reader.format(), QByteArray("png"));
+                    QVERIFY2(reader.size().isValid(), qPrintable(target));
+                    QVERIFY2(!reader.read().isNull(), qPrintable(target + QStringLiteral(": ") + reader.errorString()));
+                    screenshots.insert(target);
+                }
             }
         }
-        QCOMPARE(diagrams.size(), 4);
+        const QSet<QString> expectedDiagrams{
+            QStringLiteral("diagrams/stationflow.svg"),
+            QStringLiteral("diagrams/mastersimulationflow.svg"),
+            QStringLiteral("diagrams/masterpointmatchflow.svg"),
+            QStringLiteral("diagrams/sequenceflow.svg")};
+        QCOMPARE(diagrams, expectedDiagrams);
+        const QSet<QString> expectedScreenshots{
+            QStringLiteral("screenshots/projectmanager.png"),
+            QStringLiteral("screenshots/projectmode.png"),
+            QStringLiteral("screenshots/projectcreation.png"),
+            QStringLiteral("screenshots/iedselection.png"),
+            QStringLiteral("screenshots/dataimport.png"),
+            QStringLiteral("screenshots/pointtable.png"),
+            QStringLiteral("screenshots/validation.png"),
+            QStringLiteral("screenshots/coherence.png"),
+            QStringLiteral("screenshots/network.png"),
+            QStringLiteral("screenshots/dualnetwork.png"),
+            QStringLiteral("screenshots/simulation.png"),
+            QStringLiteral("screenshots/report.png"),
+            QStringLiteral("screenshots/helpcenter.png"),
+            QStringLiteral("screenshots/logs.png")};
+        QCOMPARE(screenshots, expectedScreenshots);
     }
 
     void searchFindsVisibleTextAcrossAllTopics()
