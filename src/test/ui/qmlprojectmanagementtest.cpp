@@ -574,6 +574,61 @@ private slots:
         QCOMPARE(info.value("Info/manufacturer").toString(), QString("Example"));
         QVERIFY(QDir(parent.path()).entryList({".newproject-*"}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     }
+    void largeScdReadAndSelectedCreation_data() {
+        QTest::addColumn<QString>("fieldFile");
+        QTest::addColumn<int>("expectedIeds");
+        QTest::addColumn<int>("expectedPoints");
+        QTest::newRow("synthetic-instances") << QString() << 2 << 2;
+        const auto fieldFile = qEnvironmentVariable("PMG_SCD_REGRESSION_FILE");
+        if (!fieldFile.isEmpty())
+            QTest::newRow("datong-station") << fieldFile << 176 << 86524;
+    }
+    void largeScdReadAndSelectedCreation() {
+        QFETCH(QString, fieldFile);
+        QFETCH(int, expectedIeds);
+        QFETCH(int, expectedPoints);
+        ProjectFixture fixture;
+        QTemporaryDir parent;
+        QString source = fieldFile;
+        if (source.isEmpty()) {
+            auto xml = contents(creationScd(fixture));
+            QByteArray instance = "<LN lnClass=\"GGIO\" inst=\"1\" lnType=\"T\"><DOI name=\"Ind\" desc=\"实例信号\">";
+            for (int i = 0; i < 20000; ++i)
+                instance += "<SDI name=\"nested\"><DAI name=\"stVal\"><Val>true</Val></DAI></SDI>";
+            instance += "</DOI></LN>";
+            xml.replace("<LN lnClass=\"GGIO\" inst=\"1\" lnType=\"T\"/>", instance);
+            source = fixture.write("large.scd", xml);
+        }
+        ImportPageState imports;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
+        projects->prepareScd(QUrl::fromLocalFile(source));
+        QVERIFY(projects->scdBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!projects->scdBusy(), 60000);
+        QVERIFY2(projects->scdReady(), qPrintable(projects->scdError()));
+        const auto ieds = projects->scdIeds();
+        QCOMPARE(ieds.size(), expectedIeds);
+        int points = 0, selected = -1;
+        for (int i = 0; i < ieds.size(); ++i) {
+            const int count = ieds.at(i).toMap().value("count").toInt();
+            points += count;
+            if (selected < 0 && count > 0) selected = i;
+        }
+        QCOMPARE(points, expectedPoints);
+        QVERIFY(selected >= 0);
+        QVERIFY(projects->scdRecognitionSummary().contains("SCD 解析检查"));
+        QVERIFY(!imports.hasProject());
+        QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        projects->createProject("大文件工程", "测试站", "500kV", "", "station_remote_check", {selected});
+        QTRY_VERIFY_WITH_TIMEOUT(!projects->creating(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(imports.hasProject() && !imports.busy(), 60000);
+        const auto database = imports.projectDirectory() + "/project.db";
+        QCOMPARE(scalar(database, "SELECT COUNT(*) FROM ied").toInt(), 1);
+        QCOMPARE(scalar(database, "SELECT COUNT(*) FROM scd_point").toInt(), ieds.at(selected).toMap().value("count").toInt());
+        imports.closeProject();
+        QVERIFY(!imports.hasProject());
+    }
     void scdFailuresAndMandatorySelection(){
         ProjectFixture fixture; QTemporaryDir parent;
         QVERIFY(!ProjectCreationTask::prepareScd({}).isValid());

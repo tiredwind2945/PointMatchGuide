@@ -38,6 +38,8 @@ ctest --test-dir .build/qmltests \
 
 `excelimportoffset` 使用仓库内 `projectdata/legacymasterpoints.xls` 最小 BIFF8 工作簿，覆盖三类点、IOA 和偏移入库；XLSX 工作簿在测试内生成，不依赖现场文件。该 BIFF8 样本来自 PowerCommCore 的合成回归工作簿，包含一条遥信、遥测、遥控；派生夹具补入 `配置!A1=遥控起始`、`B1=6001`，不含客户工程数据。
 
+`qmlprojectmanagement` 的 `largeScdReadAndSelectedCreation` 使用合成 DOI/SDI/DAI 实例值验证后台读取与所选 IED 创建。设置 `PMG_SCD_REGRESSION_FILE` 为共享样本“镇边堡站大同_全设备.scd”的路径时，额外验证该站 176 个 IED、86524 个点的读取和单 IED 创建；未设置时只运行合成数据行，不复制现场文件到仓库。
+
 `linuxreceivernetwork_smoke` 是显式启用的系统网络诊断，可能修改测试网卡；普通回归不运行它，不能将跳过视为通过。Windows 原生系统网络、权限和部署仍须在对应环境验收。
 
 打包脚本也可以独立配置，不构建业务程序：
