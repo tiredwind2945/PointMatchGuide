@@ -31,7 +31,7 @@
   reference: `C_B5011XMEAS/CBMMXU1$MX$${analogLeaves[index]}${index < 6 ? '$cVal$mag$f' : '$mag$f'}`,
   missing: false, fails: index === 6, children: [], choice: 0
  }))];
- const local = {active: false, sending: null, type: '遥信', query: '', onlyErrors: false,
+ const local = {active: false, sending: null, type: '遥信', query: '', onlyErrors: false, displayCleared: false,
   offset: 1, results: new Map(), attempts: new Map(), coverage: new Map(),
   models: new Map(), analogNext: new Map(), hiddenColumns: new Set(['ied', 'reference', 'time']),
   started: '', ended: false, generation: 0, timer: null, highlighted: '',
@@ -45,24 +45,20 @@
  host.setAttribute('aria-label', '顺序转发手动批次工作台');
  host.hidden = true;
  host.innerHTML = `
-  <div class="seq-toolbar">
-   <div class="seq-primary-actions">
-    <div id="seq-counts" class="seq-counts"></div>
-    <div class="seq-actions seq-batch-actions">
-     <button id="seq-start" class="primary">▷ 开始</button>
-     <button id="seq-end" disabled>□ 结束</button>
-    </div>
-   </div>
-   <div class="seq-actions seq-service-actions">
-    <span class="seq-connections"><span id="seq-connection" class="seq-connection" role="status"><span class="seq-protocol">61850</span><span class="seq-connection-dot" aria-hidden="true"></span><span class="seq-connection-label"></span></span></span>
-   </div>
-  </div>
   <div class="seq-filters">
    <div id="seq-types" class="seq-segmented" role="group" aria-label="点类型"><button data-seq-type="遥信" aria-pressed="true">遥信</button><button data-seq-type="遥测" aria-pressed="false">遥测</button></div>
-   <input id="seq-search" placeholder="搜索点名、子信号、IED 或 Reference" aria-label="搜索顺序转发点位">
+   <div class="seq-actions seq-batch-actions">
+    <button id="seq-start" class="primary">▷ 开始</button>
+    <button id="seq-end" disabled>□ 结束</button>
+   </div>
+   <label id="seq-offset-field" class="seq-offset" hidden><span>遥测偏移量</span><input id="seq-offset" type="number" value="1" step="any" aria-label="遥测偏移量"></label>
    <div class="seq-filter-actions">
-    <label id="seq-offset-field" class="seq-offset" hidden><span>遥测偏移量</span><input id="seq-offset" type="number" value="1" step="any" aria-label="遥测偏移量"></label>
-    <button id="seq-clear-filter">清除筛选</button>
+    <input id="seq-search" placeholder="搜索点名、子信号、IED 或 Reference" aria-label="搜索顺序转发点位">
+    <button id="seq-clear-display" title="仅清空本页结果显示，保留批次报告和下次发送值">清空显示</button>
+    <details id="seq-filter-menu" class="seq-filter-menu review-filter">
+     <summary aria-controls="seq-filter-options">筛选 <span aria-hidden="true">▾</span></summary>
+     <div id="seq-filter-options" class="seq-filter-options"><label><input id="seq-only-errors" type="checkbox" aria-controls="seq-rows">异常</label></div>
+    </details>
    </div>
   </div>
   <div class="seq-table-wrap" tabindex="0" aria-label="顺序转发点表，可水平滚动">
@@ -73,7 +69,7 @@
  const statusbar = document.querySelector('.statusbar');
  const footer = document.createElement('span');
  footer.id = 'sequence-footer-actions'; footer.hidden = true;
- footer.innerHTML = '<span id="seq-visible" class="seq-visible"></span><button id="seq-help">本页帮助</button><button id="seq-report" disabled>查看批次报告 →</button>';
+ footer.innerHTML = '<span class="review-footer-connection"><span class="seq-connections review-connections"><span id="seq-connection" class="seq-connection" role="status"><span class="seq-protocol">61850</span><span class="seq-connection-dot" aria-hidden="true"></span><span class="seq-connection-label"></span></span></span></span><span class="review-footer-meta seq-footer-meta"><span id="seq-counts" class="seq-counts"></span><span id="seq-visible" class="seq-visible" hidden></span></span><span class="review-footer-actions"><button id="seq-help">本页帮助</button><button id="seq-report" disabled>查看批次报告 →</button></span>';
  statusbar.appendChild(footer);
  const selected = () => state.tab === '顺序转发' && find('mode').value === '顺序转发';
  const visibleColumns = () => columns.filter(([key]) => !local.hiddenColumns.has(key));
@@ -106,7 +102,7 @@
  }
  function reasonFor(point) {
   if (point.missing) return '未找到同类型 SCD 映射';
-  const result = local.results.get(point.id);
+  const result = displayedResult(point);
   if (result?.status === 'failed') return result.reason;
   return !state.server ? '61850 服务未启动或连接已断开' : '—';
  }
@@ -116,13 +112,14 @@
  function statusFor(point) {
   if (point.missing) return ['不可执行', 'unavailable'];
   if (local.sending?.id === point.id) return ['正在更新…', 'sending'];
-  const result = local.results.get(point.id);
+  const result = displayedResult(point);
   if (result) return result.status === 'success' ? ['本地模型成功', 'success'] : ['模型更新失败', 'failed'];
   return [local.active ? (state.server ? '本批次待转发' : '等待恢复连接') : '可执行', 'neutral'];
  }
  function isException(point) {
-  return point.missing || local.results.get(point.id)?.status === 'failed';
+  return point.missing || displayedResult(point)?.status === 'failed';
  }
+ function displayedResult(point) {return local.displayCleared ? undefined : local.results.get(point.id);}
  function rowMatches(point) {
   const haystack = [point.name, point.rcdName, point.ied,
    referenceFor(point), point.children[point.choice]?.name || '', mappingFor(point), reasonFor(point)].join(' ').toLowerCase();
@@ -130,7 +127,7 @@
    && haystack.includes(local.query.trim().toLowerCase());
  }
  function cell(point, key) {
-  const result = local.results.get(point.id);
+  const result = displayedResult(point);
   if (key === 'name') return `<button class="seq-point-name" data-seq-point="${point.id}" title="${esc(point.name)} · 双击发送" aria-label="${esc(point.name)}，双击或按 Enter 发送">${esc(point.name)}</button>`;
   if (key === 'next') return `<span class="seq-next-value">${esc(nextValue(point))}</span>`;
   if (key === 'status') {const [text, tone] = statusFor(point); return `<span class="seq-model-status" data-tone="${tone}">${esc(text)}</span>`;}
@@ -150,7 +147,7 @@
   find('seq-head').innerHTML = '<tr>' + visible.map(([key, label]) => `<th scope="col" data-seq-column="${key}" title="右键表头设置显示列">${label}</th>`).join('') + '</tr>';
   const rows = points.filter(rowMatches);
   find('seq-rows').innerHTML = rows.map(point => `<tr data-seq-row="${point.id}" class="${point.id === local.highlighted ? 'seq-highlighted' : ''} ${point.missing ? 'seq-unavailable-row' : ''}">${visible.map(([key]) => `<td data-seq-cell="${key}">${cell(point, key)}</td>`).join('')}</tr>`).join('')
-   || `<tr><td colspan="${visible.length}" class="seq-no-match">没有符合筛选条件的点位 <button data-seq-action="clear-filter">清除筛选</button></td></tr>`;
+   || `<tr><td colspan="${visible.length}" class="seq-no-match">没有符合筛选条件的点位，请调整搜索内容或筛选分类。</td></tr>`;
   find('seq-visible').textContent = `显示 ${rows.length} / ${points.filter(point => point.type === local.type).length} 点`;
   resizeWorkbench();
  }
@@ -168,18 +165,19 @@
   footer.hidden = !current || page.hidden;
   if (!current) {closeMenus(); return;}
   const typePoints = points.filter(point => point.type === local.type);
-  const successes = typePoints.filter(point => local.results.get(point.id)?.status === 'success').length;
-  const failures = typePoints.filter(point => local.results.get(point.id)?.status === 'failed').length;
+  const successes = typePoints.filter(point => displayedResult(point)?.status === 'success').length;
+  const failures = typePoints.filter(point => displayedResult(point)?.status === 'failed').length;
   const exceptions = typePoints.filter(isException).length;
   const totalsHint = `${local.type}点表总点数，包含不可执行点；不受搜索或异常筛选影响。`;
   const successHint = `本批次${local.type}点位最近一次本地模型更新成功的点数；同一点重复更新只计1点。成功不代表双状态覆盖完成或外部系统验收通过。`;
   const failureHint = `本批次${local.type}点位最近一次本地模型更新失败的点数；未发送、不可执行点不计入。重试成功后从失败点数移入成功点数。`;
-  const exceptionHint = `当前${local.type}不可执行或本地模型更新失败的点位；${local.onlyErrors ? '再次点击恢复全部点位' : '点击只显示异常点位'}。仅筛选显示，不影响手动批次和发送。`;
-  const restoreErrorFocus = document.activeElement?.id === 'seq-error-filter';
-  find('seq-counts').innerHTML = `<span title="${esc(totalsHint)}">${local.type}总点数 <b>${typePoints.length}</b> 点</span><span class="seq-batch-counts"><span>本批次模型更新</span><span title="${esc(successHint)}">成功 <b>${successes}</b> 点</span><span class="seq-count-separator" aria-hidden="true">·</span><span title="${esc(failureHint)}">失败 <b>${failures}</b> 点</span></span><span><button id="seq-error-filter" class="seq-error-filter" aria-pressed="${local.onlyErrors}" aria-controls="seq-rows" aria-label="${local.type}异常 ${exceptions} 点，${local.onlyErrors ? '恢复全部点位' : '只显示异常点位'}" title="${esc(exceptionHint)}" ${!exceptions && !local.onlyErrors ? 'disabled' : ''}>异常 <b>${exceptions}</b></button></span>`;
+  find('seq-counts').innerHTML = `<span title="${esc(totalsHint)}">${local.type}总点数 <b>${typePoints.length}</b> 点</span><span class="seq-batch-counts"><span>本批次模型更新</span><span title="${esc(successHint)}">成功 <b>${successes}</b> 点</span><span class="seq-count-separator" aria-hidden="true">·</span><span title="${esc(failureHint)}">失败 <b>${failures}</b> 点</span></span>`;
   find('seq-counts').title = `${local.type}总点数 ${typePoints.length} 点 · 本批次模型更新成功 ${successes} 点、失败 ${failures} 点 · 异常 ${exceptions} 点（不可执行或模型更新失败）。各点按最近一次结果统计，重复更新不累加；不受筛选影响。`;
   find('seq-start').disabled = local.active || !state.server || !!local.sending;
   find('seq-end').disabled = !local.active || !!local.sending;
+  find('seq-clear-display').disabled = local.active || !!local.sending;
+  find('seq-only-errors').checked = local.onlyErrors;
+  find('seq-filter-menu').classList.toggle('is-active', local.onlyErrors);
   find('seq-connection').querySelector('.seq-connection-label').textContent = state.server ? '已连接' : local.active ? '连接断开' : '未启动';
   find('seq-connection').dataset.tone = state.server ? 'connected' : local.active ? 'failed' : 'neutral';
   find('seq-connection').title = '浏览器模拟连接 · 不访问真实通信服务';
@@ -191,10 +189,6 @@
   setMessage(local.message, local.tone);
   if (!page.hidden) find('connection-status').textContent = `61850 ${state.server ? '已连接' : '未连接'}　|　${local.active ? '手动批次中' : local.ended ? '批次已结束' : '待开始'}`;
   renderTable();
-  if (restoreErrorFocus) {
-   const button = find('seq-error-filter');
-   (button.disabled ? find('seq-search') : button).focus();
-  }
  }
  function syncReport() {
   if (!selected() || !local.started) return;
@@ -213,6 +207,7 @@
   clearTimeout(local.timer); local.generation++; local.sending = null;
   local.results.clear(); local.attempts.clear(); local.coverage.clear(); local.records = [];
   local.highlighted = ''; local.ended = false; local.started = '';
+  local.displayCleared = false;
  }
  function startBatch() {
   if (!selected() || local.active || !state.server) return;
@@ -223,6 +218,7 @@
   render(); syncReport();
  }
  function completePoint(point, value, success, reason = '') {
+  local.displayCleared = false;
   const time = new Date().toLocaleString('sv-SE');
   local.results.set(point.id, {status: success ? 'success' : 'failed', value: point.type === '遥信' ? (value ? '合' : '分') : format(value), reason, time});
   local.attempts.set(point.id, (local.attempts.get(point.id) || 0) + 1);
@@ -283,6 +279,7 @@
  }
  function closeMenus() {
   find('seq-columns-menu').hidden = true;
+  find('seq-filter-menu').open = false;
  }
  function showColumns(event) {
   closeMenus();
@@ -292,7 +289,12 @@
   menu.style.left = Math.max(8, Math.min(event.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top = Math.max(8, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
  }
- function clearFilter() {local.query = ''; local.onlyErrors = false; render();}
+ function clearDisplay() {
+  if (local.active || local.sending) return;
+  local.displayCleared = true; local.query = ''; local.onlyErrors = false; local.highlighted = '';
+  closeMenus(); render();
+  toast('已清空显示，批次报告和下次发送值保留');
+ }
  function demoScenario(scenario) {
   if (local.sending) return;
   resetBatch(); local.models.clear();
@@ -329,13 +331,8 @@
   local.type = button.dataset.seqType; local.highlighted = ''; render();
  };
  find('seq-search').oninput = event => {local.query = event.target.value; renderTable();};
- find('seq-counts').onclick = event => {
-  const button = event.target.closest('#seq-error-filter'); if (!button || button.disabled) return;
-  local.onlyErrors = !local.onlyErrors; render();
-  const nextButton = find('seq-error-filter');
-  (nextButton.disabled ? find('seq-search') : nextButton).focus();
- };
- find('seq-clear-filter').onclick = clearFilter;
+ find('seq-only-errors').onchange = event => {local.onlyErrors = event.target.checked; render();};
+ find('seq-clear-display').onclick = clearDisplay;
  find('seq-offset').onchange = event => {
   const value = Number(event.target.value);
   if (!event.target.value.trim() || !Number.isFinite(value) || Math.abs(value) > 1e30 || local.active) {
@@ -355,7 +352,6 @@
   if (button) {event.preventDefault(); sendPoint(points.find(point => point.id === button.dataset.seqPoint));}
  };
  find('seq-rows').onclick = event => {
-  if (event.target.closest('[data-seq-action="clear-filter"]')) return clearFilter();
   const row = event.target.closest('[data-seq-row]');
   if (row && !event.target.closest('select')) {
    local.highlighted = row.dataset.seqRow;
@@ -376,7 +372,10 @@
    toast('请先结束手动批次，再查看批次报告');
   }
  }, true);
- document.addEventListener('click', event => {if (!event.target.closest('#seq-columns-menu')) closeMenus();});
+ document.addEventListener('click', event => {
+  if (!event.target.closest('#seq-columns-menu')) find('seq-columns-menu').hidden = true;
+  if (!event.target.closest('#seq-filter-menu')) find('seq-filter-menu').open = false;
+ });
  document.addEventListener('keydown', event => {if (event.key === 'Escape') closeMenus();});
  document.addEventListener('prototype-connection-change', () => {
   if (!selected()) return;

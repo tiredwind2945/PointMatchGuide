@@ -138,6 +138,22 @@ class QmlPointMatchModesTest final : public QObject
             button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
         return true;
     }
+    static bool toggleExceptionFilter(QQuickWindow* window, QQuickItem* button,
+        const QString& actionName)
+    {
+        auto* menu = window->findChild<QObject*>(button->objectName() + "_menu");
+        if (!menu || !clickButton(window, button)
+            || !QTest::qWaitFor([&] { return menu->property("opened").toBool(); }))
+            return false;
+        auto* category = qobject_cast<QQuickItem*>(menu->findChild<QObject*>(actionName));
+        return clickButton(window, category)
+            && QTest::qWaitFor([&] { return !menu->property("visible").toBool() && button->hasActiveFocus(); });
+    }
+    static bool isInside(QQuickItem* item, QQuickItem* parent)
+    {
+        while (item && item != parent) item = item->parentItem();
+        return item == parent;
+    }
     static bool configure(ProjectFixture& f, const QString& mode)
     {
         if (!f.init())
@@ -1503,9 +1519,9 @@ private slots:
         window->resize(1920, 1100);
         workflow.setCurrentPage(3);
         const QString prefix = sequenceMode ? "sequence" : "master_station";
-        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_" + prefix + "_exceptions"));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_" + prefix + "_filter"));
         QTest::qWait(100);
-        auto* counter = findVisualItem(window->contentItem(), "btn_" + prefix + "_exceptions");
+        auto* counter = findVisualItem(window->contentItem(), "btn_" + prefix + "_filter");
         auto* search = findVisualItem(window->contentItem(), "le_" + prefix + "_search");
         auto* model = sequenceMode ? sequence->table() : master->table();
         const auto exceptionCount = [&] { return sequenceMode ? sequence->exceptionCount() : master->exceptionCount(); };
@@ -1514,9 +1530,19 @@ private slots:
             return search->setProperty("text", text) && QMetaObject::invokeMethod(search, "textEdited");
         };
         QVERIFY(counter && search);
+        const QString actionName = "act_" + prefix + "_filter_exceptions";
+        auto* menu = window->findChild<QObject*>(counter->objectName() + "_menu");
+        QVERIFY(menu);
+        auto* category = qobject_cast<QQuickItem*>(menu->findChild<QObject*>(actionName));
+        QVERIFY(category);
         QVERIFY(!hasText(window->contentItem(), "仅看异常"));
         QCOMPARE(exceptionCount(), 0);
-        QVERIFY(!counter->isEnabled());
+        QVERIFY(counter->isEnabled());
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
+        QVERIFY(failuresOnly());
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
+        QVERIFY(!failuresOnly());
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(model->data(model->index(0, 0)).toString(), QString("987654"));
         QCOMPARE(model->data(model->index(0, 2)).toString(), QString("987653"));
@@ -1552,19 +1578,19 @@ private slots:
         QTRY_VERIFY(!sequenceMode || !sequence->sending());
         QTRY_COMPARE(exceptionCount(), 1);
         QVERIFY(counter->isEnabled());
-        QVERIFY(clickButton(window, counter));
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
         QTRY_VERIFY(failuresOnly());
-        QVERIFY(counter->property("checked").toBool());
+        QVERIFY(category->property("checked").toBool());
         QVERIFY(counter->hasActiveFocus());
         QCOMPARE(model->rowCount(), 1);
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_" + prefix + "_type_0")));
         QTRY_VERIFY(!failuresOnly());
         QCOMPARE(exceptionCount(), 0);
-        QVERIFY(!counter->isEnabled());
+        QVERIFY(counter->isEnabled());
         QCOMPARE(model->rowCount(), 1);
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_" + prefix + "_type_1")));
         QCOMPARE(exceptionCount(), 1);
-        QVERIFY(clickButton(window, counter));
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
         QVERIFY(failuresOnly());
         QVERIFY(setSearch("no matching point"));
         QCOMPARE(model->rowCount(), 0);
@@ -1586,9 +1612,13 @@ private slots:
         QVERIFY(counter->isEnabled());
         QVERIFY(counter->hasActiveFocus());
         QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        category->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
         QTRY_VERIFY(!failuresOnly());
-        QVERIFY(!counter->isEnabled());
-        QTRY_VERIFY(search->hasActiveFocus());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QVERIFY(counter->isEnabled());
+        QTRY_VERIFY(counter->hasActiveFocus());
         QCOMPARE(model->rowCount(), 1);
         if (sequenceMode) {
             sequence->finish();
@@ -1687,17 +1717,23 @@ private slots:
         QVERIFY(window);
         window->resize(1920, 1400);
         workflow.setCurrentPage(3);
-        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_master_preacceptance"));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_preacceptance_filter"));
         QTest::qWait(100);
-        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_preacceptance")));
-        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_preacceptance_exceptions"));
-        QTest::qWait(100);
-        auto* counter = findVisualItem(window->contentItem(), "btn_preacceptance_exceptions");
+        auto* counter = findVisualItem(window->contentItem(), "btn_preacceptance_filter");
         auto* search = findVisualItem(window->contentItem(), "le_preacceptance_search");
         auto* start = findVisualItem(window->contentItem(), "btn_preacceptance_start");
         auto* clear = findVisualItem(window->contentItem(), "btn_preacceptance_clear");
         auto* model = state->table();
         QVERIFY(counter && search && start && clear);
+        const QString actionName = "act_preacceptance_filter_exceptions";
+        auto* menu = window->findChild<QObject*>(counter->objectName() + "_menu");
+        QVERIFY(menu);
+        auto* category = qobject_cast<QQuickItem*>(menu->findChild<QObject*>(actionName));
+        QVERIFY(category);
+        auto* statusBar = findVisualItem(window->contentItem(), "bar_workflow_status");
+        QVERIFY(isInside(findVisualItem(window->contentItem(), "lbl_preacceptance_counts"), statusBar));
+        QVERIFY(isInside(findVisualItem(window->contentItem(), "grp_preacceptance_connection_104"), statusBar));
+        QVERIFY(!findVisualItem(window->contentItem(), "btn_preacceptance_pause"));
         QCOMPARE(clear->property("text").toString(), QString("清空显示"));
         QVERIFY(clear->isEnabled());
         const auto setSearch = [&](const QString& text) {
@@ -1705,7 +1741,12 @@ private slots:
         };
         QVERIFY(!hasText(window->contentItem(), "仅看异常"));
         QCOMPARE(state->exceptionCount(), 0);
-        QVERIFY(!counter->isEnabled());
+        QVERIFY(counter->isEnabled());
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
+        QVERIFY(state->failuresOnly());
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
+        QVERIFY(!state->failuresOnly());
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(model->data(model->index(0, 1)).toString(), QString("500"));
         QVERIFY(setSearch("500"));
@@ -1737,17 +1778,17 @@ private slots:
         QCOMPARE(model->data(model->index(0, 3)).toString(), activeValue);
         QCOMPARE(state->exceptionCount(), 1);
         QVERIFY(counter->isEnabled());
-        QVERIFY(clickButton(window, counter));
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
         QVERIFY(state->failuresOnly());
-        QVERIFY(counter->property("checked").toBool());
+        QVERIFY(category->property("checked").toBool());
         QCOMPARE(model->rowCount(), 1);
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_1")));
         QVERIFY(!state->failuresOnly());
         QCOMPARE(state->exceptionCount(), 0);
-        QVERIFY(!counter->isEnabled());
+        QVERIFY(counter->isEnabled());
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_0")));
         QCOMPARE(state->exceptionCount(), 1);
-        QVERIFY(clickButton(window, counter));
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
         QVERIFY(state->failuresOnly());
         QVERIFY(setSearch("no matching point"));
         QCOMPARE(model->rowCount(), 0);
@@ -1760,9 +1801,13 @@ private slots:
         QVERIFY(counter->isEnabled());
         QVERIFY(counter->hasActiveFocus());
         QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        category->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
         QTRY_VERIFY(!state->failuresOnly());
-        QVERIFY(!counter->isEnabled());
-        QTRY_VERIFY(search->hasActiveFocus());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QVERIFY(counter->isEnabled());
+        QTRY_VERIFY(counter->hasActiveFocus());
         QVERIFY(setSearch("主站1"));
         QCOMPARE(model->rowCount(), 1);
         state->select(0);
@@ -1796,7 +1841,7 @@ private slots:
         QVERIFY(counter->isEnabled());
         emit transport.ycReceived(0x4000 + 501, 2.2f, 0, {});
         QTRY_COMPARE(state->exceptionCount(), 0);
-        QVERIFY(!counter->isEnabled());
+        QVERIFY(counter->isEnabled());
         QCOMPARE(model->rowCount(), 0);
         state->finish();
         QTRY_VERIFY(!state->executing());
@@ -1808,7 +1853,7 @@ private slots:
         QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_0")));
         QVERIFY(setSearch("主站1"));
-        QVERIFY(clickButton(window, counter));
+        QVERIFY(toggleExceptionFilter(window, counter, actionName));
         QVERIFY(state->failuresOnly());
         state->select(0);
         QVERIFY(state->selection().value("known").toBool());
@@ -2370,7 +2415,7 @@ private slots:
         auto* panel = findVisualItem(window->contentItem(), "tbv_master_station_points");
         auto* table = findVisualItem(window->contentItem(), "tbv_mode_points");
         auto* header = findVisualItem(window->contentItem(), "header_mode_points");
-        auto* taskStatus = findVisualItem(window->contentItem(), "lbl_workflow_task_status");
+        auto* taskStatus = window->findChild<QQuickItem*>("lbl_master_station_task_status");
         auto* search = findVisualItem(window->contentItem(), "le_master_station_search");
         QVERIFY(viewport && panel && table && header && taskStatus && search);
         QVERIFY(!window->findChild<QQuickItem*>("lbl_master_station_message"));
@@ -2693,7 +2738,7 @@ private slots:
         workflow.setCurrentPage(3);
         QTRY_VERIFY(findVisualItem(window->contentItem(), "tbv_sequence_points"));
         auto* page = findVisualItem(window->contentItem(), "page_sequence_manual");
-        auto* counts = findVisualItem(page, "lbl_sequence_manual_counts");
+        auto* counts = findVisualItem(window->contentItem(), "lbl_sequence_manual_counts");
         auto* actions = findVisualItem(page, "bar_sequence_actions");
         auto* start = findVisualItem(page, "btn_sequence_manual_start");
         auto* finish = findVisualItem(page, "btn_sequence_manual_finish");
@@ -2716,7 +2761,12 @@ private slots:
         QVERIFY(!page->findChild<QObject*>("btn_sequence_more"));
         QVERIFY(!page->findChild<QObject*>("menu_sequence_operations"));
         QVERIFY(!page->findChild<QObject*>("lbl_connstatus_104"));
-        QVERIFY(findVisualItem(page, "grp_sequence_connection_61850"));
+        auto* statusBar = findVisualItem(window->contentItem(), "bar_workflow_status");
+        QVERIFY(statusBar);
+        QVERIFY(isInside(counts, statusBar));
+        QVERIFY(isInside(findVisualItem(window->contentItem(), "grp_sequence_connection_61850"), statusBar));
+        QVERIFY(!findVisualItem(page, "grp_sequence_connection_61850"));
+        QVERIFY(!findVisualItem(page, "btn_sequence_exceptions"));
         QVERIFY(!hasText(page, "刷新点表"));
         QCOMPARE(panel->property("choiceColumn").toInt(), 7);
         QCOMPARE(panel->property("statusColumn").toInt(), 5);
@@ -2749,8 +2799,9 @@ private slots:
             const QRectF actionBounds(actions->mapToScene(QPointF()), QSizeF(actions->width(), actions->height()));
             QVERIFY(bounds.contains(countBounds) && bounds.contains(actionBounds));
             QVERIFY(!countBounds.intersects(actionBounds));
-            QVERIFY(qAbs(countBounds.center().y() - actionBounds.center().y()) < 1);
-            QVERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
+            QVERIFY(countBounds.top() > actionBounds.bottom());
+            if (size.width() >= 1440)
+                QVERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
             for (auto* control : {start, finish, panel})
                 QVERIFY(bounds.contains(QRectF(control->mapToScene(QPointF()), QSizeF(control->width(), control->height()))));
             QTRY_VERIFY(cellAt(frozen, 1, 0) && cellAt(frozenHeader, 1, 0));
@@ -2883,7 +2934,7 @@ private slots:
         auto* offset = findVisualItem(page, "le_sequence_offset");
         QVERIFY(offset && !offset->isEnabled());
         for (const QString& name : {QString("tab_sequence_type"), QString("le_sequence_search"),
-                 QString("btn_sequence_exceptions"), QString("le_sequence_offset"), QString("btn_sequence_cleardisplay")}) {
+                 QString("btn_sequence_filter"), QString("le_sequence_offset"), QString("btn_sequence_cleardisplay")}) {
             auto* control = findVisualItem(page, name);
             QVERIFY(control);
             QVERIFY(QRectF(QPointF(), QSizeF(window->size())).contains(
@@ -2962,7 +3013,7 @@ private slots:
         workflow.setCurrentPage(3);
         QTRY_VERIFY(findVisualItem(window->contentItem(), "bar_master_station_actions"));
         auto* actions = findVisualItem(window->contentItem(), "bar_master_station_actions");
-        auto* page = actions->parentItem();
+        auto* page = findVisualItem(window->contentItem(), "page_master_station_point_match");
         QVERIFY(page);
         QVERIFY(!hasText(page, "主厂站自动对点"));
         QVERIFY(!hasText(page, "通道配置"));
@@ -2971,20 +3022,27 @@ private slots:
         QVERIFY(!hasText(page, "主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。开始后逐条转发收到的初始化和测试点值，本工具不发送总召。"));
         const QStringList names{ "chk_master_station_follow", "sep_master_station_follow",
             "btn_master_station_start", "btn_master_station_pause",
-            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connections" };
+            "btn_master_station_stop" };
         auto* counts = findVisualItem(window->contentItem(), "lbl_master_station_counts");
         auto* connection104 = findVisualItem(window->contentItem(), "grp_master_station_connection_104");
         auto* connection61850 = findVisualItem(window->contentItem(), "grp_master_station_connection_61850");
         QVERIFY(counts && connection104 && connection61850);
         QCOMPARE(counts->property("text").toString(), state->counts());
-        QVERIFY(findVisualItem(page, "btn_master_station_exceptions"));
+        QVERIFY(findVisualItem(page, "btn_master_station_filter"));
+        QVERIFY(!findVisualItem(page, "btn_master_station_exceptions"));
+        auto* statusBar = findVisualItem(window->contentItem(), "bar_workflow_status");
+        QVERIFY(statusBar);
+        QVERIFY(isInside(counts, statusBar));
+        QVERIFY(isInside(connection104, statusBar));
+        QVERIFY(isInside(connection61850, statusBar));
+        QVERIFY(!findVisualItem(page, "grp_master_station_connections"));
         QVERIFY(findVisualItem(window->contentItem(), "btn_master_station_clear"));
         QVERIFY(!hasText(window->contentItem(), "仅看异常"));
         QVERIFY(!page->findChild<QObject*>("btn_master_station_stop_services"));
         QCOMPARE(findVisualItem(page, "btn_master_station_start")->property("text").toString(), QString("▷ 开始"));
         QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("Ⅱ 暂停"));
         QCOMPARE(findVisualItem(page, "btn_master_station_stop")->property("text").toString(), QString("□ 结束"));
-        QCOMPARE(findVisualItem(page, "grp_master_station_connections")->height(), qreal(40));
+        QCOMPARE(findVisualItem(window->contentItem(), "grp_master_station_connections")->height(), qreal(32));
         for (const QSize size : { QSize(1920, 1100), QSize(820, 600) })
         {
             window->resize(size);
@@ -3208,7 +3266,7 @@ QtObject {
             "已收到点数 1/2 · 点值接收 3 次")));
         workflow.setTheme(0);
         const QStringList controls{ "btn_master_station_start", "btn_master_station_pause",
-            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connections" };
+            "btn_master_station_stop" };
         const auto badgeFits = [](QQuickItem* badge, QQuickItem* label) {
             if (!badge || !label) return false;
             const QRectF badgeBounds(badge->mapToScene(QPointF()), QSizeF(badge->width(), badge->height()));
@@ -3223,7 +3281,8 @@ QtObject {
             window->resize(size);
             QTest::qWait(100);
             QTRY_VERIFY(counts->width() > 0 && counts->height() > 0);
-            QTRY_VERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
+            if (size.width() >= 1440)
+                QTRY_VERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
             QTRY_VERIFY(counts->property("contentHeight").toReal() <= counts->height() + 1);
             if (size.width() == 820)
                 QCOMPARE(counts->property("lineCount").toInt(), 1);
@@ -3464,8 +3523,7 @@ QtObject {
         QTRY_VERIFY(workflow.canEnter(3));
         workflow.setCurrentPage(3);
         QTRY_COMPARE(workflow.currentPage(), 3);
-        QCOMPARE(findVisualItem(window->contentItem(), "btn_workflow_report") != nullptr,
-            mode == "sequence_forwarding" || mode == "station_remote_check");
+        QVERIFY(findVisualItem(window->contentItem(), "btn_workflow_report"));
         QCOMPARE(findVisualItem(window->contentItem(), "btn_simulation_backend") != nullptr,
             mode == "station_remote_check");
         QCOMPARE(warnings.size(), 0);

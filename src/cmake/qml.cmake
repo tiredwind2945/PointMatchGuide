@@ -368,6 +368,7 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/tab.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/segmented.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/connectionstatus.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/displayfilter.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflow.qrc)
     if(WIN32)
         target_sources(${target} PRIVATE

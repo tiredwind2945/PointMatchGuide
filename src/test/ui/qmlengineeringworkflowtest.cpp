@@ -890,21 +890,38 @@ private slots:
         auto* root = engine.rootObjects().first();
         auto* window = qobject_cast<QQuickWindow*>(root);
         QVERIFY(window);
+        const auto clickControl = [&](QQuickItem* item) {
+            if (!item)
+                return false;
+            QTest::qWait(100);
+            if (!QTest::qWaitFor([&] {
+                return item->isVisible() && item->isEnabled() && item->width() > 0 && item->height() > 0
+                    && QRectF(QPointF(), QSizeF(window->size())).contains(
+                        QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height())));
+            }))
+                return false;
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+            return true;
+        };
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(imports.hasProject());
         QTRY_VERIFY(!imports.busy());
         QTRY_VERIFY(workflow.canEnter(3));
+        window->resize(1280, 760);
         workflow.setCurrentPage(3);
         QVERIFY(!root->findChild<QObject*>("btn_master_import"));
         QVERIFY(!root->findChild<QObject*>("btn_master_project_points"));
-        auto* importButton = root->findChild<QObject*>("btn_master_data_import");
-        QVERIFY(importButton);
-        QVERIFY(QMetaObject::invokeMethod(importButton, "clicked"));
+        auto* settings = root->findChild<QQuickItem*>("btn_preacceptance_settings");
+        QVERIFY(clickControl(settings));
+        QTRY_VERIFY(settings->property("checked").toBool());
+        auto* importButton = root->findChild<QQuickItem*>("btn_master_data_import");
+        QVERIFY(clickControl(importButton));
         QCOMPARE(workflow.currentPage(), 0);
         workflow.setCurrentPage(3);
-        auto* tab = root->findChild<QObject*>("btn_master_preacceptance");
-        QVERIFY(tab);
-        QVERIFY(QMetaObject::invokeMethod(tab, "clicked"));
+        auto* tab = root->findChild<QQuickItem*>("btn_master_preacceptance");
+        QVERIFY(clickControl(tab));
+        QTRY_VERIFY(!settings->property("checked").toBool());
         auto* start = root->findChild<QQuickItem*>("btn_preacceptance_start");
         QVERIFY(start);
         QTRY_VERIFY(start->isVisible());
@@ -925,10 +942,20 @@ private slots:
         auto* type = acceptancePanel->findChild<QQuickItem*>("tab_preacceptance_type");
         auto* search = acceptancePanel->findChild<QQuickItem*>("le_preacceptance_search");
         QVERIFY(type && search);
-        QCOMPARE(type->property("count").toInt(), 2);
+        QCOMPARE(type->property("count").toInt(), 4);
         QCOMPARE(type->property("currentIndex").toInt(), 0);
         QTRY_COMPARE(acceptance->table()->rowCount(), 1);
         QCOMPARE(acceptance->table()->data(acceptance->table()->index(0, 0)).toString(), QString("遥信"));
+        const auto basisCounts = acceptance->counts();
+        for (const auto& pointType : QVector<QPair<int, QString>>{{2, "遥控"}, {3, "遥调"}})
+        {
+            auto* segment = findVisualItem(type, "tab_preacceptance_type_" + QString::number(pointType.first));
+            QVERIFY(clickControl(segment));
+            QTRY_COMPARE(type->property("currentIndex").toInt(), pointType.first);
+            QTRY_COMPARE(acceptance->table()->rowCount(), 1);
+            QCOMPARE(acceptance->table()->data(acceptance->table()->index(0, 0)).toString(), pointType.second);
+            QCOMPARE(acceptance->counts(), basisCounts);
+        }
         QTRY_VERIFY(findVisualItem(type, "tab_preacceptance_type_1"));
         auto* yc = findVisualItem(type, "tab_preacceptance_type_1");
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
@@ -939,6 +966,15 @@ private slots:
         search->setProperty("text", "no matching point");
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(acceptance->table()->rowCount(), 0);
+        for (int index : {2, 3, 1})
+        {
+            auto* segment = findVisualItem(type, "tab_preacceptance_type_" + QString::number(index));
+            QVERIFY(clickControl(segment));
+            QTRY_COMPARE(type->property("currentIndex").toInt(), index);
+            QCOMPARE(acceptance->table()->rowCount(), 0);
+            QCOMPARE(acceptance->counts(), basisCounts);
+            QCOMPARE(search->property("text").toString(), QString("no matching point"));
+        }
         QTRY_VERIFY(findVisualItem(type, "tab_preacceptance_type_0"));
         auto* yx = findVisualItem(type, "tab_preacceptance_type_0");
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,

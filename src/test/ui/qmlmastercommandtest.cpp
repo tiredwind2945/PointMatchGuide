@@ -13,6 +13,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QSignalSpy>
 #include "ui/qml/states/workflowstate.h"
 
 class CommandPeer final : public QObject
@@ -57,6 +58,19 @@ class QmlMasterCommandTest final : public QObject
         if (root->objectName() == name) return root;
         for (auto *child : root->childItems()) if (auto *found = find(child, name)) return found;
         return nullptr;
+    }
+    static bool clickButton(QQuickWindow *window, const QString &name)
+    {
+        auto *button = find(window->contentItem(), name);
+        if (!button || !QTest::qWaitFor([&] {
+                return button->isVisible() && button->isEnabled() && button->width() > 0 && button->height() > 0;
+            })) return false;
+        QTest::qWait(100);
+        QSignalSpy clicked(button, SIGNAL(clicked()));
+        if (!clicked.isValid()) return false;
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            button->mapToScene(QPointF(button->width()/2, button->height()/2)).toPoint());
+        return QTest::qWaitFor([&] { return clicked.count() == 1; });
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
@@ -168,14 +182,18 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(clickButton(window, "btn_preacceptance_settings"));
+        QVERIFY(clickButton(window, "btn_master_monitor"));
         auto *monitorClear = find(window->contentItem(), "btn_master_monitor_clear"); QVERIFY(monitorClear);
+        QTRY_VERIFY(monitorClear->isVisible());
         QCOMPARE(monitorClear->property("text").toString(), QString("清空显示"));
         network->currentYx(7, true, 0, {});
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("1"));
-        QVERIFY(QMetaObject::invokeMethod(monitorClear, "clicked"));
+        QVERIFY(clickButton(window, "btn_master_monitor_clear"));
         QCOMPARE(monitor->count(), 1);
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("待接收"));
-        auto *button = find(window->contentItem(), "btn_master_diagnostics"); QVERIFY(button); QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(clickButton(window, "btn_master_monitor_tools"));
+        QVERIFY(clickButton(window, "btn_master_diagnostics"));
         auto *list = find(window->contentItem(), "list_master_records"); QVERIFY(list); QTRY_VERIFY(list->isVisible());
         QTest::qWait(100); workflow.setTheme(2); QCoreApplication::processEvents();
         const auto capture = qEnvironmentVariable("PMG_QML_DIAGNOSTICS_CAPTURE");
@@ -220,7 +238,10 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(clickButton(window, "btn_preacceptance_settings"));
+        QVERIFY(clickButton(window, "btn_master_monitor"));
         auto* monitorType = find(window->contentItem(), "tab_master_monitor_type"); QVERIFY(monitorType);
+        QTRY_VERIFY(monitorType->isVisible());
         QCOMPARE(monitorType->property("count").toInt(), 2);
         QCOMPARE(monitorType->property("currentIndex").toInt(), 0);
         auto* yx = find(monitorType, "tab_master_monitor_type_0");
@@ -232,8 +253,9 @@ private slots:
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
             yc->mapToScene(QPointF(yc->width() / 2, yc->height() / 2)).toPoint());
         QTRY_COMPARE(monitorType->property("currentIndex").toInt(), 1);
+        QVERIFY(clickButton(window, "btn_master_monitor_tools"));
         auto *panel = find(window->contentItem(), "btn_master_commands"); QVERIFY(panel);
-        QVERIFY(QMetaObject::invokeMethod(panel, "clicked"));
+        QVERIFY(clickButton(window, "btn_master_commands"));
         auto *execute = find(window->contentItem(), "btn_master_execute"); QVERIFY(execute); QVERIFY(!execute->isEnabled());
         auto *input = find(window->contentItem(), "le_master_command_ioa"); QVERIFY(input);
         auto *dialog = window->findChild<QObject *>("dlg_master_preset"); QVERIFY(dialog);

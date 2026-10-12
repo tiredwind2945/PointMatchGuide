@@ -634,7 +634,11 @@ ApplicationWindow {
     footer: Rectangle {
         objectName: "bar_workflow_status"
         visible: window.workspaceReady && window.workflow.currentPage !== 2 && !(projectManager.item && projectManager.item.visible)
-        implicitHeight: 42
+        id: statusBar
+        readonly property bool simulationPage: window.workflow.currentPage === 3
+        readonly property Component modeContent: simulationPage && simulationLoader.item
+            ? simulationLoader.item.statusBarContent : null
+        implicitHeight: simulationPage ? 48 : 42
         color: window.surface
         Rectangle { width: parent.width; height: 1; color: window.edge }
         RowLayout {
@@ -642,20 +646,23 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: 24; anchors.rightMargin: 24
             spacing: 12
+            Loader {
+                id: modeStatus
+                objectName: "loader_simulation_status"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                visible: statusBar.modeContent !== null
+                sourceComponent: statusBar.modeContent
+            }
             Label {
                 objectName: "lbl_workflow_task_status"
+                visible: text.length > 0
                 Layout.maximumWidth: statusRow.width * 0.3
                 Layout.minimumWidth: 0
                 text: {
                     if (imports.accounts.enabled && imports.accounts.message.length > 0) return imports.accounts.message
                     if (!imports.hasProject) return "未打开工程"
                     if (imports.importing) return imports.awaitingConfirmation ? "等待导入确认" : "正在导入文件"
-                    if (imports.projectModeId === "master_station_point_match" && workflow.currentPage === 3
-                            && imports.masterPointMatch.message.length > 0)
-                        return imports.masterPointMatch.message
-                    if (imports.projectModeId === "sequence_forwarding" && workflow.currentPage === 3
-                            && imports.sequenceManual.message.length > 0)
-                        return imports.sequenceManual.message
+                    if (statusBar.simulationPage) return ""
                     return "就绪 · 已打开工程"
                 }
                 elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
@@ -665,6 +672,7 @@ ApplicationWindow {
             }
             Label {
                 objectName: "lbl_workflow_communication"
+                visible: statusBar.modeContent === null
                 Layout.maximumWidth: statusRow.width * 0.35
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
@@ -678,6 +686,7 @@ ApplicationWindow {
             }
             Label {
                 objectName: "lbl_workflow_blocked"
+                visible: statusBar.modeContent === null
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 readonly property string details: window.workflow.navigationHint
                 text: window.workflow.navigation.map((step, index) => {
@@ -715,7 +724,7 @@ ApplicationWindow {
                 flat: true; implicitHeight: 32; font.pixelSize: 12
                 leftPadding: 8; rightPadding: 8
                 text: "查看执行报告"
-                visible: ["station_remote_check", "master_station_point_match", "sequence_forwarding"].includes(window.imports.projectModeId) && window.workflow.currentPage === 3
+                visible: ["station_remote_check", "master_station_point_match", "sequence_forwarding", "master_station_simulation"].includes(window.imports.projectModeId) && window.workflow.currentPage === 3
                 enabled: window.workflow.navigation[4].available && !window.imports.accounts.busy && !window.imports.accounts.pending
                 Accessible.description: window.workflow.navigation[4].reason
                 onClicked: window.workflow.currentPage = 4

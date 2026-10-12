@@ -349,7 +349,7 @@
  });
  // Review-only service snapshots keep the workbench and channel page in sync.
  document.addEventListener('prototype-demo-services', event => {
-  if (!['站内远动校核', '主厂站自动对点', '顺序转发'].includes(find('mode').value) || startup.busy) return;
+  if (!['站内远动校核', '主站模拟预验收', '主厂站自动对点', '顺序转发'].includes(find('mode').value) || startup.busy) return;
   const snapshot = event.detail || {};
   if (typeof snapshot.server === 'boolean') {
    state.server = policy().server && snapshot.server;
@@ -384,5 +384,14 @@
  });
  networkPage.addEventListener('input', event => { event.target.removeAttribute('aria-invalid'); render(); });
  networkPage.addEventListener('click', () => queueMicrotask(render));
+ const review = new URLSearchParams(location.search);
+ if (review.get('preview') === 'manual') {
+  find('mode').value = '主站模拟预验收';
+  find('mode').dispatchEvent(new Event('change', {bubbles: true}));
+  document.dispatchEvent(new CustomEvent('prototype-demo-services', {
+   detail: {connected: review.get('services') !== 'off', server: false}
+  }));
+  navigate('simulation');
+ }
  render();
 })();

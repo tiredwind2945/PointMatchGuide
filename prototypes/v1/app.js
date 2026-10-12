@@ -90,10 +90,9 @@ function isSequence(){return state.tab==='顺序转发'}
 function pointSearchPlaceholder(){return state.tab==='主站模拟'||state.tab==='后台验证'?'搜索点名':state.tab==='61850装置模拟'?'搜索 IED、名称或 Reference':'搜索点名或 Reference'}
 function updateSubtitle(){
  $('#simulation-subtitle').textContent=`当前通道：${state.active<0?'未选择':'远动机 '+(state.active+1)}`;
- $('#sim-104-status').textContent=state.connected?'● 104：已连接（模拟）':'○ 104：未连接';
- $('#sim-61850-status').textContent=state.server?'● 61850：运行中（模拟）':'○ 61850：已停止';
- $('#sim-104-status').classList.toggle('good',state.connected);
- $('#sim-61850-status').classList.toggle('good',state.server);
+ renderReviewProtocol('sim-104-status','104',state.connected);
+ renderReviewProtocol('sim-61850-status','61850',state.server);
+ refreshReviewFooter();
 }
 function renderSimulationTabs(){
  const mode=$('#mode').value==='主站模拟预验收'?'主站模拟':$('#mode').value;
@@ -117,8 +116,8 @@ $('#simulation-tabs').onclick=e=>{const b=e.target.closest('[data-sim]');if(!b)r
 $('#show-debug').onchange=()=>{if(state.running||sim.paused){$('#show-debug').checked=!$('#show-debug').checked;return toast('请先停止当前任务')}changeWorkspace(state.tab)};
 let previousMode=$('#mode').value;
 $('#mode').onchange=e=>{if(state.running||sim.paused){e.target.value=previousMode;return toast('请先停止当前任务')}previousMode=e.target.value;changeWorkspace(e.target.value==='主站模拟预验收'?'主站模拟':e.target.value)};
-function pointName(i){return $('#point-type').value==='遥测'?['母线 A 相电压','母线 B 相电压','母线 C 相电压','线路 A 相电流','线路 B 相电流','线路 C 相电流','有功功率','无功功率','功率因数','系统频率','直流母线电压','主变油温'][i]:pointNames[i]}
-function pointResult(i){return state.results.find(r=>r.ioa===i+1)}
+function pointName(i,type=$('#point-type').value){return type==='遥测'?['母线 A 相电压','母线 B 相电压','母线 C 相电压','线路 A 相电流','线路 B 相电流','线路 C 相电流','有功功率','无功功率','功率因数','系统频率','直流母线电压','主变油温'][i]:pointNames[i]}
+function pointResult(i){return state.results.find(r=>r.ioa===i+1&&(state.tab!=='主站模拟'||r.type===$('#point-type').value))}
 function pointColumns(){
  if(isSequence())return ['主站点号','主站点名','RCD点号','RCD点名','下次发送值','RCD Reference','子信号','61850 Reference','IED','映射状态','本地模型状态','发送值','不可执行原因','完成时间'];
  if(state.tab==='站内远动校核')return ['RCD点号','RCD点名称','测试值','实际值','状态','误差(%)','失败原因','RCD Reference','61850 Reference'];
@@ -131,7 +130,7 @@ function pointCells(i){
  const r=pointResult(i),type=$('#point-type').value,rcd=`RTU/LD0/GGIO1.Ind${i+1}.stVal`,ref=`C_B5011X/LD0/GGIO1.Ind${i+1}.stVal`,value=r?.value??$('#test-value').value;
  if(isSequence())return [i+1,pointName(i),i+101,pointName(i),'分 → 合',rcd,i<3?'智能终端事故总信号':'—',ref,'C_B5011X',i<3?'合成信号 → 子信号':'RCD → SCD 已关联',r?(r.status==='通过'?'已更新':'更新异常'):'可执行',r?value:'—',r?.status==='异常'?'模型更新失败':'—',r?.time||'—'];
  if(state.tab==='站内远动校核')return [i+101,pointName(i),value,r?(r.status==='通过'?value:'—'):'—',r?.status||'未测',r?(r.status==='通过'?'0.00':'—'):'—',r?.status==='异常'?'等待接收超时':'—',rcd,ref];
- if(state.tab==='主站模拟')return [i+1,pointName(i),type,r?value:'—',r?'有效':'—',r?.time||'—',r?.status||'待接收'];
+ if(state.tab==='主站模拟')return [i+1,pointName(i),type,r?value:'—',r?(r.quality||'有效'):'—',r?.time||'—',r?.status||'待接收'];
  if(state.tab==='61850装置模拟')return ['C_B5011X',pointName(i),ref,type==='遥测'?'MX':'ST',type,r?value:'0',r?.status||'待更新'];
  if(state.tab==='后台验证')return [pointName(i),i+1,r?value:'—',r?.time||'—',r?.status==='通过'?'匹配到演示记录':'—',r?.status||'待比对'];
  return [i+1,pointName(i),i+101,ref,r?value:'—',r?.status||'待转发',r?.time||'—'];
@@ -149,24 +148,23 @@ function renderPointHeader(){
 }
 function pointsInScope(){return pointNames.map((_,i)=>i).filter(i=>{
  const r=pointResult(i),scope=$('#point-scope').value;
- return isSequence()||!((scope==='仅未测'&&r)||(scope==='仅失败'&&r?.status!=='异常')||['仅人工关联','仅未关联'].includes(scope));
+ return isSequence()||state.tab==='主站模拟'||!((scope==='仅未测'&&r)||(scope==='仅失败'&&r?.status!=='异常')||['仅人工关联','仅未关联'].includes(scope));
 })}
 function filteredPoints(){return pointsInScope().filter(i=>{
  const cells=pointCells(i),r=pointResult(i),search=$('#point-search').value.trim().toLowerCase();
  const searchable=pointColumns().map((name,index)=>/点名|名称|Reference|子信号|^IED$/.test(name)?cells[index]:'').join(' ');
  return searchable.toLowerCase().includes(search)&&(!sim.onlyExceptions||r?.status==='异常')&&Object.entries(sim.filters).every(([col,q])=>String(cells[col]).toLowerCase().includes(q.toLowerCase()));
 })}
-function exceptionFilterMarkup(count){return `<button id="point-exception-filter" class="point-exception-filter" aria-controls="point-rows" aria-pressed="${sim.onlyExceptions}" title="${sim.onlyExceptions?'再次点击取消异常筛选':'点击只显示异常点位'}；仅筛选显示，不改变已选点和执行范围" ${!count&&!sim.onlyExceptions?'disabled':''}>异常 <b>${count}</b></button>`}
 function setSimulationCounts(markup){
- const focused=document.activeElement?.id==='point-exception-filter';
  $('#simulation-counts').innerHTML=markup;
- if(focused){const button=$('#point-exception-filter');(button.disabled?$('#point-search'):button).focus({preventScroll:true})}
+ $('#point-only-exceptions').checked=sim.onlyExceptions;
+ refreshReviewFooter();
 }
 function renderPoints(){
  const rows=filteredPoints();
  $('#point-rows').innerHTML=rows.map(i=>`<tr data-point="${i}" class="${pointResult(i)?.status==='异常'?'failed-row':''}"><td class="select-column"><input type="checkbox" data-select-point="${i}" aria-label="选择点位 ${i+1}" ${sim.selected.has(i)?'checked':''} ${state.running||sim.paused?'disabled':''}></td>${pointCells(i).map((v,col)=>`<td data-cell="${col}" title="${escapeHtml(v)}" class="${['通过','已更新','可执行','RCD → SCD 已关联'].includes(v)?'good':['异常','更新异常'].includes(v)?'bad':''}">${escapeHtml(v)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${pointColumns().length+1}" class="muted empty-points">没有符合条件的点位</td></tr>`;
  const passed=state.results.filter(r=>r.status==='通过').length,failed=state.results.length-passed;
- setSimulationCounts(`<span>${$('#point-type').value}总数 <b>${pointNames.length}</b></span><span>已选 <b>${sim.selected.size}</b></span><span>可执行 <b>${pointNames.length}</b></span><span class="good">成功 <b>${passed}</b></span>${exceptionFilterMarkup(failed)}`);
+ setSimulationCounts(`<span>${$('#point-type').value}${state.tab==='主站模拟'?'总点数':'总数'} <b>${pointNames.length}</b></span><span>已选 <b>${sim.selected.size}</b></span><span>可执行 <b>${pointNames.length}</b></span><span class="good">成功 <b>${passed}</b></span>`);
  $('#point-total').textContent=`显示 ${rows.length} / ${pointNames.length} 个点位 · 演示数据`;
  const all=$('#select-all-points');all.checked=sim.selected.size===pointNames.length;all.indeterminate=sim.selected.size>0&&sim.selected.size<pointNames.length;all.disabled=state.running||sim.paused;
  document.dispatchEvent(new Event('prototype-points-render'));
@@ -174,14 +172,14 @@ function renderPoints(){
 $('#point-head').oninput=e=>{if(e.target.dataset.column!==undefined){sim.filters[e.target.dataset.column]=e.target.value;renderPoints()}};
 $('#point-head').onchange=e=>{if(e.target.id==='select-all-points'){sim.selected=e.target.checked?new Set(pointNames.map((_,i)=>i)):new Set();renderPoints()}};
 $('#point-rows').onchange=e=>{if(e.target.dataset.selectPoint!==undefined){const i=+e.target.dataset.selectPoint;e.target.checked?sim.selected.add(i):sim.selected.delete(i);renderPoints()}};
-$('#simulation-counts').onclick=e=>{const button=e.target.closest('#point-exception-filter');if(!button||button.disabled)return;sim.onlyExceptions=!sim.onlyExceptions;renderPoints()};
+$('#point-only-exceptions').onchange=e=>{sim.onlyExceptions=e.target.checked;renderPoints()};
 $('#point-search').oninput=renderPoints;$('#point-scope').onchange=renderPoints;
 $('#point-type').onchange=()=>{state.results=[];report.task=null;sim.filters={};sim.onlyExceptions=false;renderPointHeader();renderPoints();renderReport();$('#run-progress').textContent='就绪 · 等待开始'};
 $('#test-value').oninput=renderPoints;
 $('#forward-mode').onchange=syncRunButtons;
 function syncRunButtons(){
  $('#run').textContent=sim.paused?'▷ 继续':isSequence()?($('#forward-mode').value==='manual'?'▷ 开始手动转发':'▷ 开始转发'):state.tab==='后台验证'?'▷ 开始演示比对':'▷ 开始对点';
- $('#run').disabled=state.running;$('#pause-run').disabled=!state.running;$('#stop-run').disabled=!state.running&&!sim.paused;
+ $('#run').disabled=state.running;$('#pause-run').disabled=!state.running;$('#stop-run').disabled=!state.running&&!sim.paused;$('#reset-run').disabled=state.running||sim.paused;
  $$('.simulation-fields input,.simulation-fields select').forEach(el=>el.disabled=state.running||sim.paused);
  document.dispatchEvent(new Event('prototype-task-change'));
 }
@@ -205,7 +203,7 @@ $('#run').onclick=()=>{
 };
 $('#pause-run').onclick=()=>{clearInterval(timer);timer=null;state.running=false;sim.paused=true;if(report.task)report.task.status='已暂停';renderReport();syncRunButtons();$('#run-progress').textContent='已暂停 · 可继续或停止';log('演示任务已暂停')};
 $('#stop-run').onclick=()=>{if(report.task)report.task.status='已停止';stopRun();renderReport();renderPoints();$('#run-progress').textContent='已停止 · 保留本次执行结果';log('演示任务已停止')};
-$('#reset-run').onclick=()=>{stopRun();state.results=[];report.task=null;sim.onlyExceptions=false;renderPoints();renderReport();$('#run-progress').textContent='就绪 · 结果已清空'};
+$('#reset-run').onclick=()=>{if(state.running||sim.paused)return;stopRun();state.results=[];report.task=null;sim.onlyExceptions=false;renderPoints();renderReport();$('#run-progress').textContent='就绪 · 结果已清空'};
 $('#point-rows').ondblclick=e=>{
  if(e.target.matches('input'))return;const row=e.target.closest('[data-point]');if(!row)return;const i=+row.dataset.point;
  if(sim.manual&&state.running&&e.target.dataset.cell==='1'){
@@ -215,39 +213,47 @@ $('#point-rows').ondblclick=e=>{
 };
 $('#sim-stop-service').onclick=()=>{if(state.running||sim.paused)return toast('请先停止当前任务');if(state.connected)$('#connect104').click();if(state.server)$('#start-server').click();updateSubtitle()};
 $('#debug-actions').onclick=e=>{const b=e.target.closest('[data-debug]');if(!b)return;const ready=state.tab==='主站模拟'?state.connected:state.server;if(!ready)return toast('请先启动对应的模拟通信服务');log('模拟协议操作：'+b.dataset.debug);toast(b.dataset.debug+' · 已模拟执行')};
+function reportRows(){return report.task?.recordingOnly?report.task.points:state.results}
 function visibleReportRows(){
  const q=$('#report-search').value.trim().toLowerCase(),type=$('#report-type').value;
- return state.results.filter(r=>(report.filter==='all'||r.status===report.filter)&&(type==='all'||r.type===type)&&(r.name+' '+r.ioa).toLowerCase().includes(q));
+ return reportRows().filter(r=>(report.filter==='all'||r.status===report.filter)&&(type==='all'||r.type===type)&&(r.name+' '+r.ioa).toLowerCase().includes(q));
 }
 function renderReport(){
- const count=state.results.length,passed=state.results.filter(r=>r.status==='通过').length,failed=count-passed,task=report.task,total=task?.total||0;
- $('#report-task-title').textContent=task?task.mode+' · 本轮执行报告':'尚未开始任务';
+ const task=report.task,recording=!!task?.recordingOnly,results=reportRows(),count=results.length,passed=results.filter(r=>r.status==='通过').length,failed=recording?results.filter(r=>r.status==='异常').length:count-passed,total=task?.total||0;
+ $('#report-task-title').textContent=task?task.mode+(recording?' · 本次接收记录':' · 本轮执行报告'):'尚未开始任务';
  $('#report-task-status').textContent=task?.status||'待执行';
  $('#report-task-status').classList.toggle('warn',!!task&&task.status!=='已完成');
  const targetLabel=task?.mode==='顺序转发'?'IEC 61850 模拟服务':task?.mode==='主厂站自动对点'?'主站对点模块':task?'远动机 '+task.channel:'—';
  $('#report-meta').innerHTML=`<span>开始时间 <b>${task?.started||'—'}</b></span><span>当前通道 <b>${targetLabel}</b></span><span>计划点数 <b>${total||'—'}</b></span>`;
- $('#report-progress-text').textContent=total?`已执行 ${count} / ${total} 点 · ${Math.round(count/total*100)}%`:'等待任务开始';
+ $('#report-progress-text').textContent=total?(recording?`已收到 ${count} / ${total} 点 · ${task.samples.length} 条接收记录`:`已执行 ${count} / ${total} 点 · ${Math.round(count/total*100)}%`):'等待任务开始';
  $('#report-progress').max=total||1;$('#report-progress').value=count;
- $('#report-stats').innerHTML=stats([['已通过',passed],['异常',failed],['未执行',Math.max(0,total-count)],['通过率（已执行）',count?Math.round(passed/count*100)+'%':'—']]);
+ $('#report-stats').innerHTML=stats(recording?[['累计接收',task.samples.length],['已收到点数',count],['品质异常',failed],['未收到点数',Math.max(0,total-count)]]:[['已通过',passed],['异常',failed],['未执行',Math.max(0,total-count)],['通过率（已执行）',count?Math.round(passed/count*100)+'%':'—']]);
  $('#report-attention').hidden=!failed;
  $('#report-attention-title').textContent=`${failed} 个异常点位需要核查`;
- $('#report-attention-text').textContent='先检查异常原因与点位映射，再回到工作台确认通信状态并复测。';
+ $('#report-attention-text').textContent=recording?'核对上送品质和通信通道；接收记录不代表人工验收结论。':'先检查异常原因与点位映射，再回到工作台确认通信状态并复测。';
+ const headers=recording?['IOA','点名','类型','接收值','品质','状态','异常原因','源端时标','']:['IOA','点名','类型','测试值','实际值','结果','异常原因','执行时间',''];
+ $$('.report-detail thead th').forEach((cell,index)=>cell.textContent=headers[index]);
+ $('#report-result-tabs [data-result="通过"]').hidden=recording;
  const rows=visibleReportRows();
  $('#report-visible-count').textContent=`显示 ${rows.length} / ${count} 条`;
- $('#report-rows').innerHTML=rows.map(r=>`<tr><td>${r.ioa}</td><td>${escapeHtml(r.name)}</td><td>${r.type}</td><td>${escapeHtml(r.value)}</td><td>${escapeHtml(r.actual)}</td><td><span class="result-tag ${r.status==='通过'?'pass':'fail'}">${r.status==='通过'?'✓ 通过':'! 异常'}</span></td><td class="${r.status==='异常'?'bad':'muted'}">${r.reason}</td><td>${r.time}</td><td><button data-report-detail="${r.ioa}">详情</button></td></tr>`).join('')||(count?'<tr><td colspan="9" class="report-no-match">没有符合筛选条件的结果</td></tr>':'');
+ $('#report-rows').innerHTML=rows.map(r=>`<tr><td>${r.ioa}</td><td>${escapeHtml(r.name)}</td><td>${r.type}</td><td>${escapeHtml(r.value)}</td><td>${escapeHtml(recording?r.quality:r.actual)}</td><td><span class="result-tag ${r.status==='通过'?'pass':r.status==='异常'?'fail':''}">${recording?escapeHtml(r.status):r.status==='通过'?'✓ 通过':'! 异常'}</span></td><td class="${r.status==='异常'?'bad':'muted'}">${r.reason}</td><td>${r.time}</td><td><button data-report-detail="${r.ioa}" data-report-type="${r.type}">详情</button></td></tr>`).join('')||(count?'<tr><td colspan="9" class="report-no-match">没有符合筛选条件的结果</td></tr>':'');
  $('#report-empty').hidden=!!count;$('#export').disabled=!count;
+ $('#report-empty strong').textContent=recording?'还没有接收记录':'还没有执行结果';
+ $('#report-empty p').textContent=recording?'开始记录并接收 104 来报后，再结束本次记录。':'在数据模拟工作台开始任务，结果会实时汇总到这里。';
+ $('.report-note').textContent=recording?'演示接收记录，不表示人工验收通过。导出包含本次全部样本，不受列表筛选影响。':'演示报告 · 不代表真实设备验收结果。导出包含本轮全部已执行记录，不受列表筛选影响。';
  $$('#report-result-tabs button').forEach(b=>{b.classList.toggle('selected',b.dataset.result===report.filter);b.setAttribute('aria-pressed',String(b.dataset.result===report.filter))});
 }
 $('#report-result-tabs').onclick=e=>{const b=e.target.closest('[data-result]');if(b){report.filter=b.dataset.result;renderReport()}};
 $('#report-search').oninput=renderReport;$('#report-type').onchange=renderReport;
 $('#report-clear').onclick=()=>{report.filter='all';$('#report-search').value='';$('#report-type').value='all';renderReport()};
 $('#report-show-failed').onclick=()=>{report.filter='异常';$('#report-search').value='';$('#report-type').value='all';renderReport();$('.report-detail').scrollIntoView({block:'start'})};
-$('#report-rows').onclick=e=>{const b=e.target.closest('[data-report-detail]');if(!b)return;const r=state.results.find(x=>x.ioa===+b.dataset.reportDetail);modal('执行详情 · '+r.name,`<div class="mapping-detail">${[['IOA',r.ioa],['类型',r.type],['测试值',r.value],['实际值',r.actual],['结果',r.status],['异常原因',r.reason],['执行时间',r.time]].map(([k,v])=>`<p><span>${k}</span><strong>${escapeHtml(v)}</strong></p>`).join('')}</div><p class="muted">${r.status==='异常'?'建议检查映射、通信链路和超时设置，随后回到工作台复测。':'本次演示记录与测试值一致。'}</p>`)};
+$('#report-rows').onclick=e=>{const b=e.target.closest('[data-report-detail]');if(!b)return;const r=reportRows().find(x=>x.ioa===+b.dataset.reportDetail&&x.type===b.dataset.reportType),recording=!!report.task?.recordingOnly;if(!r)return;const fields=recording?[['IOA',r.ioa],['类型',r.type],['接收值',r.value],['品质',r.quality],['状态',r.status],['异常原因',r.reason],['源端时标',r.time]]:[['IOA',r.ioa],['类型',r.type],['测试值',r.value],['实际值',r.actual],['结果',r.status],['异常原因',r.reason],['执行时间',r.time]];modal((recording?'接收详情 · ':'执行详情 · ')+r.name,`<div class="mapping-detail">${fields.map(([k,v])=>`<p><span>${k}</span><strong>${escapeHtml(v)}</strong></p>`).join('')}</div><p class="muted">${recording?'该记录为接收样本，不代表人工验收结论。':r.status==='异常'?'建议检查映射、通信链路和超时设置，随后回到工作台复测。':'本次演示记录与测试值一致。'}</p>`)};
 $('#export').onclick=()=>{
- if(!state.results.length)return toast('请先执行任务');
+ const recording=!!report.task?.recordingOnly,records=recording?report.task.samples:state.results;
+ if(!records.length)return toast(recording?'请先记录接收样本':'请先执行任务');
  const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
- const rows=[['演示报告（非真实验收结果）'],['工程','500kV 示例变电站'],['模式',report.task?.mode],['任务状态',report.task?.status],['开始时间',report.task?.started],['计划点数',report.task?.total],['IOA','点名','类型','测试值','实际值','结果','异常原因','执行时间'],...state.results.map(r=>[r.ioa,r.name,r.type,r.value,r.actual,r.status,r.reason,r.time])];
- const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='PointMatchGuide-演示报告.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('已导出本轮全部 '+state.results.length+' 条演示结果','log.file');
+ const rows=[['演示报告（非真实验收结果）'],['工程','500kV 示例变电站'],['模式',report.task?.mode],['任务状态',report.task?.status],['开始时间',report.task?.started],['计划点数',report.task?.total],recording?['IOA','点名','类型','接收值','品质','状态','异常原因','源端时标']:['IOA','点名','类型','测试值','实际值','结果','异常原因','执行时间'],...records.map(r=>[r.ioa,r.name,r.type,r.value,recording?r.quality:r.actual,r.status,r.reason,r.time])];
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='PointMatchGuide-演示报告.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('已导出本轮全部 '+records.length+' 条演示记录','log.file');
 };
 loadDraft();renderChannels();setDual(state.dual);renderIeds();renderImports();renderValidation();renderSimulationTabs();renderPoints();renderReport();updateConnection();navigate(location.hash.slice(1)||'network');
 
@@ -272,3 +278,35 @@ $('#toolbar-menu').onclick=e=>{
  if(action.dataset.helpAction==='export')showLogExport();
 };
 function showLogExport(){document.dispatchEvent(new CustomEvent('prototype-open-log-export'))}
+
+// Review layout: protocol state is displayed once, in the bottom status bar.
+function renderReviewProtocol(id,protocol,online){
+ const element=$('#'+id);
+ element.dataset.tone=online?'connected':'neutral';
+ element.innerHTML=`<span class="review-protocol">${protocol}</span><span class="review-status-dot" aria-hidden="true"></span><span class="review-connection-status">${online?'已连接':protocol==='104'?'未连接':'未启动'}</span>`;
+ element.setAttribute('aria-label',`${protocol}：${online?'已连接':protocol==='104'?'未连接':'未启动'}`);
+ element.title='浏览器模拟通信状态，不连接真实设备';
+}
+function refreshReviewFooter(){
+ const footer=$('#review-base-footer');
+ if(!footer)return;
+ const shared=!['站内远动校核','主厂站自动对点','顺序转发'].includes(state.tab);
+ footer.hidden=$('#page-simulation').hidden||!shared;
+ const progress=$('#run-progress').textContent.trim();
+ const shown=progress&&!/^(就绪|待开始)/.test(progress);
+ $('#review-base-progress').textContent=shown?progress:'';
+ $('#review-base-progress').hidden=!shown;
+}
+function closeReviewFilters(except){
+ $$('.review-filter-menu,.review-filter').forEach(menu=>{if(menu!==except)menu.open=false});
+}
+document.addEventListener('click',event=>closeReviewFilters(event.target.closest('details.review-filter-menu,details.review-filter')));
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Escape')return;
+ const opened=$$('details.review-filter-menu[open],details.review-filter[open]');
+ opened.forEach(menu=>{menu.open=false;menu.querySelector('summary').focus()});
+});
+document.addEventListener('prototype-navigation',()=>{closeReviewFilters();refreshReviewFooter()});
+document.addEventListener('prototype-task-change',refreshReviewFooter);
+new MutationObserver(refreshReviewFooter).observe($('#run-progress'),{childList:true,characterData:true,subtree:true});
+refreshReviewFooter();

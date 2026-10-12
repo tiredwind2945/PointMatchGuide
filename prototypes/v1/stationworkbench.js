@@ -12,23 +12,41 @@
  workbench.id = 'station-workbench';
  workbench.hidden = true;
  workbench.innerHTML = `
-  <div class="sr-toolbar"><div id="sr-count-slot"></div><div class="sr-actions">
-   <label class="sr-follow"><input id="sr-follow" type="checkbox" role="switch" checked><span class="sr-switch" aria-hidden="true"></span><span>跟随执行</span></label>
-   <span class="sr-separator" aria-hidden="true"></span><div id="sr-run-slot" class="sr-actions"></div>
-   <span class="sr-separator sr-service-separator" aria-hidden="true"></span>
-   <span class="sr-connections"><span id="sr-104" class="sr-connection" role="status"></span><span class="sr-connection-divider" aria-hidden="true"></span><span id="sr-61850" class="sr-connection" role="status"></span></span>
-  </div></div>
   <div class="sr-filters">
    <div class="sr-types" role="group" aria-label="校核点位类型">${['遥信', '遥测'].map((type, i) => `<button data-sr-type="${type}" aria-pressed="${i === 0}" class="${i === 0 ? 'selected' : ''}">${type}</button>`).join('')}</div>
-   <div id="sr-search-slot"></div>
+   <span class="sr-separator sr-type-separator" aria-hidden="true"></span>
+   <div class="sr-run-group">
+    <label class="sr-follow"><input id="sr-follow" type="checkbox" role="switch" checked><span class="sr-switch" aria-hidden="true"></span><span>跟随执行</span></label>
+    <span class="sr-separator" aria-hidden="true"></span><div id="sr-run-slot" class="sr-actions"></div>
+   </div>
    <div class="sr-filter-actions">
-    <button id="sr-settings-toggle" aria-expanded="false" aria-controls="sr-settings">校核设置</button><div id="sr-clear-slot"></div></div>
+    <button id="sr-settings-toggle" aria-expanded="false" aria-controls="sr-settings">校核设置</button><div id="sr-search-slot"></div><div id="sr-clear-slot"></div>
+    <details id="sr-filter-menu" class="review-filter-menu"><summary aria-controls="sr-filter-options">筛选</summary><div id="sr-filter-options" class="review-filter-options"><label><input id="sr-only-exceptions" type="checkbox" aria-controls="point-rows">异常</label></div></details>
+   </div>
   </div>
   <section id="sr-settings" aria-label="校核设置" hidden><div class="sr-settings-grid simulation-fields" id="sr-settings-grid"></div><p id="sr-selection-summary"></p></section>
   <div id="sr-table-slot"></div>
-  <div class="sr-table-meta"><span id="sr-point-total-slot"></span><span id="sr-filter-summary"></span></div>
+  <span id="sr-point-total-slot" hidden></span>
   <div id="sr-column-menu" class="sr-column-menu" aria-label="显示列" hidden></div>`;
  page.append(workbench);
+ const connections = document.createElement('span');
+ connections.id = 'station-footer-connections';
+ connections.className = 'review-connections';
+ connections.hidden = true;
+ connections.innerHTML = '<span id="sr-104" class="review-footer-connection" role="status"></span><span class="review-connection-divider" aria-hidden="true"></span><span id="sr-61850" class="review-footer-connection" role="status"></span>';
+ document.querySelector('.statusbar').append(connections);
+ const footerMeta = document.createElement('span');
+ footerMeta.id = 'station-footer-meta';
+ footerMeta.className = 'review-footer-meta';
+ footerMeta.hidden = true;
+ footerMeta.innerHTML = '<span id="sr-count-slot"></span>';
+ document.querySelector('.statusbar').append(footerMeta);
+ const footerMessage = document.createElement('span');
+ footerMessage.id = 'sr-footer-message';
+ footerMessage.className = 'review-footer-message';
+ footerMessage.setAttribute('role', 'status');
+ footerMessage.hidden = true;
+ footerMeta.append(footerMessage);
  const footer = document.createElement('span');
  footer.id = 'station-footer-actions';
  footer.hidden = true;
@@ -42,10 +60,12 @@
   element.before(marker); moved.push({element, marker}); destination.append(element);
  }
  function mount() {
+  document.dispatchEvent(new Event('prototype-release-simulation-controls'));
   relocate(find('simulation-counts'), find('sr-count-slot'));
   ['run', 'pause-run', 'stop-run'].forEach(id => relocate(find(id), find('sr-run-slot')));
   relocate(find('point-search'), find('sr-search-slot'));
   relocate(find('reset-run'), find('sr-clear-slot'));
+  find('reset-run').textContent = '清空显示';
   ['scope-field', 'test-value-field', 'interval-field'].forEach(id => relocate(find(id), find('sr-settings-grid')));
   relocate(document.querySelector('.simulation-table'), find('sr-table-slot'));
   relocate(find('point-total'), find('sr-point-total-slot'));
@@ -70,7 +90,7 @@
   const main = page.parentElement;
   const bottom = Math.min(main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom),
    document.querySelector('.statusbar').getBoundingClientRect().top - 16);
-  wrap.style.maxHeight = Math.max(120, bottom - wrap.getBoundingClientRect().top - 30) + 'px';
+  wrap.style.maxHeight = Math.max(120, bottom - wrap.getBoundingClientRect().top) + 'px';
  }
  function arrangeColumns() {
   if (!view.mounted) return;
@@ -114,7 +134,7 @@
   const element = find(id);
   const text = online ? protocol === '104' ? '已连接' : '运行中' : protocol === '104' ? '未连接' : '未启动';
   element.dataset.tone = online ? 'connected' : 'neutral';
-  element.innerHTML = `<span class="sr-protocol">${protocol}</span><span class="sr-status-dot" aria-hidden="true"></span><span class="sr-connection-status">${text}</span>`;
+  element.innerHTML = `<span class="review-protocol">${protocol}</span><span class="review-status-dot" aria-hidden="true"></span><span class="review-connection-status">${text}</span>`;
   element.setAttribute('aria-label', `${protocol}：${text}`);
   element.title = protocol === '104' ? `当前通道：远动机 ${state.active + 1}\n${state.channels[state.active]?.ip || '未设置'}` : 'IEC 61850 模拟服务';
  }
@@ -125,11 +145,10 @@
   const currentResults = state.results.filter(row => row.type === type);
   const selectedCount = pointNames.filter((_, index) => sim.selected.has(index)).length;
   const passed = currentResults.filter(row => row.status === '通过').length;
-  const failed = currentResults.filter(row => row.status === '异常').length;
   const counts = find('simulation-counts');
-  setSimulationCounts(`<span>${type}总点数 <b>${pointNames.length}</b></span><span>已选 <b>${selectedCount}</b></span><span>已测 <b>${currentResults.length}</b></span><span class="good">通过 <b>${passed}</b></span>${exceptionFilterMarkup(failed)}`);
+  setSimulationCounts(`<span>${type}总点数 <b>${pointNames.length}</b></span><span>已选 <b>${selectedCount}</b></span><span>已测 <b>${currentResults.length}</b></span><span class="good">通过 <b>${passed}</b></span>`);
   counts.setAttribute('aria-label', `当前${type}校核统计`);
-  counts.title = `仅统计当前${type}；总点数、已选不受搜索和异常筛选影响，已测、通过、异常为当前类型本轮执行结果。`;
+  counts.title = `仅统计当前${type}；总点数、已选不受搜索和异常筛选影响，已测、通过为当前类型本轮执行结果。`;
   find('run').textContent = sim.paused ? '▷ 继续' : '▷ 开始';
   find('run').disabled = state.running || !state.connected || !state.server || !sim.selected.size;
   find('pause-run').textContent = 'Ⅱ 暂停';
@@ -137,6 +156,9 @@
   find('stop-run').textContent = '□ 结束';
   find('stop-run').disabled = !frozen;
   find('reset-run').disabled = frozen;
+  find('sr-only-exceptions').checked = sim.onlyExceptions;
+  find('sr-filter-menu').dataset.active = String(sim.onlyExceptions);
+  find('sr-filter-menu').querySelector('summary').setAttribute('aria-label', sim.onlyExceptions ? '筛选，已启用异常分类' : '筛选');
   find('sr-backend').disabled = frozen;
   workbench.querySelectorAll('[data-sr-type]').forEach(button => {
    button.classList.toggle('selected', button.dataset.srType === find('point-type').value);
@@ -147,9 +169,12 @@
   find('sr-settings').hidden = !view.settings;
   find('sr-settings-toggle').setAttribute('aria-expanded', String(view.settings));
   find('sr-selection-summary').textContent = `当前${type}已选 ${selectedCount} / ${pointNames.length} 个点位 · 使用表格复选框调整执行点位；开始后冻结校核参数。`;
-  find('sr-filter-summary').textContent = `${find('point-scope').value} · 测试值 ${find('test-value').value} · 间隔 ${find('run-interval').value} ms · 双击点名查看详情`;
   badge('sr-104', '104', state.connected); badge('sr-61850', '61850', state.server);
   find('sr-report').disabled = frozen || !state.results.length;
+  const progress = find('run-progress').textContent.trim();
+  footerMessage.textContent = progress;
+  footerMessage.title = progress;
+  footerMessage.hidden = !visible() || !progress || /^就绪|已打开工程/.test(progress);
   if (visible()) {
    find('global-status').textContent = find('run-progress').textContent;
    find('global-status').title = find('run-progress').textContent;
@@ -160,14 +185,15 @@
  function refreshVisibility() {
   const shown = visible();
   document.body.classList.toggle('station-workbench-active', shown);
-  workbench.hidden = !shown; footer.hidden = !shown;
+  workbench.hidden = !shown; footer.hidden = !shown; connections.hidden = !shown; footerMeta.hidden = !shown;
   if (shown && !view.mounted) { mount(); renderPointHeader(); renderPoints(); }
   else if (!shown && view.mounted) { unmount(); renderPointHeader(); renderPoints(); }
-  if (!shown) find('sr-column-menu').hidden = true;
+  if (!shown) { find('sr-column-menu').hidden = true; find('sr-filter-menu').open = false; footerMessage.hidden = true; }
   if (shown) refreshControls();
  }
  find('sr-settings-toggle').onclick = () => { view.settings = !view.settings; refreshControls(); };
  find('sr-follow').onchange = event => { view.follow = event.target.checked; arrangeColumns(); };
+ find('sr-only-exceptions').onchange = event => { sim.onlyExceptions = event.target.checked; renderPoints(); };
  workbench.querySelector('.sr-types').onclick = event => {
   const button = event.target.closest('[data-sr-type]');
   if (!button || state.running || sim.paused) return;
@@ -177,7 +203,7 @@
   document.querySelector('.simulation-table').scrollTop = 0;
  };
  find('sr-report').onclick = () => { if (!state.running && !sim.paused && state.results.length) navigate('report'); };
- find('sr-help').onclick = () => modal('站内远动校核 · 本页帮助', '<p>选择点位类型，在校核设置中调整范围、测试值和执行间隔，用表格复选框选择点位，然后开始校核。</p><p>暂停后可继续或结束；开始后点位与校核参数冻结。按点名或 Reference 搜索、点击上方异常统计筛选和跟随执行用于查看结果；异常统计再次点击可取消筛选，筛选只影响显示，不改变已选点和执行范围，右键表头调整显示列；RCD 点号与点名保持固定，Reference 默认隐藏。</p><p>通道设置通过顶部“通道建立”进入，后台验证通过底部入口打开。任务结束后查看执行报告。</p><p class="muted">当前为网页评审原型，使用既有固定演示数据；不连接设备或产生真实校核结论。</p>');
+ find('sr-help').onclick = () => modal('站内远动校核 · 本页帮助', '<p>选择点位类型，在校核设置中调整范围、测试值和执行间隔，用表格复选框选择点位，然后开始校核。</p><p>暂停后可继续或结束；开始后点位与校核参数冻结。按点名或 Reference 搜索、在“筛选”中勾选“异常”和跟随执行用于查看结果；取消勾选可恢复全部点位，筛选只影响显示，不改变已选点和执行范围。右键表头调整显示列；RCD 点号与点名保持固定，Reference 默认隐藏。</p><p>通信状态显示在底部状态栏，通道设置通过顶部“通道建立”进入，后台验证通过底部入口打开。任务结束后查看执行报告。</p><p class="muted">当前为网页评审原型，使用既有固定演示数据；不连接设备或产生真实校核结论。</p>');
  find('sr-backend').onclick = () => { if (!state.running && !sim.paused) { changeWorkspace('后台验证'); refreshVisibility(); } };
  const menu = find('sr-column-menu');
  function openColumns(event) {
@@ -195,12 +221,13 @@
   const column = Number(event.target.dataset.srVisible);
   event.target.checked ? view.hidden.delete(column) : view.hidden.add(column); arrangeColumns();
  };
- document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.hidden = true; });
- document.addEventListener('keydown', event => { if (event.key === 'Escape') menu.hidden = true; });
+ document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.hidden = true; if (!find('sr-filter-menu').contains(event.target)) find('sr-filter-menu').open = false; });
+ document.addEventListener('keydown', event => { if (event.key === 'Escape') { menu.hidden = true; find('sr-filter-menu').open = false; } });
  document.addEventListener('prototype-points-render', refreshControls);
  document.addEventListener('prototype-task-change', refreshControls);
  document.addEventListener('prototype-connection-change', refreshControls);
  document.addEventListener('prototype-navigation', refreshVisibility);
+ document.addEventListener('prototype-release-simulation-controls', () => { if (view.mounted && !selected()) unmount(); });
  find('mode').addEventListener('change', () => queueMicrotask(refreshVisibility));
  find('simulation-tabs').addEventListener('click', () => queueMicrotask(refreshVisibility));
  find('point-scope').addEventListener('change', refreshControls);

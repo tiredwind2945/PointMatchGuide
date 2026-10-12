@@ -8,6 +8,8 @@ ScrollView {
     required property QtObject imports
     required property QtObject workflow
     required property QtObject colors
+    readonly property Component statusBarContent: page.acceptanceView
+        ? acceptancePanel.statusBarContent : monitorStatusContent
     contentWidth: availableWidth
     clip: true
     rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
@@ -24,11 +26,13 @@ ColumnLayout {
     readonly property QtObject commands: monitor.commands
     property bool commandPanel: false
     property bool diagnosticsView: false
-    property bool acceptanceView: false
+    property bool acceptanceView: true
+    property bool toolsExpanded: false
     readonly property QtObject diagnostics: monitor.diagnostics
     readonly property QtObject network: imports.network
     Component.onCompleted: monitor.filter(monitorType.currentIndex + 1, monitorSearch.text)
-    spacing: 16
+    readonly property var currentChannel: network.channels[Number(network.fields.activeChannel)] || ({})
+    spacing: viewport.availableHeight < 650 ? 8 : 16
     Ui.TableCopyMenu { id: monitorCopyMenu; colors: page.colors }
     Ui.TableCopyMenu { id: recordsCopyMenu; colors: page.colors }
     component ViewTab: Ui.Tab {
@@ -36,23 +40,56 @@ ColumnLayout {
         property bool active: false
         checked: active
     }
-    RowLayout {
-        Label { text: "主站模拟预验收"; font.pixelSize: 20; font.bold: true; color: page.colors.ink }
-        Item { Layout.fillWidth: true }
-        Ui.Button { colors: page.colors; objectName: "btn_master_clock"; text: "104 对时"; enabled: page.monitor.connected; onClicked: page.monitor.operate("clock") }
-        Ui.Button { colors: page.colors; objectName: "btn_master_test"; text: "测试帧"; enabled: page.monitor.connected; onClicked: page.monitor.operate("test") }
-        Ui.Button { colors: page.colors; objectName: "btn_master_reset"; text: "链路复位"; enabled: page.monitor.connected; onClicked: page.monitor.operate("reset") }
-        Ui.Button { colors: page.colors; objectName: "btn_master_data_import"; text: "数据导入"; onClicked: page.workflow.currentPage = 0 }
-        Ui.Button { colors: page.colors; text: "通道配置"; onClicked: page.workflow.currentPage = 2 }
+    Component {
+        id: monitorStatusContent
+        RowLayout {
+            spacing: 16
+            Ui.ConnectionStatus {
+                colors: page.colors
+                implicitHeight: 32
+                entries: [{protocol: "104", status: page.currentChannel.status || "未连接",
+                    tone: page.currentChannel.connected ? "connected" : page.currentChannel.status === "连接中"
+                        ? "pending" : page.currentChannel.failed ? "failed" : "neutral",
+                    details: "当前通道：远动机 " + (Number(page.network.fields.activeChannel) + 1)
+                        + "\n" + (page.currentChannel.ip || "未设置") + "\n" + page.monitor.message,
+                    objectName: "grp_master_monitor_connection_104"}]
+            }
+            Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 22; color: page.colors.edge }
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                Label {
+                    objectName: "lbl_master_monitor_counts"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: page.diagnosticsView ? "已保留 " + page.diagnostics.count + " / 2000 条 · 已淘汰 "
+                        + page.diagnostics.dropped + " 条 · 本机记录时间"
+                        : (page.monitor.source.length ? page.monitor.source + " · " : "") + page.monitor.count + " 点"
+                    elide: Text.ElideRight; font.pixelSize: 13; color: page.colors.muted
+                    HoverHandler { id: monitorCountsHover }
+                    ToolTip.visible: monitorCountsHover.hovered
+                    ToolTip.text: page.diagnosticsView ? "会话报文和事件只用于诊断，不产生验收结论。"
+                        : "工程主站基准与当前通道会话点数；接收监视不产生人工验收结论。"
+                }
+                Label {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: page.monitor.message
+                    visible: text.length > 0 && !/^(就绪|已打开工程)/.test(text)
+                    elide: Text.ElideRight; font.pixelSize: 12; color: page.colors.muted
+                }
+            }
+        }
     }
-    Label { Layout.fillWidth: true; text: "由真实装置发点，本工具作为 104 主站接收。点表仅在数据导入页导入，本页自动同步工程主站点表；RCD 仅用于配套校验。遥控/遥调需先预置，确认后再执行或撤销。"; wrapMode: Text.Wrap; color: page.colors.muted }
-    RowLayout {
-        ViewTab { objectName:"btn_master_preacceptance";text: "人工预验收"; active: page.acceptanceView; onClicked: {page.acceptanceView=true;page.diagnosticsView=false} }
-        ViewTab { text: "接收监视"; active: !page.diagnosticsView&&!page.acceptanceView; onClicked: {page.diagnosticsView=false;page.acceptanceView=false} }
-        ViewTab { objectName: "btn_master_diagnostics"; text: "报文与事件"; active: page.diagnosticsView; onClicked: {page.diagnosticsView=true;page.acceptanceView=false} }
-        Label { Layout.fillWidth: true; text: page.monitor.message; color: page.colors.muted; wrapMode: Text.Wrap }
+    ColumnLayout {
+        id: secondaryTools
+        Layout.fillWidth: true
+        visible: !page.acceptanceView && (page.toolsExpanded || page.commandPanel)
+        spacing: 12
     }
-    PreAcceptancePanel {imports:page.imports;workflow:page.workflow;colors:page.colors;visible:page.acceptanceView;Layout.fillWidth:true;Layout.fillHeight:true}
+    PreAcceptancePanel {
+        id: acceptancePanel
+        imports: page.imports; workflow: page.workflow; colors: page.colors
+        visible: page.acceptanceView
+        Layout.fillWidth: true; Layout.fillHeight: true
+    }
     Ui.PromptDialog {
         id: presetDialog
         colors: page.colors
@@ -71,8 +108,37 @@ ColumnLayout {
         onRejected: page.commands.confirmPreset(false)
     }
     ColumnLayout {
+        // The controls keep their command context when switching workbench views.
+        parent: page.acceptanceView ? acceptancePanel.extraToolsContainer : secondaryTools
         Layout.fillWidth: true
-        ToolButton { objectName: "btn_master_commands"; text: page.commandPanel ? "遥控 / 遥调  ▴" : "遥控 / 遥调  ▾"; onClicked: page.commandPanel = !page.commandPanel }
+        spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
+            ViewTab { objectName: "btn_master_preacceptance"; text: "人工预验收"; active: page.acceptanceView; onClicked: { page.acceptanceView = true; page.diagnosticsView = false; acceptancePanel.settingsExpanded = false } }
+            ViewTab { objectName: "btn_master_monitor"; text: "接收监视"; active: !page.diagnosticsView && !page.acceptanceView; onClicked: { page.diagnosticsView = false; page.acceptanceView = false; page.toolsExpanded = false } }
+            ViewTab { objectName: "btn_master_diagnostics"; text: "报文与事件"; active: page.diagnosticsView; onClicked: { page.diagnosticsView = true; page.acceptanceView = false; page.toolsExpanded = false } }
+            Item { Layout.fillWidth: true }
+        }
+        Label { Layout.fillWidth: true; text: "由真实装置发点，本工具作为 104 主站接收。点表在数据导入页维护；遥控/遥调需先预置，确认后再执行或撤销，控制只发送到当前通道。"; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Ui.Button { colors: page.colors; objectName: "btn_master_gi"; text: "总召"; enabled: page.monitor.connected; onClicked: page.monitor.interrogate() }
+            Ui.Button { colors: page.colors; objectName: "btn_master_clock"; text: "104 对时"; enabled: page.monitor.connected; onClicked: page.monitor.operate("clock") }
+            Ui.Button { colors: page.colors; objectName: "btn_master_test"; text: "测试帧"; enabled: page.monitor.connected; onClicked: page.monitor.operate("test") }
+            Ui.Button { colors: page.colors; objectName: "btn_master_reset"; text: "链路复位"; enabled: page.monitor.connected; onClicked: page.monitor.operate("reset") }
+            Ui.Button { colors: page.colors; objectName: "btn_master_data_import"; text: "数据导入"; onClicked: page.workflow.currentPage = 0 }
+            Ui.Button { colors: page.colors; objectName: "btn_master_network"; text: "通道配置"; onClicked: page.workflow.currentPage = 2 }
+            Item { Layout.fillWidth: true }
+        }
+        Label {
+            objectName: "lbl_master_protocol_feedback"
+            Layout.fillWidth: true
+            visible: text.length > 0 && !/^(就绪|已打开工程)/.test(text)
+            text: page.monitor.message
+            wrapMode: Text.Wrap; font.pixelSize: 12; color: page.colors.muted
+        }
+        Ui.Button { colors: page.colors; objectName: "btn_master_commands"; text: page.commandPanel ? "遥控 / 遥调  ▴" : "遥控 / 遥调  ▾"; onClicked: page.commandPanel = !page.commandPanel }
         RowLayout {
             visible: page.commandPanel
             Layout.fillWidth: true
@@ -94,18 +160,10 @@ ColumnLayout {
         }
         Label { visible: page.commandPanel; Layout.fillWidth: true; text: page.commands.message; color: page.colors.accent; wrapMode: Text.Wrap }
     }
-    Rectangle {
+    ColumnLayout {
         visible: !page.diagnosticsView&&!page.acceptanceView
         Layout.fillWidth: true; Layout.fillHeight: true
-        color: page.colors.surface; radius: 8; border.color: page.colors.edge
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 20; spacing: 14
-            RowLayout {
-                Label { text: "远动机 " + (Number(page.network.fields.activeChannel)+1); font.bold: true; color: page.colors.ink }
-                Label { text: page.monitor.connected ? "已连接 · 实时接收" : "未连接 · 保留会话数据"; color: page.monitor.connected ? page.colors.accent : page.colors.muted }
-                Item { Layout.fillWidth: true }
-                Ui.Button { colors: page.colors; objectName: "btn_master_gi"; text: "总召"; enabled: page.monitor.connected; onClicked: page.monitor.interrogate() }
-            }
+        spacing: 12
             RowLayout {
                 Layout.fillWidth: true
                 Ui.Segmented {
@@ -116,9 +174,9 @@ ColumnLayout {
                     currentIndex: 0
                     onActivated: index => page.monitor.filter(index + 1, monitorSearch.text)
                 }
-                Label { Layout.maximumWidth: 220; elide: Text.ElideRight; text: (page.monitor.source.length ? page.monitor.source + " · " : "") + page.monitor.count + " 点"; color: page.colors.muted }
                 Item { Layout.fillWidth: true }
-                Ui.Field { id: monitorSearch; colors: page.colors; objectName: "le_master_monitor_search"; Layout.minimumWidth: 360; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名 / 类型"; onTextChanged: page.monitor.filter(monitorType.currentIndex + 1, text) }
+                Ui.Button { colors: page.colors; objectName: "btn_master_monitor_tools"; text: "模拟设置"; checkable: true; checked: page.toolsExpanded || page.commandPanel; onClicked: { page.toolsExpanded = !(page.toolsExpanded || page.commandPanel); if (!page.toolsExpanded) page.commandPanel = false } }
+                Ui.Field { id: monitorSearch; colors: page.colors; objectName: "le_master_monitor_search"; Layout.minimumWidth: 160; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名 / 类型"; onTextChanged: page.monitor.filter(monitorType.currentIndex + 1, text) }
                 Ui.Button { colors: page.colors; objectName: "btn_master_monitor_clear"; text: "清空显示"; enabled: page.monitor.count>0 && !page.monitor.loading; onClicked: page.monitor.clear() }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
@@ -167,22 +225,19 @@ ColumnLayout {
                 }
                 Label { anchors.centerIn: parent; visible: list.count===0; text: page.monitor.count>0 ? "没有匹配的接收点" : "等待远动机发送遥信、遥测数据"; color: page.colors.muted }
             }
-        }
     }
-    Rectangle {
+    ColumnLayout {
         visible: page.diagnosticsView
         Layout.fillWidth: true; Layout.fillHeight: true
-        color: page.colors.surface; radius: 8; border.color: page.colors.edge
-        ColumnLayout {
-            anchors.fill: parent; anchors.margins: 16; spacing: 12
+        spacing: 12
             RowLayout {
                 Ui.Combo { colors: page.colors; id: recordKind; model: ["全部记录", "接收报文 RX", "发送报文 TX", "事件"]; onActivated: page.diagnostics.filter(["", "RX", "TX", "事件"][currentIndex], recordSearch.text) }
                 Ui.CheckBox { colors: page.colors; id: followRecords; text: "跟随最新"; checked: true }
                 Item { Layout.fillWidth: true }
-                Ui.Field { colors: page.colors; id: recordSearch; objectName: "le_master_record_search"; Layout.minimumWidth: 360; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索十六进制报文或事件内容"; onTextChanged: page.diagnostics.filter(["", "RX", "TX", "事件"][recordKind.currentIndex], text) }
+                Ui.Button { colors: page.colors; objectName: "btn_master_record_tools"; text: "模拟设置"; checkable: true; checked: page.toolsExpanded || page.commandPanel; onClicked: { page.toolsExpanded = !(page.toolsExpanded || page.commandPanel); if (!page.toolsExpanded) page.commandPanel = false } }
+                Ui.Field { colors: page.colors; id: recordSearch; objectName: "le_master_record_search"; Layout.minimumWidth: 160; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索十六进制报文或事件内容"; onTextChanged: page.diagnostics.filter(["", "RX", "TX", "事件"][recordKind.currentIndex], text) }
                 Ui.Button { colors: page.colors; objectName: "btn_master_clear_records"; text: "清空显示"; onClicked: page.diagnostics.clear() }
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "远动机 " + (Number(page.network.fields.activeChannel)+1) + (page.monitor.connected ? " · 已连接" : " · 未连接") + " · 本机记录时间 · 已保留 " + page.diagnostics.count + " / 2000 条 · 已淘汰 " + page.diagnostics.dropped + " 条"; color: page.colors.muted }
             ListView {
                 id: records
                 objectName: "list_master_records"
@@ -215,7 +270,6 @@ ColumnLayout {
                 }
                 Label { anchors.centerIn: parent; visible: records.count===0; text: "暂无匹配记录"; color: page.colors.muted }
             }
-        }
     }
 
 }

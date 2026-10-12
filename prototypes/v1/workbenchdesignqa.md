@@ -148,3 +148,69 @@ final result: passed
 - 新增两模式横/纵条的初始滑块拖动、轨道点击、再次拖动回归，检查表头和冻结列同步；新增共享表格内外竖条独立鼠标目标回归，覆盖页面溢出、恢复及显示策略。人工预验收旧测试的父节点定位适配冻结列容器，保留全部原行为断言。
 - 显式构建相关目标，模式鼠标/布局/列菜单专项 9 passed；共享表格 CTest `qmltablecopy` 11 passed；共享菜单及页面生命周期专项 4 passed；仿真布局、报告页面、校验页面专项各 3 passed；人工预验收、映射维护、版本比较专项 5 passed。以上均 0 failed、0 skipped，无 QML 绑定警告；报告导出回归在允许写入 Qt 专用测试配置的权限下执行。复查更新后的窄窗口实页截图及 `git diff --check`。本轮未验证现场设备或 Windows 原生窗口。
 - 显式构建生产目标 `pointmatchguide` 成功，修复已进入 `install/bin/pointmatchguide`；正在运行的旧进程需重新启动以载入新 QRC。
+
+
+## 底栏集中状态与统一筛选评审（2026-10-12）
+
+- 范围：仅修改现有网页原型。顶部协议状态移到底栏，沿用协议名、状态灯、语义颜色和白色卡片样式；开始、暂停、结束移到类型与搜索所在行。删除异常数量按钮，在“清空显示”右侧提供“筛选”菜单，目前仅有“异常”复选项。主厂站接收统计移到底栏；底栏隐藏“就绪、已打开工程”静态信息，保留运行、暂停、结束与错误反馈。生产 QML 保持上一轮已提交实现，本轮需重新评审后再决定是否落地。
+- source visual truth path：`/home/epacs/.codex/visualizations/2026/10/12/01a12d9e-9ab0-7880-b570-44ca3b10aa80/displayreview/before-review.png`，顺序遥信、活动批次、errors 场景。用户本轮五项要求是刻意改变布局的依据。
+- implementation screenshot path：同一证据目录的 `after-review.png`、`station-review.png`、`manual-review.png`、`master-review.png`。前后顺序截图均为 1149 × 905 px，CSS viewport 1149 × 905，DPR=1，不做密度缩放。主厂站最终截图为任务结束、17/20 点已收到、17 次点值接收、筛选菜单展开且未勾选。
+- full-view comparison evidence：同一证据目录 `fullcomparison.png`；focused region comparison evidence：`focusedcomparison.png`，并列展示操作行和底栏。已同时查看原页面与新页面的全图和局部对照，新页面协议信息只在底栏出现，搜索右侧依次为清空显示和筛选。
+- Fonts and typography：沿用 Segoe UI / Microsoft YaHei / sans-serif，操作控件 14 px、统计 13 px、底栏辅助信息 12 px；协议名保留半粗。截图中的按钮、接收统计和协议文字可读，未出现异常换行。
+- Spacing and layout rhythm：保持 24 px 页面边距、40 px 操作控件及既有表格密度；底栏统一 48 px 高，通信卡压缩为 32 px 高以适合状态栏。卡片颜色、边框、圆角和内部信息形式沿用旧顶部样式，此高度差为底栏优化的有意选择。主厂站移走全部顶部统计后不保留空白行。桌面视口无页面横向溢出；表格保留自身横向滚动。按用户要求未追加窄窗口评审。
+- Colors and tokens：沿用浅色背景、蓝色主操作、绿色在线和红色错误；筛选菜单展开或已勾选时有蓝色边框与浅蓝底，停用按钮使用原有低透明度。
+- Image quality and asset fidelity：保留原品牌位图与既有工具栏图标，无新图像资产或替代品牌。截图无品牌裁切或压缩异常。
+- Copy and content：移除异常计数按钮及重复协议标签，菜单仅显示“异常”；接收统计仍区分去重的收到点数与累计接收次数。空态“没有符合条件的点位”保留。就绪文字保留内部状态写入以兼容原演示逻辑，但数据模拟页面不显示该标签。
+- 浏览器交互：站内、顺序、主厂站和主站模拟的异常菜单均可勾选与取消；顺序遥信筛选显示不可执行点，遥测筛选显示有功功率更新失败点，取消恢复完整点表，当前类型统计不受筛选影响。主厂站开始后底栏接收数更新，暂停变为继续，结束后可清空显示，清空后计数回到 0/20、0 次。运行中清空显示禁用。Escape 关闭菜单并恢复 summary 焦点，菜单外点击关闭。第四模式新增 `?preview=manual#simulation` 直接入口，复用已有演示通道快照；异常为空时显示筛选空态。
+- 比较历史：[P2] 首轮顺序筛选 summary 同时有显式箭头和全局伪元素，出现双箭头；隐藏显式装饰箭头，最终 `after-review.png` 显示单一箭头。[P2] 只读检查发现主厂站有效运行反馈随全局就绪标签一起隐藏；补充底栏消息槽，仅对就绪/已打开工程抑制，浏览器确认运行、暂停、结束提示，最终 `master-review.png` 可见结束反馈。以上发现的首次证据来自本轮浏览器截图与差异检查，修复后证据已保存。
+- 验证：五个相关 JavaScript 文件 `node --check` 通过，`git diff --check` 通过；浏览器 error/warn 日志为空。未改 Qt 生产代码、协议、数据库，不执行生产构建或设备通信验收。尚待用户评审布局方向，无待处理 P0/P1/P2 视觉问题。
+
+final result: passed
+
+
+## 站内与顺序统计移到底栏（2026-10-12）
+
+- 用户要求：将站内校核、顺序转发最顶部的统计文字也移入最底部状态栏。沿用既有 DOM 和统计更新逻辑，仅调整展示位置；删除两页空出的统计行，操作行统一从 y=108 开始。站内为当前类型总点数、已选、已测、通过；顺序为当前类型总点数、本批次模型更新成功与失败。底栏仍为 48 px，统计 13 px / 20 px，有效任务反馈在下方 12 px / 18 px；空闲无反馈时统计居中。通信状态与右侧帮助/报告位置保持。
+- source visual truth path：证据目录 `/home/epacs/.codex/visualizations/2026/10/12/01a12d9e-9ab0-7880-b570-44ca3b10aa80/displayreview/` 的 `station-statistics-before.png`、`sequence-statistics-before.png`；implementation screenshot path：同目录 `station-statistics-after.png`、`sequence-statistics-after.png`。均为 1149 × 905 CSS / 截图 px，DPR=1、浅色、无密度缩放；站内为遥信空闲且全选，顺序为遥信 errors 演示活动批次。
+- full-view comparison evidence：同目录 `station-statistics-comparison.png`、`sequence-statistics-comparison.png`；focused region comparison evidence：`station-statistics-focused.png`、`sequence-statistics-focused.png`。已同时查看前后完整截图与操作行/底栏局部对照，统计未截断、未覆盖右侧操作；顺序统计右边界 x=539.22，右侧操作起点 x=973.64，中间信息区高 38 px。
+- Fonts and typography / Spacing and layout rhythm：保留原字体、字号和数字字重，统计改用底栏统一字体环境，状态文字可读；操作行与点表上移，站内点表从 y=164 开始。原表格列宽、44 px 行高与滚动方式保持。底栏按通信、统计/反馈、操作分组，站内与顺序均无页面横向溢出；按用户约束不追加窄窗口检查。
+- Colors and tokens / Image quality and asset fidelity / Copy and content：沿用原蓝色主操作、绿色通过/在线、红色异常与浅色边框；品牌位图与工具栏图标保持，没有新增图像资产。统计含义、单位、tooltip 与当前类型口径保持，重复的顺序“显示 N/N 点”slot 保留更新但不再可见。
+- 浏览器交互：站内切换遥测后统计文案随之切换，取消第一个点后已选从 12 更新到 11，勾选并返回遥信恢复 12。顺序遥测显示 8 点、成功 2 点、失败 1 点；勾选异常显示 1 行且统计不变，取消并回到遥信恢复 12 行、成功 3 点、失败 0 点。两页统计节点均只存在于底栏，顶部不再包含统计节点。
+- findings / comparison history：本轮没有 P0/P1/P2 视觉问题；没有进一步改变统计业务行为。两页浏览器 error/warn 日志为空，相关 JavaScript `node --check` 与 `git diff --check` 通过。原型说明同步；仅网页原型变更，未改生产 QML，未执行生产构建或设备通信验证。
+
+final result: passed
+
+
+## 顺序底栏提示文字删除（2026-10-12）
+
+- 按用户截图删除顺序底栏的任务提示节点（包括“有功功率写入失败 · 遥测下次发送值保持不变”），同步移除对应 DOM 写入和样式。底栏只保留通信状态、当前类型统计和帮助/报告入口；点表失败原因、报告记录及失败后下次值不递增的演示逻辑保留。
+- source visual truth path：`/home/epacs/.codex/visualizations/2026/10/12/01a12d9e-9ab0-7880-b570-44ca3b10aa80/displayreview/sequence-feedback-before.png`；implementation screenshot path：同目录 `sequence-feedback-after.png`；viewport 与前后截图均为 1149 × 905、DPR=1、浅色、遥信 errors 活动批次，无密度缩放。full-view comparison evidence：同目录 `sequence-feedback-comparison.png`；focused region comparison evidence：`sequence-feedback-focused.png`。已同时检查完整前后对照与底栏局部。
+- Fonts and typography / Spacing and layout rhythm：剩余统计沿用 13 px / 20 px 字体，删除第二行后在 48 px 底栏内垂直居中，没有空白提示槽；按钮及表格位置保持，无横向溢出。Colors and tokens：通信绿色、蓝色操作、统计颜色保持。Image quality and asset fidelity：原品牌与图标保持，无新增资产。Copy and content：底栏不再重复具体点位失败文案。
+- 浏览器验证：已不存在 `seq-message`；遥测仍为总数 8、成功 2、失败 1，点表保留“模拟模型写入失败；下次发送值保持不变”，返回遥信为总数 12、成功 3、失败 0。浏览器 error/warn 日志为空。相关 JavaScript 语法检查、差异检查及只读引用复核通过；本轮没有 P0/P1/P2 问题，只修改网页原型，未执行生产构建。
+
+final result: passed
+
+
+## 主站模拟统一样式与记录批次语义（2026-10-12）
+
+- 范围：新增 `manualworkbench.js/.css`，复用原点表、搜索、清空显示、异常菜单及协议按钮。移除主站旧卡片、多行工具区和常驻逐列过滤，四遥分段标签、主操作与搜索/清空/筛选同排，统计与帮助/报告放到底栏。按用户进一步澄清，只保留开始/结束，开始界定接收记录批次，不提供暂停，也不使用执行勾选、测试值、范围或发送间隔。与 `workflow.md` 主站预验收及 `ARCHITECTURE.md` 8.4 的职责区分一致：接收不自动产生人工 PASS。
+- source visual truth path：`/home/epacs/.codex/visualizations/2026/10/12/01a12d9e-9ab0-7880-b570-44ca3b10aa80/displayreview/manual-style-before.png`；implementation screenshot path：同目录 `manual-style-after.png`。前后均为 1149 × 905 CSS / 截图 px、DPR=1、浅色、无密度缩放。前图为遥信空闲旧布局，后图为用户当前遥测清空显示状态；类型与数据文案变化是展示状态差异，非视觉漂移。独立后台记录状态图 `manual-style-recorded.png` 与接收报告 `manual-receive-report.png` 为 1280 × 720、DPR=1，未参与前后尺寸比较。
+- full-view comparison evidence：同目录 `manual-style-comparison.png`；focused region comparison evidence：`manual-style-focused.png`，按实际工具栏/表头与底栏区域对照。已同时查看完整前后截图及局部，参考站内/主厂站/顺序的现有样式。新操作行 y=108、点表 y=164，与站内/顺序一致；当前桌面可显示全部 12 点。
+- Fonts and typography：点表与按钮采用另三种工作台的 Noto Sans CJK SC / Microsoft YaHei / sans-serif、14 px，类型标签与统计 13 px、底栏反馈 12 px。Spacing and layout rhythm：40 px 控件、42 px 表头、44 px 数据行、24 px 页面边距、48 px 底栏；搜索常规 360 px，靠右紧邻清空显示。IOA/点名冻结，选择列隐藏。逐列过滤默认收起，表头右键可展开；关闭时清除列条件，避免隐性筛选。Colors and tokens：蓝色 #1677ff、浅色 #f1f5f9、边框 #e2e8f0，与另三页一致，保留绿色在线与红色异常。Image quality and asset fidelity：原品牌与工具栏资产保持，无新增图像。Copy and content：主操作表示记录边界，协议操作单独折叠；接收状态为“已接收/异常”，报告使用接收值、品质、状态、源端时标，不出现自动“通过”结论。
+- 交互与业务演示验证：四遥标签可切换，原总召按钮仍显示已模拟执行；列显隐、列过滤空态、关闭过滤恢复 12 行已验证。记录期间类型可切换，来报生成独立于当前显示类型；清空显示禁用，无可见暂停按钮。75 条来报后仍在记录（24 个遥信/遥测点，含重复与 2 个品质异常点），不会按点表完成自动结束；结束后 104 仍在线。报告显示累计 75、去重点数 24、品质异常 2，不显示通过率或通过筛选。
+- 报告与边界：筛选异常显示 2 点，导出仍包含全部 75 条样本，CSV 共 82 行（含 7 行元信息/表头），无“通过”值，证据同目录 `manual-receive-records.csv`。清空显示后当前统计归零，报告仍保留 24 点/75 条样本；报告筛选条件仍保留。空记录开始后立即结束，报告为 0 条、导出禁用且使用接收记录空态文案。顺序 ended 场景报告回归仍为 5 行，恢复原“测试值/实际值”表头与通过筛选，未受主站专用报告分支影响。
+- 共享控件生命周期：临时测试页仅显露原模式选择器，通过同步释放事件验证主站→站内→主站、报告往返。站内遗留“仅人工关联”范围不会隐藏主站点位；主站结束后跨模式返回，收到点数与次数均归零，控件/统计归属正确。临时测试文件与后台页已删除/关闭。
+- findings / comparison history：[P2，已修复] 只读复核发现主站闭包记录次数可能在切换模式后残留，与共享批次清空不一致；离开主站时同步复位，实际浏览器从 1 点/1 次切换后恢复 0/12、0 次。首轮暂用了通用暂停/自动测试语义，按用户澄清调整为持续记录，最终上述截图与交互证据确认无暂停、无自动 PASS。无待处理 P0/P1/P2。
+- 验证与限制：相关 app/manual/station JavaScript 语法与差异检查通过，浏览器 error/warn 日志为空。仅网页原型，未改生产 QML、协议、数据库，未运行生产构建；演示仍不实现真实收包、人工确认、多通道证据冻结、持久化或中断继验，不表示完整生产预验收交付。本轮桌面检查，不扩大到用户已排除的窄窗口。
+
+final result: passed
+
+
+## 四模式布局落实到 Qt/QML（2026-10-12）
+
+- 四个生产工作台采用顶部类型与执行操作、右侧设置/搜索/清空显示/筛选、底部通信与统计布局。搜索常规宽度 360 px；异常数量按钮删除，筛选菜单暂只提供异常，零异常仍可筛选和取消。菜单关闭后焦点返回筛选按钮。站内及顺序顶部统计移到底栏，顺序不再重复展示逐点任务提示。
+- 主站模拟默认人工预验收，四遥类型、开始/结束与显示工具采用统一样式，不增加暂停。保留真实多通道冻结、人工确认、命令预置/执行/撤销、保存重试、中断继验与批次报告；接收及回执不自动产生 PASS，网页的简化接收记录演示不替代生产契约。
+- 显式构建 pointmatchguide Release 及相关测试目标。注册用例 qmlsimulation 219 passed、qmlpointmatchmodes 47 passed、qmlmastercommand 7 passed、qmlshell 36 passed、documentationstate 60 passed，均无失败或跳过。最终菜单与站内布局专项重复验证通过；工程交互专项 5 passed，覆盖四遥切换、连接/持久化/退出保护和保存重试。未修改协议、业务规则或数据库表结构。
+- 实际 Qt 截图位于 implementationreview/ 证据目录，已查看主站模拟、主厂站、顺序和站内截图；更新说明书 screenshots/simulation.png。差异检查与 QML 语法检查通过。未进行现场设备联调。
+
+final result: passed

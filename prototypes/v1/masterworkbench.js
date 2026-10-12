@@ -1,5 +1,5 @@
 'use strict';
-// A browser-only projection of the current masterstationpointmatchpage.qml.
+// Browser-only workbench for layout review, using the existing demo behavior.
 (() => {
  const modeName = '主厂站自动对点';
  const find = id => document.getElementById(id);
@@ -39,20 +39,21 @@
  workbench.id = 'master-workbench';
  workbench.hidden = true;
  workbench.innerHTML = `
-  <div class="mw-toolbar">
-   <div class="mw-statistics"><span id="mw-counts" title="已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"></span><span aria-hidden="true">·</span><button id="mw-failure-count" class="mw-failure-count" aria-pressed="false" aria-controls="mw-table" disabled>异常 0</button></div>
-   <div class="mw-actions">
+  <div class="mw-filters">
+   <div class="mw-controls">
+    <div class="mw-segmented" role="group" aria-label="点位类型"><button data-mw-type="遥信" aria-pressed="true" class="selected">遥信</button><button data-mw-type="遥测" aria-pressed="false">遥测</button></div>
+    <span class="mw-separator mw-type-separator" aria-hidden="true"></span>
+    <div class="mw-actions">
     <label class="mw-follow"><input id="mw-follow" type="checkbox" role="switch" checked><span class="mw-switch" aria-hidden="true"></span><span>跟随接收</span></label>
     <span class="mw-separator" aria-hidden="true"></span>
     <button id="mw-start" class="primary">▷ 开始</button><button id="mw-pause" disabled>Ⅱ 暂停</button><button id="mw-stop" disabled>□ 结束</button>
-    <span class="mw-separator mw-service-separator" aria-hidden="true"></span>
-    <span class="mw-connections"><span id="mw-104" class="mw-connection" role="status"></span><span class="mw-connection-divider" aria-hidden="true"></span><span id="mw-61850" class="mw-connection" role="status"></span></span>
+    </div>
    </div>
-  </div>
-  <div class="mw-filters">
-   <div class="mw-segmented" role="group" aria-label="点位类型"><button data-mw-type="遥信" aria-pressed="true" class="selected">遥信</button><button data-mw-type="遥测" aria-pressed="false">遥测</button></div>
-   <input id="mw-search" type="search" aria-label="搜索主站点名、RCD 点名、子信号或 Reference" placeholder="搜索主站点名、RCD 点名、子信号或 Reference">
-   <button id="mw-clear">清空显示</button>
+   <div class="mw-display-actions">
+    <input id="mw-search" type="search" aria-label="搜索主站点名、RCD 点名、子信号或 Reference" placeholder="搜索主站点名、RCD 点名、子信号或 Reference">
+    <button id="mw-clear">清空显示</button>
+    <details id="mw-filter-menu" class="review-filter-menu"><summary aria-label="筛选主厂站点位">筛选</summary><div class="review-filter-options"><label><input id="mw-filter-failures" type="checkbox" aria-controls="mw-table">异常</label></div></details>
+   </div>
   </div>
   <div id="mw-table-wrap" class="mw-table-wrap"><table id="mw-table" aria-label="主厂站自动对点点表"><colgroup id="mw-cols"></colgroup><thead id="mw-head"></thead><tbody id="mw-rows"></tbody></table></div>
   <div id="mw-column-menu" class="mw-column-menu" aria-label="显示列" hidden></div>`;
@@ -61,7 +62,7 @@
  const footer = document.createElement('span');
  footer.id = 'master-footer-actions';
  footer.hidden = true;
- footer.innerHTML = '<button id="mw-help">本页帮助</button><button id="mw-report" disabled>查看执行报告</button>';
+ footer.innerHTML = '<span class="review-footer-connection"><span class="mw-connections review-connections"><span id="mw-104" class="mw-connection" role="status"></span><span class="mw-connection-divider" aria-hidden="true"></span><span id="mw-61850" class="mw-connection" role="status"></span></span></span><span class="review-footer-meta"><span id="mw-counts" title="已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"></span><span id="mw-footer-message" class="review-footer-message" role="status" hidden></span></span><span class="review-footer-actions"><button id="mw-help">本页帮助</button><button id="mw-report" disabled>查看执行报告</button></span>';
  statusbar.append(footer);
  const selected = () => state.tab === modeName && find('mode').value === modeName;
  const visible = () => selected() && !page.hidden;
@@ -118,20 +119,16 @@
  }
  function renderFooter() {
   if (!visible()) return;
-  find('global-status').textContent = view.feedback;
-  find('global-status').title = view.feedback;
-  find('connection-status').textContent = `104 已连接 ${state.connected ? 1 : 0} / 1　 |　 ${state.server ? '服务端运行中' : '服务端未启动'}`;
   find('mw-report').disabled = view.running || !view.ended;
+  const message = find('mw-footer-message');
+  message.textContent = view.feedback;
+  message.title = view.feedback;
+  message.hidden = !view.feedback || /^(就绪|已打开工程)/.test(view.feedback);
  }
  function render() {
   find('mw-counts').textContent = `已收到点数 ${view.unique.size}/${rows.length} · 点值接收 ${view.received} 次`;
-  const failures = rows.filter(row => row.type === view.type && failure(row)).length;
-  const failureButton = find('mw-failure-count');
-  failureButton.textContent = `异常 ${failures}`;
-  failureButton.disabled = !failures && !view.failures;
-  failureButton.setAttribute('aria-pressed', String(view.failures));
-  failureButton.setAttribute('aria-label', `${view.type}异常 ${failures}，${view.failures ? '点击恢复全部点位' : '点击只显示异常点位'}`);
-  failureButton.title = `${view.type}异常点数；${view.failures ? '再次点击恢复全部点位' : '点击只显示异常点位'}，不影响接收或转发`;
+  find('mw-filter-failures').checked = view.failures;
+  find('mw-filter-menu').classList.toggle('has-filter', view.failures);
   find('mw-start').disabled = view.running || !state.connected || !state.server || view.servicePhase === 'connecting';
   find('mw-pause').disabled = !view.running;
   find('mw-pause').textContent = view.paused ? '▷ 继续' : 'Ⅱ 暂停';
@@ -232,7 +229,7 @@
  };
  function applyFilter() { view.highlighted = ''; find('mw-table-wrap').scrollTop = 0; render(); }
  find('mw-search').oninput = event => { view.search = event.target.value; applyFilter(); };
- find('mw-failure-count').onclick = () => { view.failures = !view.failures; applyFilter(); };
+ find('mw-filter-failures').onchange = event => { view.failures = event.target.checked; applyFilter(); };
  workbench.querySelector('.mw-segmented').onclick = event => {
   const button = event.target.closest('[data-mw-type]');
   if (button) { view.type = button.dataset.mwType; applyFilter(); }
@@ -259,10 +256,19 @@
   const column = Number(event.target.dataset.mwVisible);
   event.target.checked ? view.hidden.delete(column) : view.hidden.add(column); renderTable();
  };
- document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.hidden = true; });
- document.addEventListener('keydown', event => { if (event.key === 'Escape') menu.hidden = true; });
+ document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) menu.hidden = true;
+  if (!find('mw-filter-menu').contains(event.target)) find('mw-filter-menu').open = false;
+ });
+ document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+   menu.hidden = true;
+   const filterMenu = find('mw-filter-menu');
+   if (filterMenu.open) { filterMenu.open = false; filterMenu.querySelector('summary').focus(); }
+  }
+ });
  find('mw-report').onclick = () => { if (!view.running && view.ended) navigate('report'); };
- find('mw-help').onclick = () => modal('主厂站自动对点', '<p>开始转发后，主站点值依次更新到对应 61850 模型。暂停期间继续接收并记录，停止后查看执行报告。</p><p>切换遥信、遥测查看同一批次；点击顶部“异常”只显示当前类型异常点，再次点击恢复全部。筛选不影响接收或转发，搜索不改变异常统计。</p><p>在表头右键可显示 Reference 列，合成点可在开始前选择子信号。</p>');
+ find('mw-help').onclick = () => modal('主厂站自动对点', '<p>开始转发后，主站点值依次更新到对应 61850 模型。暂停期间继续接收并记录，停止后查看执行报告。</p><p>切换遥信、遥测查看同一批次；在“筛选”中勾选“异常”只显示当前类型异常点，取消勾选恢复全部。筛选不影响接收或转发，搜索不改变接收统计。</p><p>在表头右键可显示 Reference 列，合成点可在开始前选择子信号。</p>');
  let wasSelected = false;
  function refreshVisibility() {
   if (!selected() && view.running) stop();
@@ -273,7 +279,7 @@
   const shown = visible();
   workbench.hidden = !shown; footer.hidden = !shown;
   document.body.classList.toggle('master-workbench-active', shown);
-  if (!shown) menu.hidden = true;
+  if (!shown) { menu.hidden = true; find('mw-filter-menu').open = false; }
   if (shown) render();
  }
  document.addEventListener('prototype-navigation', refreshVisibility);

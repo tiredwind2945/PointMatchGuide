@@ -9,10 +9,68 @@ ScrollView {
     required property QtObject workflow
     required property QtObject colors
     property alias backendView: page.backendView
+    property Component statusBarContent: page.backendView ? null : stationFooter
     contentWidth: availableWidth
     clip: true
     rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+    Component {
+        id: stationFooter
+        RowLayout {
+            spacing: 12
+            Ui.ConnectionStatus {
+                objectName: "grp_simulation_connections"; colors: page.colors
+                implicitHeight: 32
+                Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
+                entries: [
+                    {protocol: "104", status: page.channel104.status || "未连接", tone: page.simulation.channel104Ready ? "connected" : page.channel104.status === "连接中" ? "pending" : "neutral",
+                        details: "当前通道：远动机 " + (Number(page.network.fields.activeChannel)+1) + "\n" + (page.channel104.ip || "未配置 IP 地址"), objectName: "grp_simulation_connection_104"},
+                    {protocol: "61850", status: page.network.serverConnectionStatus, tone: page.network.serverConnectionPhase,
+                        details: "IEC 61850 · " + page.network.serverStatus + "\nMMS 会话：" + page.network.sessions.length, objectName: "grp_simulation_connection_61850"},
+                    {protocol: "接收方", status: page.simulation.receiverReady ? "已接入" : "待接入", tone: page.simulation.receiverReady ? "connected" : "neutral",
+                        details: "站内校核需等待 61850 接收方接入", objectName: "lbl_simulation_receiver"}
+                ]
+            }
+            Label {
+                id: footerCounts
+                objectName: "lbl_simulation_counts"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                readonly property string pointSummary: (type.currentIndex === 0 ? "遥信" : "遥测") + "总点数 " + page.simulation.statistics.total
+                    + "   已选 " + page.simulation.statistics.selected
+                    + "   已测 " + page.simulation.statistics.tested
+                readonly property string groupGap: "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"
+                text: (type.currentIndex === 0 ? "遥信" : "遥测") + "总点数&nbsp;<b><font color='" + page.colors.ink
+                    + "'>" + page.simulation.statistics.total + "</font></b>" + groupGap
+                    + "已选&nbsp;<b><font color='" + page.colors.ink + "'>" + page.simulation.statistics.selected + "</font></b>" + groupGap
+                    + "已测&nbsp;<b><font color='" + page.colors.ink + "'>" + page.simulation.statistics.tested + "</font></b>" + groupGap
+                    + "<font color='" + page.colors.themeColor("#62e7b2", "#248360", "#58e58c")
+                    + "'>通过&nbsp;<b>" + page.simulation.statistics.passed + "</b></font>"
+                textFormat: Text.RichText
+                Accessible.name: pointSummary + "   通过 " + page.simulation.statistics.passed
+                color: page.colors.muted; font.pixelSize: 13
+                elide: Text.ElideRight
+                HoverHandler { id: countsHover }
+                ToolTip.visible: countsHover.hovered
+                ToolTip.delay: 500
+                ToolTip.text: footerCounts.pointSummary + "   通过 " + page.simulation.statistics.passed
+                    + "\n统计当前类型全部点位，不受搜索、范围和异常筛选影响。已测、通过使用最近结果，包含加载的历史结果；表格状态下方区分历史与本轮。失败和超时计入异常。"
+            }
+            Item { Layout.fillWidth: true }
+            Label {
+                id: footerProgress
+                objectName: "lbl_simulation_task_status"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                Layout.preferredWidth: 180; Layout.maximumWidth: 240
+                visible: page.simulation.progress !== page.simulation.startHint && !page.simulation.progress.startsWith("就绪")
+                text: page.simulation.progress
+                color: page.colors.muted; font.pixelSize: 12
+                elide: Text.ElideRight
+                HoverHandler { id: progressHover }
+                ToolTip.visible: progressHover.hovered
+                ToolTip.text: footerProgress.text
+            }
+        }
+    }
 ColumnLayout {
     id: page
     objectName: "panel_simulation"
@@ -239,77 +297,33 @@ ColumnLayout {
                 id: toolbar
                 objectName: "grp_simulation_toolbar"
                 Layout.fillWidth: true
-                columns: page.width >= 1250 ? 2 : 1
+                columns: simulationContent.width >= 1250 ? 2 : 1
                 columnSpacing: 16; rowSpacing: 8
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Label {
-                        objectName: "lbl_simulation_counts"
-                        text: (type.currentIndex === 0 ? "遥信" : "遥测") + "总点数 " + page.simulation.statistics.total
-                            + "   已选 " + page.simulation.statistics.selected
-                            + "   已测 " + page.simulation.statistics.tested
-                        color: page.colors.ink; font.pixelSize: 13
-                        HoverHandler { id: countsHover }
-                        ToolTip.visible: countsHover.hovered
-                        ToolTip.delay: 500
-                        ToolTip.text: "统计当前类型全部点位，不受搜索、范围和异常筛选影响。已测、通过与异常使用最近结果，包含加载的历史结果；表格状态下方区分历史与本轮。失败和超时计入异常。"
-                    }
-                    Label { text: "通过 " + page.simulation.statistics.passed; color: page.colors.themeColor("#62e7b2", "#248360", "#58e58c"); font.pixelSize: 13 }
-                    Rectangle {
-                        objectName: "sep_simulation_exceptions"
-                        Layout.preferredWidth: 1; Layout.maximumWidth: 1
-                        Layout.preferredHeight: 20; Layout.alignment: Qt.AlignVCenter
-                        Layout.leftMargin: 4; Layout.rightMargin: 4
-                        color: page.colors.edge
-                    }
-                    Ui.Button {
-                        id: exceptions
-                        objectName: "btn_simulation_exceptions"
-                        colors: page.colors
-                        implicitHeight: 28
-                        implicitWidth: contentItem.implicitWidth + 16
-                        leftPadding: 8; rightPadding: 8; topPadding: 3; bottomPadding: 3
-                        font.pixelSize: 13; flat: true; checkable: true
-                        checked: page.simulation.failuresOnly
-                        enabled: page.simulation.statistics.exceptions > 0 || page.simulation.failuresOnly
-                        text: "异常 " + page.simulation.statistics.exceptions
-                        Accessible.name: (type.currentIndex === 0 ? "遥信" : "遥测") + "异常 " + page.simulation.statistics.exceptions
-                        Accessible.description: "仅筛选显示，不改变已选点和执行范围；再次点击恢复全部点位"
-                        Accessible.checkable: true; Accessible.checked: checked
-                        onClicked: {
-                            page.applyFilter(!page.simulation.failuresOnly)
-                            if (!page.simulation.failuresOnly && page.simulation.statistics.exceptions === 0)
-                                search.forceActiveFocus()
-                        }
-                        ToolTip.visible: hovered
-                        ToolTip.text: (checked ? "再次点击取消异常筛选" : "点击只显示异常点位") + "；仅筛选显示，不改变已选点和执行范围"
-                        contentItem: Label {
-                            text: exceptions.text; font: exceptions.font
-                            color: exceptions.enabled ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
-                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
+                    Layout.alignment: Qt.AlignLeft
+                    spacing: 8
+                    Ui.Segmented {
+                        colors: page.colors; id: type; objectName: "tab_simulation_type"
+                        model: ["遥信","遥测"]; enabled: !page.simulation.running
+                        onActivated: page.applyFilter(false)
                         background: Rectangle {
-                            radius: 6
-                            color: exceptions.checked ? page.colors.themeColor("#3c2b36", "#fff1f2", "#3c2b36")
-                                : exceptions.hovered && exceptions.enabled ? page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : "transparent"
-                            border.color: exceptions.checked ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                                : exceptions.activeFocus ? page.colors.accent : "transparent"
-                            border.width: exceptions.activeFocus ? 2 : 1
+                            radius: 8
+                            color: page.colors.themeColor("#1e4273", "#e2eaf5", "#253244")
+                            border.color: page.colors.themeColor("#365f93", "#c1cee2", "#40536c")
                         }
                     }
-                    Item { Layout.fillWidth: true }
-                }
-                RowLayout {
-                    Layout.fillWidth: toolbar.columns === 1
-                    Layout.alignment: Qt.AlignRight
-                    spacing: 4
-                    Item { Layout.fillWidth: true }
+                    Rectangle {
+                        objectName: "sep_simulation_type"
+                        Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.leftMargin: 2; Layout.rightMargin: 2
+                        color: page.colors.themeColor("#365f93", "#c1cee2", "#40536c")
+                    }
                     Switch {
                         id: followExecution
                         objectName: "chk_simulation_follow"
                         text: "跟随执行"; checked: true
-                        implicitHeight: 40; padding: 4; spacing: 8
+                        implicitHeight: type.implicitHeight; padding: 4; spacing: 8
                         font.pixelSize: 13; hoverEnabled: true
                         onCheckedChanged: {
                             if (!checked) followDelay.stop()
@@ -339,43 +353,34 @@ ColumnLayout {
                         }
                     }
                     Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 2; Layout.rightMargin: 2; color: page.colors.edge }
-                    Action { objectName: "btn_simulation_start"; text: "▷ 开始"; primary: true; enabled: page.imports.accounts.canOperate && page.simulation.canStart; onClicked: page.simulation.start(testValue.text, interval.value) }
-                    Action { objectName: "btn_simulation_pause"; text: page.simulation.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.imports.accounts.canOperate && page.simulation.running && !page.simulation.strategyActive; onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.pause() }
-                    Action { objectName: "btn_simulation_stop"; text: "□ 结束"; enabled: page.imports.accounts.canOperate && page.simulation.running; onClicked: page.simulation.stop() }
-                    Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 6; Layout.rightMargin: 6; color: page.colors.edge }
-                    Ui.ConnectionStatus {
-                        objectName: "grp_simulation_connections"; colors: page.colors
-                        Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
-                        entries: [
-                            {protocol: "104", status: page.channel104.status || "未连接", tone: page.simulation.channel104Ready ? "connected" : page.channel104.status === "连接中" ? "pending" : "neutral",
-                                details: "当前通道：远动机 " + (Number(page.network.fields.activeChannel)+1) + "\n" + (page.channel104.ip || "未配置 IP 地址"), objectName: "grp_simulation_connection_104"},
-                            {protocol: "61850", status: page.network.serverConnectionStatus, tone: page.network.serverConnectionPhase,
-                                details: "IEC 61850 · " + page.network.serverStatus + "\nMMS 会话：" + page.network.sessions.length, objectName: "grp_simulation_connection_61850"},
-                            {protocol: "接收方", status: page.simulation.receiverReady ? "已接入" : "待接入", tone: page.simulation.receiverReady ? "connected" : "neutral",
-                                details: "站内校核需等待 61850 接收方接入", objectName: "lbl_simulation_receiver"}
-                        ]
+                    Action { objectName: "btn_simulation_start"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "▷ 开始"; primary: true; enabled: page.imports.accounts.canOperate && page.simulation.canStart; onClicked: page.simulation.start(testValue.text, interval.value) }
+                    Action { objectName: "btn_simulation_pause"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: page.simulation.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.imports.accounts.canOperate && page.simulation.running && !page.simulation.strategyActive; onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.pause() }
+                    Action { objectName: "btn_simulation_stop"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "□ 结束"; enabled: page.imports.accounts.canOperate && page.simulation.running; onClicked: page.simulation.stop() }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+                    Item { Layout.fillWidth: true }
+                    Action { objectName: "btn_simulation_settings"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "校核设置"; checkable: true; checked: page.settingsExpanded; onClicked: page.settingsExpanded = !page.settingsExpanded; Accessible.description: checked ? "校核设置已展开" : "校核设置已折叠" }
+                    Field {
+                        id: search; objectName: "le_simulation_search"; implicitHeight: type.implicitHeight; topPadding: 7; bottomPadding: 7
+                        Layout.fillWidth: true; Layout.minimumWidth: 100
+                        Layout.preferredWidth: 360; Layout.maximumWidth: 360
+                        placeholderText: "搜索 RCD 点名或 Reference"
+                        Accessible.name: "搜索 RCD 点名或 Reference"
+                        onTextEdited: page.applyFilter()
+                    }
+                    Action { objectName: "btn_simulation_clear_results"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "清空显示"; enabled: !page.simulation.busy && page.imports.accounts.canOperate; onClicked: page.simulation.clearResults() }
+                    Ui.DisplayFilter {
+                        objectName: "btn_simulation_filter"
+                        implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6
+                        exceptionActionObjectName: "act_simulation_filter_exceptions"
+                        colors: page.colors
+                        exceptionsOnly: page.simulation.failuresOnly
+                        onExceptionsToggled: checked => page.applyFilter(checked)
                     }
                 }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Ui.Segmented {
-                    colors: page.colors; id: type; objectName: "tab_simulation_type"
-                    model: ["遥信","遥测"]; enabled: !page.simulation.running
-                    onActivated: page.applyFilter(false)
-                }
-                Item { Layout.fillWidth: true }
-                Action { objectName: "btn_simulation_settings"; text: "校核设置"; checkable: true; checked: page.settingsExpanded; onClicked: page.settingsExpanded = !page.settingsExpanded; Accessible.description: checked ? "校核设置已展开" : "校核设置已折叠" }
-                Field {
-                    id: search; objectName: "le_simulation_search"
-                    Layout.fillWidth: true; Layout.minimumWidth: 100
-                    Layout.preferredWidth: 360; Layout.maximumWidth: 360
-                    placeholderText: "搜索 RCD 点名或 Reference"
-                    Accessible.name: "搜索 RCD 点名或 Reference"
-                    onTextEdited: page.applyFilter()
-                }
-                Action { objectName: "btn_simulation_clear_results"; text: "清空显示"; enabled: !page.simulation.busy && page.imports.accounts.canOperate; onClicked: page.simulation.clearResults() }
             }
             Rectangle {
                 visible: page.settingsExpanded
