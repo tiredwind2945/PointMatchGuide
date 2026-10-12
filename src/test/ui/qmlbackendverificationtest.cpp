@@ -133,9 +133,31 @@ private slots:
         engine.startSelected(1,{1});QVERIFY(!backend->canVerify());QVERIFY(backend->source().contains("等待"));engine.stop();
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_verify_run").toInt(),1);
     }
+    void modelSearchExcludesPointAddresses(){
+        BackendVerificationSnapshot snapshot;
+        BackendVerifyResult passed;passed.ioa=730013;passed.name="断路器5011";passed.sent="合";passed.status="PASS";passed.note="事件已核对";
+        BackendVerifyResult suspect=passed;suspect.ioa=730014;suspect.name="测控装置";suspect.status="SUSPECT";suspect.note="Needs REVIEW";
+        snapshot.results={passed,suspect};
+        snapshot.master={{730013,true,0,timestamp(),timestamp()},{730014,false,1,timestamp(),timestamp()}};
+        snapshot.history={{730013,"变位",timestamp(),"测试站","间隔1","测控1","断路器5011","合"}};
+        BackendVerificationModel model;QAbstractItemModelTester tester(&model,QAbstractItemModelTester::FailureReportingMode::QtTest);
+        model.setSnapshot(snapshot);
+        model.setView(0,"730013",false);QCOMPARE(model.rowCount(),0);
+        model.setView(0,"5011",false);QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("104 IOA：730013"));
+        model.setView(0," review ",true);QCOMPARE(model.rowCount(),1);
+        model.setView(0,"5011",true);QCOMPARE(model.rowCount(),0);
+        model.setView(0," ",false);QCOMPARE(model.rowCount(),2);
+        model.setView(1,"730013",false);QCOMPARE(model.rowCount(),0);
+        model.setView(1," good ",false);QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("104 IOA：730013"));
+        model.setView(1,"missing",false);QCOMPARE(model.rowCount(),0);
+        model.setView(1,"",false);QCOMPARE(model.rowCount(),2);
+        model.setView(2,"730013",false);QCOMPARE(model.rowCount(),1);
+        model.setView(2,"5011",false);QCOMPARE(model.rowCount(),1);
+        model.setView(2,"missing",false);QCOMPARE(model.rowCount(),0);
+    }
     void modelAndQml(){
         ProjectFixture f;QVERIFY(configure(f));int id=captured(f);QVERIFY(id>0);QVERIFY(BackendVerificationTask::importLog(f.directory.path(),id,csv(f)).error.isEmpty());auto verified=BackendVerificationTask::verify(f.directory.path(),id,.5,60);QVERIFY(verified.error.isEmpty());
-        BackendVerificationModel model;QAbstractItemModelTester tester(&model,QAbstractItemModelTester::FailureReportingMode::QtTest);model.setSnapshot(verified.snapshot);QCOMPARE(model.rowCount(),1);model.setView(0,"",true);QCOMPARE(model.rowCount(),0);model.setView(1,"7",false);QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("104 IOA"));
+        BackendVerificationModel model;QAbstractItemModelTester tester(&model,QAbstractItemModelTester::FailureReportingMode::QtTest);model.setSnapshot(verified.snapshot);QCOMPARE(model.rowCount(),1);model.setView(0,"",true);QCOMPARE(model.rowCount(),0);model.setView(1,"7",false);QCOMPARE(model.rowCount(),0);model.setView(1,"GOOD",false);QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("104 IOA"));
         ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto*s=qobject_cast<SimulationPageState*>(imports.simulation());auto*b=qobject_cast<BackendVerificationState*>(s->backend());QTRY_VERIFY(b->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);

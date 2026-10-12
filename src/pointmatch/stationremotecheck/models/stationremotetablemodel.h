@@ -24,6 +24,10 @@ public:
     void beginSession(const QVector<int> &mappingIds);
     void setCurrentMapping(int mappingId);
     void endSession();
+    void clearDisplayResults();
+    QVariantMap statistics(int type) const;
+    int currentRow() const { return m_byMapping.value(m_currentMapping, -1); }
+    int rowForMapping(int mappingId) const { return m_byMapping.value(mappingId, -1); }
 private:
     QVector<PointMappingRecord> m_rows;
     QSet<int> m_selected;
@@ -43,6 +47,11 @@ public:
     void setColumnFilter(int column, const QString &text);
     QString columnFilter(int column) const;
     void clearColumnFilters();
+    int pointType() const { return m_type; }
+    QString scope() const { return m_scope; }
+    QString search() const { return m_search; }
+    bool failuresOnly() const { return m_failed; }
+    bool acceptsExecutionRow(int sourceRow) const;
 protected:
     bool filterAcceptsRow(int, const QModelIndex &) const override;
 private:

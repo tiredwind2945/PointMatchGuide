@@ -68,6 +68,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     , m_filter(this)
 {
     m_filter.setSourceModel(&m_model);
+    m_filter.setSearchColumns({1, 3, 4, 7, 8});
     connect(imports, &ImportPageState::projectChanged, this, &MasterStationPointMatchState::reload);
     connect(imports->accounts(), &AccountState::changed, this, &MasterStationPointMatchState::changed);
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
@@ -290,6 +291,14 @@ QString MasterStationPointMatchState::counts() const
         .arg(m_receivedPointIds.size())
         .arg(m_snapshot.master.size())
         .arg(m_received);
+}
+int MasterStationPointMatchState::exceptionCount() const
+{
+    int count = 0;
+    for (const auto& row : m_model.rows())
+        if ((!m_filterType || row.type == m_filterType) && PointMatchTableFilter::isException(row))
+            ++count;
+    return count;
 }
 void MasterStationPointMatchState::reload()
 {
@@ -580,7 +589,12 @@ void MasterStationPointMatchState::clear()
 }
 void MasterStationPointMatchState::filter(int type, const QString& s, bool f)
 {
+    const bool changedFilter = m_filterType != type || m_failuresOnly != f;
+    m_filterType = type;
+    m_failuresOnly = f;
     m_filter.filter(type, s, f);
+    if (changedFilter)
+        emit changed();
 }
 int MasterStationPointMatchState::visibleRowForPoint(int masterPointId) const
 {

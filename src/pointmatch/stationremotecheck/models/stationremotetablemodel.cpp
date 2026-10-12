@@ -3,7 +3,7 @@
 #include "projectdata/pointtypes.h"
 
 namespace {
-const QStringList headers = {"选择", "RCD 点号", "类型", "RCD 点名称", "RCD Reference", "61850 Reference", "测试值", "实际值", "最近状态", "误差(%)", "失败原因"};
+const QStringList headers = {"选择", "RCD 点号", "RCD 点名称", "测试值", "实际值", "最近状态", "误差(%)", "失败原因", "RCD Reference", "61850 Reference", "类型"};
 QString statusText(const QString &s) {
     if (s == "PASS") return QStringLiteral("通过");
     if (s == "FAIL") return QStringLiteral("失败");
@@ -39,15 +39,15 @@ QVariant StationRemoteTableModel::data(const QModelIndex &index, int role) const
     switch (index.column()) {
     case 0: return QString();
     case 1: return m.rcdPointNo;
-    case 2: return pointTypeName(m.rcdPointType);
-    case 3: return m.rcdPointName;
-    case 4: return m.rcdReference;
-    case 5: return m.scdReference;
-    case 6: return fresh ? r.sent : m.testValueSent;
-    case 7: return fresh ? r.recv : m.testValueRecv;
-    case 8: return !StationRemoteCheckPolicy::hasRcdScdMapping(m) ? QStringLiteral("未关联") : statusText(fresh ? r.status : m.checkStatus);
-    case 9: return (fresh ? r.status : m.checkStatus) == "PASS" || (fresh ? r.status : m.checkStatus) == "FAIL" ? QString::number(fresh ? r.error : m.testError,'f',2) : QString();
-    case 10: return fresh ? r.reason : m.testReason;
+    case 10: return pointTypeName(m.rcdPointType);
+    case 2: return m.rcdPointName;
+    case 8: return m.rcdReference;
+    case 9: return m.scdReference;
+    case 3: return fresh ? r.sent : m.testValueSent;
+    case 4: return fresh ? r.recv : m.testValueRecv;
+    case 5: return !StationRemoteCheckPolicy::hasRcdScdMapping(m) ? QStringLiteral("未关联") : statusText(fresh ? r.status : m.checkStatus);
+    case 6: return (fresh ? r.status : m.checkStatus) == "PASS" || (fresh ? r.status : m.checkStatus) == "FAIL" ? QString::number(fresh ? r.error : m.testError,'f',2) : QString();
+    case 7: return fresh ? r.reason : m.testReason;
     } return {};
 }
 void StationRemoteTableModel::load(QVector<PointMappingRecord> rows)
@@ -91,7 +91,36 @@ void StationRemoteTableModel::endSession()
     m_currentMapping = 0; m_sessionEnded = true;
     if (rowCount()) emit dataChanged(index(0,0), index(rowCount()-1,columnCount()-1), {Qt::UserRole+2, Qt::UserRole+3});
 }
-StationRemoteFilter::StationRemoteFilter(QObject *parent) : QSortFilterProxyModel(parent) { setDynamicSortFilter(true); }
+void StationRemoteTableModel::clearDisplayResults()
+{
+    m_results.clear(); m_sessionIds.clear(); m_currentMapping = 0;
+    m_hasSession = false; m_sessionEnded = false;
+    for (auto &point : m_rows) {
+        point.checkStatus = "UNTESTED";
+        point.testValueSent.clear(); point.testValueRecv.clear(); point.testReason.clear();
+        point.testError = 0;
+    }
+    if (rowCount()) emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+}
+QVariantMap StationRemoteTableModel::statistics(int type) const
+{
+    int total = 0, selectedCount = 0, tested = 0, passed = 0, exceptions = 0;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const auto &point = m_rows.at(i);
+        if (type && point.rcdPointType != type) continue;
+        ++total;
+        if (selected(i)) ++selectedCount;
+        if (point.checkStatus == "PASS") { ++tested; ++passed; }
+        else if (point.checkStatus == "FAIL" || point.checkStatus == "TIMEOUT") { ++tested; ++exceptions; }
+    }
+    return {{"total", total}, {"selected", selectedCount}, {"tested", tested},
+        {"passed", passed}, {"exceptions", exceptions}};
+}
+StationRemoteFilter::StationRemoteFilter(QObject *parent) : QSortFilterProxyModel(parent)
+{
+    setDynamicSortFilter(true);
+    sort(1, Qt::AscendingOrder);
+}
 void StationRemoteFilter::filter(int type, const QString &scope, const QString &search, bool failed)
 { m_type=type; m_scope=scope; m_search=search.trimmed(); m_failed=failed; invalidateFilter(); }
 void StationRemoteFilter::setColumnFilter(int column, const QString &text)
@@ -116,18 +145,27 @@ void StationRemoteFilter::clearColumnFilters()
     m_columnFilters.clear();
     invalidateFilter();
 }
+bool StationRemoteFilter::acceptsExecutionRow(int i) const
+{
+    const auto *model = qobject_cast<const StationRemoteTableModel*>(sourceModel());
+    if (!model || i < 0 || i >= model->rowCount()) return false;
+    const auto &m = model->row(i);
+    if (m_type && m.rcdPointType != m_type) return false;
+    if (!StationRemoteCheckPolicy::matchesScope(m, m_scope)) return false;
+    if (m_scope == "UNTESTED" && !m.checkStatus.isEmpty() && m.checkStatus != "UNTESTED") return false;
+    return m_scope != "FAILED" || m.checkStatus == "FAIL" || m.checkStatus == "TIMEOUT";
+}
 bool StationRemoteFilter::filterAcceptsRow(int i, const QModelIndex &) const
 {
-    const auto *model=qobject_cast<const StationRemoteTableModel*>(sourceModel()); if (!model) return false;
-    const auto &m=model->row(i);
-    if (m_type && m.rcdPointType!=m_type) return false;
-    if (!StationRemoteCheckPolicy::matchesScope(m,m_scope)) return false;
-    if (m_scope=="UNTESTED" && !m.checkStatus.isEmpty() && m.checkStatus!="UNTESTED") return false;
-    if ((m_scope=="FAILED" || m_failed) && m.checkStatus!="FAIL" && m.checkStatus!="TIMEOUT") return false;
-    // Match what the operator sees, including the latest execution status/value.
+    if (!acceptsExecutionRow(i)) return false;
+    const auto *model = qobject_cast<const StationRemoteTableModel*>(sourceModel());
+    const auto &m = model->row(i);
+    if (m_failed && m.checkStatus != "FAIL" && m.checkStatus != "TIMEOUT") return false;
+    // Column filters use displayed values; execution scope remains independent.
     for (auto it = m_columnFilters.cbegin(); it != m_columnFilters.cend(); ++it) {
         if (!model->data(model->index(i, it.key()), Qt::DisplayRole).toString().contains(it.value(), Qt::CaseInsensitive))
             return false;
     }
-    return m_search.isEmpty() || (QString::number(m.rcdPointNo)+" "+m.rcdPointName+" "+m.rcdReference+" "+m.scdReference).contains(m_search,Qt::CaseInsensitive);
+    return m_search.isEmpty() || (m.rcdPointName + " " + m.rcdReference + " " + m.scdReference)
+        .contains(m_search, Qt::CaseInsensitive);
 }

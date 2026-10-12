@@ -32,6 +32,9 @@ class SimulationPageState final : public QObject
     Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
+    Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
+    Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
+    Q_PROPERTY(int currentRow READ currentRow NOTIFY changed)
     Q_PROPERTY(QVariantMap columnFilters READ columnFilters NOTIFY changed)
     Q_PROPERTY(int visibleSelectionState READ visibleSelectionState NOTIFY changed)
     Q_PROPERTY(QString progress READ progress NOTIFY changed)
@@ -61,6 +64,9 @@ public:
     QString startHint() const;
     QString message() const { return m_message; }
     QString counts() const;
+    QVariantMap statistics() const { return m_model.statistics(m_filter.pointType()); }
+    bool failuresOnly() const { return m_filter.failuresOnly(); }
+    int currentRow() const;
     int visibleSelectionState() const;
     QVariantMap columnFilters() const;
     QString progress() const;
@@ -83,9 +89,12 @@ public:
     Q_INVOKABLE void resume();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void clearResults();
+    Q_INVOKABLE int visibleRowForMapping(int mappingId) const;
     Q_INVOKABLE void stopServices();
 signals:
     void changed();
+    void pointStarted(int mappingId);
 private:
     QVariantList buildCompositeOptions() const;
     void startStrategyImpl(int holdMs, int timeoutMs, bool resume, const QVariantMap& autoResetSettings, const QString& batchId = {}, int compositeId = 0);

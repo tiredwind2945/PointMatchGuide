@@ -41,6 +41,8 @@ class PointMatchTableFilter final : public QSortFilterProxyModel
 public:
     explicit PointMatchTableFilter(QObject* parent = nullptr);
     void filter(int type, const QString& search, bool failuresOnly);
+    void setSearchColumns(const QVector<int>& columns);
+    static bool isException(const PointMatchTableRow& row);
     QString keyAt(int row) const;
 
 protected:
@@ -50,4 +52,5 @@ private:
     int m_type = 0;
     QString m_search;
     bool m_failuresOnly = false;
+    QVector<int> m_searchColumns;
 };

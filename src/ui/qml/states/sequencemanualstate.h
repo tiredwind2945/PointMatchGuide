@@ -25,6 +25,8 @@ class SequenceManualState final : public QObject
     Q_PROPERTY(int pointCount READ pointCount NOTIFY changed)
     Q_PROPERTY(int succeededCount READ succeededCount NOTIFY changed)
     Q_PROPERTY(int failedCount READ failedCount NOTIFY changed)
+    Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
+    Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
     Q_PROPERTY(QString confirmation READ confirmation NOTIFY changed)
     Q_PROPERTY(double offset READ offset NOTIFY changed)
 public:
@@ -43,6 +45,8 @@ public:
     int pointCount() const;
     int succeededCount() const;
     int failedCount() const;
+    int exceptionCount() const;
+    bool failuresOnly() const { return m_failuresOnly; }
     QString confirmation() const { return m_confirmation; }
     double offset() const { return m_config.ycValueOffset; }
     Q_INVOKABLE void reload();
@@ -53,6 +57,7 @@ public:
     Q_INVOKABLE void finish(bool confirmed = false);
     Q_INVOKABLE void cancelConfirmation();
     Q_INVOKABLE void stopServices();
+    Q_INVOKABLE void clearDisplay();
     Q_INVOKABLE void filter(int type, const QString& search, bool failuresOnly);
 signals:
     void changed();
@@ -100,5 +105,7 @@ private:
     int m_pointType = PointType::YX;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_stopServices = false;
-    QString m_message, m_confirmation, m_endState;
+    bool m_failuresOnly = false;
+    bool m_displayCleared = false;
+    QString m_message, m_confirmation, m_endState, m_filterSearch;
 };

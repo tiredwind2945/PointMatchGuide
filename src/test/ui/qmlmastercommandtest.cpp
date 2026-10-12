@@ -80,6 +80,9 @@ private slots:
         monitor->search(""); QCOMPARE(monitor->table()->rowCount(), 4);
         monitor->filter(1, "POINT1"); QCOMPARE(monitor->table()->rowCount(), 1);
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 1).toString(), QString("遥信"));
+        monitor->filter(0, "7"); QCOMPARE(monitor->table()->rowCount(), 0);
+        monitor->filter(0, "遥调"); QCOMPARE(monitor->table()->rowCount(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 2).toUInt(), 7U);
         monitor->filter(2, " [测量] "); QCOMPARE(monitor->table()->rowCount(), 1);
         monitor->search("no matching point"); QCOMPARE(monitor->table()->rowCount(), 0);
         monitor->search(""); QCOMPARE(monitor->table()->rowCount(), 1);
@@ -110,6 +113,21 @@ private slots:
         network->disconnect104(); QTRY_VERIFY(!monitor->connected());
         imports.closeProject(); QTRY_COMPARE(monitor->count(), 0); QCOMPARE(monitor->table()->rowCount(), 0);
     }
+    void monitorSearchKeepsDigitsInNames()
+    {
+        MasterStationValues values;
+        values.replace({{1, 730013, "断路器5011"}});
+        QSortFilterProxyModel filter;
+        filter.setSourceModel(&values);
+        filter.setFilterRole(Qt::UserRole + 7);
+        filter.setFilterCaseSensitivity(Qt::CaseInsensitive);
+        filter.setFilterFixedString("730013"); QCOMPARE(filter.rowCount(), 0);
+        filter.setFilterFixedString("5011"); QCOMPARE(filter.rowCount(), 1);
+        QVERIFY(values.receive(1, 730014, "1", 0, {}));
+        filter.setFilterFixedString("730014"); QCOMPARE(filter.rowCount(), 0);
+        filter.setFilterFixedString("遥信"); QCOMPARE(filter.rowCount(), 2);
+        filter.setFilterFixedString(""); QCOMPARE(filter.rowCount(), 2);
+    }
     void diagnosticsAndLinkOperations()
     {
         ProjectFixture f; QVERIFY(f.init());
@@ -128,6 +146,9 @@ private slots:
         CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
         network->setField("port104", peer.server.serverPort());
         for (int i=0; i<4; ++i) network->setChannel(i, i==0, "127.0.0.1");
+        QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QTRY_COMPARE(monitor->count(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 8).toString(), QString("signal"));
         network->connect104(); QTRY_VERIFY(monitor->connected());
         diagnostics->filter("TX", "68 04 07 00 00 00"); QTRY_COMPARE(diagnostics->table()->rowCount(), 1);
         diagnostics->filter("RX", "68 04 0B 00 00 00"); QTRY_COMPARE(diagnostics->table()->rowCount(), 1);
@@ -147,6 +168,13 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *monitorClear = find(window->contentItem(), "btn_master_monitor_clear"); QVERIFY(monitorClear);
+        QCOMPARE(monitorClear->property("text").toString(), QString("清空显示"));
+        network->currentYx(7, true, 0, {});
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("1"));
+        QVERIFY(QMetaObject::invokeMethod(monitorClear, "clicked"));
+        QCOMPARE(monitor->count(), 1);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 3).toString(), QString("待接收"));
         auto *button = find(window->contentItem(), "btn_master_diagnostics"); QVERIFY(button); QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
         auto *list = find(window->contentItem(), "list_master_records"); QVERIFY(list); QTRY_VERIFY(list->isVisible());
         QTest::qWait(100); workflow.setTheme(2); QCoreApplication::processEvents();
@@ -154,6 +182,7 @@ private slots:
         if (!capture.isEmpty()) { workflow.setTheme(0); window->resize(1920, 1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture)); }
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         auto *clear = find(window->contentItem(), "btn_master_clear_records"); QVERIFY(clear);
+        QCOMPARE(clear->property("text").toString(), QString("清空显示"));
         QVERIFY(QMetaObject::invokeMethod(clear, "clicked")); QCOMPARE(diagnostics->count(), 0);
         network->disconnect104(); QTRY_VERIFY(!monitor->connected()); QTRY_VERIFY(diagnostics->count()>0);
         const auto count = peer.frames.size(); monitor->operate("test"); QCOMPARE(peer.frames.size(), count);

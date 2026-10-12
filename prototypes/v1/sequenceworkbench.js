@@ -59,10 +59,11 @@
   </div>
   <div class="seq-filters">
    <div id="seq-types" class="seq-segmented" role="group" aria-label="点类型"><button data-seq-type="遥信" aria-pressed="true">遥信</button><button data-seq-type="遥测" aria-pressed="false">遥测</button></div>
-   <input id="seq-search" placeholder="搜索主站点、RCD 点、子信号、IED 或 Reference" aria-label="搜索顺序转发点位">
-   <label id="seq-offset-field" class="seq-offset" hidden><span>遥测偏移量</span><input id="seq-offset" type="number" value="1" step="any" aria-label="遥测偏移量"></label>
-   <label class="seq-only-errors"><input id="seq-only-errors" type="checkbox">仅看异常</label>
-   <button id="seq-clear-filter">清除筛选</button>
+   <input id="seq-search" placeholder="搜索点名、子信号、IED 或 Reference" aria-label="搜索顺序转发点位">
+   <div class="seq-filter-actions">
+    <label id="seq-offset-field" class="seq-offset" hidden><span>遥测偏移量</span><input id="seq-offset" type="number" value="1" step="any" aria-label="遥测偏移量"></label>
+    <button id="seq-clear-filter">清除筛选</button>
+   </div>
   </div>
   <div class="seq-table-wrap" tabindex="0" aria-label="顺序转发点表，可水平滚动">
    <table id="seq-table"><colgroup id="seq-cols"></colgroup><thead id="seq-head"></thead><tbody id="seq-rows"></tbody></table>
@@ -119,11 +120,13 @@
   if (result) return result.status === 'success' ? ['本地模型成功', 'success'] : ['模型更新失败', 'failed'];
   return [local.active ? (state.server ? '本批次待转发' : '等待恢复连接') : '可执行', 'neutral'];
  }
+ function isException(point) {
+  return point.missing || local.results.get(point.id)?.status === 'failed';
+ }
  function rowMatches(point) {
-  const result = local.results.get(point.id);
-  const haystack = [point.name, point.masterNo, point.rcdNo, point.rcdName, point.ied,
+  const haystack = [point.name, point.rcdName, point.ied,
    referenceFor(point), point.children[point.choice]?.name || '', mappingFor(point), reasonFor(point)].join(' ').toLowerCase();
-  return point.type === local.type && (!local.onlyErrors || point.missing || result?.status === 'failed')
+  return point.type === local.type && (!local.onlyErrors || isException(point))
    && haystack.includes(local.query.trim().toLowerCase());
  }
  function cell(point, key) {
@@ -167,11 +170,14 @@
   const typePoints = points.filter(point => point.type === local.type);
   const successes = typePoints.filter(point => local.results.get(point.id)?.status === 'success').length;
   const failures = typePoints.filter(point => local.results.get(point.id)?.status === 'failed').length;
+  const exceptions = typePoints.filter(isException).length;
   const totalsHint = `${local.type}点表总点数，包含不可执行点；不受搜索或异常筛选影响。`;
   const successHint = `本批次${local.type}点位最近一次本地模型更新成功的点数；同一点重复更新只计1点。成功不代表双状态覆盖完成或外部系统验收通过。`;
   const failureHint = `本批次${local.type}点位最近一次本地模型更新失败的点数；未发送、不可执行点不计入。重试成功后从失败点数移入成功点数。`;
-  find('seq-counts').innerHTML = `<span title="${esc(totalsHint)}">${local.type}总点数 <b>${typePoints.length}</b> 点</span><span class="seq-batch-counts"><span>本批次模型更新</span><span title="${esc(successHint)}">成功 <b>${successes}</b> 点</span><span class="seq-count-separator" aria-hidden="true">·</span><span title="${esc(failureHint)}">失败 <b>${failures}</b> 点</span></span>`;
-  find('seq-counts').title = `${local.type}总点数 ${typePoints.length} 点 · 本批次模型更新成功 ${successes} 点、失败 ${failures} 点。各点按最近一次结果统计，重复更新不累加；不受筛选影响。`;
+  const exceptionHint = `当前${local.type}不可执行或本地模型更新失败的点位；${local.onlyErrors ? '再次点击恢复全部点位' : '点击只显示异常点位'}。仅筛选显示，不影响手动批次和发送。`;
+  const restoreErrorFocus = document.activeElement?.id === 'seq-error-filter';
+  find('seq-counts').innerHTML = `<span title="${esc(totalsHint)}">${local.type}总点数 <b>${typePoints.length}</b> 点</span><span class="seq-batch-counts"><span>本批次模型更新</span><span title="${esc(successHint)}">成功 <b>${successes}</b> 点</span><span class="seq-count-separator" aria-hidden="true">·</span><span title="${esc(failureHint)}">失败 <b>${failures}</b> 点</span></span><span><button id="seq-error-filter" class="seq-error-filter" aria-pressed="${local.onlyErrors}" aria-controls="seq-rows" aria-label="${local.type}异常 ${exceptions} 点，${local.onlyErrors ? '恢复全部点位' : '只显示异常点位'}" title="${esc(exceptionHint)}" ${!exceptions && !local.onlyErrors ? 'disabled' : ''}>异常 <b>${exceptions}</b></button></span>`;
+  find('seq-counts').title = `${local.type}总点数 ${typePoints.length} 点 · 本批次模型更新成功 ${successes} 点、失败 ${failures} 点 · 异常 ${exceptions} 点（不可执行或模型更新失败）。各点按最近一次结果统计，重复更新不累加；不受筛选影响。`;
   find('seq-start').disabled = local.active || !state.server || !!local.sending;
   find('seq-end').disabled = !local.active || !!local.sending;
   find('seq-connection').querySelector('.seq-connection-label').textContent = state.server ? '已连接' : local.active ? '连接断开' : '未启动';
@@ -181,11 +187,14 @@
   find('seq-offset-field').hidden = local.type !== '遥测';
   find('seq-offset').disabled = local.active || !!local.sending;
   find('seq-search').value = local.query;
-  find('seq-only-errors').checked = local.onlyErrors;
   host.querySelectorAll('[data-seq-type]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.seqType === local.type)));
   setMessage(local.message, local.tone);
   if (!page.hidden) find('connection-status').textContent = `61850 ${state.server ? '已连接' : '未连接'}　|　${local.active ? '手动批次中' : local.ended ? '批次已结束' : '待开始'}`;
   renderTable();
+  if (restoreErrorFocus) {
+   const button = find('seq-error-filter');
+   (button.disabled ? find('seq-search') : button).focus();
+  }
  }
  function syncReport() {
   if (!selected() || !local.started) return;
@@ -316,10 +325,16 @@
  };
  find('seq-types').onclick = event => {
   const button = event.target.closest('[data-seq-type]'); if (!button) return;
+  if (local.type !== button.dataset.seqType) local.onlyErrors = false;
   local.type = button.dataset.seqType; local.highlighted = ''; render();
  };
  find('seq-search').oninput = event => {local.query = event.target.value; renderTable();};
- find('seq-only-errors').onchange = event => {local.onlyErrors = event.target.checked; renderTable();};
+ find('seq-counts').onclick = event => {
+  const button = event.target.closest('#seq-error-filter'); if (!button || button.disabled) return;
+  local.onlyErrors = !local.onlyErrors; render();
+  const nextButton = find('seq-error-filter');
+  (nextButton.disabled ? find('seq-search') : nextButton).focus();
+ };
  find('seq-clear-filter').onclick = clearFilter;
  find('seq-offset').onchange = event => {
   const value = Number(event.target.value);

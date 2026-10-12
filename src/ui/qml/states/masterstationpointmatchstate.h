@@ -23,6 +23,8 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
+    Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
+    Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
 public:
     explicit MasterStationPointMatchState(ImportPageState* imports, PointMatchTransport* transport = nullptr);
     ~MasterStationPointMatchState() override;
@@ -39,6 +41,8 @@ public:
     bool persistenceFailed() const { return m_persistenceFailed; }
     QString message() const { return m_message; }
     QString counts() const;
+    int exceptionCount() const;
+    bool failuresOnly() const { return m_failuresOnly; }
     Q_INVOKABLE void reload();
     Q_INVOKABLE void start();
     Q_INVOKABLE void pause();
@@ -79,9 +83,10 @@ private:
     QSet<int> m_receivedPointIdsBeforeStart;
     int m_runId = 0, m_received = 0;
     int m_receivedBeforeStart = 0;
+    int m_filterType = PointType::YX;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,
          m_starting = false, m_stopServices = false,
-         m_stopping = false, m_persistenceFailed = false;
+         m_stopping = false, m_persistenceFailed = false, m_failuresOnly = false;
     QString m_message, m_finishState;
 };

@@ -40,7 +40,7 @@
  workbench.hidden = true;
  workbench.innerHTML = `
   <div class="mw-toolbar">
-   <span id="mw-counts" title="已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"></span>
+   <div class="mw-statistics"><span id="mw-counts" title="已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"></span><span aria-hidden="true">·</span><button id="mw-failure-count" class="mw-failure-count" aria-pressed="false" aria-controls="mw-table" disabled>异常 0</button></div>
    <div class="mw-actions">
     <label class="mw-follow"><input id="mw-follow" type="checkbox" role="switch" checked><span class="mw-switch" aria-hidden="true"></span><span>跟随接收</span></label>
     <span class="mw-separator" aria-hidden="true"></span>
@@ -51,8 +51,8 @@
   </div>
   <div class="mw-filters">
    <div class="mw-segmented" role="group" aria-label="点位类型"><button data-mw-type="遥信" aria-pressed="true" class="selected">遥信</button><button data-mw-type="遥测" aria-pressed="false">遥测</button></div>
-   <input id="mw-search" type="search" aria-label="搜索主站点、RCD 点、子信号或 Reference" placeholder="搜索主站点、RCD 点、子信号或 Reference">
-   <label class="mw-failures"><input id="mw-failures" type="checkbox">仅看异常</label><button id="mw-clear">清空显示</button>
+   <input id="mw-search" type="search" aria-label="搜索主站点名、RCD 点名、子信号或 Reference" placeholder="搜索主站点名、RCD 点名、子信号或 Reference">
+   <button id="mw-clear">清空显示</button>
   </div>
   <div id="mw-table-wrap" class="mw-table-wrap"><table id="mw-table" aria-label="主厂站自动对点点表"><colgroup id="mw-cols"></colgroup><thead id="mw-head"></thead><tbody id="mw-rows"></tbody></table></div>
   <div id="mw-column-menu" class="mw-column-menu" aria-label="显示列" hidden></div>`;
@@ -78,7 +78,8 @@
  function filtered() {
   const search = view.search.trim().toLowerCase();
   return rows.filter(row => row.type === view.type && (!view.failures || failure(row))
-   && cells(row).join(' ').toLowerCase().includes(search));
+   && [row.name, row.rcdName, row.choices[row.child] || '', row.rcdRef, row.scdRef]
+    .join(' ').toLowerCase().includes(search));
  }
  function resizeTable() {
   if (!visible()) return;
@@ -124,6 +125,13 @@
  }
  function render() {
   find('mw-counts').textContent = `已收到点数 ${view.unique.size}/${rows.length} · 点值接收 ${view.received} 次`;
+  const failures = rows.filter(row => row.type === view.type && failure(row)).length;
+  const failureButton = find('mw-failure-count');
+  failureButton.textContent = `异常 ${failures}`;
+  failureButton.disabled = !failures && !view.failures;
+  failureButton.setAttribute('aria-pressed', String(view.failures));
+  failureButton.setAttribute('aria-label', `${view.type}异常 ${failures}，${view.failures ? '点击恢复全部点位' : '点击只显示异常点位'}`);
+  failureButton.title = `${view.type}异常点数；${view.failures ? '再次点击恢复全部点位' : '点击只显示异常点位'}，不影响接收或转发`;
   find('mw-start').disabled = view.running || !state.connected || !state.server || view.servicePhase === 'connecting';
   find('mw-pause').disabled = !view.running;
   find('mw-pause').textContent = view.paused ? '▷ 继续' : 'Ⅱ 暂停';
@@ -142,6 +150,7 @@
   rows.forEach(row => { row.received = ''; row.converted = ''; row.quality = ''; row.time = '';
    row.status = row.unmapped ? 'UNMAPPED' : 'PENDING'; row.reason = row.unmapped ? '缺少 SCD 关联' : ''; });
   view.received = 0; view.unique.clear(); view.highlighted = ''; view.cursor = 0; view.cycle = 0;
+  view.failures = false;
  }
  function shareReport() {
   if (report.task?.mode !== modeName) return;
@@ -223,7 +232,7 @@
  };
  function applyFilter() { view.highlighted = ''; find('mw-table-wrap').scrollTop = 0; render(); }
  find('mw-search').oninput = event => { view.search = event.target.value; applyFilter(); };
- find('mw-failures').onchange = event => { view.failures = event.target.checked; applyFilter(); };
+ find('mw-failure-count').onclick = () => { view.failures = !view.failures; applyFilter(); };
  workbench.querySelector('.mw-segmented').onclick = event => {
   const button = event.target.closest('[data-mw-type]');
   if (button) { view.type = button.dataset.mwType; applyFilter(); }
@@ -253,7 +262,7 @@
  document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.hidden = true; });
  document.addEventListener('keydown', event => { if (event.key === 'Escape') menu.hidden = true; });
  find('mw-report').onclick = () => { if (!view.running && view.ended) navigate('report'); };
- find('mw-help').onclick = () => modal('主厂站自动对点', '<p>开始转发后，主站点值依次更新到对应 61850 模型。暂停期间继续接收并记录，停止后查看执行报告。</p><p>切换遥信、遥测查看同一批次；在表头右键可显示 Reference 列，合成点可在开始前选择子信号。</p>');
+ find('mw-help').onclick = () => modal('主厂站自动对点', '<p>开始转发后，主站点值依次更新到对应 61850 模型。暂停期间继续接收并记录，停止后查看执行报告。</p><p>切换遥信、遥测查看同一批次；点击顶部“异常”只显示当前类型异常点，再次点击恢复全部。筛选不影响接收或转发，搜索不改变异常统计。</p><p>在表头右键可显示 Reference 列，合成点可在开始前选择子信号。</p>');
  let wasSelected = false;
  function refreshVisibility() {
   if (!selected() && view.running) stop();

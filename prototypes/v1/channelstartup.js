@@ -349,7 +349,7 @@
  });
  // Review-only service snapshots keep the workbench and channel page in sync.
  document.addEventListener('prototype-demo-services', event => {
-  if (!['主厂站自动对点', '顺序转发'].includes(find('mode').value) || startup.busy) return;
+  if (!['站内远动校核', '主厂站自动对点', '顺序转发'].includes(find('mode').value) || startup.busy) return;
   const snapshot = event.detail || {};
   if (typeof snapshot.server === 'boolean') {
    state.server = policy().server && snapshot.server;

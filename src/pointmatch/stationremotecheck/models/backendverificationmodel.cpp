@@ -25,7 +25,16 @@ void BackendVerificationModel::setView(int view,const QString&search,bool proble
 void BackendVerificationModel::rebuild()
 {
     m_visible.clear();const int count=m_view==0?m_snapshot.results.size():m_view==1?m_snapshot.master.size():m_snapshot.history.size();
-    for(int i=0;i<count;++i){if(m_view==0&&m_problems&&m_snapshot.results[i].status=="PASS")continue;if(!m_search.isEmpty()&&!cells(i).join(' ').contains(m_search,Qt::CaseInsensitive))continue;m_visible.append(i);}
+    for(int i=0;i<count;++i){
+        if(m_view==0&&m_problems&&m_snapshot.results[i].status=="PASS")continue;
+        if(!m_search.isEmpty()){
+            auto searchable=cells(i);
+            if(m_view==0)searchable.removeAt(2);
+            else if(m_view==1)searchable.removeFirst();
+            if(!searchable.join(' ').contains(m_search,Qt::CaseInsensitive))continue;
+        }
+        m_visible.append(i);
+    }
 }
 QString BackendVerificationModel::details(int row)const
 {

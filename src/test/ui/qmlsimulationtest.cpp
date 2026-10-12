@@ -106,6 +106,14 @@ class QmlSimulationTest final : public QObject
         const auto p=EngineeringImportTask::prepare(f.directory.path(),f.rcd(),2);
         return p.isValid() && EngineeringImportTask::commit(p.prepared,{}, {0,0,0,0}).committed;
     }
+    static bool selectOnlyPoint(SimulationPageState &page, int type, const QString &name) {
+        page.filter(0, "ALL", "", false);
+        for (int row = 0; row < page.table()->rowCount(); ++row) page.selectRow(row, false);
+        page.filter(type, "ALL", name, false);
+        if (page.table()->rowCount() != 1) return false;
+        page.selectRow(0, true);
+        return true;
+    }
     static PointMappingRecord point(int id=1,int type=1) {
         PointMappingRecord m;m.id=id;m.rcdPointId=id;m.rcdPointNo=id;m.rcdPointType=type;m.scdPointType=type;m.scdPointId=id;
         m.scdReference="IED/LD0/GGIO1.Ind"+QString::number(id);m.rcdPointName="信号"+QString::number(id);m.iedName="IED";return m;
@@ -918,7 +926,7 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         {
             SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());
-            page.filter(1,"ALL",target.rcdPointName,false);QCOMPARE(page.table()->rowCount(),1);
+            QVERIFY(selectOnlyPoint(page,1,target.rcdPointName));QCOMPARE(page.table()->rowCount(),1);
             page.startStrategy(10,2000);QVERIFY(page.strategyActive());QVERIFY(page.busy());
             QLockFile lock(f.directory.filePath(".qmlimport.lock"));QVERIFY(!lock.tryLock(0));
             QTRY_COMPARE(transport.strategyValues.size(),1);QTest::qWait(10);
@@ -926,7 +934,7 @@ private slots:
         }
         {
             SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());
-            page.filter(1,"ALL",target.rcdPointName,false);
+            QVERIFY(selectOnlyPoint(page,1,target.rcdPointName));
             page.startStrategy(11,2000,true);QVERIFY(!page.running());QVERIFY(page.message().contains("变化"));
             page.startStrategy(10,2000,true);QVERIFY2(page.strategyActive(),qPrintable(page.message()));
             QTRY_COMPARE(transport.strategyValues.size(),2);QTest::qWait(10);
@@ -1077,13 +1085,13 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         {
             SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());
-            page.filter(1,"ALL",target.rcdPointName,false);
+            QVERIFY(selectOnlyPoint(page,1,target.rcdPointName));
             page.startAutoReset(10,90,80,10,50);QVERIFY(!page.running()); // 观察预算不足
             page.startAutoReset(10,1000,80,10,50);QVERIFY2(page.strategyActive(),qPrintable(page.message()));
             QTRY_COMPARE(transport.strategyValues.size(),1);QTest::qWait(10);page.stop();QTRY_VERIFY(!page.running());
         }
         {
-            SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());page.filter(1,"ALL",target.rcdPointName,false);
+            SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());QVERIFY(selectOnlyPoint(page,1,target.rcdPointName));
             page.startAutoReset(10,1000,81,10,50,true);QVERIFY(!page.running());QVERIFY(page.message().contains("变化"));
             page.startAutoReset(10,1000,80,10,50,true);QVERIFY2(page.strategyActive(),qPrintable(page.message()));
             QTest::qWait(10);const auto ioa=quint32(StationRemoteCheckPolicy::protocolIoa(target));
@@ -1120,7 +1128,7 @@ private slots:
         proxy.filter(1,"ALL","信号9999",false);QCOMPARE(proxy.rowCount(),1);
         PtmResult r;r.mappingId=9999;r.status="FAIL";r.reason="测试失败";model.apply(r);
         proxy.filter(1,"FAILED","",false);QCOMPARE(proxy.rowCount(),1);
-        QCOMPARE(proxy.data(proxy.index(0,8)).toString(),QStringLiteral("失败"));
+        QCOMPARE(proxy.data(proxy.index(0,5)).toString(),QStringLiteral("失败"));
         model.load({});QCOMPARE(proxy.rowCount(),0);
     }
     void columnFiltersComposeAndTrackResults() {
@@ -1134,26 +1142,26 @@ private slots:
         second.rcdReference = QStringLiteral("RTU/LD0/Other");
         model.load({first, second, measurement});
         proxy.filter(1, "ALL", "", false);
-        proxy.setColumnFilter(4, QStringLiteral("  alarm  "));
+        proxy.setColumnFilter(8, QStringLiteral("  alarm  "));
         QCOMPARE(proxy.rowCount(), 1);
-        QCOMPARE(proxy.columnFilter(4), QStringLiteral("alarm"));
+        QCOMPARE(proxy.columnFilter(8), QStringLiteral("alarm"));
         QCOMPARE(proxy.data(proxy.index(0, 1)).toInt(), 1);
-        proxy.setColumnFilter(3, QStringLiteral("信号2"));
+        proxy.setColumnFilter(2, QStringLiteral("信号2"));
         QCOMPARE(proxy.rowCount(), 0);
-        proxy.setColumnFilter(3, QString());
+        proxy.setColumnFilter(2, QString());
         QCOMPARE(proxy.rowCount(), 1);
         for (int column : {-1, 0, model.columnCount(), 999})
             proxy.setColumnFilter(column, QStringLiteral("no match"));
         QCOMPARE(proxy.rowCount(), 1);
-        proxy.setColumnFilter(4, QStringLiteral("  "));
+        proxy.setColumnFilter(8, QStringLiteral("  "));
         QCOMPARE(proxy.rowCount(), 2);
-        proxy.setColumnFilter(8, QStringLiteral("失败"));
+        proxy.setColumnFilter(5, QStringLiteral("失败"));
         QCOMPARE(proxy.rowCount(), 0);
         PtmResult result;
         result.mappingId = 2; result.status = "FAIL"; result.reason = QStringLiteral("超出误差");
         model.apply(result);
         QCOMPARE(proxy.rowCount(), 1);
-        proxy.setColumnFilter(10, QStringLiteral("误差"));
+        proxy.setColumnFilter(7, QStringLiteral("误差"));
         QCOMPARE(proxy.rowCount(), 1);
         proxy.filter(1, "ALL", QStringLiteral("信号1"), false);
         QCOMPARE(proxy.rowCount(), 0);
@@ -1170,26 +1178,106 @@ private slots:
         auto historical = point(1); historical.checkStatus = "PASS";
         auto outside = point(3); outside.checkStatus = "FAIL";
         model.load({historical, point(2), outside});
-        const auto session = [&](int row) { return model.data(model.index(row,8),Qt::UserRole+2).toString(); };
+        const auto session = [&](int row) { return model.data(model.index(row,5),Qt::UserRole+2).toString(); };
         QCOMPARE(session(0), QStringLiteral("历史结果"));
         QCOMPARE(session(1), QStringLiteral("尚未执行"));
         model.beginSession({1,2}); model.setCurrentMapping(1);
         QCOMPARE(session(0), QStringLiteral("本轮执行中"));
-        QCOMPARE(model.data(model.index(0,8)).toString(), QStringLiteral("通过"));
+        QCOMPARE(model.data(model.index(0,5)).toString(), QStringLiteral("通过"));
         QCOMPARE(session(1), QStringLiteral("本轮待执行"));
         QCOMPARE(session(2), QStringLiteral("未参与本轮"));
-        QVERIFY(model.data(model.index(0,8),Qt::UserRole+3).toBool());
+        QVERIFY(model.data(model.index(0,5),Qt::UserRole+3).toBool());
         PtmResult result; result.mappingId=1; result.status="FAIL"; result.reason="测试失败";
         model.apply(result);
         QCOMPARE(session(0), QStringLiteral("本轮已完成"));
-        QVERIFY(!model.data(model.index(0,8),Qt::UserRole+3).toBool());
+        QVERIFY(!model.data(model.index(0,5),Qt::UserRole+3).toBool());
         model.setCurrentMapping(2); model.endSession();
         QCOMPARE(session(1), QStringLiteral("本轮未完成"));
-        QVERIFY(!model.data(model.index(1,8),Qt::UserRole+3).toBool());
+        QVERIFY(!model.data(model.index(1,5),Qt::UserRole+3).toBool());
         model.beginSession({2});
         QCOMPARE(session(0), QStringLiteral("未参与本轮"));
-        QCOMPARE(model.data(model.index(0,8)).toString(), QStringLiteral("失败"));
+        QCOMPARE(model.data(model.index(0,5)).toString(), QStringLiteral("失败"));
         model.load({historical}); QCOMPARE(session(0), QStringLiteral("历史结果"));
+    }
+    void typeStatisticsAndNameSearchIgnoreDisplayFilters() {
+        StationRemoteTableModel model; StationRemoteFilter proxy;
+        proxy.setSourceModel(&model);
+        auto alarm = point(1); alarm.rcdPointNo = 987654;
+        alarm.rcdPointName = "保护告警"; alarm.rcdReference = "RTU/Alarm"; alarm.checkStatus = "FAIL";
+        auto ok = point(2); ok.rcdPointName = "正常信号"; ok.checkStatus = "PASS";
+        auto measurement = point(3, 2); measurement.checkStatus = "TIMEOUT";
+        model.load({alarm, ok, measurement});
+        QCOMPARE(model.statistics(1).value("total").toInt(), 2);
+        QCOMPARE(model.statistics(1).value("selected").toInt(), 2);
+        QCOMPARE(model.statistics(1).value("tested").toInt(), 2);
+        QCOMPARE(model.statistics(1).value("passed").toInt(), 1);
+        QCOMPARE(model.statistics(1).value("exceptions").toInt(), 1);
+        proxy.filter(1, "ALL", "987654", false); QCOMPARE(proxy.rowCount(), 0);
+        proxy.filter(1, "ALL", "  alarm  ", false); QCOMPARE(proxy.rowCount(), 1);
+        proxy.filter(1, "ALL", "不存在", true); QCOMPARE(proxy.rowCount(), 0);
+        QCOMPARE(model.statistics(1).value("exceptions").toInt(), 1);
+        QCOMPARE(model.statistics(2).value("total").toInt(), 1);
+        QCOMPARE(model.statistics(2).value("exceptions").toInt(), 1);
+        model.selectRow(0, false);
+        QCOMPARE(model.statistics(1).value("selected").toInt(), 1);
+        QCOMPARE(model.statistics(2).value("selected").toInt(), 1);
+        model.load({}); QCOMPARE(model.statistics(1).value("total").toInt(), 0);
+    }
+    void displayFiltersDoNotChangeExecutionAndClearPreservesHistory() {
+        ProjectFixture f; QVERIFY(configure(f));
+        const auto snapshot = StationRemoteCheckRepository::read(f.directory.path());
+        QVERIFY(snapshot.error.isEmpty());
+        QVector<PointMappingRecord> targets;
+        for (const auto &row : snapshot.rows)
+            if (row.rcdPointType == 1 && StationRemoteCheckPolicy::hasRcdScdMapping(row)) targets.append(row);
+        QCOMPARE(targets.size(), 2);
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec(QString("UPDATE point_mapping SET check_status='FAIL' WHERE id=%1").arg(targets[0].id)));
+        ImportPageState imports; FakeTransport transport; SimulationPageState page(&imports, nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(page.ready());
+        page.filter(1, "ALL", "不存在", true);
+        page.setColumnFilter(2, "同样不存在");
+        QCOMPARE(page.table()->rowCount(), 0);
+        QCOMPARE(page.statistics().value("total").toInt(), 2);
+        QCOMPARE(page.statistics().value("selected").toInt(), 2);
+        QCOMPARE(page.statistics().value("exceptions").toInt(), 1);
+        QSignalSpy starts(&page, &SimulationPageState::pointStarted);
+        QVERIFY(page.canStart()); page.start("", 10); QVERIFY(page.running());
+        QCOMPARE(starts.size(), 1);
+        QCOMPARE(starts.first().first().toInt(), targets[0].id);
+        QCOMPARE(page.visibleRowForMapping(targets[0].id), -1);
+        // Display updates remain usable, but cannot change a running task's type or scope.
+        page.filter(2, "FAILED", "", false);
+        QCOMPARE(page.statistics().value("total").toInt(), 2);
+        QVERIFY(!page.failuresOnly());
+        page.clearColumnFilters(); QCOMPARE(page.table()->rowCount(), 2);
+        QVERIFY(page.visibleRowForMapping(targets[0].id) >= 0);
+        page.clearResults(); QVERIFY(page.running());
+        for (int i = 0; i < targets.size(); ++i) {
+            QTRY_COMPARE(transport.writes, i + 1);
+            emit transport.yxReceived(StationRemoteCheckPolicy::protocolIoa(targets[i]), true, 0, {});
+        }
+        QTRY_VERIFY(!page.running());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM point_acceptance_record").toInt(), 2);
+        QCOMPARE(page.statistics().value("passed").toInt(), 2);
+        QCOMPARE(starts.size(), 2);
+        QCOMPARE(page.currentRow(), -1);
+        QVERIFY(page.visibleRowForMapping(starts.last().first().toInt()) >= 0);
+        QCOMPARE(page.visibleRowForMapping(-1), -1);
+        page.clearResults();
+        QCOMPARE(page.statistics().value("tested").toInt(), 0);
+        QCOMPARE(page.statistics().value("selected").toInt(), 2);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM point_acceptance_record").toInt(), 2);
+        page.reload(); QTRY_VERIFY(page.ready());
+        QCOMPARE(page.statistics().value("passed").toInt(), 2);
+        QVERIFY(query.exec(QString("UPDATE point_mapping SET check_status='FAIL' WHERE id=%1").arg(targets[0].id)));
+        page.reload(); QTRY_VERIFY(page.ready());
+        page.clearColumnFilters(); page.filter(1, "FAILED", "不存在", false);
+        QVERIFY(page.canStart()); page.start("", 10); QVERIFY(page.running());
+        QCOMPARE(transport.writes, 3);
+        emit transport.yxReceived(StationRemoteCheckPolicy::protocolIoa(targets[0]), true, 0, {});
+        QTRY_VERIFY(!page.running());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM point_acceptance_record").toInt(), 3);
     }
     void readinessSelectionAndAllTypes() {
         ProjectFixture f; QVERIFY(configure(f));
@@ -1207,9 +1295,9 @@ private slots:
         transport.receiverConnected=true; emit transport.channelStateChanged(); QVERIFY(page.canStart());
         page.toggleVisible(); QVERIFY(!page.canStart()); QVERIFY(page.startHint().contains("勾选"));
         page.toggleVisible(); page.filter(0,"ALL","",false); QCOMPARE(page.table()->rowCount(),5);
-        page.setColumnFilter(3,"不存在"); QCOMPARE(page.table()->rowCount(),0); QVERIFY(!page.canStart());
+        page.setColumnFilter(2,"不存在"); QCOMPARE(page.table()->rowCount(),0); QVERIFY(page.canStart());
         page.clearColumnFilters(); QCOMPARE(page.table()->rowCount(),5); QVERIFY(page.canStart());
-        page.filter(1,"ALL","信号A",false); QCOMPARE(page.table()->rowCount(),1);
+        QVERIFY(selectOnlyPoint(page,1,"信号A")); QCOMPARE(page.table()->rowCount(),1);
         page.start("",100); QVERIFY(page.running()); QVERIFY(!page.canStart());
         const int ioa = page.table()->data(page.table()->index(0,1)).toInt();
         emit transport.yxReceived(ioa,true,0,{});
@@ -1238,7 +1326,7 @@ private slots:
         QVERIFY2(query.exec(QString("UPDATE scd_point SET point_type=%1 WHERE id=%2").arg(type).arg(target.scdPointId)),qPrintable(query.lastError().text()));
         ImportPageState imports; FakeTransport transport; SimulationPageState page(&imports,nullptr,&transport);
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(page.ready());
-        page.filter(type,"ALL",target.rcdPointName,false); QCOMPARE(page.table()->rowCount(),1);
+        QVERIFY(selectOnlyPoint(page,type,target.rcdPointName)); QCOMPARE(page.table()->rowCount(),1);
         QCOMPARE(page.requiresTestValue(),type==2 || type==4);
         page.start(value,interval); QCOMPARE(page.running(),valid);
         QCOMPARE(transport.writes+transport.commands,valid?1:0);
@@ -1257,7 +1345,7 @@ private slots:
         page.filter(0,"ALL","",false); QCOMPARE(page.table()->rowCount(),5); QVERIFY(page.requiresTestValue());
         page.start("",100); QVERIFY(!page.running()); QCOMPARE(transport.writes,0);
         for (int row=0; row<page.table()->rowCount(); ++row)
-            if (page.table()->data(page.table()->index(row,3)).toString()==numeric.rcdPointName) page.selectRow(row,false);
+            if (page.table()->data(page.table()->index(row,2)).toString()==numeric.rcdPointName) page.selectRow(row,false);
         QVERIFY(!page.requiresTestValue()); page.start("",100); QVERIFY(page.running()); QCOMPARE(transport.writes,1);
         page.stop();
     }
@@ -1328,11 +1416,15 @@ private slots:
         page.start("1",9);QVERIFY(!page.running());QVERIFY(!page.message().isEmpty());
         QLockFile lock(f.directory.filePath(".qmlimport.lock"));QVERIFY(lock.tryLock());page.start("1",100);QVERIFY(!page.running());lock.unlock();
         page.start("1",100);QVERIFY(page.running());
-        page.setColumnFilter(3, QStringLiteral("不存在"));
+        page.setColumnFilter(2, QStringLiteral("不存在"));
         QCOMPARE(page.table()->rowCount(), 2);
-        QVERIFY(page.columnFilters().value(QStringLiteral("3")).toString().isEmpty());
+        QVERIFY(page.columnFilters().value(QStringLiteral("2")).toString().isEmpty());
         page.pause();QVERIFY(page.paused());page.resume();
-        const auto first=page.table()->data(page.table()->index(0,1)).toInt();emit transport.yxReceived(first,false,0,{});
+        const auto first = std::find_if(snapshot.rows.cbegin(), snapshot.rows.cend(), [](const auto &point) {
+            return point.rcdPointType == 1 && StationRemoteCheckPolicy::hasRcdScdMapping(point);
+        });
+        QVERIFY(first != snapshot.rows.cend());
+        emit transport.yxReceived(StationRemoteCheckPolicy::protocolIoa(*first), false, 0, {});
         QTRY_VERIFY(f.scalar("SELECT COUNT(*) FROM point_acceptance_record").toInt()==1);
         page.stop();QVERIFY(!page.running());QVERIFY(page.progress().contains("停止"));
         QVERIFY(lock.tryLock());lock.unlock();
@@ -1354,6 +1446,14 @@ private slots:
     }
     void qmlLayoutAndGuards(){
         ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;
+        const auto initial = StationRemoteCheckRepository::read(f.directory.path());
+        QVERIFY(initial.error.isEmpty());
+        int failedMapping = 0;
+        for (const auto &point : initial.rows)
+            if (point.rcdPointType == 1 && StationRemoteCheckPolicy::hasRcdScdMapping(point)) { failedMapping = point.id; break; }
+        QVERIFY(failedMapping > 0);
+        QSqlQuery seed(f.db);
+        QVERIFY(seed.exec(QString("UPDATE point_mapping SET check_status='FAIL' WHERE id=%1").arg(failedMapping)));
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto *s=qobject_cast<SimulationPageState*>(imports.simulation());QTRY_VERIFY(s->ready());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});
         engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
@@ -1365,9 +1465,42 @@ private slots:
             for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
             return nullptr;
         };
+        auto *exceptions=findItem(findItem,window->contentItem(),"btn_simulation_exceptions"); QVERIFY(exceptions);
+        QVERIFY(exceptions->isEnabled()); QVERIFY(!s->failuresOnly());
+        QCOMPARE(s->statistics().value("exceptions").toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(exceptions,"clicked")); QVERIFY(s->failuresOnly());
+        QCOMPARE(s->table()->rowCount(), 1);
+        exceptions->forceActiveFocus(); QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(!s->failuresOnly()); QCOMPARE(s->table()->rowCount(), 2);
+        QVERIFY(exceptions->hasActiveFocus());
+        auto *settings=findItem(findItem,window->contentItem(),"btn_simulation_settings"); QVERIFY(settings);
+        auto *panelSettings=window->findChild<QObject *>("panel_simulation"); QVERIFY(panelSettings);
+        auto *backendAction=findItem(findItem,window->contentItem(),"btn_simulation_backend"); QVERIFY(backendAction);
+        QVERIFY(backendAction->isVisible()); QVERIFY(backendAction->isEnabled());
+        auto *statusBar=findItem(findItem,window->contentItem(),"bar_workflow_status"); QVERIFY(statusBar);
+        auto *backendParent=backendAction->parentItem();
+        while (backendParent && backendParent != statusBar) backendParent=backendParent->parentItem();
+        QCOMPARE(backendParent,statusBar);
+        auto *backendImport=findItem(findItem,window->contentItem(),"btn_backend_import"); QVERIFY(backendImport);
+        QVERIFY(!backendImport->isVisible());
+        QVERIFY(!panelSettings->property("backendView").toBool());
+        QVERIFY(QMetaObject::invokeMethod(backendAction,"clicked"));
+        QTRY_VERIFY(panelSettings->property("backendView").toBool());
+        QTRY_VERIFY(backendImport->isVisible());
+        QCOMPARE(backendAction->property("text").toString(),QStringLiteral("返回远动校核"));
+        QVERIFY(QMetaObject::invokeMethod(backendAction,"clicked"));
+        QTRY_VERIFY(!panelSettings->property("backendView").toBool());
+        QVERIFY(!backendImport->isVisible());
+        QCOMPARE(backendAction->property("text").toString(),QStringLiteral("后台验证"));
+        QCOMPARE(s->table()->rowCount(),2);
+        QVERIFY(!panelSettings->property("settingsExpanded").toBool());
+        QVERIFY(QMetaObject::invokeMethod(settings,"clicked"));
+        QTRY_VERIFY(panelSettings->property("settingsExpanded").toBool());
         auto *channel=findItem(findItem,window->contentItem(),"btn_simulation_channel"); QVERIFY(channel);
         QVERIFY(QMetaObject::invokeMethod(channel,"clicked")); QCOMPARE(workflow.currentPage(),2);
+        QTRY_VERIFY(!backendAction->isVisible());
         workflow.setCurrentPage(3); QTest::qWait(100);
+        QVERIFY(backendAction->isVisible());
         QVERIFY(findItem(findItem,window->contentItem(),"btn_simulation_yxstrategy"));
         QVERIFY(findItem(findItem,window->contentItem(),"btn_simulation_yxresume"));
         auto *strategyKind=findItem(findItem,window->contentItem(),"cmb_simulation_strategy");QVERIFY(strategyKind);
@@ -1376,13 +1509,17 @@ private slots:
         auto *offset=findItem(findItem,window->contentItem(),"le_simulation_ycoffset");QVERIFY(offset);QTRY_VERIFY(offset->isVisible());
         QVERIFY(findItem(findItem,window->contentItem(),"le_simulation_yctolerance"));
         QVERIFY(strategyKind->setProperty("currentIndex",0));
+        QVERIFY(QMetaObject::invokeMethod(settings,"clicked"));
+        QTRY_VERIFY(!panelSettings->property("settingsExpanded").toBool());
         auto *start=findItem(findItem,window->contentItem(),"btn_simulation_start"); QVERIFY(start); QVERIFY(!start->isEnabled());
         auto *value=findItem(findItem,window->contentItem(),"le_simulation_testvalue"); QVERIFY(value); QVERIFY(!value->isVisible());
         auto *type=findItem(findItem,window->contentItem(),"tab_simulation_type"); QVERIFY(type);
         QCOMPARE(type->property("count").toInt(),2);
         QCOMPARE(type->property("currentIndex").toInt(),0);
         QCOMPARE(s->table()->rowCount(),2);
-        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥信"));
+        QCOMPARE(s->table()->data(s->table()->index(0,1)).toInt(), 3);
+        QCOMPARE(s->table()->data(s->table()->index(1,1)).toInt(), 7);
+        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥信"));
         const auto clickType = [&](int index) {
             auto *button=findItem(findItem,window->contentItem(),"tab_simulation_type_"+QString::number(index));
             if(!button)return false;
@@ -1393,15 +1530,22 @@ private slots:
             return true;
         };
         auto *search = findItem(findItem, window->contentItem(), "le_simulation_search"); QVERIFY(search);
-        auto *clear=findItem(findItem,window->contentItem(),"btn_simulation_clear"); QVERIFY(clear);
+        auto *clearDisplay=findItem(findItem,window->contentItem(),"btn_simulation_clear_results"); QVERIFY(clearDisplay);
+        QCOMPARE(clearDisplay->property("text").toString(),QStringLiteral("清空显示"));
+        const auto clearSearch = [&] {
+            return search->setProperty("text",QString()) && QMetaObject::invokeMethod(search,"textEdited");
+        };
         QVERIFY(clickType(1));
         QTRY_COMPARE(type->property("currentIndex").toInt(),1);
         QCOMPARE(s->table()->rowCount(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
+        QCOMPARE(s->statistics().value("total").toInt(), 1);
+        QCOMPARE(s->statistics().value("exceptions").toInt(), 0);
+        QVERIFY(!exceptions->isEnabled());
         QVERIFY(search->setProperty("text",QStringLiteral("不存在的点")));
         QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));
         QCOMPARE(s->table()->rowCount(),0);
-        QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));
+        QVERIFY(clearSearch());
         QCOMPARE(search->property("text").toString(),QString());
         QCOMPARE(type->property("currentIndex").toInt(),1);
         QCOMPARE(s->table()->rowCount(),1);
@@ -1413,7 +1557,7 @@ private slots:
         QCOMPARE(s->visibleSelectionState(), int(Qt::PartiallyChecked));
         s->toggleVisible();
         QCOMPARE(s->visibleSelectionState(), int(Qt::Checked));
-        QVERIFY(!findItem(findItem, window->contentItem(), "le_simulation_column_3"));
+        QVERIFY(!findItem(findItem, window->contentItem(), "le_simulation_column_2"));
         QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(s->table()->rowCount(), 1);
@@ -1422,19 +1566,25 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(s->table()->rowCount(), 0);
         QCOMPARE(s->visibleSelectionState(), int(Qt::Unchecked));
-        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),2);
+        QVERIFY(clearSearch()); QCOMPARE(s->table()->rowCount(),2);
         QCOMPARE(search->property("text").toString(), QString());
         QCOMPARE(type->property("currentIndex").toInt(),0);
         QTest::qWait(50);
         auto *pointTable=findItem(findItem,window->contentItem(),"tbv_simulation_points"); QVERIFY(pointTable);
+        auto *frozenTable=findItem(findItem,window->contentItem(),"tbv_simulation_frozen_points"); QVERIFY(frozenTable);
         // TableView keeps pooled delegates alive; inspect the cell currently in the table.
         const auto nameCell = [&] {
             QQuickItem *item = nullptr;
-            if (!QMetaObject::invokeMethod(pointTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(QPoint, QPoint(3, 0))))
+            if (!QMetaObject::invokeMethod(frozenTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(QPoint, QPoint(2, 0))))
                 QTest::qFail("TableView cell lookup failed", __FILE__, __LINE__);
             return item;
         };
         auto *cell=nameCell(); QVERIFY(cell);
+        QVERIFY(pointTable->setProperty("contentX", 120));
+        QTest::qWait(50);
+        QVERIFY(nameCell() && nameCell()->isVisible());
+        QCOMPARE(nameCell()->property("display").toString(), QStringLiteral("信号B"));
+        QVERIFY(pointTable->setProperty("contentX", 0));
         const auto selectionBeforeCopy = s->visibleSelectionState();
         QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
             cell->mapToScene(QPointF(cell->width()/2, cell->height()/2)).toPoint());
@@ -1442,11 +1592,11 @@ private slots:
         QTRY_VERIFY(copyMenu->property("visible").toBool());
         auto *copyCell = copyMenu->findChild<QObject *>("menu_table_copy_cell"); QVERIFY(copyCell);
         QVERIFY(QMetaObject::invokeMethod(copyCell, "triggered"));
-        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("信号A"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("信号B"));
         QCOMPARE(s->visibleSelectionState(), selectionBeforeCopy);
         QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
         QQuickItem *selectionCell = nullptr;
-        QVERIFY(QMetaObject::invokeMethod(pointTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, selectionCell), Q_ARG(QPoint, QPoint(0, 0))));
+        QVERIFY(QMetaObject::invokeMethod(frozenTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, selectionCell), Q_ARG(QPoint, QPoint(0, 0))));
         QVERIFY(selectionCell);
         QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
             selectionCell->mapToScene(QPointF(selectionCell->width()/2, selectionCell->height()/2)).toPoint());
@@ -1459,17 +1609,26 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(detail,"close"));
         QTRY_VERIFY(!detail->property("visible").toBool());
         auto *header=findItem(findItem,window->contentItem(),"header_simulation"); QVERIFY(header);
-        auto *grip=findItem(findItem,window->contentItem(),"drag_simulation_column_3"); QVERIFY(grip);
+        auto *frozenHeader=findItem(findItem,window->contentItem(),"header_simulation_frozen"); QVERIFY(frozenHeader);
+        const auto findGrip = [&](auto &&self, QQuickItem *item) -> QQuickItem * {
+            if (item->objectName() == "drag_simulation_column_2" && item->isVisible()) return item;
+            for (auto *child : item->childItems()) if (auto *found = self(self, child)) return found;
+            return nullptr;
+        };
+        auto *grip=findGrip(findGrip,frozenHeader); QVERIFY(grip);
         const auto dragColumn = [&](int delta) {
             const QPoint start=grip->mapToScene(QPointF(grip->width()/2,grip->height()/2)).toPoint();
             QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
             QTest::mouseMove(window,start+QPoint(delta,0),30);
             QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start+QPoint(delta,0));
+            // Resizing a frozen table may recycle its header delegates.
+            QTest::qWait(50);
+            grip = findGrip(findGrip, frozenHeader);
         };
         QVERIFY(nameCell()); const qreal originalWidth=nameCell()->width();
         dragColumn(60);
         QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth-60)<2);
-        QCOMPARE(grip->parentItem()->width(),nameCell()->width());
+        QVERIFY(grip); QCOMPARE(grip->parentItem()->width(),nameCell()->width());
         dragColumn(-30);
         QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth-30)<2);
         const qreal resizedWidth=nameCell()->width();
@@ -1479,23 +1638,23 @@ private slots:
         QTRY_VERIFY(columnMenu->property("opened").toBool());
         auto *panel=window->findChild<QObject *>("panel_simulation"); QVERIFY(panel);
         const auto hidden = [&] { return panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(); };
-        auto *nameColumn=window->findChild<QObject *>("menu_simulation_column_3"); QVERIFY(nameColumn);
-        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(hidden().value("3").toBool());
+        auto *nameColumn=window->findChild<QObject *>("menu_simulation_column_2"); QVERIFY(nameColumn);
+        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(hidden().value("2").toBool());
         QTRY_VERIFY(!nameCell() || !nameCell()->isVisible());
         QCOMPARE(s->table()->rowCount(),2);
         QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
         QVERIFY(QMetaObject::invokeMethod(search,"textEdited")); QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(QMetaObject::invokeMethod(clear,"clicked")); QCOMPARE(s->table()->rowCount(),2);
-        QVERIFY(hidden().value("3").toBool()); // Clearing filters preserves column visibility.
-        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(!hidden().value("3").toBool());
+        QVERIFY(clearSearch()); QCOMPARE(s->table()->rowCount(),2);
+        QVERIFY(hidden().value("2").toBool()); // Editing search preserves column visibility.
+        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(!hidden().value("2").toBool());
         QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-resizedWidth)<2);
-        grip=findItem(findItem,window->contentItem(),"drag_simulation_column_3"); QVERIFY(grip);
+        grip=findGrip(findGrip,frozenHeader); QVERIFY(grip);
         QTRY_VERIFY(grip->isVisible() && qAbs(grip->parentItem()->width()-resizedWidth)<2);
         QVERIFY(QMetaObject::invokeMethod(columnMenu,"close"));
         QTRY_VERIFY(!columnMenu->property("visible").toBool());
         dragColumn(-1000);
         QTRY_VERIFY(nameCell() && nameCell()->width()==64.0);
-        QCOMPARE(grip->parentItem()->width(),nameCell()->width());
+        QVERIFY(grip); QCOMPARE(grip->parentItem()->width(),nameCell()->width());
         const QPoint resetGrip=grip->mapToScene(QPointF(grip->width()/2,grip->height()/2)).toPoint();
         QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,resetGrip);
         QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth)<2);
@@ -1516,18 +1675,25 @@ private slots:
         s->reload(); QTRY_VERIFY(s->ready());
         QCOMPARE(type->property("currentIndex").toInt(),1);
         QCOMPARE(s->table()->rowCount(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
         workflow.setCurrentPage(3);
         QTRY_COMPARE(workflow.currentPage(),3);
         QTRY_VERIFY(type->isVisible());
         QCOMPARE(type->property("currentIndex").toInt(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,2)).toString(),QStringLiteral("遥测"));
+        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
         QVERIFY(clickType(0));
         QTRY_COMPARE(type->property("currentIndex").toInt(),0);
         QCOMPARE(s->table()->rowCount(),2);
         window->resize(820,650); QTest::qWait(50); window->resize(1420,900); QTest::qWait(50);
         workflow.setTheme(2);QTest::qWait(50);workflow.setTheme(0);QTest::qWait(50);
-        const auto capture=qEnvironmentVariable("PMG_QML_SIMULATION_CAPTURE");if(!capture.isEmpty())QVERIFY(window->grabWindow().save(capture));
+        const auto capture=qEnvironmentVariable("PMG_QML_SIMULATION_CAPTURE");
+        if (!capture.isEmpty()) {
+            QVERIFY(panel->setProperty("hiddenColumns", QVariant::fromValue(engine.evaluate("({8: true, 9: true, 10: true})"))));
+            workflow.setTheme(1);
+            window->resize(1440, 900);
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture));
+        }
         for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);
         imports.closeProject();QTRY_VERIFY(!s->ready());QCOMPARE(s->table()->rowCount(),0);
     }

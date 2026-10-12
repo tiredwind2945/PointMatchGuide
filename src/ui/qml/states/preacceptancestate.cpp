@@ -31,6 +31,7 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
     , m_filter(this)
 {
     m_filter.setSourceModel(&m_model);
+    m_filter.setSearchColumns({2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
     m_comparisonTimer.setSingleShot(true);
     connect(&m_comparisonTimer, &QTimer::timeout, this, &PreAcceptanceState::checkComparisons);
     connect(imports, &ImportPageState::projectChanged, this, &PreAcceptanceState::reload);
@@ -207,6 +208,14 @@ bool PreAcceptanceState::canConfirm() const
         && m_pendingConfirmations.isEmpty() && m_request.confirmations.isEmpty()
         && m_imports->accounts()->canOperate() && !m_imports->accounts()->locked();
 }
+bool PreAcceptanceState::canClearDisplay() const
+{
+    return m_ready && !busy() && !m_starting && !m_persistenceFailed
+        && m_imports->accounts()->canOperate() && !m_imports->accounts()->locked()
+        && m_pendingEvents.isEmpty() && m_pendingConfirmations.isEmpty()
+        && m_request.events.isEmpty() && m_request.confirmations.isEmpty()
+        && m_finishState.isEmpty();
+}
 QString PreAcceptanceState::counts() const
 {
     int pass = 0, fail = 0;
@@ -231,6 +240,14 @@ QVariantMap PreAcceptanceState::selection() const
     const auto p = m_points.value(m_selected);
     return { { "name", p.name }, { "type", p.pointType }, { "ioa", p.ioa },
         { "known", m_points.contains(m_selected) } };
+}
+int PreAcceptanceState::exceptionCount() const
+{
+    int count = 0;
+    for (const auto& row : m_model.rows())
+        if ((!m_filterType || row.type == m_filterType) && PointMatchTableFilter::isException(row))
+            ++count;
+    return count;
 }
 void PreAcceptanceState::reload()
 {
@@ -262,6 +279,26 @@ void PreAcceptanceState::reload()
     m_readGeneration = m_generation;
     const auto path = m_imports->projectDirectory();
     m_reader.setFuture(QtConcurrent::run([path] { return PreAcceptanceRepository::read(path); }));
+    emit changed();
+}
+void PreAcceptanceState::clearDisplay()
+{
+    if (!canClearDisplay())
+        return;
+    m_latest.clear();
+    m_channelLatest.clear();
+    m_deadlines.clear();
+    m_comparisonTimer.stop();
+    m_alert.clear();
+    m_alertPoint = 0;
+    m_confirmed.clear();
+    m_updates.clear();
+    m_sequence = 0;
+    m_selected = 0;
+    populate(m_basis.points);
+    m_failuresOnly = false;
+    m_filter.filter(m_filterType, m_search, false);
+    m_message = QStringLiteral("已清空本地显示；已保存批次、验收证据和报告保留。");
     emit changed();
 }
 void PreAcceptanceState::populate(const QVector<MasterPointRecord>& points)
@@ -550,7 +587,13 @@ void PreAcceptanceState::stopServices()
 }
 void PreAcceptanceState::filter(int type, const QString& text, bool issues)
 {
+    const bool changedFilter = m_filterType != type || m_failuresOnly != issues;
+    m_filterType = type;
+    m_failuresOnly = issues;
+    m_search = text;
     m_filter.filter(type, text, issues);
+    if (changedFilter)
+        emit changed();
 }
 void PreAcceptanceState::select(int row)
 {

@@ -863,6 +863,7 @@ private slots:
         QCOMPARE(state->pointCount(), 2);
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->exceptionCount(), 1);
         QCOMPARE(state->table()->rowCount(), 2);
         QCOMPARE(state->table()->columnCount(), 13);
         QCOMPARE(state->table()->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
@@ -875,9 +876,13 @@ private slots:
         state->filter(PointType::YX, "no matching point", true);
         QCOMPARE(state->table()->rowCount(), 0);
         QCOMPARE(state->pointCount(), 2);
-        state->filter(PointType::YX, "", false);
+        QCOMPARE(state->exceptionCount(), 1);
+        QVERIFY(state->failuresOnly());
         state->start();
         QTRY_VERIFY(state->active() && !state->sending());
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_result").toInt(), 2);
+        QCOMPARE(state->table()->rowCount(), 0);
+        state->filter(PointType::YX, "", false);
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), yxMapping);
         // Only the master point name dispatches; reordered status/choice columns do not.
         for (int column : {0, 5, 7, 9})
@@ -904,6 +909,7 @@ private slots:
         QCOMPARE(state->pointCount(), 1);
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->exceptionCount(), 0);
         const QString ycMapping = state->table()->data(state->table()->index(0, 9)).toString();
         QCOMPARE(ycMapping, QString("RCD → SCD 已关联"));
         transport.accept = false;
@@ -912,12 +918,14 @@ private slots:
         QTRY_VERIFY(!state->sending());
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 1);
+        QCOMPARE(state->exceptionCount(), 1);
         QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.1"));
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
         state->filter(PointType::YC, "no matching point", true);
         QCOMPARE(state->table()->rowCount(), 0);
         QCOMPARE(state->pointCount(), 1);
         QCOMPARE(state->failedCount(), 1);
+        QCOMPARE(state->exceptionCount(), 1);
         state->filter(PointType::YC, "", false);
         transport.accept = true;
         transport.autoReply = false;
@@ -930,10 +938,12 @@ private slots:
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
         QCOMPARE(state->failedCount(), 1);
         QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->exceptionCount(), 1);
         transport.reply(transport.pending);
         QTRY_VERIFY(!state->sending());
         QCOMPARE(state->succeededCount(), 1);
         QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->exceptionCount(), 0);
         QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.2"));
         QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString("8.1"));
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
@@ -953,6 +963,115 @@ private slots:
         QCOMPARE(state->pointCount(), 2);
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 0);
+        state->finish();
+        QVERIFY(!state->confirmation().isEmpty());
+        state->finish(true);
+        QTRY_VERIFY(!state->busy());
+    }
+    void sequenceClearDisplayPreservesHistory()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        QVERIFY(points.saveMasterPoint(1, 103, "未关联主站点", "", PointType::YX, 502, 1, 3) > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        auto* state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        auto* report = qobject_cast<ReportPageState*>(imports.report());
+        state->clearDisplay();
+        QCOMPARE(state->table()->rowCount(), 0);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        const QString unavailableReason = state->table()->data(state->table()->index(1, 10)).toString();
+        QVERIFY(!unavailableReason.isEmpty());
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!state->sending());
+        const QString activeStatus = state->table()->data(state->table()->index(0, 5)).toString();
+        state->clearDisplay();
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), activeStatus);
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!state->sending());
+        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        state->filter(PointType::YC, "", false);
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 3);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.2"));
+        transport.autoReply = false;
+        transport.accept = false;
+        const auto settleOnExit = qScopeGuard([&transport] { transport.reply(transport.pending); });
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 4);
+        QVERIFY(state->sending());
+        state->filter(PointType::YC, "", true);
+        state->clearDisplay();
+        QVERIFY(state->failuresOnly());
+        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("IN_PROGRESS"));
+        transport.reply(transport.pending);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->failedCount(), 1);
+        state->finish();
+        QTRY_VERIFY(!state->busy());
+        report->setActive(true);
+        QTRY_VERIFY(!report->busy());
+        QCOMPARE(report->runs().size(), 1);
+        auto savedSummary = report->summary();
+        savedSummary.remove("generated");
+        const int resultCount = f.scalar("SELECT count(*) FROM sequence_forwarding_result").toInt();
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 4);
+        state->filter(PointType::YX, "主站1", true);
+        QCOMPARE(state->table()->rowCount(), 0);
+        state->clearDisplay();
+        QVERIFY(!state->failuresOnly());
+        QCOMPARE(state->table()->rowCount(), 1);
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
+        for (int column : {6, 10, 12})
+            QCOMPARE(state->table()->data(state->table()->index(0, column)).toString(), QString());
+        state->filter(PointType::YX, "", false);
+        QCOMPARE(state->table()->rowCount(), 2);
+        QCOMPARE(state->pointCount(), 2);
+        QCOMPARE(state->exceptionCount(), 1);
+        QCOMPARE(state->table()->data(state->table()->index(1, 5)).toString(), QString("不可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(1, 10)).toString(), unavailableReason);
+        state->filter(PointType::YC, "", false);
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->exceptionCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.2"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
+        for (int column : {6, 10, 12})
+            QCOMPARE(state->table()->data(state->table()->index(0, column)).toString(), QString());
+        QCOMPARE(transport.writes, 4);
+        QCOMPARE(transport.measurement, 8.1);
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 4);
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_result").toInt(), resultCount);
+        report->refresh();
+        QTRY_VERIFY(!report->busy());
+        auto refreshedSummary = report->summary();
+        refreshedSummary.remove("generated");
+        QCOMPARE(refreshedSummary, savedSummary);
+        state->filter(PointType::YX, "", false);
+        state->reload();
+        QTRY_VERIFY(state->canStart());
+        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QCOMPARE(state->table()->data(state->table()->index(1, 10)).toString(), unavailableReason);
+        state->clearDisplay();
+        transport.accept = true;
+        transport.autoReply = true;
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 5);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 1);
         state->finish();
         QVERIFY(!state->confirmation().isEmpty());
         state->finish(true);
@@ -1223,6 +1342,20 @@ private slots:
             reference);
         state->stopServices();
         QTRY_VERIFY(!state->busy());
+        QVERIFY(!state->table()->data(state->table()->index(0, 6)).toString().isEmpty());
+        QVERIFY(!state->table()->data(state->table()->index(0, 12)).toString().isEmpty());
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("不可执行"));
+        const QString unavailableReason = state->table()->data(state->table()->index(0, 10)).toString();
+        QVERIFY(!unavailableReason.isEmpty());
+        QVERIFY(!state->table()->data(state->table()->index(0, 6)).toString().isEmpty());
+        state->clearDisplay();
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("不可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), unavailableReason);
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString());
+        QCOMPARE(state->table()->data(state->table()->index(0, 12)).toString(), QString());
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 1);
     }
     void failedAuditKeepsUnknownAndReadIsNonMutating()
     {
@@ -1336,6 +1469,427 @@ private slots:
         QTest::newRow("master-point-match") << QString("master_station_point_match");
         QTest::newRow("sequence-forwarding") << QString("sequence_forwarding");
     }
+    void exceptionCountersFilterDisplayOnly_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("master-point-match") << QString("master_station_point_match");
+        QTest::newRow("sequence-forwarding") << QString("sequence_forwarding");
+    }
+    void exceptionCountersFilterDisplayOnly()
+    {
+        QFETCH(QString, mode);
+        const bool sequenceMode = mode == "sequence_forwarding";
+        ProjectFixture f;
+        QVERIFY(configure(f, mode));
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE master_point SET master_point_no=987654 WHERE point_type=1"));
+        QVERIFY(query.exec("UPDATE rcd_point SET point_no=987653 WHERE point_type=1"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport, &transport);
+        WorkflowState workflow;
+        auto* master = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto* sequence = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        auto* report = qobject_cast<ReportPageState*>(imports.report());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(sequenceMode ? sequence->canStart() : master->canStart());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
+            {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1920, 1100);
+        workflow.setCurrentPage(3);
+        const QString prefix = sequenceMode ? "sequence" : "master_station";
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_" + prefix + "_exceptions"));
+        QTest::qWait(100);
+        auto* counter = findVisualItem(window->contentItem(), "btn_" + prefix + "_exceptions");
+        auto* search = findVisualItem(window->contentItem(), "le_" + prefix + "_search");
+        auto* model = sequenceMode ? sequence->table() : master->table();
+        const auto exceptionCount = [&] { return sequenceMode ? sequence->exceptionCount() : master->exceptionCount(); };
+        const auto failuresOnly = [&] { return sequenceMode ? sequence->failuresOnly() : master->failuresOnly(); };
+        const auto setSearch = [&](const QString& text) {
+            return search->setProperty("text", text) && QMetaObject::invokeMethod(search, "textEdited");
+        };
+        QVERIFY(counter && search);
+        QVERIFY(!hasText(window->contentItem(), "仅看异常"));
+        QCOMPARE(exceptionCount(), 0);
+        QVERIFY(!counter->isEnabled());
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 0)).toString(), QString("987654"));
+        QCOMPARE(model->data(model->index(0, 2)).toString(), QString("987653"));
+        for (const QString& number : {QString("987654"), QString("987653")}) {
+            QVERIFY(setSearch(number));
+            QCOMPARE(model->rowCount(), 0);
+        }
+        for (const QString& name : {QString("主站1"), QString("RCD1")}) {
+            QVERIFY(setSearch(name));
+            QCOMPARE(model->rowCount(), 1);
+        }
+        QVERIFY(setSearch("no matching point"));
+        QCOMPARE(model->rowCount(), 0);
+        auto* start = findVisualItem(window->contentItem(), sequenceMode
+            ? "btn_sequence_manual_start" : "btn_master_station_start");
+        QVERIFY(start);
+        QSignalSpy started(start, SIGNAL(clicked()));
+        QVERIFY(clickButton(window, start));
+        QTRY_COMPARE(started.size(), 1);
+        QTRY_VERIFY2(sequenceMode ? sequence->active() : master->running(),
+            qPrintable(sequenceMode ? sequence->message() : master->message()));
+        QCOMPARE(model->rowCount(), 0);
+        if (sequenceMode)
+            QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_result").toInt(), 2);
+        QVERIFY(setSearch(""));
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_" + prefix + "_type_1")));
+        transport.accept = false;
+        if (sequenceMode)
+            sequence->send(0, 1);
+        else
+            emit transport.ycReceived(0x4000 + 501, 2.1f, 0, {});
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!sequenceMode || !sequence->sending());
+        QTRY_COMPARE(exceptionCount(), 1);
+        QVERIFY(counter->isEnabled());
+        QVERIFY(clickButton(window, counter));
+        QTRY_VERIFY(failuresOnly());
+        QVERIFY(counter->property("checked").toBool());
+        QVERIFY(counter->hasActiveFocus());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_" + prefix + "_type_0")));
+        QTRY_VERIFY(!failuresOnly());
+        QCOMPARE(exceptionCount(), 0);
+        QVERIFY(!counter->isEnabled());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_" + prefix + "_type_1")));
+        QCOMPARE(exceptionCount(), 1);
+        QVERIFY(clickButton(window, counter));
+        QVERIFY(failuresOnly());
+        QVERIFY(setSearch("no matching point"));
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(exceptionCount(), 1);
+        QVERIFY(counter->isEnabled());
+        QVERIFY(setSearch(""));
+        QCOMPARE(model->rowCount(), 1);
+        counter->forceActiveFocus();
+        transport.accept = true;
+        if (sequenceMode)
+            sequence->send(0, 1);
+        else
+            emit transport.ycReceived(0x4000 + 501, 2.2f, 0, {});
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!sequenceMode || !sequence->sending());
+        QTRY_COMPARE(exceptionCount(), 0);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(failuresOnly());
+        QVERIFY(counter->isEnabled());
+        QVERIFY(counter->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(!failuresOnly());
+        QVERIFY(!counter->isEnabled());
+        QTRY_VERIFY(search->hasActiveFocus());
+        QCOMPARE(model->rowCount(), 1);
+        if (sequenceMode) {
+            sequence->finish();
+            QTRY_VERIFY(!sequence->confirmation().isEmpty());
+            sequence->finish(true);
+        } else {
+            master->stop();
+        }
+        QTRY_VERIFY(sequenceMode ? !sequence->busy() : !master->busy());
+        QCOMPARE(f.scalar(sequenceMode ? "SELECT count(*) FROM sequence_forwarding_attempt"
+            : "SELECT count(*) FROM master_station_point_match_result").toInt(), 2);
+        QVERIFY(setSearch("no matching point"));
+        QCOMPARE(model->rowCount(), 0);
+        report->setActive(true);
+        QTRY_VERIFY(!report->busy());
+        QCOMPARE(report->summary().value("total").toInt(), 2);
+        if (!sequenceMode) {
+            auto* clear = findVisualItem(window->contentItem(), "btn_master_station_clear");
+            QVERIFY(clear && clear->isEnabled());
+            QCOMPARE(clear->property("text").toString(), QString("清空显示"));
+            QVERIFY(clickButton(window, clear));
+            QCOMPARE(master->counts(), QString("已收到点数 0/2 · 点值接收 0 次"));
+            QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 2);
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void masterExceptionCountsExcludePausedSamples()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_point_match"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        QVERIFY(points.saveMasterPoint(1, 103, "未关联遥信", "", PointType::YX, 502, 1) > 0);
+        QVERIFY(points.saveMasterPoint(1, 104, "未关联遥测", "", PointType::YC, 503, 1) > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto* state = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto* report = qobject_cast<ReportPageState*>(imports.report());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->filter(PointType::YX, "no matching point", true);
+        QCOMPARE(state->exceptionCount(), 1);
+        QCOMPARE(state->table()->rowCount(), 0);
+        state->start();
+        QTRY_VERIFY(state->running());
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_COMPARE(state->counts(), QString("已收到点数 1/4 · 点值接收 1 次"));
+        transport.accept = false;
+        emit transport.yxReceived(500, false, 0, {});
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_COMPARE(state->exceptionCount(), 2);
+        state->filter(PointType::YX, "", true);
+        QCOMPARE(state->table()->rowCount(), 2);
+        state->pause();
+        QVERIFY(state->paused());
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(state->exceptionCount(), 1);
+        QCOMPARE(state->table()->rowCount(), 1);
+        QCOMPARE(transport.writes, 2);
+        state->pause();
+        state->filter(PointType::YC, "no matching point", true);
+        QCOMPARE(state->exceptionCount(), 1);
+        emit transport.ycReceived(0x4000 + 501, 2.1f, 0, {});
+        QTRY_COMPARE(transport.writes, 3);
+        QTRY_COMPARE(state->exceptionCount(), 2);
+        QCOMPARE(state->table()->rowCount(), 0);
+        state->stop();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 4);
+        report->setActive(true);
+        QTRY_VERIFY(!report->busy());
+        QCOMPARE(report->summary().value("total").toInt(), 4);
+        QCOMPARE(report->summary().value("pass").toInt(), 1);
+        QCOMPARE(report->summary().value("fail").toInt(), 2);
+        QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
+    }
+    void preAcceptanceExceptionsFilterDisplayOnly()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_simulation"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport, &transport, &transport);
+        WorkflowState workflow;
+        auto* state = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        auto* report = qobject_cast<ReportPageState*>(imports.report());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
+            {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1920, 1400);
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_master_preacceptance"));
+        QTest::qWait(100);
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_preacceptance")));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_preacceptance_exceptions"));
+        QTest::qWait(100);
+        auto* counter = findVisualItem(window->contentItem(), "btn_preacceptance_exceptions");
+        auto* search = findVisualItem(window->contentItem(), "le_preacceptance_search");
+        auto* start = findVisualItem(window->contentItem(), "btn_preacceptance_start");
+        auto* clear = findVisualItem(window->contentItem(), "btn_preacceptance_clear");
+        auto* model = state->table();
+        QVERIFY(counter && search && start && clear);
+        QCOMPARE(clear->property("text").toString(), QString("清空显示"));
+        QVERIFY(clear->isEnabled());
+        const auto setSearch = [&](const QString& text) {
+            return search->setProperty("text", text) && QMetaObject::invokeMethod(search, "textEdited");
+        };
+        QVERIFY(!hasText(window->contentItem(), "仅看异常"));
+        QCOMPARE(state->exceptionCount(), 0);
+        QVERIFY(!counter->isEnabled());
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 1)).toString(), QString("500"));
+        QVERIFY(setSearch("500"));
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(setSearch("主站1"));
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(setSearch("no matching point"));
+        QCOMPARE(model->rowCount(), 0);
+        QSignalSpy started(start, SIGNAL(clicked()));
+        QVERIFY(clickButton(window, start));
+        QTRY_COMPARE(started.size(), 1);
+        QTRY_VERIFY2(state->active(), qPrintable(state->message()));
+        QVERIFY(!state->canClearDisplay());
+        QVERIFY(!clear->isEnabled());
+        QCOMPARE(model->rowCount(), 0);
+        PreAcceptanceStore store;
+        store.setDatabase(f.db);
+        QString error;
+        const auto run = store.run(1, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(run.points.size(), 2);
+        QVERIFY(setSearch(""));
+        emit transport.yxReceived(500, true, 0x80, {});
+        QTRY_COMPARE(state->exceptionCount(), 1);
+        const auto activeCounts = state->counts();
+        const auto activeValue = model->data(model->index(0, 3)).toString();
+        state->clearDisplay();
+        QCOMPARE(state->counts(), activeCounts);
+        QCOMPARE(model->data(model->index(0, 3)).toString(), activeValue);
+        QCOMPARE(state->exceptionCount(), 1);
+        QVERIFY(counter->isEnabled());
+        QVERIFY(clickButton(window, counter));
+        QVERIFY(state->failuresOnly());
+        QVERIFY(counter->property("checked").toBool());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_1")));
+        QVERIFY(!state->failuresOnly());
+        QCOMPARE(state->exceptionCount(), 0);
+        QVERIFY(!counter->isEnabled());
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_0")));
+        QCOMPARE(state->exceptionCount(), 1);
+        QVERIFY(clickButton(window, counter));
+        QVERIFY(state->failuresOnly());
+        QVERIFY(setSearch("no matching point"));
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(state->exceptionCount(), 1);
+        counter->forceActiveFocus();
+        emit transport.yxReceived(500, false, 0, {});
+        QTRY_COMPARE(state->exceptionCount(), 0);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(state->failuresOnly());
+        QVERIFY(counter->isEnabled());
+        QVERIFY(counter->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(!state->failuresOnly());
+        QVERIFY(!counter->isEnabled());
+        QTRY_VERIFY(search->hasActiveFocus());
+        QVERIFY(setSearch("主站1"));
+        QCOMPARE(model->rowCount(), 1);
+        state->select(0);
+        QTRY_VERIFY(state->canConfirm());
+        state->confirm("FAIL", "现场核对异常");
+        QTRY_COMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 1);
+        QTRY_COMPARE(state->exceptionCount(), 1);
+        const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
+        if (!capture.isEmpty()) {
+            workflow.setTheme(1);
+            window->resize(1440, 900);
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(QDir(capture).filePath("preacceptance.clear-display.png")));
+        }
+        for (const QString& text : {QString("现场核对异常"), QString("本地操作员")}) {
+            QVERIFY(setSearch(text));
+            QCOMPARE(model->rowCount(), 1);
+        }
+        emit transport.yxReceived(999999, true, 0, {});
+        QTRY_COMPARE(state->exceptionCount(), 2);
+        QVERIFY(setSearch("未知点上送"));
+        QCOMPARE(model->rowCount(), 1);
+        state->select(0);
+        QVERIFY(!state->canConfirm());
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_1")));
+        QCOMPARE(state->exceptionCount(), 0);
+        QCOMPARE(model->rowCount(), 0);
+        emit transport.ycReceived(0x4000 + 501, 2.1f, 0x01, {});
+        QTRY_COMPARE(state->exceptionCount(), 1);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(counter->isEnabled());
+        emit transport.ycReceived(0x4000 + 501, 2.2f, 0, {});
+        QTRY_COMPARE(state->exceptionCount(), 0);
+        QVERIFY(!counter->isEnabled());
+        QCOMPARE(model->rowCount(), 0);
+        state->finish();
+        QTRY_VERIFY(!state->executing());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_event WHERE kind='RECEIVE'").toInt(), 5);
+        report->setActive(true);
+        QTRY_VERIFY(!report->busy());
+        QCOMPARE(report->summary().value("total").toInt(), 2);
+        QCOMPARE(report->summary().value("fail").toInt(), 1);
+        QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
+        QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "tab_preacceptance_type_0")));
+        QVERIFY(setSearch("主站1"));
+        QVERIFY(clickButton(window, counter));
+        QVERIFY(state->failuresOnly());
+        state->select(0);
+        QVERIFY(state->selection().value("known").toBool());
+        const auto savedEvents = f.scalar("SELECT count(*) FROM master_simulation_event").toInt();
+        QVERIFY(state->canClearDisplay());
+        QTRY_VERIFY(clear->isEnabled());
+        QVERIFY(clickButton(window, clear));
+        QVERIFY(!state->failuresOnly());
+        QCOMPARE(search->property("text").toString(), QString("主站1"));
+        QCOMPARE(state->exceptionCount(), 0);
+        QVERIFY(!state->selection().value("known").toBool());
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 3)).toString(), QString());
+        QCOMPARE(model->data(model->index(0, 7)).toString(), QString("未测"));
+        QCOMPARE(state->counts(), QString("主站点 2 · 人工通过 0 · 失败 0 · 未测 2 · 未知点 0 · 本轮事件 0"));
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_event").toInt(), savedEvents);
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 1);
+        report->setActive(false);
+        report->setActive(true);
+        QTRY_VERIFY(!report->busy());
+        QCOMPARE(report->summary().value("fail").toInt(), 1);
+        state->reload();
+        QTRY_VERIFY(state->canStart());
+        QVERIFY(!state->resumableRuns().isEmpty());
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 2)).toString(), QString("主站1"));
+        state->resume(1);
+        QTRY_VERIFY(state->active());
+        QCOMPARE(model->data(model->index(0, 7)).toString(), QString("人工确认失败"));
+        QCOMPARE(model->data(model->index(0, 8)).toString(), QString("现场核对异常"));
+        state->select(0);
+        QTRY_VERIFY(state->canConfirm());
+        state->confirm("PASS", "恢复后尚未重新发点");
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 1);
+        QCOMPARE(model->data(model->index(0, 7)).toString(), QString("人工确认失败"));
+        state->finish();
+        QTRY_VERIFY(!state->executing());
+        QCOMPARE(warnings.size(), 0);
+    }
+    void preAcceptanceClearDisplayRejectsFailedSave()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "master_station_simulation"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport, &transport, &transport);
+        auto* state = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        state->clearDisplay();
+        QVERIFY(!state->canClearDisplay());
+        QCOMPARE(state->table()->rowCount(), 0);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        state->start();
+        QTRY_VERIFY(state->active());
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(f.scalar("SELECT count(*) FROM master_simulation_event WHERE kind='RECEIVE'").toInt(), 1);
+        state->select(0);
+        QTRY_VERIFY(state->canConfirm());
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("CREATE TRIGGER reject_preacceptance_confirmation BEFORE INSERT ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'test pending confirmation'); END"));
+        state->confirm("FAIL", "待提交现场结论");
+        QTRY_VERIFY(state->persistenceFailed());
+        QVERIFY(!state->canClearDisplay());
+        const auto counts = state->counts();
+        const auto value = state->table()->data(state->table()->index(0, 3)).toString();
+        state->clearDisplay();
+        QCOMPARE(state->counts(), counts);
+        QCOMPARE(state->table()->data(state->table()->index(0, 3)).toString(), value);
+        QVERIFY(state->selection().value("known").toBool());
+        QVERIFY(state->persistenceFailed());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 0);
+        QVERIFY(query.exec("DROP TRIGGER reject_preacceptance_confirmation"));
+        state->retrySave();
+        QTRY_VERIFY(!state->executing());
+        QVERIFY(!state->persistenceFailed());
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 1);
+        QCOMPARE(f.scalar("SELECT note FROM master_simulation_confirmation").toString(), QString("待提交现场结论"));
+        QVERIFY(state->canClearDisplay());
+        state->clearDisplay();
+        QCOMPARE(state->table()->data(state->table()->index(0, 7)).toString(), QString("未测"));
+        QCOMPARE(f.scalar("SELECT count(*) FROM master_simulation_confirmation").toInt(), 1);
+    }
     void modeColumnVisibility()
     {
         QFETCH(QString, mode);
@@ -1407,17 +1961,8 @@ private slots:
         QVERIFY(search->setProperty("text", QString("no matching point")));
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(model->rowCount(), 0);
-        if (mode == "sequence_forwarding")
-        {
-            auto* clearFilter = findVisualItem(window->contentItem(), "btn_sequence_clearfilter");
-            QVERIFY(clearFilter);
-            QVERIFY(QMetaObject::invokeMethod(clearFilter, "clicked"));
-        }
-        else
-        {
-            QVERIFY(search->setProperty("text", QString()));
-            QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
-        }
+        QVERIFY(search->setProperty("text", QString()));
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(search->property("text").toString(), QString());
         QCOMPARE(selector->property("currentIndex").toInt(), 1);
         QCOMPARE(model->rowCount(), 1);
@@ -2152,13 +2697,20 @@ private slots:
         auto* actions = findVisualItem(page, "bar_sequence_actions");
         auto* start = findVisualItem(page, "btn_sequence_manual_start");
         auto* finish = findVisualItem(page, "btn_sequence_manual_finish");
+        auto* clearDisplay = findVisualItem(page, "btn_sequence_cleardisplay");
         auto* panel = findVisualItem(page, "tbv_sequence_points");
         auto* table = findVisualItem(panel, "tbv_mode_points");
         auto* frozen = findVisualItem(panel, "tbv_mode_frozen_points");
         auto* frozenHeader = findVisualItem(panel, "header_mode_frozen_points");
-        QVERIFY(page && counts && actions && start && finish && panel && table && frozen && frozenHeader);
+        QVERIFY(page && counts && actions && start && finish && clearDisplay && panel && table && frozen && frozenHeader);
         QCOMPARE(start->property("text").toString(), QString("▷ 开始"));
         QCOMPARE(finish->property("text").toString(), QString("□ 结束"));
+        QCOMPARE(clearDisplay->property("text").toString(), QString("清空显示"));
+        QVERIFY(clearDisplay->isEnabled());
+        QVERIFY(!page->findChild<QObject*>("btn_sequence_clearfilter"));
+        QVERIFY(!hasText(page, "清除筛选"));
+        QVERIFY(!page->findChild<QObject*>("chk_sequence_failures"));
+        QVERIFY(!hasText(page, "仅看异常"));
         QVERIFY(!page->findChild<QObject*>("btn_sequence_manual_session"));
         QVERIFY(!page->findChild<QObject*>("btn_sequence_manual_stop_services"));
         QVERIFY(!page->findChild<QObject*>("btn_sequence_more"));
@@ -2305,6 +2857,7 @@ private slots:
         QVERIFY(table->setProperty("contentY", 0));
         QVERIFY(clickButton(window, start));
         QTRY_VERIFY(state->active() && !state->sending());
+        QVERIFY(!clearDisplay->isEnabled());
         QVERIFY(network->parametersFrozen());
         QVERIFY(network->canStopServices());
         const auto sendName = [&] {
@@ -2330,7 +2883,7 @@ private slots:
         auto* offset = findVisualItem(page, "le_sequence_offset");
         QVERIFY(offset && !offset->isEnabled());
         for (const QString& name : {QString("tab_sequence_type"), QString("le_sequence_search"),
-                 QString("chk_sequence_failures"), QString("le_sequence_offset"), QString("btn_sequence_clearfilter")}) {
+                 QString("btn_sequence_exceptions"), QString("le_sequence_offset"), QString("btn_sequence_cleardisplay")}) {
             auto* control = findVisualItem(page, name);
             QVERIFY(control);
             QVERIFY(QRectF(QPointF(), QSizeF(window->size())).contains(
@@ -2360,6 +2913,7 @@ private slots:
         QVERIFY(!confirmation->property("visible").toBool());
         QVERIFY(!network->parametersFrozen());
         QVERIFY(network->canStopServices());
+        QVERIFY(clearDisplay->isEnabled());
         QCOMPARE(state->succeededCount(), 1);
         QTRY_VERIFY(report->hasData() && !report->busy());
         auto* reportButton = findVisualItem(window->contentItem(), "btn_workflow_report");
@@ -2373,6 +2927,14 @@ private slots:
         QCOMPARE(state->pointCount(), 1);
         QCOMPARE(state->succeededCount(), 1);
         QVERIFY(capture("sequence_forwarding.table.empty.png"));
+        QVERIFY(clickButton(window, clearDisplay));
+        QCOMPARE(search->property("text").toString(), QString("no matching point"));
+        QCOMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->succeededCount(), 0);
+        QVERIFY(search->setProperty("text", QString()));
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+        QCOMPARE(state->table()->rowCount(), 1);
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
         QVERIFY(clickButton(window, reportButton));
         QTRY_COMPARE(workflow.currentPage(), 4);
         QCOMPARE(warnings.size(), 0);
@@ -2415,6 +2977,9 @@ private slots:
         auto* connection61850 = findVisualItem(window->contentItem(), "grp_master_station_connection_61850");
         QVERIFY(counts && connection104 && connection61850);
         QCOMPARE(counts->property("text").toString(), state->counts());
+        QVERIFY(findVisualItem(page, "btn_master_station_exceptions"));
+        QVERIFY(findVisualItem(window->contentItem(), "btn_master_station_clear"));
+        QVERIFY(!hasText(window->contentItem(), "仅看异常"));
         QVERIFY(!page->findChild<QObject*>("btn_master_station_stop_services"));
         QCOMPARE(findVisualItem(page, "btn_master_station_start")->property("text").toString(), QString("▷ 开始"));
         QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("Ⅱ 暂停"));
@@ -2561,6 +3126,8 @@ QtObject {
         readonly property bool busy: live.busy
         readonly property var table: live.table
         readonly property string message: live.message
+        readonly property int exceptionCount: live.exceptionCount
+        readonly property bool failuresOnly: live.failuresOnly
         function filter(type, search, failures) { live.filter(type, search, failures) }
         function start() { live.start() }
         function pause() { live.pause() }
@@ -2898,7 +3465,9 @@ QtObject {
         workflow.setCurrentPage(3);
         QTRY_COMPARE(workflow.currentPage(), 3);
         QCOMPARE(findVisualItem(window->contentItem(), "btn_workflow_report") != nullptr,
-            mode == "sequence_forwarding");
+            mode == "sequence_forwarding" || mode == "station_remote_check");
+        QCOMPARE(findVisualItem(window->contentItem(), "btn_simulation_backend") != nullptr,
+            mode == "station_remote_check");
         QCOMPARE(warnings.size(), 0);
     }
     void pagesAndModeChannels()

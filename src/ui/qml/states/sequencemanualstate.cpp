@@ -102,6 +102,7 @@ SequenceManualState::SequenceManualState(ImportPageState* imports, PointMatchTra
     , m_filter(this)
 {
     m_filter.setSourceModel(&m_model);
+    m_filter.setSearchColumns({ 1, 3, 7, 8, 11 });
     m_filter.filter(PointType::YX, "", false);
     connect(imports, &ImportPageState::projectChanged, this, &SequenceManualState::reload);
     connect(imports->accounts(), &AccountState::changed, this, &SequenceManualState::changed);
@@ -257,6 +258,8 @@ int SequenceManualState::pointCount() const
 }
 QPair<int, int> SequenceManualState::updateCounts() const
 {
+    if (m_displayCleared)
+        return { 0, 0 };
     // Attempts append only after their audit transaction succeeds. Coverage and report
     // terminal states must not replace the latest acknowledged model update.
     QHash<int, bool> latest;
@@ -278,6 +281,12 @@ int SequenceManualState::succeededCount() const
 int SequenceManualState::failedCount() const
 {
     return updateCounts().second;
+}
+int SequenceManualState::exceptionCount() const
+{
+    return std::count_if(m_model.rows().cbegin(), m_model.rows().cend(),
+        [this](const auto& row)
+        { return row.type == m_pointType && PointMatchTableFilter::isException(row); });
 }
 PointMappingRecord SequenceManualState::effective(int id) const
 {
@@ -420,7 +429,7 @@ void SequenceManualState::updateRow(int id)
                 row.cells[10].clear();
             }
             const auto progress = active() ? m_batchAcceptance.value(id) : m_snapshot.acceptance.value(id);
-            if (progress.isAccepted(p.pointType) && row.status != "FAILED" && row.status != "PARTIAL"
+            if (!m_displayCleared && progress.isAccepted(p.pointType) && row.status != "FAILED" && row.status != "PARTIAL"
                 && row.status != "UNKNOWN")
             {
                 row.status = "ACCEPTED";
@@ -448,6 +457,7 @@ void SequenceManualState::reload()
 {
     if (active() || sending())
         return;
+    m_displayCleared = false;
     ++m_generation;
     m_ready = false;
     m_imports->accounts()->invalidate(this);
@@ -510,6 +520,7 @@ void SequenceManualState::completeWrite()
         {
         case SequenceManualWrite::Begin:
             m_runId = out.runId;
+            m_displayCleared = false;
             m_results.clear();
             m_attempts.clear();
             m_queue.clear();
@@ -918,14 +929,42 @@ void SequenceManualState::stopServices()
         qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
     }
 }
+void SequenceManualState::clearDisplay()
+{
+    if (!supported() || !m_ready || busy() || !m_imports->accounts()->check())
+        return;
+    // Hide the presentation without discarding the evidence used by reports or
+    // the next manual send. A reload or a new batch restores normal projection.
+    m_displayCleared = true;
+    m_failuresOnly = false;
+    m_filter.filter(m_pointType, m_filterSearch, false);
+    m_blocked.clear();
+    for (const auto& existing : m_model.rows())
+    {
+        auto row = existing;
+        if (row.status != "UNAVAILABLE")
+        {
+            row.status = "PENDING";
+            row.cells[5] = QStringLiteral("可执行");
+            row.cells[10].clear();
+        }
+        row.cells[6].clear();
+        row.cells[12].clear();
+        m_model.apply(row);
+    }
+    m_message = QStringLiteral("显示已清空，历史记录和报告保留。");
+    emit changed();
+}
 void SequenceManualState::filter(int type, const QString& search, bool failuresOnly)
 {
     if (type == PointType::YX || type == PointType::YC)
     {
-        const bool typeChanged = m_pointType != type;
+        const bool changedFilter = m_pointType != type || m_failuresOnly != failuresOnly;
         m_pointType = type;
+        m_filterSearch = search;
+        m_failuresOnly = failuresOnly;
         m_filter.filter(type, search, failuresOnly);
-        if (typeChanged)
+        if (changedFilter)
             emit changed();
     }
 }

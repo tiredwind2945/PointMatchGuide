@@ -85,8 +85,9 @@ $('#validation-issues').onclick=()=>{validation.tab='一致性校验';$('#valida
 $('#validation-rows').onclick=e=>{const b=e.target.closest('[data-check-detail]');if(!b)return;const i=+b.dataset.checkDetail,c=checks[i];modal(c[0],i===3?`<div class="validation-problem"><span class="result-tag fail">映射缺失 · 演示问题</span><h3>5011 保护装置告警</h3><p>RCD 点号：111</p><p>RCD Reference：RTU/LD0/GGIO1.Ind11.stVal</p><p>SCD 匹配项：未找到</p></div><h3>处理建议</h3><p>核对 SCD 与 RCD 的工程版本、IED 名称和数据引用，修正源文件或关联关系后重新导入并校验。</p><p class="muted">此原型展示固定样例，不会解析文件或修改实际映射。</p>`:`<div class="mapping-detail"><p><span>数据来源</span><strong>${c[1]}</strong></p><p><span>结果</span><strong class="good">通过</strong></p><p><span>检查说明</span><strong>${c[2]}</strong></p></div><p class="muted">当前结果为演示样例。</p>`)};
 const simulationTabs=['主站模拟','61850装置模拟','站内远动校核','顺序转发','主厂站自动对点','后台验证'];
 const report={filter:'all',task:null};
-const sim={selected:new Set(pointNames.map((_,i)=>i)),filters:{},queue:[],batchSize:0,paused:false,manual:false};
+const sim={selected:new Set(pointNames.map((_,i)=>i)),filters:{},onlyExceptions:false,queue:[],batchSize:0,paused:false,manual:false};
 function isSequence(){return state.tab==='顺序转发'}
+function pointSearchPlaceholder(){return state.tab==='主站模拟'||state.tab==='后台验证'?'搜索点名':state.tab==='61850装置模拟'?'搜索 IED、名称或 Reference':'搜索点名或 Reference'}
 function updateSubtitle(){
  $('#simulation-subtitle').textContent=`当前通道：${state.active<0?'未选择':'远动机 '+(state.active+1)}`;
  $('#sim-104-status').textContent=state.connected?'● 104：已连接（模拟）':'○ 104：未连接';
@@ -101,15 +102,17 @@ function renderSimulationTabs(){
  $('#simulation-tabs').innerHTML=visible.map(name=>`<button data-sim="${name}" aria-pressed="${state.tab===name}" class="${state.tab===name?'selected':''}">${name}</button>`).join('');
  $('#scope-field').hidden=isSequence();$('#forward-mode-field').hidden=!isSequence();
  $('#test-value-field').hidden=isSequence();
- $$('#point-type option').forEach(o=>o.disabled=isSequence()&&['遥控','遥调'].includes(o.value));
- if(isSequence()&&['遥控','遥调'].includes($('#point-type').value))$('#point-type').value='遥信';
+ $('#point-search').placeholder=pointSearchPlaceholder();
+ const telemetryOnly=isSequence()||state.tab==='站内远动校核';
+ $$('#point-type option').forEach(o=>o.disabled=telemetryOnly&&['遥控','遥调'].includes(o.value));
+ if(telemetryOnly&&['遥控','遥调'].includes($('#point-type').value))$('#point-type').value='遥信';
  const commands=state.tab==='主站模拟'?['总召','时钟同步','测试帧','链路复位']:state.tab==='61850装置模拟'?['全部遥信复位','全部恢复默认','全部发送']:[];
  $('#debug-actions').hidden=!commands.length;
  $('#debug-actions').innerHTML='<span class="muted">协议操作</span>'+commands.map(c=>`<button data-debug="${c}">${c}</button>`).join('');
  updateSubtitle();renderPointHeader();syncRunButtons();
  $('#point-interaction-hint').textContent=isSequence()?'手动批次开始后，双击主站点名发送；其他单元格查看详情':'双击点名查看映射详情';
 }
-function changeWorkspace(name){stopRun();state.results=[];report.task=null;sim.filters={};state.tab=name;renderSimulationTabs();renderPoints();renderReport();$('#run-progress').textContent='就绪 · 等待开始';}
+function changeWorkspace(name){stopRun();state.results=[];report.task=null;sim.filters={};sim.onlyExceptions=false;state.tab=name;renderSimulationTabs();renderPoints();renderReport();$('#run-progress').textContent='就绪 · 等待开始';}
 $('#simulation-tabs').onclick=e=>{const b=e.target.closest('[data-sim]');if(!b)return;if(state.running||sim.paused)return toast('请先停止当前任务');changeWorkspace(b.dataset.sim)};
 $('#show-debug').onchange=()=>{if(state.running||sim.paused){$('#show-debug').checked=!$('#show-debug').checked;return toast('请先停止当前任务')}changeWorkspace(state.tab)};
 let previousMode=$('#mode').value;
@@ -118,7 +121,7 @@ function pointName(i){return $('#point-type').value==='遥测'?['母线 A 相电
 function pointResult(i){return state.results.find(r=>r.ioa===i+1)}
 function pointColumns(){
  if(isSequence())return ['主站点号','主站点名','RCD点号','RCD点名','下次发送值','RCD Reference','子信号','61850 Reference','IED','映射状态','本地模型状态','发送值','不可执行原因','完成时间'];
- if(state.tab==='站内远动校核')return ['RCD点号','类型','RCD点名称','RCD Reference','61850 Reference','测试值','实际值','状态','误差(%)','失败原因'];
+ if(state.tab==='站内远动校核')return ['RCD点号','RCD点名称','测试值','实际值','状态','误差(%)','失败原因','RCD Reference','61850 Reference'];
  if(state.tab==='主站模拟')return ['IOA','点名','类型','接收值','品质','源端时标','状态'];
  if(state.tab==='61850装置模拟')return ['IED','名称','Reference','FC','类型','模型值','状态'];
  if(state.tab==='后台验证')return ['主站点表名称','104 IOA','模拟主站值','源端时标','后台记录','结果'];
@@ -127,7 +130,7 @@ function pointColumns(){
 function pointCells(i){
  const r=pointResult(i),type=$('#point-type').value,rcd=`RTU/LD0/GGIO1.Ind${i+1}.stVal`,ref=`C_B5011X/LD0/GGIO1.Ind${i+1}.stVal`,value=r?.value??$('#test-value').value;
  if(isSequence())return [i+1,pointName(i),i+101,pointName(i),'分 → 合',rcd,i<3?'智能终端事故总信号':'—',ref,'C_B5011X',i<3?'合成信号 → 子信号':'RCD → SCD 已关联',r?(r.status==='通过'?'已更新':'更新异常'):'可执行',r?value:'—',r?.status==='异常'?'模型更新失败':'—',r?.time||'—'];
- if(state.tab==='站内远动校核')return [i+101,type,pointName(i),rcd,ref,value,r?(r.status==='通过'?value:'—'):'—',r?.status||'未测',r?(r.status==='通过'?'0.00':'—'):'—',r?.status==='异常'?'等待接收超时':'—'];
+ if(state.tab==='站内远动校核')return [i+101,pointName(i),value,r?(r.status==='通过'?value:'—'):'—',r?.status||'未测',r?(r.status==='通过'?'0.00':'—'):'—',r?.status==='异常'?'等待接收超时':'—',rcd,ref];
  if(state.tab==='主站模拟')return [i+1,pointName(i),type,r?value:'—',r?'有效':'—',r?.time||'—',r?.status||'待接收'];
  if(state.tab==='61850装置模拟')return ['C_B5011X',pointName(i),ref,type==='遥测'?'MX':'ST',type,r?value:'0',r?.status||'待更新'];
  if(state.tab==='后台验证')return [pointName(i),i+1,r?value:'—',r?.time||'—',r?.status==='通过'?'匹配到演示记录':'—',r?.status||'待比对'];
@@ -144,30 +147,43 @@ function renderPointHeader(){
  $('.simulation-table table').style.minWidth=(40+pointColumns().reduce((sum,c)=>sum+columnWidth(c),0))+'px';
  $('#point-head').innerHTML=`<tr><th class="select-column"><input id="select-all-points" type="checkbox" aria-label="全选点位" ${sim.selected.size===pointNames.length?'checked':''}></th>${pointColumns().map(c=>`<th style="width:${columnWidth(c)}px">${c}</th>`).join('')}</tr><tr class="column-filters"><th></th>${pointColumns().map((c,i)=>`<th><input data-column="${i}" aria-label="筛选${c}" placeholder="过滤" value="${escapeHtml(sim.filters[i]||'')}"></th>`).join('')}</tr>`;
 }
-function filteredPoints(){return pointNames.map((_,i)=>i).filter(i=>{
- const cells=pointCells(i),r=pointResult(i),scope=$('#point-scope').value,search=$('#point-search').value.trim().toLowerCase();
- if(!isSequence()&&((scope==='仅未测'&&r)||(scope==='仅失败'&&r?.status!=='异常')||['仅人工关联','仅未关联'].includes(scope)))return false;
- return (pointName(i)+' '+(i+1)+' '+(i+101)).toLowerCase().includes(search)&&(!$('#failed-only').checked||r?.status==='异常')&&Object.entries(sim.filters).every(([col,q])=>String(cells[col]).toLowerCase().includes(q.toLowerCase()));
+function pointsInScope(){return pointNames.map((_,i)=>i).filter(i=>{
+ const r=pointResult(i),scope=$('#point-scope').value;
+ return isSequence()||!((scope==='仅未测'&&r)||(scope==='仅失败'&&r?.status!=='异常')||['仅人工关联','仅未关联'].includes(scope));
 })}
+function filteredPoints(){return pointsInScope().filter(i=>{
+ const cells=pointCells(i),r=pointResult(i),search=$('#point-search').value.trim().toLowerCase();
+ const searchable=pointColumns().map((name,index)=>/点名|名称|Reference|子信号|^IED$/.test(name)?cells[index]:'').join(' ');
+ return searchable.toLowerCase().includes(search)&&(!sim.onlyExceptions||r?.status==='异常')&&Object.entries(sim.filters).every(([col,q])=>String(cells[col]).toLowerCase().includes(q.toLowerCase()));
+})}
+function exceptionFilterMarkup(count){return `<button id="point-exception-filter" class="point-exception-filter" aria-controls="point-rows" aria-pressed="${sim.onlyExceptions}" title="${sim.onlyExceptions?'再次点击取消异常筛选':'点击只显示异常点位'}；仅筛选显示，不改变已选点和执行范围" ${!count&&!sim.onlyExceptions?'disabled':''}>异常 <b>${count}</b></button>`}
+function setSimulationCounts(markup){
+ const focused=document.activeElement?.id==='point-exception-filter';
+ $('#simulation-counts').innerHTML=markup;
+ if(focused){const button=$('#point-exception-filter');(button.disabled?$('#point-search'):button).focus({preventScroll:true})}
+}
 function renderPoints(){
  const rows=filteredPoints();
  $('#point-rows').innerHTML=rows.map(i=>`<tr data-point="${i}" class="${pointResult(i)?.status==='异常'?'failed-row':''}"><td class="select-column"><input type="checkbox" data-select-point="${i}" aria-label="选择点位 ${i+1}" ${sim.selected.has(i)?'checked':''} ${state.running||sim.paused?'disabled':''}></td>${pointCells(i).map((v,col)=>`<td data-cell="${col}" title="${escapeHtml(v)}" class="${['通过','已更新','可执行','RCD → SCD 已关联'].includes(v)?'good':['异常','更新异常'].includes(v)?'bad':''}">${escapeHtml(v)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${pointColumns().length+1}" class="muted empty-points">没有符合条件的点位</td></tr>`;
  const passed=state.results.filter(r=>r.status==='通过').length,failed=state.results.length-passed;
- $('#simulation-counts').innerHTML=`<span>${$('#point-type').value}总数 <b>${pointNames.length}</b></span><span>已选 <b>${sim.selected.size}</b></span><span>可执行 <b>${pointNames.length}</b></span><span class="good">成功 <b>${passed}</b></span><span class="${failed?'bad':''}">异常 <b>${failed}</b></span>`;
+ setSimulationCounts(`<span>${$('#point-type').value}总数 <b>${pointNames.length}</b></span><span>已选 <b>${sim.selected.size}</b></span><span>可执行 <b>${pointNames.length}</b></span><span class="good">成功 <b>${passed}</b></span>${exceptionFilterMarkup(failed)}`);
  $('#point-total').textContent=`显示 ${rows.length} / ${pointNames.length} 个点位 · 演示数据`;
  const all=$('#select-all-points');all.checked=sim.selected.size===pointNames.length;all.indeterminate=sim.selected.size>0&&sim.selected.size<pointNames.length;all.disabled=state.running||sim.paused;
+ document.dispatchEvent(new Event('prototype-points-render'));
 }
 $('#point-head').oninput=e=>{if(e.target.dataset.column!==undefined){sim.filters[e.target.dataset.column]=e.target.value;renderPoints()}};
 $('#point-head').onchange=e=>{if(e.target.id==='select-all-points'){sim.selected=e.target.checked?new Set(pointNames.map((_,i)=>i)):new Set();renderPoints()}};
 $('#point-rows').onchange=e=>{if(e.target.dataset.selectPoint!==undefined){const i=+e.target.dataset.selectPoint;e.target.checked?sim.selected.add(i):sim.selected.delete(i);renderPoints()}};
-$('#point-search').oninput=renderPoints;$('#failed-only').onchange=renderPoints;$('#point-scope').onchange=renderPoints;
-$('#point-type').onchange=()=>{state.results=[];report.task=null;sim.filters={};renderPointHeader();renderPoints();renderReport();$('#run-progress').textContent='就绪 · 等待开始'};
+$('#simulation-counts').onclick=e=>{const button=e.target.closest('#point-exception-filter');if(!button||button.disabled)return;sim.onlyExceptions=!sim.onlyExceptions;renderPoints()};
+$('#point-search').oninput=renderPoints;$('#point-scope').onchange=renderPoints;
+$('#point-type').onchange=()=>{state.results=[];report.task=null;sim.filters={};sim.onlyExceptions=false;renderPointHeader();renderPoints();renderReport();$('#run-progress').textContent='就绪 · 等待开始'};
 $('#test-value').oninput=renderPoints;
 $('#forward-mode').onchange=syncRunButtons;
 function syncRunButtons(){
  $('#run').textContent=sim.paused?'▷ 继续':isSequence()?($('#forward-mode').value==='manual'?'▷ 开始手动转发':'▷ 开始转发'):state.tab==='后台验证'?'▷ 开始演示比对':'▷ 开始对点';
  $('#run').disabled=state.running;$('#pause-run').disabled=!state.running;$('#stop-run').disabled=!state.running&&!sim.paused;
  $$('.simulation-fields input,.simulation-fields select').forEach(el=>el.disabled=state.running||sim.paused);
+ document.dispatchEvent(new Event('prototype-task-change'));
 }
 function stopRun(){clearInterval(timer);timer=null;state.running=false;sim.paused=false;sim.manual=false;syncRunButtons()}
 function recordPoint(i){
@@ -182,14 +198,14 @@ $('#run').onclick=()=>{
  const needs104=state.tab!=='61850装置模拟'&&!isSequence();const needs61850=state.tab!=='主站模拟'&&state.tab!=='后台验证';
  if((needs104&&!state.connected)||(needs61850&&!state.server)){toast('请先在通道建立页启动所需的模拟通信服务');navigate('network');return}
  if(!$('#run-interval').checkValidity()||!$('#test-value').checkValidity())return toast('请检查间隔与测试值');
- if(!sim.paused){sim.queue=filteredPoints().filter(i=>sim.selected.has(i));if(!sim.queue.length)return toast('请选择至少一个符合筛选条件的点位');state.results=[];report.task={mode:state.tab,channel:state.active+1,started:new Date().toLocaleString('sv-SE'),total:sim.queue.length,status:'执行中'};sim.batchSize=sim.queue.length;sim.manual=isSequence()&&$('#forward-mode').value==='manual'}
+ if(!sim.paused){sim.queue=pointsInScope().filter(i=>sim.selected.has(i));if(!sim.queue.length)return toast('请选择至少一个符合执行范围的点位');state.results=[];report.task={mode:state.tab,channel:state.active+1,started:new Date().toLocaleString('sv-SE'),total:sim.queue.length,status:'执行中'};sim.batchSize=sim.queue.length;sim.manual=isSequence()&&$('#forward-mode').value==='manual'}
  state.running=true;sim.paused=false;if(report.task)report.task.status='执行中';renderReport();syncRunButtons();renderPoints();
  $('#run-progress').textContent=sim.manual?'手动批次已开始 · 双击主站点名发送':'正在执行演示任务…';log('开始 '+state.tab+' 演示');
  if(!sim.manual)startTimer();
 };
 $('#pause-run').onclick=()=>{clearInterval(timer);timer=null;state.running=false;sim.paused=true;if(report.task)report.task.status='已暂停';renderReport();syncRunButtons();$('#run-progress').textContent='已暂停 · 可继续或停止';log('演示任务已暂停')};
 $('#stop-run').onclick=()=>{if(report.task)report.task.status='已停止';stopRun();renderReport();renderPoints();$('#run-progress').textContent='已停止 · 保留本次执行结果';log('演示任务已停止')};
-$('#reset-run').onclick=()=>{stopRun();state.results=[];report.task=null;renderPoints();renderReport();$('#run-progress').textContent='就绪 · 结果已清空'};
+$('#reset-run').onclick=()=>{stopRun();state.results=[];report.task=null;sim.onlyExceptions=false;renderPoints();renderReport();$('#run-progress').textContent='就绪 · 结果已清空'};
 $('#point-rows').ondblclick=e=>{
  if(e.target.matches('input'))return;const row=e.target.closest('[data-point]');if(!row)return;const i=+row.dataset.point;
  if(sim.manual&&state.running&&e.target.dataset.cell==='1'){

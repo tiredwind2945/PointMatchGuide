@@ -44,7 +44,7 @@ ColumnLayout {
                 Ui.Combo { colors: page.colors; id: view; objectName: "cmb_backend_view"; model: ["比对结果","主站实收遥信","后台日志"]; onActivated: page.updateFilter() }
                 Ui.CheckBox { colors: page.colors; id: problems; text: "仅看问题"; visible: view.currentIndex===0; onClicked: page.updateFilter() }
                 Item { Layout.fillWidth: true }
-                Ui.Field { colors: page.colors; id: search; implicitWidth: 300; placeholderText: "搜索名称 / IOA / 日志内容"; onTextEdited: page.updateFilter() }
+                Ui.Field { colors: page.colors; id: search; objectName: "le_backend_search"; implicitWidth: 300; placeholderText: view.currentIndex===1 ? "搜索值 / 品质 / 时间" : "搜索名称 / 日志内容"; onTextEdited: page.updateFilter() }
             }
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0

@@ -20,7 +20,7 @@ QVariant MasterStationValues::data(const QModelIndex &index, int role) const
     case Qt::UserRole+4: if (!r.updates) return QStringLiteral("—"); return QStringLiteral("0x%1").arg(r.quality, 2, 16, QLatin1Char('0')).toUpper();
     case Qt::UserRole+5: if (!r.updates) return QStringLiteral("—"); return r.timestamp.isValid() ? r.timestamp.toString(Qt::ISODateWithMs) : QStringLiteral("无协议时标");
     case Qt::UserRole+6: return QVariant::fromValue(r.updates);
-    case Qt::UserRole+7: return type + QLatin1Char(' ') + QString::number(r.ioa) + QLatin1Char(' ') + r.name;
+    case Qt::UserRole+7: return type + QLatin1Char(' ') + r.name;
     case Qt::UserRole+8: return r.name.isEmpty() ? QStringLiteral("未关联点名") : r.name;
     default: return {};
     }

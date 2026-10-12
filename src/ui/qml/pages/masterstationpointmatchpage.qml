@@ -33,11 +33,12 @@ ColumnLayout {
     readonly property real fixedContentHeight: toolbar.implicitHeight + filters.implicitHeight
         + spacing * 2
     Component.onCompleted: page.applyFilter()
-    function applyFilter() {
+    function applyFilter(failuresOnly) {
         page.receivedPointId = 0
         pointTable.selectedRow = -1
         followDelay.stop()
-        page.state.filter(type.currentIndex + 1, search.text, failures.checked)
+        page.state.filter(type.currentIndex + 1, search.text,
+            failuresOnly === undefined ? page.state.failuresOnly : failuresOnly)
     }
     Connections {
         target: page.state
@@ -68,18 +69,73 @@ ColumnLayout {
         Layout.fillWidth: true
         columns: page.width >= 1150 ? 2 : 1
         columnSpacing: 16; rowSpacing: 8
-        Label {
-            id: pointCounts
-            objectName: "lbl_master_station_counts"
+        RowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: page.state.counts
-            wrapMode: Text.Wrap
-            color: page.colors.ink
-            HoverHandler { id: countsHover }
-            ToolTip.visible: countsHover.hovered
-            ToolTip.delay: 500
-            ToolTip.text: "已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"
+            spacing: 8
+            Label {
+                id: pointCounts
+                objectName: "lbl_master_station_counts"
+                Layout.minimumWidth: 0
+                text: page.state.counts
+                wrapMode: Text.Wrap
+                color: page.colors.ink
+                HoverHandler { id: countsHover }
+                ToolTip.visible: countsHover.hovered
+                ToolTip.delay: 500
+                ToolTip.text: "已收到点数按可唯一对应的主站点去重，歧义点不计入；点值接收逐条累计。重复上送只增加次数，转发结果请看表格状态。"
+            }
+            Rectangle {
+                objectName: "sep_master_station_exceptions"
+                Layout.preferredWidth: 1; Layout.maximumWidth: 1
+                Layout.preferredHeight: 20; Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: 4; Layout.rightMargin: 4
+                color: page.colors.edge
+            }
+            Ui.Button {
+                id: exceptions
+                objectName: "btn_master_station_exceptions"
+                colors: page.colors
+                implicitHeight: 28
+                implicitWidth: contentItem.implicitWidth + 16
+                leftPadding: 8; rightPadding: 8; topPadding: 3; bottomPadding: 3
+                font.pixelSize: 13
+                flat: true
+                checkable: true
+                checked: page.state.failuresOnly
+                enabled: page.state.exceptionCount > 0 || page.state.failuresOnly
+                text: "异常 " + page.state.exceptionCount
+                Accessible.name: type.currentIndex === 0 ? "遥信异常 " + page.state.exceptionCount
+                    : "遥测异常 " + page.state.exceptionCount
+                Accessible.description: "仅筛选显示，不改变接收、转发与报告；再次点击恢复全部点位"
+                Accessible.checkable: true
+                Accessible.checked: checked
+                onClicked: {
+                    page.applyFilter(!page.state.failuresOnly)
+                    if (page.state.exceptionCount === 0) search.forceActiveFocus()
+                }
+                onEnabledChanged: if (!enabled && activeFocus) search.forceActiveFocus()
+                ToolTip.visible: hovered
+                ToolTip.text: (checked ? "再次点击取消异常筛选" : "点击只显示异常点位")
+                    + "；仅筛选显示，不改变接收、转发与报告"
+                contentItem: Label {
+                    text: exceptions.text
+                    font: exceptions.font
+                    color: exceptions.enabled ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 6
+                    color: exceptions.checked ? page.colors.themeColor("#3c2b36", "#fff1f2", "#3c2b36")
+                        : exceptions.hovered && exceptions.enabled ? page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
+                        : "transparent"
+                    border.color: exceptions.checked ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                        : exceptions.activeFocus ? page.colors.accent : "transparent"
+                    border.width: exceptions.activeFocus ? 2 : 1
+                }
+            }
+            Item { Layout.fillWidth: true }
         }
         RowLayout {
             id: actions
@@ -164,10 +220,11 @@ ColumnLayout {
     RowLayout {
         id: filters
         Layout.fillWidth: true
-        Ui.Segmented { colors: page.colors; id: type; objectName: "tab_master_station_type"; model: ["遥信","遥测"]; onActivated: page.applyFilter() }
-        Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; Layout.fillWidth: true; placeholderText: "搜索主站点、RCD 点、子信号或 Reference"; onTextEdited: page.applyFilter() }
-        Ui.CheckBox { colors: page.colors; id: failures; text: "仅看异常"; onClicked: page.applyFilter() }
-        Ui.Button { colors: page.colors; text: "清空显示"; enabled: !page.state.busy && page.imports.accounts.canOperate; onClicked: page.state.clear() }
+        spacing: 8
+        Ui.Segmented { colors: page.colors; id: type; objectName: "tab_master_station_type"; model: ["遥信","遥测"]; onActivated: page.applyFilter(false) }
+        Item { Layout.fillWidth: true }
+        Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名、子信号或 Reference"; Accessible.name: "搜索点名、子信号或 Reference"; onTextEdited: page.applyFilter() }
+        Ui.Button { colors: page.colors; id: clearDisplay; objectName: "btn_master_station_clear"; text: "清空显示"; enabled: !page.state.busy && page.imports.accounts.canOperate; onClicked: page.state.clear() }
     }
     Ui.ValueTable {
         id: pointTable

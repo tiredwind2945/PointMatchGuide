@@ -91,6 +91,17 @@ QString PointMatchTableFilter::keyAt(int r) const
 {
     return data(index(r, 0), Qt::UserRole).toString();
 }
+void PointMatchTableFilter::setSearchColumns(const QVector<int>& columns)
+{
+    m_searchColumns = columns;
+    invalidateFilter();
+}
+bool PointMatchTableFilter::isException(const PointMatchTableRow& row)
+{
+    return !(row.status.isEmpty() || row.status == "UPDATED" || row.status == "COMPLETED"
+        || row.status == "PENDING" || row.status == "ACCEPTED" || row.status == "PASS"
+        || row.status == "PAUSED");
+}
 bool PointMatchTableFilter::filterAcceptsRow(int i, const QModelIndex&) const
 {
     auto* model = qobject_cast<PointMatchTableModel*>(sourceModel());
@@ -99,9 +110,13 @@ bool PointMatchTableFilter::filterAcceptsRow(int i, const QModelIndex&) const
     const auto& r = model->rows()[i];
     if (m_type && r.type != m_type)
         return false;
-    if (m_failuresOnly
-        && (r.status.isEmpty() || r.status == "UPDATED" || r.status == "COMPLETED" || r.status == "PENDING"
-            || r.status == "ACCEPTED" || r.status == "PASS"))
+    if (m_failuresOnly && !isException(r))
         return false;
-    return m_search.isEmpty() || r.cells.join(' ').contains(m_search, Qt::CaseInsensitive);
+    if (m_search.isEmpty()) return true;
+    if (m_searchColumns.isEmpty())
+        return r.cells.join(' ').contains(m_search, Qt::CaseInsensitive);
+    QStringList searchable;
+    for (int column : m_searchColumns)
+        searchable.append(r.cells.value(column));
+    return searchable.join(' ').contains(m_search, Qt::CaseInsensitive);
 }

@@ -166,7 +166,7 @@ private slots:
         QTest::addColumn<QString>("topic");
         QTest::addColumn<QStringList>("modeSections");
         QTest::newRow("station") << QString::fromLatin1(ProjectMode::kStationRemoteCheck) << QStringLiteral("station")
-            << QStringList{QStringLiteral("3. 通道配置与开工核对"), QStringLiteral("5. 开始对点：四遥测试"),
+            << QStringList{QStringLiteral("3. 通道配置与开工核对"), QStringLiteral("5. 开始：遥信和遥测测试"),
                            QStringLiteral("13. 看结果与导出报告")};
         QTest::newRow("mastersimulation") << QString::fromLatin1(ProjectMode::kMasterStationSimulation) << QStringLiteral("mastersimulation")
             << QStringList{QStringLiteral("4. 配置并连接 104 通道"), QStringLiteral("5. 设置参数并开始预验收"),

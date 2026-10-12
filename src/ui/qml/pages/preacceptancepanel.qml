@@ -9,7 +9,7 @@ ColumnLayout {
     required property QtObject workflow
     required property QtObject colors
     readonly property QtObject state: imports.preAcceptance
-    Component.onCompleted: state.filter(type.currentIndex + 1, search.text, issues.checked)
+    Component.onCompleted: state.filter(type.currentIndex + 1, search.text, state.failuresOnly)
     spacing: 8
     RowLayout {
         Ui.Button {
@@ -103,37 +103,92 @@ ColumnLayout {
         visible: text.length > 0
         color: panel.colors.accent
     }
-    Label {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: panel.state.counts
-        color: panel.colors.ink
-    }
     RowLayout {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        spacing: 8
+        Label {
+            objectName: "lbl_preacceptance_counts"
+            Layout.minimumWidth: 0
+            wrapMode: Text.Wrap
+            text: panel.state.counts
+            color: panel.colors.ink
+        }
+        Rectangle {
+            objectName: "sep_preacceptance_exceptions"
+            Layout.preferredWidth: 1; Layout.maximumWidth: 1
+            Layout.preferredHeight: 20; Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: 4; Layout.rightMargin: 4
+            color: panel.colors.edge
+        }
+        Ui.Button {
+            id: exceptions
+            objectName: "btn_preacceptance_exceptions"
+            colors: panel.colors
+            text: "异常 " + panel.state.exceptionCount
+            flat: true; checkable: true
+            checked: panel.state.failuresOnly
+            enabled: panel.state.exceptionCount > 0 || panel.state.failuresOnly
+            implicitHeight: 28; implicitWidth: contentItem.implicitWidth + 16
+            leftPadding: 8; rightPadding: 8; topPadding: 2; bottomPadding: 2
+            font.pixelSize: 13
+            readonly property color exceptionColor: panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+            palette.buttonText: enabled ? exceptionColor : panel.colors.muted
+            background: Rectangle {
+                radius: 5
+                color: exceptions.checked ? panel.colors.themeColor("#3c2b36", "#fff1f2", "#3c2b36")
+                    : exceptions.hovered && exceptions.enabled ? panel.colors.themeColor("#382a35", "#fff7f8", "#382a35") : "transparent"
+                border.color: exceptions.checked || exceptions.activeFocus ? exceptions.exceptionColor : "transparent"
+                border.width: exceptions.activeFocus ? 2 : 1
+            }
+            Accessible.name: (type.currentIndex === 0 ? "遥信" : "遥测") + "异常 " + panel.state.exceptionCount
+            Accessible.description: "仅筛选显示，不改变验收点表、接收、人工确认与报告；再次点击恢复全部点位"
+            Accessible.checkable: true
+            Accessible.checked: checked
+            onClicked: {
+                panel.state.filter(type.currentIndex + 1, search.text, !panel.state.failuresOnly)
+                if (!panel.state.failuresOnly && panel.state.exceptionCount === 0) search.forceActiveFocus()
+            }
+            ToolTip.visible: hovered
+            ToolTip.text: (checked ? "再次点击取消异常筛选" : "点击只显示异常点位")
+                + "；仅筛选显示，不改变验收点表、接收、人工确认与报告"
+        }
+        Item { Layout.fillWidth: true }
+    }
+    Item {
+        Layout.fillWidth: true
+        implicitHeight: Math.max(type.implicitHeight, search.implicitHeight)
         Ui.Segmented {
             id: type
             colors: panel.colors
             objectName: "tab_preacceptance_type"
             model: ["遥信", "遥测"]
             currentIndex: 0
-            onActivated: index => panel.state.filter(index + 1, search.text, issues.checked)
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            onActivated: index => panel.state.filter(index + 1, search.text, false)
         }
         Ui.Field {
             id: search
             colors: panel.colors
             objectName: "le_preacceptance_search"
-            Layout.fillWidth: true
-            placeholderText: "搜索 IOA、主站点名、确认人和说明"
-            onTextEdited: panel.state.filter(type.currentIndex + 1, text, issues.checked)
+            anchors.right: clearDisplay.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+            width: 360
+            placeholderText: "搜索主站点名、确认人或说明"
+            Accessible.name: "搜索主站点名、确认人或说明"
+            onTextEdited: panel.state.filter(type.currentIndex + 1, text, panel.state.failuresOnly)
         }
-        Ui.CheckBox {
-            id: issues
+        Ui.Button {
+            id: clearDisplay
             colors: panel.colors
-            text: "仅看异常"
-            onClicked: panel.state.filter(type.currentIndex + 1, search.text, checked)
+            objectName: "btn_preacceptance_clear"
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            text: "清空显示"
+            enabled: panel.state.canClearDisplay
+            onClicked: panel.state.clearDisplay()
         }
     }
     Ui.ValueTable {
+        objectName: "tbv_preacceptance_points"
         colors: panel.colors
         tableModel: panel.state.table
         Layout.fillWidth: true

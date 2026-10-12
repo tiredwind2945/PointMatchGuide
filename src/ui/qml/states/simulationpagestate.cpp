@@ -52,19 +52,18 @@ bool SimulationPageState::receiverReady() const { return m_transport->hasRequire
 QVector<int> SimulationPageState::selectedMappingIds() const
 {
     QVector<int> ids;
-    for (int i = 0; i < m_filter.rowCount(); ++i) {
-        const int row = m_filter.mapToSource(m_filter.index(i,0)).row();
-        if (m_model.selected(row) && StationRemoteCheckPolicy::hasRcdScdMapping(m_model.row(row)))
+    for (int row = 0; row < m_model.rowCount(); ++row) {
+        if (m_filter.acceptsExecutionRow(row) && m_model.selected(row)
+            && StationRemoteCheckPolicy::hasRcdScdMapping(m_model.row(row)))
             ids.append(m_model.row(row).id);
     }
     return ids;
 }
 bool SimulationPageState::requiresTestValue() const
 {
-    for (int i = 0; i < m_filter.rowCount(); ++i) {
-        const int row = m_filter.mapToSource(m_filter.index(i,0)).row();
+    for (int row = 0; row < m_model.rowCount(); ++row) {
         const auto &point = m_model.row(row);
-        if (m_model.selected(row) && StationRemoteCheckPolicy::hasRcdScdMapping(point)
+        if (m_filter.acceptsExecutionRow(row) && m_model.selected(row) && StationRemoteCheckPolicy::hasRcdScdMapping(point)
             && (point.rcdPointType == PointType::YC || point.rcdPointType == PointType::YT)) return true;
     }
     return false;
@@ -99,16 +98,20 @@ QString SimulationPageState::startHint() const
 QString SimulationPageState::progress() const { return m_progress.isEmpty() ? startHint() : m_progress; }
 QString SimulationPageState::counts() const
 {
-    int selected=0, executable=0;
-    for (int i=0;i<m_filter.rowCount();++i) {
-        const int row=m_filter.mapToSource(m_filter.index(i,0)).row();
-        if (StationRemoteCheckPolicy::hasRcdScdMapping(m_model.row(row))) ++executable;
-        if (m_model.selected(row)) ++selected;
-    }
-    return QStringLiteral("显示 %1 / %2   %3 %4 点   可执行 %5   本轮通过 %6   失败 %7")
-        .arg(m_filter.rowCount()).arg(m_model.rowCount())
-        .arg(running() ? QStringLiteral("本轮任务") : QStringLiteral("本次将执行"))
-        .arg(running() ? m_roundTotal : selected).arg(executable).arg(m_pass).arg(m_fail);
+    return QStringLiteral("显示 %1 / %2 点 · %3 %4 点 · 本轮通过 %5 · 失败 %6")
+        .arg(m_filter.rowCount()).arg(statistics().value("total").toInt())
+        .arg(running() ? QStringLiteral("本轮任务") : QStringLiteral("执行范围内已选"))
+        .arg(running() ? m_roundTotal : selectedMappingIds().size()).arg(m_pass).arg(m_fail);
+}
+int SimulationPageState::currentRow() const
+{
+    const int row = m_model.currentRow();
+    return row < 0 ? -1 : m_filter.mapFromSource(m_model.index(row, 0)).row();
+}
+int SimulationPageState::visibleRowForMapping(int mappingId) const
+{
+    const int row = m_model.rowForMapping(mappingId);
+    return row < 0 ? -1 : m_filter.mapFromSource(m_model.index(row, 0)).row();
 }
 QVariantMap SimulationPageState::columnFilters() const
 {
@@ -145,7 +148,22 @@ void SimulationPageState::reload()
     m_loader.setFuture(QtConcurrent::run([path]{ return StationRemoteCheckRepository::read(path); })); emit changed();
 }
 void SimulationPageState::filter(int type, const QString &scope, const QString &search, bool failed)
-{ if(running() || m_imports->accounts()->locked()) return; m_filter.filter(type,scope,search,failed); emit changed(); }
+{
+    if (m_imports->accounts()->locked()) return;
+    // A running task freezes execution inputs, while display filters remain usable.
+    m_filter.filter(running() ? m_filter.pointType() : type,
+        running() ? m_filter.scope() : scope, search, failed);
+    emit changed();
+}
+void SimulationPageState::clearResults()
+{
+    if (busy() || m_loading || m_imports->accounts()->locked()) return;
+    m_model.clearDisplayResults();
+    m_filter.filter(m_filter.pointType(), m_filter.scope(), m_filter.search(), false);
+    m_pass = m_fail = m_roundTotal = 0;
+    m_progress = QStringLiteral("就绪 · 显示结果已清空");
+    emit changed();
+}
 void SimulationPageState::setColumnFilter(int column, const QString &text)
 {
     if (running() || m_imports->accounts()->locked()) return;
@@ -154,7 +172,7 @@ void SimulationPageState::setColumnFilter(int column, const QString &text)
 }
 void SimulationPageState::clearColumnFilters()
 {
-    if (running() || m_imports->accounts()->locked()) return;
+    if (m_imports->accounts()->locked()) return;
     m_filter.clearColumnFilters();
     emit changed();
 }
@@ -196,7 +214,7 @@ void SimulationPageState::start(const QString &text, int interval)
         const int channel=network->fields().value("activeChannel").toInt();
         m_snapshot.channelDescription=QStringLiteral("远动机 %1 (%2)").arg(channel+1).arg(network->channels().value(channel).toMap().value("ip").toString());
         m_engine=std::make_unique<StationRemoteCheckEngine>(m_transport,std::make_shared<StationRemoteCheckRepository>(m_snapshot),nullptr);
-        connect(m_engine.get(), &StationRemoteCheckEngine::pointStarted,this,[this,ids](int i,int total,const QString &name){m_model.setCurrentMapping(ids.value(i-1));m_progress=QStringLiteral("执行中 · %1 / %2 · %3").arg(i).arg(total).arg(name); emit changed();});
+        connect(m_engine.get(), &StationRemoteCheckEngine::pointStarted,this,[this,ids](int i,int total,const QString &name){m_model.setCurrentMapping(ids.value(i-1));m_progress=QStringLiteral("执行中 · %1 / %2 · %3").arg(i).arg(total).arg(name); emit changed(); emit pointStarted(ids.value(i-1));});
         connect(m_engine.get(), &StationRemoteCheckEngine::pointFinished,this,[this](const PtmResult &r){m_model.apply(r); if(r.status=="PASS")++m_pass; else ++m_fail; event(r.name+" · "+r.status+" "+r.reason); emit changed();});
         // Persist the capture completion before releasing the shared project lock.
         m_backend->attachEngine(m_engine.get());
@@ -296,7 +314,7 @@ void SimulationPageState::startStrategyImpl(int holdMs,int timeoutMs,bool resume
     const auto path=m_snapshot.directory;
     m_strategy=std::make_unique<YxBatch>(m_transport,[path](const QVariantMap& batch,const QVariantMap& point){return YxBatchStore::save(path,batch,point);});
     connect(m_strategy.get(),&YxBatch::changed,this,[this]{m_message=m_strategy->message();m_progress=m_message;emit changed();});
-    connect(m_strategy.get(),&YxBatch::pointStarted,this,[this](int id){m_model.setCurrentMapping(id);emit changed();});
+    connect(m_strategy.get(),&YxBatch::pointStarted,this,[this](int id){m_model.setCurrentMapping(id);emit changed();emit pointStarted(id);});
     connect(m_strategy.get(),&YxBatch::pointFinished,this,[this](const QVariantMap& saved){
         const auto basis=saved.value("basis").toMap();PtmResult result;result.mappingId=basis.value("mappingId").toInt();result.name=basis.value("name").toString();
         result.status=saved.value("state")=="PASS"?"PASS":"FAIL";result.sent=YxStrategyStore::strategyName(saved);result.reason=m_strategy->message();

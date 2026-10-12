@@ -105,7 +105,6 @@ ColumnLayout {
                 Label { text: page.monitor.connected ? "已连接 · 实时接收" : "未连接 · 保留会话数据"; color: page.monitor.connected ? page.colors.accent : page.colors.muted }
                 Item { Layout.fillWidth: true }
                 Ui.Button { colors: page.colors; objectName: "btn_master_gi"; text: "总召"; enabled: page.monitor.connected; onClicked: page.monitor.interrogate() }
-                Ui.Button { colors: page.colors; text: "清空接收值"; enabled: page.monitor.count>0 && !page.monitor.loading; onClicked: page.monitor.clear() }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -117,8 +116,10 @@ ColumnLayout {
                     currentIndex: 0
                     onActivated: index => page.monitor.filter(index + 1, monitorSearch.text)
                 }
-                Ui.Field { id: monitorSearch; colors: page.colors; objectName: "le_master_monitor_search"; Layout.fillWidth: true; Layout.minimumWidth: 60; Layout.preferredWidth: 320; placeholderText: "搜索点名 / IOA / 类型"; onTextChanged: page.monitor.filter(monitorType.currentIndex + 1, text) }
                 Label { Layout.maximumWidth: 220; elide: Text.ElideRight; text: (page.monitor.source.length ? page.monitor.source + " · " : "") + page.monitor.count + " 点"; color: page.colors.muted }
+                Item { Layout.fillWidth: true }
+                Ui.Field { id: monitorSearch; colors: page.colors; objectName: "le_master_monitor_search"; Layout.minimumWidth: 360; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名 / 类型"; onTextChanged: page.monitor.filter(monitorType.currentIndex + 1, text) }
+                Ui.Button { colors: page.colors; objectName: "btn_master_monitor_clear"; text: "清空显示"; enabled: page.monitor.count>0 && !page.monitor.loading; onClicked: page.monitor.clear() }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
             RowLayout {
@@ -176,9 +177,10 @@ ColumnLayout {
             anchors.fill: parent; anchors.margins: 16; spacing: 12
             RowLayout {
                 Ui.Combo { colors: page.colors; id: recordKind; model: ["全部记录", "接收报文 RX", "发送报文 TX", "事件"]; onActivated: page.diagnostics.filter(["", "RX", "TX", "事件"][currentIndex], recordSearch.text) }
-                Ui.Field { colors: page.colors; id: recordSearch; Layout.fillWidth: true; placeholderText: "搜索十六进制报文或事件内容"; onTextChanged: page.diagnostics.filter(["", "RX", "TX", "事件"][recordKind.currentIndex], text) }
                 Ui.CheckBox { colors: page.colors; id: followRecords; text: "跟随最新"; checked: true }
-                Ui.Button { colors: page.colors; objectName: "btn_master_clear_records"; text: "清空记录"; onClicked: page.diagnostics.clear() }
+                Item { Layout.fillWidth: true }
+                Ui.Field { colors: page.colors; id: recordSearch; objectName: "le_master_record_search"; Layout.minimumWidth: 360; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索十六进制报文或事件内容"; onTextChanged: page.diagnostics.filter(["", "RX", "TX", "事件"][recordKind.currentIndex], text) }
+                Ui.Button { colors: page.colors; objectName: "btn_master_clear_records"; text: "清空显示"; onClicked: page.diagnostics.clear() }
             }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "远动机 " + (Number(page.network.fields.activeChannel)+1) + (page.monitor.connected ? " · 已连接" : " · 未连接") + " · 本机记录时间 · 已保留 " + page.diagnostics.count + " / 2000 条 · 已淘汰 " + page.diagnostics.dropped + " 条"; color: page.colors.muted }
             ListView {

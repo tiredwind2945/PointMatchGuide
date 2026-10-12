@@ -2,6 +2,7 @@
 #include "pointmatch/masterstationsimulation/store/preacceptancerepository.h"
 #include "pointmatch/common/models/pointmatchtablemodel.h"
 #include "pointmatch/common/core/pointmatchtransport.h"
+#include "projectdata/pointtypes.h"
 #include <QFutureWatcher>
 #include <QLockFile>
 #include <QTimer>
@@ -22,9 +23,12 @@ class PreAcceptanceState final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool canConfirm READ canConfirm NOTIFY changed)
+    Q_PROPERTY(bool canClearDisplay READ canClearDisplay NOTIFY changed)
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
+    Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
+    Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
 public:
@@ -37,9 +41,12 @@ public:
     bool canStart() const;
     bool hasData() const { return m_ready && !m_basis.points.isEmpty(); }
     bool canConfirm() const;
+    bool canClearDisplay() const;
     bool persistenceFailed() const { return m_persistenceFailed; }
     QString message() const { return m_message; }
     QString counts() const;
+    int exceptionCount() const;
+    bool failuresOnly() const { return m_failuresOnly; }
     QString channelSummary() const;
     QString alert() const { return m_alert; }
     int comparisonWindowMs() const { return m_windowMs; }
@@ -48,6 +55,7 @@ public:
     QVariantMap selection() const;
     QAbstractItemModel* table() { return &m_filter; }
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void clearDisplay();
     Q_INVOKABLE void start();
     Q_INVOKABLE void resume(int runId);
     QVariantList resumableRuns() const;
@@ -97,7 +105,8 @@ private:
     std::unique_ptr<QLockFile> m_lock;
     quint64 m_generation = 0, m_readGeneration = 0, m_selected = 0;
     int m_sequence = 0;
+    int m_filterType = PointType::YX;
     bool m_loading = false, m_ready = false, m_writing = false, m_starting = false, m_stopping = false,
-         m_persistenceFailed = false, m_stopServices = false;
-    QString m_message, m_finishState, m_operatorName;
+         m_persistenceFailed = false, m_stopServices = false, m_failuresOnly = false;
+    QString m_message, m_finishState, m_operatorName, m_search;
 };
