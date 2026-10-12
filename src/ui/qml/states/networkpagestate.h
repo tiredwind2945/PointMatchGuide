@@ -3,6 +3,7 @@
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/common/qmlnetworkoperation.h"
 #include "platform/network/common/managednetworkrecovery.h"
+#include "platform/network/common/networkinterfacequery.h"
 #include <powercomm/iec104/iec104client.h>
 #include <powercomm/iec61850/iec61850server.h>
 #include <QFutureWatcher>
@@ -54,7 +55,9 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool recoveryPreview READ recoveryPreview NOTIFY changed)
 public:
     using RecoveryReader = std::function<ManagedNetworkRecoverySnapshot()>;
-    explicit NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader = {}, QmlNetworkOperation::Launcher launcher = {});
+    using InterfaceReader = std::function<QVector<NetworkInterfaceInfo>()>;
+    explicit NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader = {},
+                              QmlNetworkOperation::Launcher launcher = {}, InterfaceReader interfaceReader = {});
     ~NetworkPageState() override;
     bool parametersFrozen() const;
     QVariantList sessions() const;
@@ -166,6 +169,7 @@ private:
     Iec61850TimeSyncConfig m_sync;
     QmlNetworkOperation m_network;
     RecoveryReader m_recoveryReader;
+    InterfaceReader m_interfaceReader;
     ManagedNetworkRecoverySnapshot m_recovery;
     QFutureWatcher<ChannelConfigSnapshot> m_loader;
     QFutureWatcher<QString> m_saver;

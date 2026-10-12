@@ -599,6 +599,13 @@ QRC 内嵌产品 QML 和资源；打包层扫描其外部 Qt QML 导入，并收
 目录包保持 `bin/` 与 `etc/` 相邻，QML 模块位于 `bin/qml/`；Linux 插件位于
 `bin/plugins/`，Windows 插件按类型位于 `bin/` 子目录。`qt.conf` 和 Linux 启动脚本
 定位包内依赖；61850 内核在 `bin/../etc/` 写配置，该目录须可写。
+Linux 默认输入法策略部署所选 Qt SDK 中已有的 IBus、Compose、Fcitx / Fcitx5 插件及其
+动态依赖，默认优先 IBus、其次 Compose；启动器保留桌面选择的已部署输入法，未部署时
+回退包内默认值。显式选择 Fcitx 时缺少匹配插件须停止打包。目标桌面的输入法服务及
+中文引擎由运行环境提供，不混用其他 Qt SDK 的输入上下文插件。
+CI 镜像从上游源码构建与所选 Qt SDK 匹配的 Fcitx5 Qt 输入法插件，兼容 Fcitx 4 / 5
+桌面服务；上游许可、通知和原始源码归档通过 SDK 的 `share/licenses/fcitx5-qt/`
+随插件保留到发布包，不将该插件源码或类型引入产品业务模块。
 依赖不完整时停止打包，已存在的发布产物保留。
 Linux 发布兼容基线为 Ubuntu 20.04 x86_64 / glibc 2.31。打包层随包部署 C++ 运行库，
 以及所选 Qt XCB 插件实际依赖的 `libxcb*`、`libxkbcommon*` 库（含 cursor 和传递依赖），

@@ -12,9 +12,37 @@
 using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
 
-NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader, QmlNetworkOperation::Launcher launcher)
+namespace {
+QVector<NetworkInterfaceInfo> readNetworkInterfaces()
+{
+    QVector<NetworkInterfaceInfo> interfaces;
+    for (const auto &card : QNetworkInterface::allInterfaces()) {
+        if (card.flags().testFlag(QNetworkInterface::IsLoopBack)
+            || NetworkInterfaceQuery::isVirtualInterfaceName(card.name())
+            || NetworkInterfaceQuery::isVirtualInterfaceName(card.humanReadableName())) continue;
+        NetworkInterfaceInfo info;
+#ifdef Q_OS_WIN
+        info.name = card.humanReadableName();
+#else
+        info.name = card.name();
+#endif
+        for (const auto &address : card.addressEntries()) {
+            if (address.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
+            info.ip = address.ip().toString();
+            info.netmask = address.netmask().toString();
+            break;
+        }
+        interfaces.append(info);
+    }
+    return interfaces;
+}
+} // namespace
+
+NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader,
+                                 QmlNetworkOperation::Launcher launcher, InterfaceReader interfaceReader)
     : QObject(imports), m_imports(imports), m_network(this, std::move(launcher)),
-      m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read))
+      m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read)),
+      m_interfaceReader(interfaceReader ? std::move(interfaceReader) : InterfaceReader(readNetworkInterfaces))
 {
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::advanceStartup, Qt::QueuedConnection);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
@@ -428,7 +456,16 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
                 ? snapshot.server.remoteDeviceClientIp : snapshot.server.monitoringBackendClientIp;
     }
     m_ready = true;
-    if (m_config.server.netcard.isEmpty() && !m_interfaces.isEmpty()) setField("netcard", m_interfaces.first().toMap().value("name"));
+    if (m_config.server.netcard.isEmpty() && !m_interfaces.isEmpty()) {
+        auto selected = m_interfaces.first().toMap();
+        for (const auto &entry : m_interfaces) {
+            const auto card = entry.toMap();
+            if (card.value("ip").toString().isEmpty()) continue;
+            selected = card;
+            break;
+        }
+        setField("netcard", selected.value("name"));
+    }
     m_timeSyncStatus = Iec61850TimeSyncConfigPolicy::isEnabledMode(snapshot.server.timeSync)
         ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
 }
@@ -471,26 +508,7 @@ void NetworkPageState::refreshInterfaces()
 {
     if (busy() || activeServer()) return;
     m_interfaces.clear();
-    QVector<NetworkInterfaceInfo> interfaces;
-    for (const auto &card : QNetworkInterface::allInterfaces()) {
-        if (card.flags().testFlag(QNetworkInterface::IsLoopBack)
-            || NetworkInterfaceQuery::isVirtualInterfaceName(card.name())
-            || NetworkInterfaceQuery::isVirtualInterfaceName(card.humanReadableName())) continue;
-        NetworkInterfaceInfo info;
-#ifdef Q_OS_WIN
-        info.name = card.humanReadableName();
-#else
-        info.name = card.name();
-#endif
-        for (const auto &address : card.addressEntries()) {
-            if (address.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
-            info.ip = address.ip().toString();
-            info.netmask = address.netmask().toString();
-            break;
-        }
-        interfaces.append(info);
-    }
-    for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(interfaces)) {
+    for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
         m_interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
                                        {"ip", info.ip}, {"mask", info.netmask}});
     }

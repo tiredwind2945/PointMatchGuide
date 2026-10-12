@@ -137,18 +137,29 @@ for method in compose ibus; do
     plugin="platforminputcontexts/lib${method}platforminputcontextplugin.so"
     [ ! -f "$QT_PLUGIN_DIR/$plugin" ] || copy_plugin "$plugin"
 done
+fcitx_found=0
+if [ "$INPUT_METHOD" = auto ] || [ "$INPUT_METHOD" = fcitx ]; then
+    for plugin in platforminputcontexts/libfcitx5platforminputcontextplugin.so platforminputcontexts/libfcitxplatforminputcontextplugin.so; do
+        if [ -f "$QT_PLUGIN_DIR/$plugin" ]; then copy_plugin "$plugin"; fcitx_found=1; fi
+    done
+fi
 if [ "$INPUT_METHOD" = auto ]; then
     if [ -f "$BIN_DIR/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so" ]; then INPUT_METHOD=ibus
     elif [ -f "$BIN_DIR/plugins/platforminputcontexts/libcomposeplatforminputcontextplugin.so" ]; then INPUT_METHOD=compose
     else fail "Qt 6 安装没有 IBus/Compose 输入上下文插件。"; fi
 elif [ "$INPUT_METHOD" = fcitx ]; then
-    fcitx_found=0
-    for plugin in platforminputcontexts/libfcitx5platforminputcontextplugin.so platforminputcontexts/libfcitxplatforminputcontextplugin.so; do
-        if [ -f "$QT_PLUGIN_DIR/$plugin" ]; then copy_plugin "$plugin"; fcitx_found=1; fi
-    done
     [ "$fcitx_found" = 1 ] || fail "所选 Qt 6 安装缺少匹配的 Fcitx 插件；请选择 IBus/Compose 或安装该 Qt 6 的插件。"
 else
     [ -f "$BIN_DIR/plugins/platforminputcontexts/lib${INPUT_METHOD}platforminputcontextplugin.so" ] || fail "所选 Qt 6 安装缺少 $INPUT_METHOD 插件。"
+fi
+fcitx_notices="$QT_DIR/share/licenses/fcitx5-qt"
+if [ -f "$BIN_DIR/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so" ] && [ -d "$fcitx_notices" ]; then
+    find -L "$fcitx_notices" -print0 > "$WORK_DIR/fcitx-notice-files"
+    while IFS= read -r -d '' notice; do
+        [[ "$(realpath -e -- "$notice")" == "$QT_DIR/"* ]] || fail "Fcitx 许可或源码链接越出选择的安装：$notice"
+    done < "$WORK_DIR/fcitx-notice-files"
+    mkdir -p "$PKG_ROOT/share/licenses"
+    cp -RL -- "$fcitx_notices" "$PKG_ROOT/share/licenses/fcitx5-qt"
 fi
 printf '%s\n' "$INPUT_METHOD" > "$PKG_ROOT/input-method"
 find "$BIN_DIR/plugins" "$BIN_DIR/qml" -type f -name '*.so*' -print0 > "$WORK_DIR/plugin-files"
@@ -201,7 +212,9 @@ Qt XCB 的 libxcb/libxkbcommon 依赖（含 cursor）和 PCRE2 16 位运行库�
 bin/ 与可写的 etc/ 必须相邻；p61850.ini 首次启动服务时生成。请部署到用户可写目录。
 Qt 插件和 QML 模块由 run.sh/qt.conf 指向包内路径；不继承开发机的库或模块搜索目录。
 默认输入法：$INPUT_METHOD。IBus 中文转换需要目标机运行 IBus；Compose 只提供组合键输入。
-Fcitx 需要使用 --input-method=fcitx 打包与所选 Qt 6 SDK 匹配的插件。
+默认打包同时部署所选 Qt 6 SDK 中已有的 Fcitx/Fcitx5 插件；--input-method=fcitx 可要求插件存在并设为默认。
+中文转换需要目标桌面运行对应的 IBus/Fcitx 服务及中文引擎；不能混用其他 Qt SDK 的输入法插件。
+Fcitx5 Qt 插件的上游许可、通知及原始源码归档（SDK 提供时）位于 share/licenses/fcitx5-qt/。
 可用 QT_IM_MODULE 选择包内已部署的输入法；继承了未部署的模块时回退包内默认值。
 MMS 102/网络助手特权操作仍通过 pkexec 授权。用户配置保存在 Qt 用户配置目录。
 DOC_EOF

@@ -64,6 +64,8 @@ command -v "$CC" >/dev/null || fail "构建环境缺少 C 编译器：$CC。"
 command -v "$CXX" >/dev/null || fail "构建环境缺少 C++ 编译器：$CXX。"
 [ -x "$QT_ROOT/bin/qmake" ] || fail "Qt SDK 缺少 qmake。"
 [ "$("$QT_ROOT/bin/qmake" -query QT_VERSION)" = "$QT_VERSION" ] || fail "Qt SDK 版本与 QT_VERSION 不一致。"
+[ -s "$QT_ROOT/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so" ] ||
+    fail "构建镜像缺少匹配 Qt $QT_VERSION 的 Fcitx 输入法插件；请通过 packaging/ciimage.dockerfile 重建镜像，避免发布包无法中文输入。"
 export PATH="$QT_ROOT/bin:$PATH"
 export LD_LIBRARY_PATH="$QT_ROOT/lib"
 cmake_launcher_options=()

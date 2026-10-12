@@ -70,9 +70,15 @@ for plugin in platforms/libqxcb.so platforms/libqoffscreen.so sqldrivers/libqsql
 done
 for name in Core Quick Qml QuickDialogs2QuickImpl Svg Sql; do printf 'Qt6 %s\n' "$name" > "$FIXTURE_QT/lib/libQt6$name.so.6"; done
 printf 'private transitive runtime\n' > "$FIXTURE_QT/lib/libFixturePrivate.so.1"
+for name in libFcitxQt6DBusAddons.so.1 libFcitx5Qt6DBusAddons.so.1; do
+    printf 'Qt6 Fcitx runtime %s\n' "$name" > "$FIXTURE_QT/lib/$name"
+done
 for name in libstdc++.so.6 libgcc_s.so.1; do printf 'C++ runtime %s\n' "$name" > "$FIXTURE_QT/lib/$name"; done
 for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0; do
     printf 'system XCB/XKB runtime %s\n' "$name" > "$SYSTEM_LIBS/$name"
+done
+for name in libfcitx-utils.so.0 libFcitx5Utils.so.2; do
+    printf 'system Fcitx transitive runtime %s\n' "$name" > "$SYSTEM_LIBS/$name"
 done
 cat > "$TOOLS/ldd" <<'LDD'
 #!/usr/bin/env bash
@@ -85,9 +91,21 @@ esac
 if [ "${FAKE_LDD_MODE:-}" = xcb-missing ] && [[ "$1" == */libqxcb.so ]]; then
     echo 'libxcb-cursor.so.0 => not found'; exit 0
 fi
+if [[ "$1" == */libfcitxplatforminputcontextplugin.so || "$1" == */libfcitx5platforminputcontextplugin.so ]]; then
+    case "${FAKE_LDD_MODE:-}" in
+        fcitx-missing) echo 'libFcitxQt6DBusAddons.so.1 => not found'; exit 0 ;;
+        fcitx-qt5) echo 'libQt5Core.so.5 => /usr/lib/libQt5Core.so.5 (0x1234)'; exit 0 ;;
+    esac
+fi
 names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6 libstdc++.so.6 libgcc_s.so.1 libpcre2-16.so.0)
 case "$1" in *qmlfixtureplugin.so) names+=(libQt6QuickDialogs2QuickImpl.so.6 libFixturePrivate.so.1);; *qsvg*.so) names+=(libQt6Svg.so.6);; *qsqlite.so) names+=(libQt6Sql.so.6);; esac
 case "$1" in *libqxcb.so|*libxcb-cursor.so.0|*libxkbcommon-x11.so.0) names+=(libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0);; esac
+case "$1" in
+    *libfcitxplatforminputcontextplugin.so) names+=(libFcitxQt6DBusAddons.so.1 libfcitx-utils.so.0) ;;
+    *libfcitx5platforminputcontextplugin.so) names+=(libFcitx5Qt6DBusAddons.so.1 libFcitx5Utils.so.2) ;;
+    *libFcitxQt6DBusAddons.so.1) names+=(libfcitx-utils.so.0) ;;
+    *libFcitx5Qt6DBusAddons.so.1) names+=(libFcitx5Utils.so.2) ;;
+esac
 IFS=: read -r -a paths <<< "${LD_LIBRARY_PATH:-}"
 for name in "${names[@]}"; do
     resolved=""
@@ -98,6 +116,10 @@ for name in "${names[@]}"; do
     case "$name" in
         libxcb*.so*|libxkbcommon*.so*|libpcre2-16.so.*)
             if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = xcb-leak ]; then
+                resolved="/usr/lib/../..$FAKE_SYSTEM_LIB_ROOT/$name"
+            fi ;;
+        libfcitx-utils.so.0|libFcitx5Utils.so.2)
+            if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = fcitx-leak ]; then
                 resolved="/usr/lib/../..$FAKE_SYSTEM_LIB_ROOT/$name"
             fi ;;
         *) if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = leak ]; then resolved="$FAKE_QT_ROOT/lib/$name"; fi ;;
@@ -112,6 +134,7 @@ set -euo pipefail
 [ "${FAKE_ABI_MODE:-}" != failed ] || exit 1
 glibc=GLIBC_2.31
 if [ "${FAKE_ABI_MODE:-}" = high ] && [[ "${@: -1}" == */qml/* ]]; then glibc=GLIBC_2.34; fi
+if [ "${FAKE_ABI_MODE:-}" = fcitx-high ] && [[ "${@: -1}" == */libfcitx*platforminputcontextplugin.so ]]; then glibc=GLIBC_2.34; fi
 cat <<VERSIONS
 Version needs section '.gnu.version_r' contains 3 entries:
   0x0000: Version: 1 File: libc.so.6 Cnt: 1
@@ -298,3 +321,96 @@ ln -s ../../shared "$FIXTURE_QT/qml/QtQuick/shared"
 if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
 test -f "$PRODUCT/bin/qml/QtQuick/shared/shared.js"
 echo 'PASS: Qt SDK 内部 QML 目录链接完整部署'
+
+# Add Fcitx only after exercising missing-plugin fallback and explicit failure.
+for method in fcitx fcitx5; do
+    printf 'Qt6 %s input context\n' "$method" > "$FIXTURE_QT/plugins/platforminputcontexts/lib${method}platforminputcontextplugin.so"
+done
+mkdir -p "$FIXTURE_QT/share/licenses/fcitx5-qt/LICENSES"
+printf 'upstream license\n' > "$FIXTURE_QT/share/licenses/fcitx5-qt/LICENSES/BSD-3-Clause.txt"
+printf 'upstream source notices\n' > "$FIXTURE_QT/share/licenses/fcitx5-qt/NOTICES.txt"
+printf 'original source archive\n' > "$FIXTURE_QT/share/licenses/fcitx5-qt/fcitx5-qt-source.tar.gz"
+if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
+test "$(cat "$PRODUCT/input-method")" = ibus
+for method in fcitx fcitx5; do
+    cmp "$FIXTURE_QT/plugins/platforminputcontexts/lib${method}platforminputcontextplugin.so" "$PRODUCT/bin/plugins/platforminputcontexts/lib${method}platforminputcontextplugin.so"
+done
+for name in libFcitxQt6DBusAddons.so.1 libFcitx5Qt6DBusAddons.so.1; do
+    cmp "$FIXTURE_QT/lib/$name" "$PRODUCT/bin/$name"
+done
+for name in libfcitx-utils.so.0 libFcitx5Utils.so.2; do
+    cmp "$SYSTEM_LIBS/$name" "$PRODUCT/bin/$name"
+done
+for notice in LICENSES/BSD-3-Clause.txt NOTICES.txt fcitx5-qt-source.tar.gz; do
+    cmp "$FIXTURE_QT/share/licenses/fcitx5-qt/$notice" "$PRODUCT/share/licenses/fcitx5-qt/$notice"
+done
+for method in fcitx fcitx5; do
+    QT_IM_MODULE="$method" "$PRODUCT/run.sh" 'Chinese input context'
+    python3 - "$FAKE_RUN_RECORD" "$method" <<'CHECK'
+import json, sys
+record=json.load(open(sys.argv[1]))
+assert record['env']['QT_IM_MODULE']==sys.argv[2]
+assert record['args']==['Chinese input context'] and record['etc']
+CHECK
+done
+echo 'PASS: auto 部署 Fcitx/Fcitx5 及传递依赖，保留桌面输入法且默认仍为 IBus'
+if ! run_package; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
+for method in fcitx fcitx5; do
+    QT_IM_MODULE="$method" "$PRODUCT.run" 'Fcitx self extracting argument'
+    python3 - "$FAKE_RUN_RECORD" "$method" <<'CHECK'
+import json, pathlib, sys
+record=json.load(open(sys.argv[1]))
+assert record['env']['QT_IM_MODULE']==sys.argv[2]
+assert record['args']==['Fcitx self extracting argument'] and record['etc']
+assert not pathlib.Path(record['cwd']).exists()
+CHECK
+done
+echo 'PASS: .run 保留 Fcitx/Fcitx5 桌面输入法并清理临时目录'
+# Either SDK plugin filename must support explicit Fcitx packaging on its own.
+for method in fcitx fcitx5; do
+    other=fcitx
+    [ "$method" != fcitx ] || other=fcitx5
+    mv "$FIXTURE_QT/plugins/platforminputcontexts/lib${other}platforminputcontextplugin.so" "$TEST_ROOT/fcitx.saved"
+    if ! run_package --dir --input-method=fcitx; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
+    test "$(cat "$PRODUCT/input-method")" = fcitx
+    test -f "$PRODUCT/bin/plugins/platforminputcontexts/lib${method}platforminputcontextplugin.so"
+    test ! -e "$PRODUCT/bin/plugins/platforminputcontexts/lib${other}platforminputcontextplugin.so"
+    if [ "$method" = fcitx5 ]; then
+        test -f "$PRODUCT/share/licenses/fcitx5-qt/fcitx5-qt-source.tar.gz"
+    else
+        test ! -e "$PRODUCT/share/licenses/fcitx5-qt"
+    fi
+    env -u QT_IM_MODULE "$PRODUCT/run.sh"
+    python3 - "$FAKE_RUN_RECORD" <<'CHECK'
+import json, sys
+assert json.load(open(sys.argv[1]))['env']['QT_IM_MODULE']=='fcitx'
+CHECK
+    mv "$TEST_ROOT/fcitx.saved" "$FIXTURE_QT/plugins/platforminputcontexts/lib${other}platforminputcontextplugin.so"
+done
+echo 'PASS: 显式 Fcitx 分别支持 Fcitx/Fcitx5 插件并作为启动默认值'
+printf 'original' > "$PRODUCT/sentinel"
+cp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+FAKE_LDD_MODE=fcitx-missing expect_failure 'Fcitx 缺少动态依赖停止'
+rg -q 'libFcitxQt6DBusAddons.so.1 => not found' "$TEST_ROOT/package.log"
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+FAKE_LDD_MODE=fcitx-qt5 expect_failure 'Fcitx 依赖 Qt5 时停止'
+rg -q '运行库版本不符合 Qt 6 部署要求' "$TEST_ROOT/package.log"
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+FAKE_LDD_MODE=fcitx-leak expect_failure 'Fcitx 传递依赖不能由系统路径掩盖包内缺失'
+rg -q '发布包仍依赖开发机路径' "$TEST_ROOT/package.log"
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+FAKE_ABI_MODE=fcitx-high expect_failure 'Fcitx 插件超出 glibc 基线停止'
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+mv "$FIXTURE_QT/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so" "$TEST_ROOT/fcitx.saved"
+ln -s "$TEST_ROOT/external.so" "$FIXTURE_QT/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+expect_failure '拒绝越出 Qt SDK 的 Fcitx 插件链接'
+rg -q 'Qt 插件链接越出选择的安装' "$TEST_ROOT/package.log"
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+rm "$FIXTURE_QT/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+mv "$TEST_ROOT/fcitx.saved" "$FIXTURE_QT/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+ln -s "$TEST_ROOT/external.so" "$FIXTURE_QT/share/licenses/fcitx5-qt/external.notice"
+expect_failure '拒绝越出 Qt SDK 的 Fcitx 许可或源码链接'
+rg -q 'Fcitx 许可或源码链接越出选择的安装' "$TEST_ROOT/package.log"
+cmp "$PRODUCT.run" "$TEST_ROOT/fcitx-original.run"
+rm "$FIXTURE_QT/share/licenses/fcitx5-qt/external.notice"
+echo 'PASS: Fcitx 部署失败保留原目录包及 .run 发布包'

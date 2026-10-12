@@ -97,6 +97,81 @@ private slots:
             names.insert(name);
         }
     }
+    void defaultNetworkInterface_data()
+    {
+        QTest::addColumn<QStringList>("cards");
+        QTest::addColumn<QStringList>("addresses");
+        QTest::addColumn<QString>("savedCard");
+        QTest::addColumn<QString>("expectedCard");
+        QTest::addColumn<QString>("expectedIp");
+        QTest::newRow("prefers-ipv4") << QStringList{"eth0", "eth1", "eth2"}
+            << QStringList{"", "192.0.2.10", "198.51.100.10"} << QString()
+            << QString("eth1") << QString("192.0.2.10");
+        QTest::newRow("first-configured") << QStringList{"eth0", "eth1"}
+            << QStringList{"192.0.2.10", "198.51.100.10"} << QString()
+            << QString("eth0") << QString("192.0.2.10");
+        QTest::newRow("all-unconfigured") << QStringList{"eth0", "eth1"}
+            << QStringList{"", ""} << QString() << QString("eth0") << QString();
+        QTest::newRow("no-interfaces") << QStringList() << QStringList()
+            << QString() << QString() << QString();
+        QTest::newRow("filtered-interfaces") << QStringList{"docker0", " "}
+            << QStringList{"192.0.2.10", "198.51.100.10"} << QString() << QString() << QString();
+        QTest::newRow("ignores-virtual-ipv4") << QStringList{"docker0", "eth0", "eth1"}
+            << QStringList{"192.0.2.10", "", "198.51.100.10"} << QString()
+            << QString("eth1") << QString("198.51.100.10");
+        QTest::newRow("saved-unconfigured") << QStringList{"eth0", "eth1"}
+            << QStringList{"", "192.0.2.10"} << QString("eth0")
+            << QString("eth0") << QString("203.0.113.10");
+        QTest::newRow("saved-missing") << QStringList{"eth0", "eth1"}
+            << QStringList{"", "192.0.2.10"} << QString("eth9")
+            << QString("eth9") << QString("203.0.113.10");
+    }
+    void defaultNetworkInterface()
+    {
+        QFETCH(QStringList, cards);
+        QFETCH(QStringList, addresses);
+        QFETCH(QString, savedCard);
+        QFETCH(QString, expectedCard);
+        QFETCH(QString, expectedIp);
+        ProjectFixture f; QVERIFY(configure(f));
+        if (!savedCard.isEmpty()) {
+            ChannelConfigStore store; store.setDatabase(f.db);
+            auto config = store.loadProtocol61850Config(1);
+            config.netcard = savedCard;
+            config.localIp = expectedIp;
+            config.localMask = "255.255.0.0";
+            QVERIFY(store.saveProtocol61850Config(1, config));
+        }
+        QVector<NetworkInterfaceInfo> interfaces;
+        for (int i = 0; i < cards.size(); ++i) {
+            NetworkInterfaceInfo info;
+            info.name = cards[i]; info.ip = addresses[i];
+            if (!info.ip.isEmpty()) info.netmask = "255.255.255.0";
+            interfaces.append(info);
+        }
+        ImportPageState imports;
+        NetworkPageState state(&imports, {}, {}, [&interfaces] { return interfaces; });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state.ready());
+        QCOMPARE(state.fields().value("netcard").toString(), expectedCard);
+        QCOMPARE(state.fields().value("ip").toString(), expectedIp);
+        const QString expectedMask = !savedCard.isEmpty() ? QString("255.255.0.0")
+            : expectedIp.isEmpty() ? QString() : QString("255.255.255.0");
+        QCOMPARE(state.fields().value("mask").toString(), expectedMask);
+        QVERIFY(state.fields().value("netcardB").toString().isEmpty());
+        QVERIFY(state.fields().value("sntpCard").toString().isEmpty());
+
+        // Refresh must preserve both the loaded selection and manually edited addresses.
+        const auto loadedFields = state.fields();
+        for (auto &info : interfaces) info.ip = "198.51.100.20";
+        state.refreshInterfaces(); QCOMPARE(state.fields(), loadedFields);
+        if (!state.interfaces().isEmpty()) {
+            state.setField("netcard", state.interfaces().first().toMap().value("name"));
+            state.setField("ip", "203.0.113.20"); state.setField("mask", "255.255.0.0");
+            const auto editedFields = state.fields();
+            interfaces.clear(); state.refreshInterfaces();
+            QCOMPARE(state.fields(), editedFields);
+        }
+    }
     void recoverySummary()
     {
         const QJsonObject address{{"kind", "address"}, {"key", "192.0.2.11"}, {"original", QJsonValue(QJsonValue::Null)},

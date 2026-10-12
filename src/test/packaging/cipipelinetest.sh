@@ -32,9 +32,13 @@ import os
 import pathlib
 import re
 import sys
+import subprocess
 
 tool = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
+if tool == 'rm' and not any(arg.startswith('/var/lib/apt/lists/') for arg in args):
+    # Fixture cleanup is outside the setup operations recorded by this mock.
+    sys.exit(subprocess.call(['/usr/bin/rm', *args]))
 with open(os.environ['MOCK_TOOL_LOG'], 'a') as output:
     output.write(json.dumps({'tool': tool, 'args': args,
                              'cc': os.environ.get('CC'), 'cxx': os.environ.get('CXX'),
@@ -55,6 +59,10 @@ elif tool == 'cmake':
     if '--build' in args:
         if os.environ.get('MOCK_CMAKE_FAIL') == 'build':
             sys.exit(7)
+        if args[args.index('--target') + 1] == 'fcitx5platforminputcontextplugin-qt6':
+            plugin = pathlib.Path(args[args.index('--build') + 1]) / 'qt6/platforminputcontext/libfcitx5platforminputcontextplugin.so'
+            plugin.parent.mkdir(parents=True, exist_ok=True)
+            plugin.write_text('fixture Fcitx Qt6 plugin\n')
     else:
         if os.environ.get('MOCK_CMAKE_FAIL') == 'configure':
             sys.exit(7)
@@ -68,6 +76,9 @@ elif tool == 'cmake':
                  f'Qt6_DIR:PATH={os.environ["QT_ROOT"]}/lib/cmake/Qt6']
         (build / 'CMakeCache.txt').write_text('\n'.join(cache) + '\n')
 elif tool == 'curl':
+    if '--output' in args and any(arg.startswith('https://download.fcitx-im.org/') for arg in args):
+        pathlib.Path(args[args.index('--output') + 1]).write_text('fixture official Fcitx source archive\n')
+        sys.exit(0)
     if '--request' in args and args[args.index('--request') + 1] == 'DELETE':
         if os.environ.get('MOCK_DELETE_FAIL') == '1':
             sys.exit(7)
@@ -83,16 +94,50 @@ elif tool == 'curl':
         print(os.environ.get('MOCK_UPLOAD_STATUS', '201'), end='')
 elif tool == 'ccache':
     pass
+elif tool == 'apt-get' or tool == 'zstd':
+    pass
+elif tool == 'sha256sum':
+    if args != ['--check', '--status']:
+        sys.exit(subprocess.call(['/usr/bin/sha256sum', *args]))
+    checksum = sys.stdin.read()
+    with open(os.environ['MOCK_TOOL_LOG'], 'a') as output:
+        output.write(json.dumps({'tool': 'checksum', 'input': checksum}) + '\n')
+    if os.environ.get('MOCK_CHECKSUM_FAIL') == '1':
+        sys.exit(1)
+elif tool == 'tar':
+    assert '--zstd' in args and '-xf' in args
+    root = pathlib.Path(args[args.index('-C') + 1]) / 'fcitx5-qt-5.1.16'
+    root.mkdir(parents=True)
+    (root / 'CMakeLists.txt').write_text('project(fcitx5-qt VERSION 5.1.16)\n')
+    (root / 'LICENSES').mkdir()
+    for license in ['BSD-3-Clause', 'LGPL-2.1-or-later']:
+        (root / 'LICENSES' / (license + '.txt')).write_text(license + '\n')
+    for directory in ['qt6/platforminputcontext', 'qt6/dbusaddons', 'common']:
+        path = root / directory
+        path.mkdir(parents=True)
+        (path / 'fixture.cpp').write_text('/*\n * SPDX-FileCopyrightText: fixture author\n * SPDX-License-Identifier: BSD-3-Clause\n */\n')
+elif tool == 'ldd':
+    if 'libfcitx5platforminputcontextplugin.so' in args[0] and os.environ.get('MOCK_FCITX_DEPENDENCY_FAIL') == '1':
+        print('libQt6DBus.so.6 => not found')
+    else:
+        print('fixture dependency closure')
+elif tool == 'rm':
+    # cisetup runs only mocked package-manager operations; never clean the host's apt cache.
+    pass
 else:
     sys.exit(9)
 TOOL
 chmod +x "$TOOLS/citool"
-for tool in git cmake curl apt-get ccache; do ln -s citool "$TOOLS/$tool"; done
+for tool in git cmake curl apt-get ccache sha256sum tar ldd rm zstd; do ln -s citool "$TOOLS/$tool"; done
 printf '#!/usr/bin/env bash\nprintf "7\\n"\n' > "$TOOLS/nproc"
 chmod +x "$TOOLS/nproc"
 for compiler in gcc-10 g++-10; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$TOOLS/$compiler"
     chmod +x "$TOOLS/$compiler"
+done
+for tool in xvfb-run xauth xwininfo xdotool; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$TOOLS/$tool"
+    chmod +x "$TOOLS/$tool"
 done
 
 cat > "$FIXTURE_REPO/packaging/package_linux.sh" <<'PACKAGE'
@@ -161,6 +206,7 @@ expect_setup_failure() {
     fi
     echo "PASS: $label"
 }
+run_setup() { bash "$SETUP_SCRIPT" > "$TEST_ROOT/setup.log" 2>&1; }
 expect_build_failure() {
     local label="$1"
     if run_build; then echo "FAIL: $label" >&2; exit 1; fi
@@ -223,6 +269,71 @@ assert_no_calls
     exit 1
 }
 
+for module in Core5Compat DBus Widgets; do
+    mkdir -p "$FIXTURE_QT/lib/cmake/Qt6$module"
+    : > "$FIXTURE_QT/lib/cmake/Qt6$module/Qt6${module}Config.cmake"
+done
+mkdir -p "$FIXTURE_QT/libexec"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXTURE_QT/libexec/qmlimportscanner"
+chmod +x "$FIXTURE_QT/libexec/qmlimportscanner"
+for file in lib/libQt6Core.so.6 lib/libQt6Quick.so.6 lib/libQt6Qml.so.6 \
+    lib/libQt6Core5Compat.so.6 lib/libQt6Svg.so.6 plugins/platforms/libqxcb.so \
+    plugins/sqldrivers/libqsqlite.so plugins/imageformats/libqsvg.so plugins/iconengines/libqsvgicon.so; do
+    mkdir -p "$FIXTURE_QT/$(dirname "$file")"
+    printf 'fixture SDK deployment file\n' > "$FIXTURE_QT/$file"
+done
+reset_calls
+MOCK_CHECKSUM_FAIL=1 expect_setup_failure 'Fcitx 源码校验失败时停止，禁止配置或编译插件'
+python3 - "$MOCK_TOOL_LOG" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+assert any(call['tool'] == 'sha256sum' for call in calls), 'verify downloaded source checksum'
+assert not any(call['tool'] in ['cmake', 'tar'] for call in calls), 'unverified source must not be unpacked or built'
+CHECK
+reset_calls
+MOCK_FCITX_DEPENDENCY_FAIL=1 expect_setup_failure 'Fcitx 插件动态依赖缺失时镜像准备失败'
+[[ "$(cat "$TEST_ROOT/setup.log")" == *"libfcitx5platforminputcontextplugin.so"* ]] || {
+    echo 'FAIL: plugin dependency failure must identify the Fcitx module' >&2; exit 1
+}
+reset_calls
+if ! run_setup; then
+    echo 'FAIL: complete SDK did not prepare the Qt6 Fcitx module' >&2
+    cat "$TEST_ROOT/setup.log" >&2
+    exit 1
+fi
+python3 - "$MOCK_TOOL_LOG" "$FIXTURE_QT" <<'CHECK'
+import json
+import pathlib
+import sys
+
+calls = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+qt = pathlib.Path(sys.argv[2])
+downloads = [call['args'] for call in calls if call['tool'] == 'curl']
+assert len(downloads) == 1 and 'https://download.fcitx-im.org/fcitx5/fcitx5-qt/fcitx5-qt-5.1.16.tar.zst' in downloads[0]
+assert '--fail' in downloads[0] and '--location' in downloads[0], 'download reports HTTP errors and follows official redirects'
+checksum = next(call['input'] for call in calls if call['tool'] == 'checksum')
+assert checksum.startswith('2d49cb4dfade430e822377beabae5f23da5caf2b2ff49e1eb54213b64dd0840e  '), 'pinned official release checksum'
+configure = next(call for call in calls if call['tool'] == 'cmake' and '-S' in call['args'])
+for option in ['-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_PREFIX_PATH=' + str(qt), '-DQt6_DIR=' + str(qt) + '/lib/cmake/Qt6',
+               '-DBUILD_ONLY_PLUGIN=ON', '-DENABLE_QT4=OFF', '-DENABLE_QT5=OFF', '-DENABLE_QT6=ON',
+               '-DENABLE_X11=ON', '-DENABLE_QT6_WAYLAND_WORKAROUND=OFF']:
+    assert option in configure['args'], option
+assert configure['cc'] == 'gcc-10' and configure['cxx'] == 'g++-10', 'same low-baseline compiler as Qt SDK'
+builds = [call['args'] for call in calls if call['tool'] == 'cmake' and '--build' in call['args']]
+assert len(builds) == 1 and builds[0][builds[0].index('--target') + 1] == 'fcitx5platforminputcontextplugin-qt6', 'only explicit Qt6 plugin target builds'
+plugin = qt / 'plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so'
+assert plugin.is_file() and plugin.stat().st_size > 0, 'install Qt6 module in selected SDK'
+assert any(call['tool'] == 'ldd' and call['args'] == [str(plugin)] for call in calls), 'verify Fcitx module dependency closure'
+notices = qt / 'share/licenses/fcitx5-qt'
+for file in ['fcitx5-qt-5.1.16.tar.zst', 'BSD-3-Clause.txt', 'LGPL-2.1-or-later.txt', 'GPL-2.0-or-later.txt', 'NOTICES.txt']:
+    assert (notices / file).is_file(), 'retain upstream source/license: ' + file
+assert 'fixture author' in (notices / 'NOTICES.txt').read_text(), 'retain source copyright notices'
+CHECK
+echo 'PASS: 镜像下载并校验固定 Fcitx 版本，只为所选 Qt6 SDK 构建插件，验证依赖并保留源码及许可'
+
 reset_calls
 CI_COMMIT_TAG=v9.8.8 expect_build_failure '版本标签不匹配时在依赖克隆前失败'
 assert_no_calls
@@ -236,6 +347,13 @@ CXX="$TOOLS/missing-cxx" expect_build_failure '编译器缺失时在克隆前失
 assert_no_calls
 MOCK_QT_VERSION=6.10.2 expect_build_failure 'Qt SDK 版本不匹配时在克隆前失败'
 assert_no_calls
+mv "$FIXTURE_QT/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so" "$TEST_ROOT/fcitx-plugin"
+expect_build_failure '旧镜像缺少 Qt6 Fcitx 插件时在克隆或编译前失败'
+assert_no_calls
+[[ "$(cat "$TEST_ROOT/build.log")" == *"ciimage.dockerfile"* ]] || {
+    echo 'FAIL: missing Fcitx module must explain how to rebuild the image' >&2; exit 1
+}
+mv "$TEST_ROOT/fcitx-plugin" "$FIXTURE_QT/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so"
 reset_calls
 POWERCOMM_FRAMEWORK_REF= expect_build_failure '本地构建缺少固定依赖提交时在克隆前失败'
 assert_no_calls

@@ -274,13 +274,17 @@ bash packaging/package_linux.sh --dir
 
 Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件包还需要 7-Zip；`-QtBin`、`-SevenZip`、`-Dumpbin` 可指定工具路径。`windeployqt --qmldir` 扫描产品 QML，随后递归检查主程序、QML 和 Qt 插件的 DLL 导入，收集工程私有库及本地 VC 运行库；SQL 驱动只保留 QSQLITE。
 
-Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖，输入法默认部署同一 SDK 的 IBus / Compose；需 Fcitx 时使用 `--input-method=fcitx` 并安装匹配的 Qt 6 插件。
+Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖。默认输入法策略 `auto` 部署同一 SDK 中已有的 IBus / Compose 和 Fcitx / Fcitx5 插件，默认仍优先 IBus、其次 Compose；桌面设置的 `QT_IM_MODULE=fcitx` 可使用包内 Fcitx 插件。`--input-method=fcitx` 要求所选 SDK 已安装匹配的 Qt 6 插件，并将 Fcitx 设为默认。
 
 Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 库，包括 `libxcb-cursor.so.0` 及其传递依赖；Qt Core 使用的 PCRE2 16 位运行库也随包提供。目标机不必另装这些库。系统 glibc、X11 服务和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
 
 两端通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
 
 Windows 启动仍尊重用户设置的 Qt/QML 环境变量；运行发布包前应清除指向其他 Qt SDK 的插件及 QML 导入路径。Linux 启动器覆盖这些开发路径，继承的输入法未部署时回退到包内默认输入法。
+
+中文输入还需要目标桌面运行对应的 IBus / Fcitx 服务并安装中文引擎，Compose 只提供组合键输入。Fcitx 桌面使用的发布包须包含与应用 Qt 6 SDK 匹配的 Fcitx 输入上下文插件；仅设置 `QT_IM_MODULE=fcitx` 或复制目标机 Qt 5 / 其他 Qt SDK 的插件不能补齐该依赖。
+
+CI 镜像构建与所选 Qt 6 SDK 匹配的 Fcitx5 Qt 输入法插件，该插件兼容 Fcitx 4 / 5 桌面服务。旧镜像须重建后才能生成包含该插件的发布包；SDK 中 `share/licenses/fcitx5-qt/` 的上游许可、通知和原始源码归档随插件保留在包内同一路径。
 
 打包脚本的可选构建步骤均显式指定 `--target pointmatchguide`。脚本回归使用模拟构建缓存、SDK 和依赖工具，不构建或启动主程序：
 
