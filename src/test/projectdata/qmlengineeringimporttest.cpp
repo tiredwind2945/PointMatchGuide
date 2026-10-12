@@ -16,6 +16,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include "ui/qml/states/workflowstate.h"
 #include <QtTest>
 #include <xlsxdocument.h>
@@ -28,6 +29,148 @@ class QmlEngineeringImportTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle(QStringLiteral("Basic")); }
+    void modeSpecificFileRequirements_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QList<int>>("order");
+        QTest::addColumn<QList<int>>("requiredTypes");
+        QTest::newRow("station") << QString("station_remote_check") << QList<int>{1, 2, 4, 3} << QList<int>{1, 2};
+        QTest::newRow("master-simulation") << QString("master_station_simulation") << QList<int>{4, 2, 1, 3} << QList<int>{4};
+        QTest::newRow("master-point-match") << QString("master_station_point_match") << QList<int>{1, 2, 4, 3} << QList<int>{1, 2, 4};
+        QTest::newRow("sequence") << QString("sequence_forwarding") << QList<int>{1, 2, 4, 3} << QList<int>{1, 2, 4};
+        QTest::newRow("unknown-policy-fallback") << QString("unknown_mode") << QList<int>{1, 2, 4, 3} << QList<int>{1, 2};
+    }
+    void modeSpecificFileRequirements()
+    {
+        QFETCH(QString, mode); QFETCH(QList<int>, order); QFETCH(QList<int>, requiredTypes);
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        QSqlQuery query(fixture.db);
+        query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        QVERIFY(state.hasProject());
+        QList<int> actualOrder, actualRequired;
+        QStringList missingNames;
+        for (const auto &value : state.files()) {
+            const auto file = value.toMap();
+            const int type = file.value("fileType").toInt();
+            actualOrder.append(type);
+            if (file.value("required").toBool()) {
+                actualRequired.append(type);
+                missingNames.append(file.value("title").toString());
+            }
+            QVERIFY(!file.value("loaded").toBool());
+            QVERIFY(!file.value("purpose").toString().isEmpty());
+            QVERIFY(!file.value("help").toString().isEmpty());
+            if (type == 2 || type == 4)
+                QCOMPARE(file.value("importHint").toString().contains("请先导入 SCD"), mode != "master_station_simulation");
+            if (type == 3) QVERIFY(file.value("importHint").toString().contains("请先导入 SCD"));
+        }
+        QCOMPARE(actualOrder, order);
+        QCOMPARE(actualRequired, requiredTypes);
+        QCOMPARE(state.importGuidance(), QString("还需导入：%1；完成后进行静态校验。").arg(missingNames.join("、")));
+    }
+    void fileGuidanceTracksCommittedImports()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        ImportPageState state;
+        QCOMPARE(state.importGuidance(), QString("请先打开工程。"));
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        QCOMPARE(state.importGuidance(), QString("还需导入：RCD；完成后进行静态校验。"));
+        auto preview = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY2(preview.isValid(), qPrintable(preview.error));
+        const auto result = EngineeringImportTask::commit(preview.prepared, {}, {0, 0, 0, 0});
+        QVERIFY2(result.committed, qPrintable(result.error));
+        state.refresh(); QTRY_VERIFY(!state.busy());
+        QCOMPARE(state.importGuidance(), QString("必需资料已导入，可开始静态校验。"));
+        for (const auto &value : state.files()) {
+            const auto file = value.toMap();
+            if (file.value("required").toBool()) QVERIFY(file.value("loaded").toBool());
+            else QVERIFY(!file.value("loaded").toBool());
+        }
+        state.closeProject();
+        QCOMPARE(state.importGuidance(), QString("请先打开工程。"));
+    }
+    void masterSimulationGuidanceNeedsOnlyMasterTable()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        const QString missingMaster = "还需导入：主站点表；完成后进行静态校验。";
+        QCOMPARE(state.importGuidance(), missingMaster);
+        const auto rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY2(rcd.isValid(), qPrintable(rcd.error));
+        QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {0, 0, 0, 0}).committed);
+        state.refresh(); QTRY_VERIFY(!state.busy());
+        QCOMPARE(state.importGuidance(), missingMaster);
+        const auto master = EngineeringImportTask::prepare(fixture.directory.path(), fixture.master(), 4);
+        QVERIFY2(master.isValid(), qPrintable(master.error));
+        QVERIFY(EngineeringImportTask::commit(master.prepared, {}, {0, 0, 0}).committed);
+        state.refresh(); QTRY_VERIFY(!state.busy());
+        QCOMPARE(state.importGuidance(), QString("必需资料已导入，可开始静态校验。"));
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM project_file WHERE file_type IN (1,3)").toInt(), 0);
+    }
+    void qmlFileCardsFollowMode_data() { modeSpecificFileRequirements_data(); }
+    void qmlFileCardsFollowMode()
+    {
+        QFETCH(QString, mode); QFETCH(QList<int>, order); QFETCH(QList<int>, requiredTypes);
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        QSqlQuery query(fixture.db);
+        query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
+        WorkflowState workflow;
+        ImportPageState state;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&state)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        window->resize(1920, 1000);
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        const auto findItem = [](auto &&self, QQuickItem *parent, const QString &name) -> QQuickItem * {
+            if (parent->objectName() == name) return parent;
+            for (auto *child : parent->childItems()) if (auto *found = self(self, child, name)) return found;
+            return nullptr;
+        };
+        const QStringList icons{"document.svg", "documentrcd.svg", "locationgold.svg", "documentcime.svg"};
+        qreal previousY = -1;
+        for (const int type : order) {
+            const int visualIndex = type == 4 ? 2 : type == 3 ? 3 : type - 1;
+            auto *card = findItem(findItem, window->contentItem(), QString("card_import_file_%1").arg(visualIndex));
+            QVERIFY(card);
+            QTRY_VERIFY(card->mapToScene(QPointF()).y() > previousY);
+            previousY = card->mapToScene(QPointF()).y();
+            auto *requirement = findItem(findItem, card, QString("lbl_import_requirement_%1").arg(type));
+            QVERIFY(requirement);
+            QCOMPARE(requirement->property("text").toString(), requiredTypes.contains(type) ? QString("必需") : QString("可选"));
+            auto *purpose = findItem(findItem, card, QString("lbl_import_purpose_%1").arg(type)); QVERIFY(purpose);
+            QVERIFY(!purpose->property("text").toString().isEmpty());
+            auto *image = findItem(findItem, card, QString("img_import_file_%1").arg(type)); QVERIFY(image);
+            QCOMPARE(image->property("source").toUrl(), QUrl("qrc:/qml/assets/" + icons.at(visualIndex)));
+            auto *importButton = findItem(findItem, card, QString("btn_import_file_%1").arg(type)); QVERIFY(importButton);
+            QVERIFY(importButton->property("toolTipText").toString().contains(state.importGuidance()));
+            QVERIFY(findItem(findItem, card, QString("btn_file_details_%1").arg(visualIndex)));
+            auto *help = findItem(findItem, card, QString("btn_import_help_%1").arg(type)); QVERIFY(help);
+            QVERIFY(QMetaObject::invokeMethod(help, "clicked"));
+            auto *dialog = window->findChild<QObject *>("dlg_import_file_help"); QVERIFY(dialog);
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QVERIFY(dialog->property("message").toString().contains(purpose->property("text").toString()));
+            QVERIFY(dialog->property("message").toString().contains(type == 4 ? "XLS / XLSX" : type == 3 ? "CIME 导入" : type == 2 ? "RCD 描述" : "SCD 描述"));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        }
+        auto *status = findItem(findItem, window->contentItem(), QString("lbl_import_status")); QVERIFY(status);
+        QCOMPARE(status->property("text").toString(), state.importGuidance());
+        const auto capture = qEnvironmentVariable("PMG_QML_FILE_GUIDANCE_CAPTURE");
+        if (!capture.isEmpty() && mode == "master_station_simulation") {
+            for (const auto &size : {QSize(1440, 900), QSize(820, 600)}) {
+                window->resize(size); QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(capture + QString(".%1.png").arg(size.width())));
+            }
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(warnings.size(), 0);
+    }
     void selectedScdAndStableSnapshot()
     {
         ProjectFixture fixture; QVERIFY(fixture.init());

@@ -23,6 +23,7 @@ ColumnLayout {
     property int resultFilter: 0
     readonly property bool preAcceptance: report.summary.mode === "master_station_simulation"
     readonly property bool station: report.summary.mode === "station_remote_check"
+    readonly property string fullExportDescription: "导出完整报告，共 " + report.summary.count + " 条明细；筛选仅影响页面显示。"
     onVisibleChanged: if (report) report.setActive(visible)
     Component.onCompleted: report.setActive(visible)
     spacing: 10
@@ -33,15 +34,28 @@ ColumnLayout {
         Layout.fillWidth: true
         ColumnLayout {
             Layout.fillWidth: true
-            Label { objectName: "lbl_page_title"; text: "执行报告"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
-            Label { text: page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; color: page.colors.muted }
+            Layout.minimumWidth: 0
+            Label { objectName: "lbl_page_title"; Layout.fillWidth: true; elide: Text.ElideRight; text: "执行报告"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
+            Label { Layout.fillWidth: true; elide: Text.ElideRight; text: page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; color: page.colors.muted }
         }
         Item { Layout.fillWidth: true }
         Action { text: "返回工作台"; enabled: page.workflow.navigation[3].available; onClicked: page.workflow.currentPage=3 }
         Action { objectName: "btn_report_refresh"; text: page.report.busy ? "处理中…" : "刷新"; enabled: !page.report.busy; onClicked: page.report.refresh() }
         Action { text: "校验报告"; enabled: !page.report.busy; onClicked: verifyFile.open() }
-        Action { objectName: "btn_report_excel"; text: "导出 Excel"; primary: true; enabled: page.report.canExport; onClicked: excelFile.open() }
-        Action { objectName: "btn_report_pdf"; text: "导出 PDF"; enabled: page.report.canExport; onClicked: pdfFile.open() }
+        Action {
+            objectName: "btn_report_excel"; text: "导出完整 Excel"; primary: true
+            enabled: page.report.canExport; onClicked: excelFile.open()
+            Accessible.description: page.fullExportDescription
+            ToolTip.visible: hovered || activeFocus
+            ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
+        }
+        Action {
+            objectName: "btn_report_pdf"; text: "导出完整 PDF"
+            enabled: page.report.canExport; onClicked: pdfFile.open()
+            Accessible.description: page.fullExportDescription
+            ToolTip.visible: hovered || activeFocus
+            ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
+        }
     }
     Ui.Combo {
         colors: page.colors; objectName: "cmb_report_run"; visible: page.report.runs.length > 0
@@ -105,7 +119,7 @@ ColumnLayout {
                 }
                 Item { Layout.fillWidth: true }
                 Ui.Combo { colors: page.colors; id: type; model: ["全部类型","遥信","遥测","遥控","遥调"]; onActivated: page.applyFilter() }
-                Ui.Field { colors: page.colors; id: search; objectName: "le_report_search"; placeholderText: "搜索点名 / IOA / 原因"; implicitWidth: 250; onTextEdited: page.applyFilter() }
+                Ui.Field { colors: page.colors; id: search; objectName: "le_report_search"; placeholderText: "搜索点名 / IOA / 原因"; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.preferredWidth: 250; onTextEdited: page.applyFilter() }
                 Action { objectName: "btn_report_clear"; text: "清除筛选"; onClicked: {page.resultFilter=0;type.currentIndex=0;search.clear();page.applyFilter()} }
             }
             ColumnLayout {
@@ -149,8 +163,8 @@ ColumnLayout {
             Label { Layout.fillWidth: true; text: page.report.exportedPath; visible: text.length>0; elide: Text.ElideMiddle; color: page.colors.accent }
         }
     }
-    FileDialog { id: excelFile; title: "导出 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile) }
-    FileDialog { id: pdfFile; title: "导出 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile) }
+    FileDialog { id: excelFile; objectName: "dlg_report_excel"; title: "导出完整 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile) }
+    FileDialog { id: pdfFile; objectName: "dlg_report_pdf"; title: "导出完整 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile) }
     FileDialog { id: verifyFile; title: "校验已封存报告"; nameFilters: ["验收报告 (*.xlsx *.pdf)"]; onAccepted: page.report.verifyReport(selectedFile) }
     Ui.ThemedDialog { id: details; colors: page.colors; title: "逐点验收详情"; anchors.centerIn: parent; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
 }

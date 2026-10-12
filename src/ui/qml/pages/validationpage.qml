@@ -23,6 +23,7 @@ ColumnLayout {
     readonly property QtObject colors: viewport.colors
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject validation: imports.validation
+    readonly property string exportTitle: validation.tab === 2 ? "导出一致性校验" : "导出文件校验"
     readonly property bool narrow: width < 1052
     readonly property var loadedFiles: imports.files.filter(file => file.loaded)
     property var columnWidths: []
@@ -37,7 +38,7 @@ ColumnLayout {
         columnWidths = updated
     }
     readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
-    FileDialog {id:exportDialog;title:page.validation.tab===2?"导出一致性校验":"导出文件校验";fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
+    FileDialog {id:exportDialog;objectName:"dlg_validation_export";title:page.exportTitle;fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
     Ui.ThemedDialog {id:mappingDialog;colors:page.colors;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
     Ui.ThemedDialog {id:comparisonDialog;colors:page.colors;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
     spacing: 10
@@ -97,7 +98,7 @@ ColumnLayout {
                     enabled: page.validation.canStart
                     onClicked: page.validation.start()
                 }
-                Ui.Button {objectName:"btn_validation_export";colors:page.colors;text:"导出结果";enabled:page.validation.canExport;onClicked:exportDialog.open()}
+                Ui.Button {objectName:"btn_validation_export";colors:page.colors;text:page.exportTitle;enabled:page.validation.canExport;onClicked:exportDialog.open()}
             }
             RowLayout {
                 objectName: "panel_validation_scope_details"

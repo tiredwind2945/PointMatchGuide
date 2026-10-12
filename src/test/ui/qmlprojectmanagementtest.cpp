@@ -8,6 +8,7 @@
 #include "ui/qml/states/workflowstate.h"
 #include "test/projectdata/qmlimportfixture.h"
 #include "projectdata/import/projectcreationtask.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "ui/qml/states/networkpagestate.h"
 #include "ui/qml/states/reportpagestate.h"
 #include <QtTest>
@@ -28,6 +29,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QThreadPool>
+#include <algorithm>
 
 class QmlProjectManagementTest final : public QObject {
     Q_OBJECT
@@ -642,6 +644,192 @@ private slots:
         for (const char *mode : {"station_remote_check", "master_station_simulation", "master_station_point_match", "sequence_forwarding"})
             QTest::newRow(mode) << QString(mode);
     }
+    void creationWithoutScd_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("allowed");
+        QTest::newRow("station-requires-scd") << QString("station_remote_check") << false;
+        QTest::newRow("master-scd-optional") << QString("master_station_simulation") << true;
+        QTest::newRow("forwarding-requires-scd") << QString("master_station_point_match") << false;
+        QTest::newRow("sequence-requires-scd") << QString("sequence_forwarding") << false;
+    }
+    void creationWithoutScd() {
+        QFETCH(QString, mode);
+        QFETCH(bool, allowed);
+        QTemporaryDir parent;
+        auto data = request(parent.path()); data.mode = mode;
+        QCOMPARE(ProjectMode::uiPolicy(mode).creationRequiresScd, !allowed);
+        ImportPageState imports;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        const auto modes = projects->modes();
+        const auto entry = std::find_if(modes.cbegin(), modes.cend(), [&mode](const QVariant &value) {
+            return value.toMap().value("key").toString() == mode;
+        });
+        QVERIFY(entry != modes.cend());
+        QCOMPARE(entry->toMap().value("creationRequiresScd").toBool(), !allowed);
+        const auto result = ProjectCreationTask::create(data, {}, {});
+        if (!allowed) {
+            QVERIFY(!result.error.isEmpty());
+            QVERIFY(result.directory.isEmpty());
+            QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+            return;
+        }
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        const auto overview = ProjectOverviewReader::read(result.directory);
+        QVERIFY2(overview.isValid(), qPrintable(overview.error));
+        QCOMPARE(overview.name, data.name);
+        QCOMPARE(overview.mode, mode);
+        QVERIFY(overview.files.isEmpty());
+        QCOMPARE(scalar(result.directory + "/project.db", "SELECT COUNT(*) FROM ied").toInt(), 0);
+        QCOMPARE(scalar(result.directory + "/project.db", "SELECT COUNT(*) FROM scd_point").toInt(), 0);
+        QCOMPARE(scalar(result.directory + "/project.db", "SELECT COUNT(*) FROM master_point").toInt(), 0);
+        QVERIFY(QDir(parent.path()).entryList({".newproject-*"}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+    }
+    void optionalScdCreationRejectsInvalidInputsAndConflicts() {
+        QTemporaryDir parent;
+        auto data = request(parent.path(), "主站工程"); data.mode = "master_station_simulation";
+        QVERIFY(!ProjectCreationTask::create(data, {}, {0}).error.isEmpty());
+        auto invalid = data; invalid.mode = "unknown";
+        QVERIFY(!ProjectCreationTask::create(invalid, {}, {}).error.isEmpty());
+        QVERIFY(ProjectMode::uiPolicy(invalid.mode).creationRequiresScd);
+        invalid = data; invalid.name = "../escape";
+        QVERIFY(!ProjectCreationTask::create(invalid, {}, {}).error.isEmpty());
+        invalid = data; invalid.parentDirectory = parent.filePath("missing");
+        QVERIFY(!ProjectCreationTask::create(invalid, {}, {}).error.isEmpty());
+        QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        auto a = QtConcurrent::run([data] { return ProjectCreationTask::create(data, {}, {}); });
+        auto b = QtConcurrent::run([data] { return ProjectCreationTask::create(data, {}, {}); });
+        a.waitForFinished(); b.waitForFinished();
+        QVERIFY(a.result().error.isEmpty() != b.result().error.isEmpty());
+        const auto database = parent.filePath(data.name + "/project.db");
+        const auto original = contents(database);
+        QVERIFY(!original.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, {}, {}).error.isEmpty());
+        QCOMPARE(contents(database), original);
+        data.name = "已有文件";
+        QFile file(parent.filePath(data.name));
+        QVERIFY(file.open(QIODevice::WriteOnly)); file.write("keep"); file.close();
+        QVERIFY(!ProjectCreationTask::create(data, {}, {}).error.isEmpty());
+        QCOMPARE(contents(file.fileName()), QByteArray("keep"));
+        QVERIFY(QDir(parent.path()).entryList({".newproject-*"}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+    }
+    void optionalScdFailureRequiresExplicitClear() {
+        ProjectFixture fixture;
+        QTemporaryDir parent;
+        ImportPageState imports;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
+        const auto mode = QString("master_station_simulation");
+        projects->prepareScd(QUrl::fromLocalFile(fixture.write("bad.scd", "<SCL>")));
+        QTRY_VERIFY(!projects->scdBusy());
+        QVERIFY(projects->scdSelected());
+        QVERIFY(!projects->scdReady());
+        QVERIFY(!projects->scdError().isEmpty());
+        projects->createProject("主站工程", "测试站", "", "", mode, {});
+        QVERIFY(!projects->creating());
+        QVERIFY(!projects->message().isEmpty());
+        QVERIFY(!QFileInfo::exists(parent.filePath("主站工程")));
+        projects->clearScd();
+        QVERIFY(!projects->scdSelected());
+        QVERIFY(projects->scdError().isEmpty());
+        projects->createProject("主站工程", "", "", "", mode, {});
+        QVERIFY(!projects->creating());
+        projects->createProject("主站工程", "测试站", "", "", mode, {0});
+        QVERIFY(!projects->creating());
+        QVERIFY(!QFileInfo::exists(parent.filePath("主站工程")));
+        projects->createProject("主站工程", "测试站", "220kV", "无 SCD", mode, {});
+        QVERIFY(projects->creating());
+        QVERIFY(imports.busy());
+        QTRY_VERIFY(imports.hasProject() && !imports.busy() && !projects->busy());
+        QCOMPARE(imports.projectDirectory(), parent.filePath("主站工程"));
+        QCOMPARE(imports.projectMode(), QString("主站模拟预验收"));
+        const auto overview = ProjectOverviewReader::read(imports.projectDirectory());
+        QVERIFY(overview.isValid());
+        QVERIFY(overview.files.isEmpty());
+        QCOMPARE(scalar(imports.projectDirectory() + "/project.db", "SELECT COUNT(*) FROM ied").toInt(), 0);
+    }
+    void qmlMasterCreationWithoutScd() {
+        ProjectFixture fixture;
+        QTemporaryDir parent;
+        ImportPageState imports;
+        WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
+        QQmlApplicationEngine engine;
+        QList<QQmlError> warnings;
+        connect(&engine, &QQmlApplicationEngine::warnings, this, [&warnings](const QList<QQmlError> &errors) { warnings += errors; });
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1440, 900);
+        std::function<QObject *(QObject *, const QString &)> find = [&](QObject *object, const QString &name) -> QObject * {
+            if (object->objectName() == name) return object;
+            for (auto *child : object->children()) if (auto *found = find(child, name)) return found;
+            if (auto *item = qobject_cast<QQuickItem *>(object))
+                for (auto *child : item->childItems()) if (auto *found = find(child, name)) return found;
+            return nullptr;
+        };
+        auto *dialog = find(window, "dlg_project_manager"); QVERIFY(dialog);
+        QTRY_VERIFY(!projects->busy() && !imports.busy());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showNew"));
+        auto *mode = find(window, "swp_new_project_mode"); QVERIFY(mode);
+        auto *name = find(window, "le_new_project_name"); QVERIFY(name);
+        auto *station = find(window, "le_new_project_station"); QVERIFY(station);
+        auto *create = find(window, "btn_create_project"); QVERIFY(create);
+        mode->setProperty("currentIndex", 1);
+        auto *next = find(window, "btn_confirm_project_mode"); QVERIFY(next);
+        QVERIFY(QMetaObject::invokeMethod(next, "clicked"));
+        QCOMPARE(dialog->property("creationStep").toInt(), 1);
+        QVERIFY(name->property("enabled").toBool());
+        QVERIFY(station->property("enabled").toBool());
+        QVERIFY(!create->property("enabled").toBool());
+        name->setProperty("text", "无 SCD 主站工程");
+        QVERIFY(!create->property("enabled").toBool());
+        station->setProperty("text", "测试站");
+        QTRY_VERIFY(create->property("enabled").toBool());
+        for (const int index : {0, 2, 3}) {
+            mode->setProperty("currentIndex", index);
+            QTRY_VERIFY(!create->property("enabled").toBool());
+            QVERIFY(!name->property("enabled").toBool());
+        }
+        mode->setProperty("currentIndex", 1);
+        QTRY_VERIFY(create->property("enabled").toBool());
+        projects->prepareScd(QUrl::fromLocalFile(fixture.write("bad.scd", "<SCL>")));
+        QTRY_VERIFY(!projects->scdBusy());
+        QVERIFY(projects->scdSelected());
+        QVERIFY(!projects->scdError().isEmpty());
+        QVERIFY(!create->property("enabled").toBool());
+        auto *clear = find(window, "btn_clear_new_project_scd"); QVERIFY(clear);
+        QVERIFY(clear->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(clear, "clicked"));
+        QVERIFY(!projects->scdSelected());
+        QCOMPARE(name->property("text").toString(), QString("无 SCD 主站工程"));
+        QCOMPARE(station->property("text").toString(), QString("测试站"));
+        QTRY_VERIFY(create->property("enabled").toBool());
+        const auto capture = qEnvironmentVariable("PMG_QML_MASTER_CREATION_CAPTURE");
+        if (!capture.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture));
+        }
+        QSignalSpy creationNotice(&imports, &ImportPageState::importSucceeded);
+        QVERIFY(QMetaObject::invokeMethod(create, "clicked"));
+        QVERIFY(projects->creating());
+        QTRY_VERIFY(imports.hasProject() && !imports.busy() && !projects->busy());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(imports.projectDirectory(), parent.filePath("无 SCD 主站工程"));
+        QCOMPARE(imports.projectMode(), QString("主站模拟预验收"));
+        QVERIFY(ProjectOverviewReader::read(imports.projectDirectory()).files.isEmpty());
+        QCOMPARE(scalar(imports.projectDirectory() + "/project.db", "SELECT COUNT(*) FROM ied").toInt(), 0);
+        QTRY_COMPARE(creationNotice.size(), 1);
+        QVERIFY(!creationNotice.first().first().toString().contains("SCD 导入成功"));
+        QVERIFY(creationNotice.first().first().toString().contains("主站点表"));
+        for (const auto &warning : warnings) qWarning() << warning;
+        QCOMPARE(warnings.size(), 0);
+    }
     void scdCreation(){
         QFETCH(QString, mode);
         ProjectFixture fixture; QTemporaryDir parent;
@@ -740,6 +928,7 @@ private slots:
         ImportPageState imports; auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
         projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
         for (const auto &mode : projects->modes()) {
+            if (!mode.toMap().value("creationRequiresScd").toBool()) continue;
             projects->createProject("blocked", "站", "", "", mode.toMap().value("key").toString(), {});
             QVERIFY(!projects->creating()); QVERIFY(!QFileInfo::exists(parent.filePath("blocked")));
         }
@@ -754,6 +943,9 @@ private slots:
         QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {-1}).error.isEmpty());
         QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {0, 0}).error.isEmpty());
         QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {99}).error.isEmpty());
+        auto optional = data; optional.mode = "master_station_simulation";
+        QVERIFY(!ProjectCreationTask::create(optional, prepared.prepared, {}).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(optional, prepared.prepared, {0, 0}).error.isEmpty());
         QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
         auto a = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared, {0, 1}); });
         auto b = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared, {0, 1}); });

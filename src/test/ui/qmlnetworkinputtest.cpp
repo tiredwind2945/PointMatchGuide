@@ -32,15 +32,42 @@ struct NetworkInputPage
     NetworkPageState *network = nullptr;
     QQuickWindow *window = nullptr;
 
-    bool open(const QString &mode, int width = 1800, int height = 1000)
+    bool open(const QString &mode, int width = 1800, int height = 1000, const QStringList &savedIeds = {}, int iedCount = 2)
     {
-        if (!fixture.init() || !fixture.importScd()) return false;
+        if (!fixture.init()) return false;
+        if (iedCount == 2) {
+            if (!fixture.importScd()) return false;
+        } else {
+            QFile source(fixture.scd()); if (!source.open(QIODevice::ReadOnly)) return false;
+            auto xml = source.readAll();
+            const auto begin = xml.indexOf("<IED name=\"IED2\">");
+            const auto end = xml.indexOf("</IED>", begin);
+            if (begin < 0 || end < 0) return false;
+            const auto templateIed = xml.mid(begin, end + 6 - begin);
+            QByteArray additionalIeds;
+            for (int index = 3; index <= iedCount; ++index) {
+                auto ied = templateIed;
+                ied.replace("name=\"IED2\"", "name=\"IED" + QByteArray::number(index) + "\"");
+                additionalIeds.append(ied);
+            }
+            xml.insert(xml.indexOf("<DataTypeTemplates>"), additionalIeds);
+            const auto preview = EngineeringImportTask::prepare(fixture.directory.path(), fixture.write("manyieds.scd", xml), 1);
+            if (!preview.isValid() || preview.ieds.size() != iedCount) return false;
+            QVector<int> selected; for (int index = 0; index < iedCount; ++index) selected.append(index);
+            if (!EngineeringImportTask::commit(preview.prepared, selected, {}).committed) return false;
+        }
         ChannelConfigStore store;
         store.setDatabase(fixture.db); store.createTables();
         QSqlQuery query(fixture.db);
         query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode);
         if (!query.exec()) return false;
         if (!query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)")) return false;
+        if (!savedIeds.isEmpty()) {
+            auto saved = ChannelConfigRepository::read(fixture.directory.path());
+            if (!saved.error.isEmpty()) return false;
+            saved.server.selectedIeds = savedIeds;
+            if (!ChannelConfigRepository::save(fixture.directory.path(), saved.client, saved.server, true).isEmpty()) return false;
+        }
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         network = qobject_cast<NetworkPageState *>(imports.network());
         if (!network || !QTest::qWaitFor([&] { return network->ready() && !imports.busy(); })) return false;
@@ -216,7 +243,6 @@ private slots:
     void addressDraftsDoNotRefreshThePagePerKeystroke()
     {
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
-        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
         for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip"),
                                  QString("le_network_receiver_a_0")}) {
             auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
@@ -266,7 +292,6 @@ private slots:
         }
         if (page.network->serverSupported()) {
             page.network->setField("dual", true); page.network->setField("sync", true);
-            QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
             QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
             QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
             names << "le_network_ip" << "le_network_mask" << "le_network_ipB" << "le_network_maskB"
@@ -364,7 +389,6 @@ private slots:
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
         const QString saved = "legacy-invalid-address-that-must-not-be-truncated";
         page.network->setChannel(0, true, saved); page.network->setField("ip", saved);
-        QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
         for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip")}) {
             auto *input = page.item(name); QVERIFY(input);
             QTRY_COMPARE(input->property("text").toString(), saved);
@@ -395,7 +419,6 @@ private slots:
             page.network->setField("netcard", "eth0");
             page.network->setField("ip", "192.0.2.10"); page.network->setField("mask", "255.255.255.0");
             page.network->setReceiver(0, "ip", "192.0.2.21"); page.network->setReceiver(1, "ip", "203.0.113.30");
-            QVERIFY(page.item("btn_network_ieds")->setProperty("expanded", true));
         } else page.network->setChannel(0, true, "192.0.2.10");
         auto *input = page.item(server ? "le_network_ip" : "le_network_104_0"); QVERIFY(input);
         auto *button = page.item("btn_network_establish"); QVERIFY(button);
@@ -415,38 +438,46 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
-    void dualIedDisplay_data()
+    void iedCountSummary_data()
     {
         QTest::addColumn<int>("width");
-        QTest::newRow("wide") << 1800; QTest::newRow("narrow") << 820;
+        QTest::addColumn<bool>("savedSubset");
+        QTest::addColumn<int>("iedCount");
+        QTest::newRow("wide-all") << 1800 << false << 2;
+        QTest::newRow("narrow-all") << 820 << false << 2;
+        QTest::newRow("wide-saved-subset") << 1800 << true << 2;
+        QTest::newRow("narrow-saved-subset") << 820 << true << 2;
+        QTest::newRow("wide-fifty-ieds") << 1800 << false << 50;
     }
-    void dualIedDisplay()
+    void iedCountSummary()
     {
-        QFETCH(int, width);
-        NetworkInputPage page; QVERIFY(page.open("station_remote_check", width, 1000));
-        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(details->setProperty("expanded", true));
-        QTRY_VERIFY(page.item("lbl_network_ied_a_0"));
-        auto *a = page.item("lbl_network_ied_a_0"), *b = page.item("lbl_network_ied_b_0"); QVERIFY(b);
-        auto *ied = page.item("chk_network_ied_0"); QVERIFY(ied);
-        const auto model = page.network->ieds().first().toMap();
-        QCOMPARE(a->property("text").toString(), QString("A 网 ") + model.value("ip").toString());
-        QVERIFY(a->isVisible()); QVERIFY(!b->isVisible()); QVERIFY(details->property("text").toString().contains("单网"));
-        page.network->setField("dual", true); QTRY_VERIFY(b->isVisible());
-        QCOMPARE(b->property("text").toString(), QString("B 网 ") + model.value("ipB").toString());
-        QVERIFY(details->property("text").toString().contains("双网"));
-        QVERIFY(ied->property("checked").toBool());
-        QVERIFY(QMetaObject::invokeMethod(ied, "toggle")); QVERIFY(QMetaObject::invokeMethod(ied, "clicked"));
-        QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
-        const int selected = page.network->fields().value("selectedCount").toInt();
-        auto *search = page.item("le_network_ied_search"); QVERIFY(search);
-        QVERIFY(page.type(search, model.value("ipB").toString())); QTRY_VERIFY(ied->isVisible());
-        QVERIFY(page.type(search, "does-not-match")); QTRY_VERIFY(!ied->isVisible());
+        QFETCH(int, width); QFETCH(bool, savedSubset); QFETCH(int, iedCount);
+        NetworkInputPage page;
+        QVERIFY(page.open("station_remote_check", width, 1000, savedSubset ? QStringList{"IED2"} : QStringList{}, iedCount));
+        auto *count = page.item("lbl_network_ied_count"); QVERIFY(count); QVERIFY(count->isVisible());
+        const int selected = savedSubset ? 1 : iedCount;
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
-        QVERIFY(page.type(search, model.value("ip").toString())); QTRY_VERIFY(ied->isVisible());
-        page.network->setField("dual", false); QTRY_VERIFY(!b->isVisible()); QVERIFY(a->isVisible());
-        QVERIFY(!ied->property("checked").toBool()); QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
-        QVERIFY(page.type(search, "")); page.network->setField("dual", true);
-        QVERIFY(page.capture(".dualied")); QVERIFY(page.warnings.isEmpty());
+        QCOMPARE(count->property("text").toString(), QString::number(selected) + " 台");
+        for (const auto &name : {"btn_network_ieds", "le_network_ied_search", "btn_network_ied_all", "chk_network_ied_0"})
+            QVERIFY(!page.item(name));
+        const auto scope = page.network->ieds();
+        page.network->setField("dual", true);
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
+        QCOMPARE(page.network->ieds(), scope);
+        QCOMPARE(count->property("text").toString(), QString::number(selected) + " 台");
+        page.network->setField("dual", false);
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
+        QCOMPARE(page.network->ieds(), scope);
+        for (const auto &ied : scope) page.network->selectIed(ied.toMap().value("name").toString(), false);
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 0);
+        auto *restore = page.item("btn_network_restore_ieds"); QVERIFY(restore); QTRY_VERIFY(restore->isVisible());
+        QVERIFY(restore->isEnabled()); QVERIFY(page.reveal(restore));
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
+            restore->mapToScene(QPointF(restore->width() / 2, restore->height() / 2)).toPoint());
+        QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), iedCount);
+        QTRY_VERIFY(!restore->isVisible());
+        QCOMPARE(count->property("text").toString(), QString::number(iedCount) + " 台");
+        QVERIFY(page.capture(QString(".iedcount.%1x%2").arg(iedCount).arg(width))); QVERIFY(page.warnings.isEmpty());
     }
     void inactiveChannelReuse()
     {

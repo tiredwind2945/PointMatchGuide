@@ -15,7 +15,7 @@ struct ProjectScdPreview {
     bool isValid() const { return prepared && error.isEmpty(); }
 };
 
-// New-project use case: immutable source snapshot, import, then publish a complete directory.
+// Creates a complete project, importing a selected immutable SCD snapshot when supplied.
 class ProjectCreationTask {
 public:
     static ProjectScdPreview prepareScd(const QString &source);

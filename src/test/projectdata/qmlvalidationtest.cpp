@@ -287,6 +287,10 @@ private slots:
         engine.load(QUrl("qrc:/qml/workflowshell.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *root = engine.rootObjects().first();
+        auto *exportButton = root->findChild<QObject *>("btn_validation_export"); QVERIFY(exportButton);
+        auto *exportDialog = root->findChild<QObject *>("dlg_validation_export"); QVERIFY(exportDialog);
+        QCOMPARE(exportButton->property("text").toString(), QString("导出文件校验"));
+        QCOMPARE(exportDialog->property("title").toString(), QString("导出文件校验"));
         auto *scope = root->findChild<QObject *>("btn_validation_scope"); QVERIFY(scope);
         auto *scopeDetails = root->findChild<QObject *>("panel_validation_scope_details"); QVERIFY(scopeDetails);
         QVERIFY(!scope->property("checked").toBool());
@@ -309,6 +313,14 @@ private slots:
         QVERIFY(exitMessage->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(exitMessage, "close"));
         QTRY_VERIFY(!state(imports)->running()); QVERIFY(state(imports)->completed());
+        for (int index : {1, 0}) {
+            auto *fileTab = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(),
+                                     "btn_validation_tab_" + QString::number(index)); QVERIFY(fileTab);
+            QVERIFY(QMetaObject::invokeMethod(fileTab, "clicked"));
+            QCOMPARE(state(imports)->tab(), index);
+            QCOMPARE(exportButton->property("text").toString(), QString("导出文件校验"));
+            QCOMPARE(exportDialog->property("title").toString(), QString("导出文件校验"));
+        }
         auto *errorCount = root->findChild<QObject *>("lbl_validation_error_count"); QVERIFY(errorCount);
         auto *warningCount = root->findChild<QObject *>("lbl_validation_warning_count"); QVERIFY(warningCount);
         QCOMPARE(errorCount->property("text").toString(), QString("文件错误  %1").arg(state(imports)->stats().value("fileErrors").toInt()));
@@ -322,7 +334,10 @@ private slots:
         QTRY_VERIFY(state(imports)->onlyIssues());
         auto *tab = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_validation_tab_2"); QVERIFY(tab);
         QVERIFY(QMetaObject::invokeMethod(tab, "clicked")); QCOMPARE(state(imports)->tab(), 2);
-        QCoreApplication::processEvents();
+        QCOMPARE(exportButton->property("text").toString(), QString("导出一致性校验"));
+        QCOMPARE(exportDialog->property("title").toString(), QString("导出一致性校验"));
+        // The tab switch schedules a layout polish before scene coordinates are ready for pointer input.
+        QTest::qWait(50);
 
         auto *coherence = root->findChild<QObject *>("panel_coherence"); QVERIFY(coherence);
         auto *pointList = root->findChild<QObject *>("lsv_coherence_results"); QVERIFY(pointList);
@@ -330,6 +345,9 @@ private slots:
         const auto columnNames = coherence->property("columns").value<QJSValue>().toVariant().toStringList();
         QCOMPARE(columnNames, (QStringList{"RCD 点号", "RCD 点名", "类型", "RCD Reference", "SCD Reference", "IED 名称", "主站点号", "主站点名", "IOA", "结果", "原因 / 说明"}));
         auto *header = qobject_cast<QQuickItem *>(root->findChild<QObject *>("header_coherence")); QVERIFY(header);
+        auto *headerWindow = qobject_cast<QQuickWindow *>(root); QVERIFY(headerWindow);
+        QTRY_VERIFY(header->isVisible() && header->width() > 40 && header->height() > 18);
+        QTRY_VERIFY(QRectF(QPointF(), QSizeF(headerWindow->size())).contains(header->mapToScene(QPointF(40, 18))));
         QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::RightButton, Qt::NoModifier,
                           header->mapToScene(QPointF(40, 18)).toPoint());
         auto *columnMenu = root->findChild<QObject *>("menu_coherence_columns"); QVERIFY(columnMenu);

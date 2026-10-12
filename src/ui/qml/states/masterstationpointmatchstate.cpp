@@ -279,11 +279,28 @@ bool MasterStationPointMatchState::supported() const
 }
 bool MasterStationPointMatchState::canStart() const
 {
-    return supported() && m_ready && !busy() && !m_imports->busy()
-        && !qobject_cast<ReportPageState*>(m_imports->report())->exporting()
-        && m_imports->accounts()->canOperate() && m_engine.validMappingCount() > 0
-        && m_transport->is104Connected() && m_transport->is61850ServerRunning()
-        && m_transport->hasRequiredReportReceivers();
+    return startBlockReason().isEmpty();
+}
+QString MasterStationPointMatchState::startBlockReason() const
+{
+    if (m_loading) return QStringLiteral("正在加载点表…");
+    if (!supported() || !m_ready) return QStringLiteral("请先打开有效的主厂站自动对点工程。");
+    if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (busy() || m_imports->busy()
+        || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
+        return QStringLiteral("请先结束当前任务并完成记录保存。");
+    if (m_engine.validMappingCount() == 0)
+        return QStringLiteral("没有可转发的点位，请检查 SCD、RCD、主站点表及映射。");
+    QStringList missing;
+    if (!m_transport->is104Connected()) missing.append(QStringLiteral("104 通道未连接"));
+    if (!m_transport->is61850ServerRunning()) missing.append(QStringLiteral("61850 服务未启动"));
+    else if (!m_transport->hasRequiredReportReceivers()) missing.append(QStringLiteral("等待 61850 接收方接入"));
+    return missing.isEmpty() ? QString() : missing.join(QStringLiteral(" · ")) + QStringLiteral("；请前往通道配置。");
+}
+QString MasterStationPointMatchState::startHint() const
+{
+    const auto reason = startBlockReason();
+    return reason.isEmpty() ? QStringLiteral("通信就绪 · 可开始接收并转发主站点值") : reason;
 }
 QString MasterStationPointMatchState::counts() const
 {

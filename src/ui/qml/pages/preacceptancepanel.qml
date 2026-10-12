@@ -104,6 +104,8 @@ ColumnLayout {
             objectName: "btn_preacceptance_clear"
             text: "清空显示"
             enabled: panel.state.canClearDisplay
+            toolTipText: "清空全部点的接收值、通道比对、人工结论显示和计数，并退出异常筛选。\n搜索、验收基准及已保存的批次、验收证据和报告保留。"
+            Accessible.description: toolTipText
             onClicked: panel.state.clearDisplay()
         }
         Ui.DisplayFilter {

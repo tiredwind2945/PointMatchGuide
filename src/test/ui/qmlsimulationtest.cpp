@@ -1465,6 +1465,24 @@ private slots:
             for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
             return nullptr;
         };
+        auto *startButton = findItem(findItem, window->contentItem(), "btn_simulation_start"); QVERIFY(startButton);
+        auto *startTip = startButton->findChild<QObject *>("tip_btn_simulation_start"); QVERIFY(startTip);
+        QVERIFY(!startButton->isEnabled());
+        QCOMPARE(startTip->property("text").toString(), s->startHint());
+        QVERIFY(startTip->property("text").toString().contains("104 通道未连接"));
+        // The failed direct start adds a message above the toolbar; wait for its layout before targeting the button.
+        QTest::qWait(50);
+        QTest::mouseMove(window, startButton->mapToScene(QPointF(startButton->width()/2, startButton->height()/2)).toPoint());
+        QTRY_VERIFY(startTip->property("visible").toBool());
+        if (qEnvironmentVariableIsSet("PMG_QML_SIMULATION_HINT_CAPTURE")) {
+            QTest::qWait(50);
+            QVERIFY(window->grabWindow().save(qEnvironmentVariable("PMG_QML_SIMULATION_HINT_CAPTURE")));
+        }
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            startButton->mapToScene(QPointF(startButton->width()/2, startButton->height()/2)).toPoint());
+        QVERIFY(!s->running());
+        QTest::mouseMove(window, QPoint(1, 1));
+        QTRY_VERIFY(!startTip->property("visible").toBool());
         QVERIFY(!findItem(findItem,window->contentItem(),"btn_simulation_exceptions"));
         auto *filterButton=findItem(findItem,window->contentItem(),"btn_simulation_filter"); QVERIFY(filterButton);
         auto *filterMenu=window->findChild<QObject *>("btn_simulation_filter_menu"); QVERIFY(filterMenu);

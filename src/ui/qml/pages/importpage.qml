@@ -47,8 +47,9 @@ ColumnLayout {
                     required property var modelData
                     required property int index
                     readonly property bool compact: page.width < 1052
-                    readonly property color fileColor: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index]
-                    objectName: "card_import_file_" + index
+                    readonly property int visualIndex: modelData.visualIndex
+                    readonly property color fileColor: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][visualIndex]
+                    objectName: "card_import_file_" + visualIndex
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: implicitHeight
@@ -80,11 +81,12 @@ ColumnLayout {
                                 Layout.preferredWidth: 72
                                 Layout.preferredHeight: 72
                                 radius: 17
-                                color: page.colors.themeColor(["#153d73", "#124851", "#4b3d37", "#343969"][card.index], ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][card.index], "#181f27")
+                                color: page.colors.themeColor(["#153d73", "#124851", "#4b3d37", "#343969"][card.visualIndex], ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][card.visualIndex], "#181f27")
                                 Image {
                                     anchors.centerIn: parent
                                     width: 56; height: 56
-                                    source: "qrc:/qml/assets/" + ["document.svg", "documentrcd.svg", "locationgold.svg", "documentcime.svg"][card.index]
+                                    objectName: "img_import_file_" + card.modelData.fileType
+                                    source: "qrc:/qml/assets/" + ["document.svg", "documentrcd.svg", "locationgold.svg", "documentcime.svg"][card.visualIndex]
                                     // Rasterize the original SVG geometry at display resolution, including HiDPI.
                                     sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
                                     sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
@@ -106,13 +108,35 @@ ColumnLayout {
                                     spacing: 8
                                     Label { text: card.modelData.fileType === 4 ? card.modelData.title : card.modelData.title.toLowerCase(); font.pixelSize: 21; font.weight: Font.DemiBold; color: page.colors.ink }
                                     ToolButton {
+                                        objectName: "btn_import_help_" + card.modelData.fileType
                                         icon.source: "qrc:/qml/assets/info.svg"; icon.color: page.colors.muted; icon.width: 16; icon.height: 16
                                         implicitWidth: 24; implicitHeight: 24
                                         Accessible.name: card.modelData.title + " 文件说明"
-                                        onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelp.message = ["SCD 描述站内 IED 及其点位。导入时选择 IED，确认后保存到工程。", "RCD 描述远动点位。导入时可确认点号偏移；站内远动校核需先导入 SCD。", "主站点表支持 XLS / XLSX。导入时确认工作表识别结果与点号偏移。", "CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。"][card.index]; fileHelp.open() }
+                                        onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelp.message = (card.modelData.required ? "本模式必需。" : "本模式可选。") + card.modelData.purpose + "。\n\n" + card.modelData.help; fileHelp.open() }
                                     }
                                 }
-                                Label { text: card.modelData.fileType === 4 ? "主站点信息数据文件" : card.modelData.title + " 相关数据文件"; color: page.colors.muted; font.pixelSize: 14 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Label {
+                                        objectName: "lbl_import_requirement_" + card.modelData.fileType
+                                        text: card.modelData.required ? "必需" : "可选"
+                                        font.pixelSize: 12
+                                        color: card.modelData.required ? page.colors.accent : page.colors.muted
+                                        leftPadding: 5; rightPadding: 5; topPadding: 2; bottomPadding: 2
+                                        background: Rectangle { radius: 3; color: "transparent"; border.color: page.colors.edge }
+                                    }
+                                    Label {
+                                        objectName: "lbl_import_purpose_" + card.modelData.fileType
+                                        Layout.fillWidth: true
+                                        text: card.modelData.purpose
+                                        elide: Text.ElideRight
+                                        color: page.colors.muted; font.pixelSize: 14
+                                        ToolTip.visible: purposeHover.hovered
+                                        ToolTip.text: text + "。" + page.imports.importGuidance
+                                        HoverHandler { id: purposeHover }
+                                    }
+                                }
                                 Label {
                                     Layout.fillWidth: true
                                     text: card.modelData.fileName || "尚未选择文件"
@@ -218,15 +242,16 @@ ColumnLayout {
                                 outlined: !card.modelData.loaded
                                 icon.source: "qrc:/qml/assets/upload.svg"
                                 enabled: page.imports.accounts.canOperate && page.imports.hasProject && !page.imports.busy && (card.modelData.fileType === 1 || (card.modelData.fileType === 3 ? page.imports.canImportCime : page.imports.canImportPointTable))
-                                ToolTip.visible: hovered
-                                ToolTip.text: card.modelData.title + " 导入"
+                                toolTipText: !page.imports.accounts.canOperate ? "当前账号无操作权限，请使用有操作权限的账号。"
+                                    : page.imports.busy ? "任务执行中，请等待完成或取消导入确认。"
+                                    : card.modelData.importHint + "\n" + page.imports.importGuidance
                                 onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.currentFolder = page.imports.importFolder; fileDialog.open() }
                             }
                             Ui.Button {
                                 colors: page.colors
                                 Layout.fillWidth: true
                                 implicitHeight: 42
-                                objectName: "btn_file_details_" + card.index
+                                objectName: "btn_file_details_" + card.visualIndex
                                 text: "查看"
                                 outlined: true
                                 icon.source: "qrc:/qml/assets/eye.svg"
@@ -240,14 +265,19 @@ ColumnLayout {
         }
     }
     Label {
+        objectName: "lbl_import_status"
         Layout.fillWidth: true
         visible: text.length > 0
-        text: page.imports.status
+        text: page.imports.status || page.imports.importGuidance
         color: page.colors.accent
         wrapMode: Text.Wrap
+        ToolTip.visible: statusHover.hovered
+        ToolTip.text: page.imports.importGuidance
+        HoverHandler { id: statusHover }
     }
     Ui.PromptDialog {
         id: fileHelp
+        objectName: "dlg_import_file_help"
         colors: page.colors
         iconText: "i"
         showCancel: false
@@ -276,7 +306,7 @@ ColumnLayout {
         tone: "warning"
         acceptText: "确认导入"
         title: "导入 CIME"
-        readonly property var currentFile: page.imports.files[3] || {}
+        readonly property var currentFile: page.imports.files.find(file => file.fileType === 3) || {}
         anchors.centerIn: parent
         width: Math.min(560, Math.max(320, page.width - 32))
         modal: true

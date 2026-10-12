@@ -353,7 +353,14 @@ ColumnLayout {
                         }
                     }
                     Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 2; Layout.rightMargin: 2; color: page.colors.edge }
-                    Action { objectName: "btn_simulation_start"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "▷ 开始"; primary: true; enabled: page.imports.accounts.canOperate && page.simulation.canStart; onClicked: page.simulation.start(testValue.text, interval.value) }
+                    Action {
+                        objectName: "btn_simulation_start"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6
+                        text: "▷ 开始"; primary: true
+                        enabled: page.imports.accounts.canOperate && page.simulation.canStart
+                        toolTipText: !page.imports.accounts.canOperate ? "当前账号没有操作权限。" : page.simulation.startHint
+                        Accessible.description: toolTipText
+                        onClicked: page.simulation.start(testValue.text, interval.value)
+                    }
                     Action { objectName: "btn_simulation_pause"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: page.simulation.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.imports.accounts.canOperate && page.simulation.running && !page.simulation.strategyActive; onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.pause() }
                     Action { objectName: "btn_simulation_stop"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "□ 结束"; enabled: page.imports.accounts.canOperate && page.simulation.running; onClicked: page.simulation.stop() }
                 }
@@ -371,7 +378,14 @@ ColumnLayout {
                         Accessible.name: "搜索 RCD 点名或 Reference"
                         onTextEdited: page.applyFilter()
                     }
-                    Action { objectName: "btn_simulation_clear_results"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "清空显示"; enabled: !page.simulation.busy && page.imports.accounts.canOperate; onClicked: page.simulation.clearResults() }
+                    Action {
+                        objectName: "btn_simulation_clear_results"; implicitHeight: type.implicitHeight
+                        topPadding: 6; bottomPadding: 6; text: "清空显示"
+                        enabled: !page.simulation.busy && page.imports.accounts.canOperate
+                        toolTipText: "清空全部点的校核结果显示和计数，并退出异常筛选。\n点表、勾选、搜索、执行范围及已保存记录和报告保留。"
+                        Accessible.description: toolTipText
+                        onClicked: page.simulation.clearResults()
+                    }
                     Ui.DisplayFilter {
                         objectName: "btn_simulation_filter"
                         implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6

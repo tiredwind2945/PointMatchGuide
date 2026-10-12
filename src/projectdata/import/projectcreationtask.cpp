@@ -1,6 +1,7 @@
 #include "projectcreationtask.h"
 #include "engineeringimporttask.h"
 #include "integration/powercomm/dataparsers.h"
+#include "pointmatch/common/core/projectmode.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -79,7 +80,15 @@ NewProjectResult ProjectCreationTask::create(const NewProjectRequest &request,
                                             const std::shared_ptr<const PreparedProjectScd> &scd,
                                             const QVector<int> &selectedIeds)
 {
-    if (!scd) return {{}, QStringLiteral("请先选择 SCD 并读取工程信息。")};
+    const auto error = ProjectSessionRepository::validate(request);
+    if (!error.isEmpty()) return {{}, error};
+    if (!scd) {
+        if (ProjectMode::uiPolicy(request.mode).creationRequiresScd)
+            return {{}, QStringLiteral("请先选择 SCD 并读取工程信息。")};
+        if (!selectedIeds.isEmpty())
+            return {{}, QStringLiteral("未选择 SCD 时不能指定 IED。")};
+        return ProjectSessionRepository::create(request);
+    }
     if (selectedIeds.isEmpty()) return {{}, QStringLiteral("请至少选择一个 IED。")};
     QSet<int> uniqueIndexes;
     for (const int index : selectedIeds) {
@@ -87,8 +96,6 @@ NewProjectResult ProjectCreationTask::create(const NewProjectRequest &request,
             return {{}, QStringLiteral("IED 选择无效，请重新选择 SCD。")};
         uniqueIndexes.insert(index);
     }
-    const auto error = ProjectSessionRepository::validate(request);
-    if (!error.isEmpty()) return {{}, error};
     const auto target = QDir(request.parentDirectory).filePath(request.name);
     if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
         return {{}, QStringLiteral("同名文件或工程目录已存在，请更换名称。")};

@@ -73,6 +73,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QString projectModeId READ projectModeId NOTIFY projectChanged)
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY projectChanged)
     Q_PROPERTY(QVariantList files READ files NOTIFY projectChanged)
+    Q_PROPERTY(QString importGuidance READ importGuidance NOTIFY projectChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QVariantList workflowNavigation READ workflowNavigation NOTIFY workflowNavigationChanged)
 public:
@@ -114,6 +115,7 @@ public:
     QString projectMode() const;
     QString projectModeId() const { return m_overview.mode; }
     QVariantList files() const;
+    QString importGuidance() const;
     QString error() const { return m_error; }
     QVariantList workflowNavigation() const;
     Q_INVOKABLE void openProject(const QUrl &directory);

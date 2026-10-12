@@ -19,6 +19,7 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
     Q_PROPERTY(bool stopping READ stopping NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -36,6 +37,7 @@ public:
     bool paused() const { return m_engine.isPaused(); }
     bool stopping() const { return m_stopping || m_engine.isStopping(); }
     bool canStart() const;
+    QString startHint() const;
     bool canStop() const { return (m_runId > 0 && m_persistenceFailed && !m_writing)
         || (!stopping() && (running() || (m_runId > 0 && !m_writing))); }
     bool persistenceFailed() const { return m_persistenceFailed; }
@@ -58,6 +60,7 @@ signals:
     void resultsSaved();
 
 private:
+    QString startBlockReason() const;
     void populate();
     bool apply(const MasterStationPointMatchResult& result);
     void countResult(const MasterStationPointMatchResult& result);

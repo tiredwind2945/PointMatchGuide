@@ -112,7 +112,7 @@ QVariantList ProjectManagementState::modes()const{
     const QStringList images = {"stationremotecheck", "masterstationsimulation", "masterstationpointmatch", "sequenceforwarding"};
     QVariantList result;for(const auto mode:{ProjectMode::kStationRemoteCheck,ProjectMode::kMasterStationSimulation,ProjectMode::kMasterStationPointMatch,ProjectMode::kSequenceForwarding}){
         const QString key=QLatin1String(mode);const bool ready=key==QLatin1String(ProjectMode::kStationRemoteCheck);
-        result.append(QVariantMap{{"key",key},{"name",ProjectMode::displayName(key)},{"description",descriptions[result.size()]},{"ready",ready},{"image",QString("qrc:/qml/assets/mode/%1.png").arg(images[result.size()])}});
+        result.append(QVariantMap{{"key",key},{"name",ProjectMode::displayName(key)},{"description",descriptions[result.size()]},{"ready",ready},{"image",QString("qrc:/qml/assets/mode/%1.png").arg(images[result.size()])},{"creationRequiresScd",ProjectMode::uiPolicy(key).creationRequiresScd}});
     }return result;
 }
 void ProjectManagementState::setParentDirectory(const QUrl &path){if(m_creating||protectsSession()||!path.isLocalFile())return;m_parentDirectory=path;emit changed();}
@@ -138,7 +138,13 @@ void ProjectManagementState::createProject(const QString &name,const QString &st
     if(!m_parentDirectory.isLocalFile()){m_message=QStringLiteral("请选择本机保存目录。");emit changed();return;}
     const NewProjectRequest request{m_parentDirectory.toLocalFile(),name.trimmed(),station.trimmed(),voltage.trimmed(),description.trimmed(),mode};
     m_message=ProjectSessionRepository::validate(request);if(!m_message.isEmpty()){emit changed();return;}
-    if (!m_scd.isValid()) { m_message = QStringLiteral("请先选择 SCD 并读取工程信息。"); emit changed(); return; }
+    const bool requiresScd = ProjectMode::uiPolicy(mode).creationRequiresScd;
+    if (!m_scd.isValid() && (requiresScd || m_scdSelected)) {
+        m_message = m_scd.error.isEmpty() ? QStringLiteral("请先选择 SCD 并读取工程信息。")
+            : (requiresScd ? QStringLiteral("所选 SCD 未读取成功，请重新选择：%1")
+                           : QStringLiteral("所选 SCD 未读取成功，请重新选择或清除可选 SCD：%1")).arg(m_scd.error);
+        emit changed(); return;
+    }
     QVector<int> indexes;
     QSet<int> uniqueIndexes;
     for (const auto &value : selectedIeds) {
@@ -150,10 +156,10 @@ void ProjectManagementState::createProject(const QString &name,const QString &st
         uniqueIndexes.insert(index);
         indexes.append(index);
     }
-    if (indexes.isEmpty()) { m_message = QStringLiteral("请至少选择一个 IED。"); emit changed(); return; }
+    if (m_scd.isValid() && indexes.isEmpty()) { m_message = QStringLiteral("请至少选择一个 IED。"); emit changed(); return; }
     if (station.trimmed().isEmpty()) { m_message = QStringLiteral("请确认变电站名称。"); emit changed(); return; }
     const auto scd = m_scd.prepared;
-    m_creating=true;m_message=QStringLiteral("正在创建工程并导入 SCD…");emit changed();
+    m_creating=true;m_message=scd ? QStringLiteral("正在创建工程并导入 SCD…") : QStringLiteral("正在创建工程…");emit changed();
     m_creation.setFuture(QtConcurrent::run([request, scd, indexes]{return ProjectCreationTask::create(request, scd, indexes);}));
 }
 void ProjectManagementState::openRecent(const QString &path){if(m_creating||protectsSession())return;m_imports->openProject(QUrl::fromLocalFile(path));}
@@ -189,12 +195,14 @@ void ProjectManagementState::clearScd()
     if (m_creating || protectsSession()) return;
     ++m_scdGeneration;
     m_scd = {};
+    m_scdSelected = false;
     emit scdChanged();
 }
 void ProjectManagementState::prepareScd(const QUrl &source)
 {
     if (!m_imports->accounts()->check() || busy() || mutationPending()) return;
     clearScd();
+    m_scdSelected = true;
     if (!source.isLocalFile()) {
         m_scd.error = QStringLiteral("请选择本机 SCD 文件。"); emit scdChanged(); return;
     }

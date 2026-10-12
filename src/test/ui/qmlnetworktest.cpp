@@ -46,6 +46,14 @@ class QmlNetworkTest : public QObject
         for (auto *child : root->childItems()) if (auto *item = find(child, name)) return item;
         return nullptr;
     }
+    static QVariantMap channelDiagnostic(NetworkPageState *state, int index)
+    {
+        for (const auto &value : state->property("channelDiagnostics").toList()) {
+            const auto row = value.toMap();
+            if (row.value("index").toInt() == index) return row;
+        }
+        return {};
+    }
     static bool showNetworkCard(QQuickItem *flick, QQuickItem *card)
     {
         if (!flick || !card || !card->isVisible()) return false;
@@ -410,6 +418,101 @@ private slots:
         auto *clientCard = find(window->contentItem(), "card_network_104"); QVERIFY(clientCard);
         auto *serverCard = find(window->contentItem(), "card_network_server"); QVERIFY(serverCard);
         QTRY_COMPARE(clientCard->isVisible(), client); QTRY_COMPARE(serverCard->isVisible(), server);
+        auto *clientDetails = find(window->contentItem(), "btn_network_104_details"); QVERIFY(clientDetails);
+        auto *clientDialog = window->findChild<QObject *>("dlg_network_104_details"); QVERIFY(clientDialog);
+        QTRY_COMPARE(clientDetails->isVisible(), client);
+        QVERIFY(!clientDialog->property("visible").toBool());
+        if (client) {
+            QVERIFY(clientDetails->isEnabled()); QVERIFY(!n->active104());
+            QTest::qWait(50);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                clientDetails->mapToScene(QPointF(clientDetails->width() / 2, clientDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(clientDialog->property("visible").toBool());
+            QVERIFY(!clientDetails->property("focusBorderVisible").toBool());
+            QTRY_VERIFY(find(window->contentItem(), "lbl_network_104_detail_status_0"));
+            QCOMPARE(find(window->contentItem(), "lbl_network_104_detail_status_0")->property("text").toString(), QString("未连接"));
+            auto *close = find(window->contentItem(), "btn_network_104_details_close"); QVERIFY(close);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+            QTRY_VERIFY(!clientDialog->property("visible").toBool()); QTRY_VERIFY(clientDetails->hasActiveFocus());
+            QVERIFY(!clientDetails->property("focusBorderVisible").toBool());
+            auto *previous = clientDetails->nextItemInFocusChain(false); QVERIFY(previous && previous != clientDetails);
+            previous->forceActiveFocus(Qt::OtherFocusReason); QTRY_VERIFY(previous->hasActiveFocus());
+            QTest::keyClick(window, Qt::Key_Tab);
+            QTRY_VERIFY(clientDetails->hasActiveFocus()); QTRY_VERIFY(clientDetails->property("focusBorderVisible").toBool());
+            QTest::keyClick(window, Qt::Key_Space); QTRY_VERIFY(clientDialog->property("visible").toBool());
+            QTest::keyClick(window, Qt::Key_Escape); QTRY_VERIFY(!clientDialog->property("visible").toBool());
+            QTRY_VERIFY(clientDetails->hasActiveFocus()); QTRY_VERIFY(clientDetails->property("focusBorderVisible").toBool());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                clientDetails->mapToScene(QPointF(clientDetails->width() / 2, clientDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(clientDialog->property("visible").toBool());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+            QTRY_VERIFY(!clientDialog->property("visible").toBool()); QTRY_VERIFY(clientDetails->hasActiveFocus());
+            QVERIFY(!clientDetails->property("focusBorderVisible").toBool());
+        }
+        auto *iedCount = find(window->contentItem(), "lbl_network_ied_count"); QVERIFY(iedCount);
+        QTRY_COMPARE(iedCount->isVisible(), server);
+        for (const auto &name : {"btn_network_ieds", "le_network_ied_search", "btn_network_ied_all", "chk_network_ied_0"})
+            QVERIFY(!find(window->contentItem(), name));
+        auto *sessionDetails = find(window->contentItem(), "btn_network_sessions"); QVERIFY(sessionDetails);
+        auto *sessionsDialog = window->findChild<QObject *>("dlg_network_sessions"); QVERIFY(sessionsDialog);
+        QTRY_COMPARE(sessionDetails->isVisible(), server);
+        QVERIFY(!sessionsDialog->property("visible").toBool());
+        if (server) {
+            QVERIFY(n->sessions().isEmpty()); QVERIFY(!n->activeServer()); QVERIFY(sessionDetails->isEnabled());
+            QTRY_VERIFY(sessionDetails->width() > 0 && sessionDetails->height() > 0);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                sessionDetails->mapToScene(QPointF(sessionDetails->width() / 2, sessionDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(sessionsDialog->property("visible").toBool());
+            QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
+            QCOMPARE(sessionsDialog->property("title").toString(), QString("61850 接入详情"));
+            auto *empty = find(window->contentItem(), "lbl_network_sessions_empty"); QVERIFY(empty);
+            QVERIFY(empty->isVisible()); QVERIFY(empty->property("text").toString().contains("MMS 会话为 0"));
+            if (mode == "station_remote_check") {
+                // Exercise the rendered session snapshot without starting a protocol or changing the host network.
+                auto *entries = window->findChild<QObject *>("grp_network_session_entries"); QVERIFY(entries);
+                const QVariantList snapshots {
+                    QVariantMap{{"id", "11"}, {"ied", "IED1"}, {"accessPoint", "S1"}, {"leg", "A"},
+                        {"remoteIp", "192.0.2.21"}, {"submitted", 12}, {"last", "12:34:56.789"},
+                        {"enabledReports", 1}, {"controls", "IED1/LLN0.RP.report01: RptEna=1"}},
+                    QVariantMap{{"id", "12"}, {"ied", "IED2"}, {"accessPoint", "S2"}, {"leg", "B"},
+                        {"remoteIp", "198.51.100.21"}, {"submitted", 0}, {"last", ""},
+                        {"enabledReports", 0}, {"controls", "IED2/LLN0.RP.report01: RptEna=0"}}
+                };
+                QVERIFY(entries->setProperty("model", snapshots));
+                QTRY_VERIFY(find(window->contentItem(), "lbl_network_session_0"));
+                auto *first = find(window->contentItem(), "lbl_network_session_0");
+                auto *second = find(window->contentItem(), "lbl_network_session_1"); QVERIFY(second);
+                const auto firstText = first->property("text").toString();
+                QVERIFY(firstText.contains("IED1 / S1")); QVERIFY(firstText.contains("A 网 · 192.0.2.21"));
+                QVERIFY(firstText.contains("已提交 12")); QVERIFY(firstText.contains("12:34:56.789"));
+                QVERIFY(firstText.contains("启用 RCB 1")); QVERIFY(firstText.contains("RptEna=1"));
+                const auto secondText = second->property("text").toString();
+                QVERIFY(secondText.contains("B 网 · 198.51.100.21"));
+                QVERIFY(secondText.contains("启用 RCB 0")); QVERIFY(secondText.contains("RptEna=0"));
+                QVERIFY(n->sessions().isEmpty());
+            }
+            auto *closeDetails = find(window->contentItem(), "btn_network_sessions_close"); QVERIFY(closeDetails);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                closeDetails->mapToScene(QPointF(closeDetails->width() / 2, closeDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(!sessionsDialog->property("visible").toBool());
+            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
+            auto *previous = sessionDetails->nextItemInFocusChain(false); QVERIFY(previous && previous != sessionDetails);
+            previous->forceActiveFocus(Qt::OtherFocusReason); QTRY_VERIFY(previous->hasActiveFocus());
+            QTest::keyClick(window, Qt::Key_Tab);
+            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QTRY_VERIFY(sessionDetails->property("focusBorderVisible").toBool());
+            QTest::keyClick(window, Qt::Key_Space); QTRY_VERIFY(sessionsDialog->property("visible").toBool());
+            QTest::keyClick(window, Qt::Key_Escape); QTRY_VERIFY(!sessionsDialog->property("visible").toBool());
+            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QTRY_VERIFY(sessionDetails->property("focusBorderVisible").toBool());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                sessionDetails->mapToScene(QPointF(sessionDetails->width() / 2, sessionDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(sessionsDialog->property("visible").toBool());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                closeDetails->mapToScene(QPointF(closeDetails->width() / 2, closeDetails->height() / 2)).toPoint());
+            QTRY_VERIFY(!sessionsDialog->property("visible").toBool()); QTRY_VERIFY(sessionDetails->hasActiveFocus());
+            QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
+        }
         auto *communication = find(window->contentItem(), "lbl_workflow_communication"); QVERIFY(communication);
         const auto communicationText = communication->property("text").toString();
         if (client) QVERIFY(communicationText.contains(QString("104 已连接 0 / %1").arg(maxChannels)));
@@ -540,6 +643,147 @@ private slots:
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         imports.closeProject(); QVERIFY(!n->channel104Supported()); QVERIFY(!n->serverSupported());
         QCOMPARE(n->max104Channels(), 0);
+    }
+    void channelDiagnosticScope_data() { modeSpecificNetwork_data(); }
+    void channelDiagnosticScope()
+    {
+        QFETCH(QString, mode); QFETCH(bool, client); QFETCH(int, maxChannels);
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
+        ImportPageState imports;
+        auto *n = network(imports); QVERIFY(n->property("channelDiagnostics").toList().isEmpty());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        QCOMPARE(n->property("channelDiagnostics").toList().size(), client ? 1 : 0);
+        if (client) {
+            n->setField("port104", 2504); n->setField("asdu", 27); n->setChannel(0, true, "192.0.2.10");
+            if (maxChannels > 1) {
+                n->addChannel(); n->addChannel();
+                n->setChannel(1, false, "192.0.2.11"); n->setChannel(2, true, "192.0.2.12");
+                n->setField("activeChannel", 2);
+                const auto rows = n->property("channelDiagnostics").toList(); QCOMPARE(rows.size(), 2);
+                QCOMPARE(rows[0].toMap().value("index").toInt(), 0); QCOMPARE(rows[1].toMap().value("index").toInt(), 2);
+                QVERIFY(channelDiagnostic(n, 1).isEmpty());
+                QVERIFY(!channelDiagnostic(n, 0).value("current").toBool()); QVERIFY(channelDiagnostic(n, 2).value("current").toBool());
+                QCOMPARE(channelDiagnostic(n, 2).value("ip").toString(), QString("192.0.2.12"));
+            } else QVERIFY(channelDiagnostic(n, 0).value("current").toBool());
+            const auto first = channelDiagnostic(n, 0);
+            QCOMPARE(first.value("ip").toString(), QString("192.0.2.10"));
+            QCOMPARE(first.value("port").toInt(), 2504); QCOMPARE(first.value("asdu").toInt(), 27);
+            QCOMPARE(first.value("status").toString(), QString("未连接"));
+            QCOMPARE(first.value("txCount").toULongLong(), quint64(0)); QCOMPARE(first.value("rxCount").toULongLong(), quint64(0));
+            QVERIFY(first.value("connectedAt").toString().isEmpty()); QVERIFY(first.value("lastTx").toString().isEmpty());
+            QVERIFY(first.value("lastRx").toString().isEmpty()); QVERIFY(first.value("error").toString().isEmpty());
+        }
+        imports.closeProject(); QVERIFY(n->property("channelDiagnostics").toList().isEmpty());
+    }
+    void channelDiagnosticsTrackRealFramesAndReconnect()
+    {
+        ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports; WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        n->setField("port104", server.serverPort()); n->setField("asdu", 17);
+        n->addChannel(); n->setChannel(0, true, "127.0.0.1"); n->setChannel(1, true, "127.0.0.2");
+        n->connect104(); QTRY_VERIFY(!n->busy()); QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        QTRY_VERIFY(channelDiagnostic(n, 1).value("failed").toBool());
+        QVERIFY(!channelDiagnostic(n, 1).value("error").toString().isEmpty());
+        QCOMPARE(channelDiagnostic(n, 0).value("status").toString(), QString("连接中"));
+        QVERIFY(channelDiagnostic(n, 0).value("connectedAt").toString().isEmpty());
+        peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+        QTRY_VERIFY(channelDiagnostic(n, 0).value("connected").toBool());
+        QCOMPARE(channelDiagnostic(n, 0).value("txCount").toULongLong(), quint64(1));
+        QCOMPARE(channelDiagnostic(n, 0).value("rxCount").toULongLong(), quint64(1));
+        QVERIFY(QDateTime::fromString(channelDiagnostic(n, 0).value("connectedAt").toString(), "yyyy-MM-dd HH:mm:ss").isValid());
+        QSignalSpy notices(n, &NetworkPageState::channelDiagnosticsChanged), pageChanges(n, &NetworkPageState::changed);
+        notices.clear(); pageChanges.clear();
+        const auto beforeTx = QDateTime::currentDateTime(); n->currentClient()->sendTestFrame();
+        QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680443000000"));
+        QTRY_COMPARE(channelDiagnostic(n, 0).value("txCount").toULongLong(), quint64(2));
+        const auto beforeRx = QDateTime::currentDateTime(); peer->write(QByteArray::fromHex("680483000000")); peer->flush();
+        QTRY_COMPARE(channelDiagnostic(n, 0).value("rxCount").toULongLong(), quint64(2)); QTRY_VERIFY(!notices.isEmpty());
+        QCOMPARE(pageChanges.size(), 0);
+        const auto row = channelDiagnostic(n, 0);
+        for (const auto &entry : {qMakePair(QString("lastTx"), beforeTx), qMakePair(QString("lastRx"), beforeRx)}) {
+            const auto received = QDateTime::fromString(row.value(entry.first).toString(), "yyyy-MM-dd HH:mm:ss");
+            QVERIFY(received.isValid()); QVERIFY(received.toSecsSinceEpoch() >= entry.second.toSecsSinceEpoch());
+            QVERIFY(received.toSecsSinceEpoch() <= QDateTime::currentDateTime().toSecsSinceEpoch());
+        }
+        QCOMPARE(channelDiagnostic(n, 1).value("txCount").toULongLong(), quint64(0));
+        QCOMPARE(channelDiagnostic(n, 1).value("rxCount").toULongLong(), quint64(0));
+        workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window); window->resize(1440, 900);
+        auto *open = find(window->contentItem(), "btn_network_104_details"); QVERIFY(open); QVERIFY(open->isEnabled());
+        QTest::qWait(50);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, open->mapToScene(QPointF(open->width() / 2, open->height() / 2)).toPoint());
+        auto *dialog = window->findChild<QObject *>("dlg_network_104_details"); QVERIFY(dialog); QTRY_VERIFY(dialog->property("visible").toBool());
+        QTRY_VERIFY(find(window->contentItem(), "lbl_network_104_detail_status_1"));
+        const auto value = [&](const QString &field, int index) {
+            auto *label = find(window->contentItem(), QString("lbl_network_104_detail_%1_%2").arg(field).arg(index));
+            return label ? label->property("text").toString() : QString();
+        };
+        QCOMPARE(value("status", 0), QString("已连接")); QCOMPARE(value("status", 1), QString("连接失败"));
+        QCOMPARE(value("ip", 0), QString("127.0.0.1")); QCOMPARE(value("ip", 1), QString("127.0.0.2"));
+        QCOMPARE(value("port", 0), QString::number(server.serverPort())); QCOMPARE(value("asdu", 0), QString("17"));
+        QCOMPARE(value("tx_count", 0), QString("2")); QCOMPARE(value("rx_count", 0), QString("2"));
+        QCOMPARE(value("tx_count", 1), QString("0")); QCOMPARE(value("rx_count", 1), QString("0"));
+        QCOMPARE(value("error", 1), channelDiagnostic(n, 1).value("error").toString());
+        QCOMPARE(value("last_tx", 0), row.value("lastTx").toString()); QCOMPARE(value("last_rx", 0), row.value("lastRx").toString());
+        auto *current = find(window->contentItem(), "lbl_network_104_detail_current_0"); QVERIFY(current); QVERIFY(current->isVisible());
+        auto *other = find(window->contentItem(), "lbl_network_104_detail_current_1"); QVERIFY(other); QVERIFY(!other->isVisible());
+        const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
+        if (!capture.isEmpty()) {
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".104-details.png"));
+        }
+        n->currentClient()->sendTestFrame(); QTRY_VERIFY(peer->bytesAvailable() >= 6); peer->read(6);
+        QTRY_COMPARE(value("tx_count", 0), QString("3")); QCOMPARE(value("tx_count", 1), QString("0"));
+        auto *close = find(window->contentItem(), "btn_network_104_details_close"); QVERIFY(close);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+        QTRY_VERIFY(!dialog->property("visible").toBool()); QTRY_VERIFY(open->hasActiveFocus());
+        n->disconnect104(); QTRY_VERIFY(!n->active104());
+        for (const auto &item : n->property("channelDiagnostics").toList()) {
+            const auto stopped = item.toMap();
+            QCOMPARE(stopped.value("txCount").toULongLong(), quint64(0)); QCOMPARE(stopped.value("rxCount").toULongLong(), quint64(0));
+            QVERIFY(stopped.value("connectedAt").toString().isEmpty()); QVERIFY(stopped.value("lastTx").toString().isEmpty());
+            QVERIFY(stopped.value("lastRx").toString().isEmpty());
+        }
+        n->setChannel(1, false, "127.0.0.2"); n->connect104(); QTRY_VERIFY(!n->busy()); QTRY_VERIFY(server.hasPendingConnections());
+        auto *reconnected = server.nextPendingConnection(); QVERIFY(reconnected);
+        QTRY_VERIFY(reconnected->bytesAvailable() >= 6); QCOMPARE(reconnected->read(6), QByteArray::fromHex("680407000000"));
+        QCOMPARE(n->property("channelDiagnostics").toList().size(), 1);
+        QCOMPARE(channelDiagnostic(n, 0).value("txCount").toULongLong(), quint64(1));
+        QCOMPARE(channelDiagnostic(n, 0).value("rxCount").toULongLong(), quint64(0));
+        QVERIFY(channelDiagnostic(n, 0).value("connectedAt").toString().isEmpty()); QVERIFY(channelDiagnostic(n, 0).value("lastRx").toString().isEmpty());
+        reconnected->write(QByteArray::fromHex("68040b000000")); reconnected->flush(); QTRY_VERIFY(n->currentClient()->isConnected());
+        QCOMPARE(channelDiagnostic(n, 0).value("rxCount").toULongLong(), quint64(1));
+        QVERIFY(channelDiagnostic(n, 0).value("error").toString().isEmpty());
+        n->finishStopServices(); QTRY_VERIFY(!n->active104());
+        // A port correction must retire the failed endpoint's status before a new connection is attempted.
+        n->setChannel(0, false, "127.0.0.1"); n->setChannel(1, true, "127.0.0.2");
+        n->setField("activeChannel", 1);
+        n->connect104(); QTRY_VERIFY(!n->busy()); QTRY_VERIFY(channelDiagnostic(n, 1).value("failed").toBool());
+        QVERIFY(!n->active104()); QVERIFY(!channelDiagnostic(n, 1).value("error").toString().isEmpty());
+        QTcpServer correctedServer; QVERIFY(correctedServer.listen(QHostAddress::AnyIPv4, 0));
+        QVERIFY(correctedServer.serverPort() != server.serverPort());
+        n->setField("port104", correctedServer.serverPort());
+        QCOMPARE(channelDiagnostic(n, 1).value("status").toString(), QString("未连接"));
+        QVERIFY(!channelDiagnostic(n, 1).value("failed").toBool()); QVERIFY(channelDiagnostic(n, 1).value("error").toString().isEmpty());
+        QVERIFY(channelDiagnostic(n, 1).value("lastTx").toString().isEmpty()); QVERIFY(channelDiagnostic(n, 1).value("lastRx").toString().isEmpty());
+        n->connect104(); QTRY_VERIFY(!n->busy()); QTRY_VERIFY(correctedServer.hasPendingConnections());
+        auto *correctedPeer = correctedServer.nextPendingConnection(); QVERIFY(correctedPeer);
+        QTRY_VERIFY(correctedPeer->bytesAvailable() >= 6); QCOMPARE(correctedPeer->read(6), QByteArray::fromHex("680407000000"));
+        correctedPeer->write(QByteArray::fromHex("68040b000000")); correctedPeer->flush();
+        QTRY_VERIFY(channelDiagnostic(n, 1).value("connected").toBool());
+        QCOMPARE(channelDiagnostic(n, 1).value("port").toInt(), int(correctedServer.serverPort()));
+        QCOMPARE(channelDiagnostic(n, 1).value("txCount").toULongLong(), quint64(1));
+        QCOMPARE(channelDiagnostic(n, 1).value("rxCount").toULongLong(), quint64(1));
+        QVERIFY(channelDiagnostic(n, 0).isEmpty());
+        n->finishStopServices(); QTRY_VERIFY(!n->active104()); imports.closeProject();
+        QVERIFY(n->property("channelDiagnostics").toList().isEmpty()); QVERIFY(warnings.isEmpty());
     }
     void channelAdditionAndReload_data()
     {
@@ -1629,10 +1873,12 @@ private slots:
             QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
             QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer()); QVERIFY(!n->active104());
             n->setField("netcard", "eth0"); n->setField("ip", "192.0.2.10"); n->setField("mask", "255.255.255.0");
-            n->toggleAllIeds(); clickStart(); QVERIFY(n->serverMessage().contains("请至少选择一个 IED"));
+            n->toggleAllIeds(); clickStart(); QVERIFY(n->serverMessage().contains("IED 模拟范围为空"));
             QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
-            QVERIFY(find(window->contentItem(), "btn_network_ieds")->property("expanded").toBool());
-            n->toggleAllIeds();
+            auto *restore = find(window->contentItem(), "btn_network_restore_ieds"); QVERIFY(restore);
+            QTRY_VERIFY(restore->isVisible() && restore->hasActiveFocus());
+            QVERIFY(QMetaObject::invokeMethod(restore, "clicked"));
+            QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
         }
         n->setField("ip", "192.0.2.999"); clickStart();
         QVERIFY(n->serverMessage().contains("本机 IPv4 地址"));
@@ -1699,7 +1945,7 @@ private slots:
         }
         if (server) {
             fillServer(n); n->setField("sync", false); n->toggleAllIeds(); n->startServer();
-            QCOMPARE(n->serverMessage(), QString("请至少选择一个 IED。"));
+            QCOMPARE(n->serverMessage(), QString("当前 IED 模拟范围为空，请恢复工程范围。"));
             QCOMPARE(n->message(), n->serverMessage()); QCOMPARE(n->clientMessage(), clientError);
             QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer());
         }
@@ -1786,8 +2032,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QCOMPARE(n->receivers().size(), 2);
         window->resize(1200, 650);
         QVERIFY(protocol->setProperty("expanded", true));
-        auto *iedDetails = find(window->contentItem(), "btn_network_ieds"); QVERIFY(iedDetails);
-        QVERIFY(iedDetails->setProperty("expanded", true));
+        auto *iedCount = find(window->contentItem(), "lbl_network_ied_count"); QVERIFY(iedCount);
+        QVERIFY(iedCount->isVisible());
+        QCOMPARE(iedCount->property("text").toString(), QString::number(n->ieds().size()) + " 台");
         auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
         auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
         auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
@@ -1805,19 +2052,19 @@ private slots:
             QVERIFY(start->isVisible()); QVERIFY(QRectF(QPointF(), size).contains(bounds));
         }
         QVERIFY(protocol->setProperty("expanded", false));
-        QVERIFY(iedDetails->setProperty("expanded", false));
         window->resize(1440, 900);
-        auto *all = find(window->contentItem(), "btn_network_ied_all"); QVERIFY(all); QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        n->toggleAllIeds();
         QCOMPARE(n->fields().value("selectedCount").toInt(), 0);
-        QCOMPARE(all->property("checkState").toInt(), int(Qt::Unchecked));
-        QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
-        QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
+        auto *restore = find(window->contentItem(), "btn_network_restore_ieds"); QVERIFY(restore); QVERIFY(restore->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(restore, "clicked"));
+        QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
+        QVERIFY(!restore->isVisible());
         QVERIFY(n->ieds().size() > 1);
         n->selectIed(n->ieds().first().toMap().value("name").toString(), false);
-        QCOMPARE(all->property("checkState").toInt(), int(Qt::PartiallyChecked));
-        QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size() - 1);
+        QVERIFY(!restore->isVisible());
+        n->toggleAllIeds();
         QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
-        QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
         for (int i = 0; i < n->channelCount(); ++i) n->setChannel(i, true, QString("127.0.0.%1").arg(i + 1));
         QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
         QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
@@ -1845,10 +2092,10 @@ private slots:
             workflow.setTheme(1); window->resize(1440,900);
             n->setChannel(0, true, "192.0.2.21");
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".manual.single.png"));
-            n->setField("dual", true); QVERIFY(iedDetails->setProperty("expanded", true));
+            n->setField("dual", true);
             serverFlick->setProperty("contentY", 0);
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".manual.dual.png"));
-            QVERIFY(iedDetails->setProperty("expanded", false)); n->setField("dual", false);
+            n->setField("dual", false);
             workflow.setTheme(0);
             window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture));
             QVERIFY(protocol->setProperty("expanded", true));
@@ -1856,10 +2103,8 @@ private slots:
             QVERIFY(protocol->setProperty("expanded", false));
             window->resize(1440,650); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".short.png"));
             window->resize(1920,1000);
-            QVERIFY(iedDetails->setProperty("expanded", true));
             serverFlick->setProperty("contentY", 0);
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".ieds.png"));
-            QVERIFY(iedDetails->setProperty("expanded", false));
             QVERIFY(sntp->setProperty("expanded", true));
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".sntp.png"));
             QVERIFY(sntp->setProperty("expanded", false));

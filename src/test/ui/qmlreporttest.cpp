@@ -14,6 +14,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QQmlApplicationEngine>
+#include <QQmlExpression>
 #include <QStandardPaths>
 #include <QLockFile>
 #include <QJsonDocument>
@@ -117,9 +118,39 @@ private slots:
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto*window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);
         const auto findItem=[](auto &&self,QQuickItem *item,const QString &name)->QQuickItem*{if(item->objectName()==name)return item;for(auto*child:item->childItems())if(auto*found=self(self,child,name))return found;return nullptr;};
         auto *failures=findItem(findItem,window->contentItem(),"btn_report_filter_failures");QVERIFY(failures);QVERIFY(QMetaObject::invokeMethod(failures,"clicked"));QCOMPARE(report->summary().value("visible").toInt(),1);
+        const int fullCount = report->summary().value("count").toInt(); QCOMPARE(fullCount, 2);
+        for (const auto &format : {QString("excel"), QString("pdf")}) {
+            auto *exportButton = findItem(findItem, window->contentItem(), "btn_report_" + format); QVERIFY(exportButton);
+            QCOMPARE(exportButton->property("text").toString(), format == "excel" ? QString("导出完整 Excel") : QString("导出完整 PDF"));
+            const QString description = QString("导出完整报告，共 %1 条明细；筛选仅影响页面显示。").arg(fullCount);
+            for (const auto &property : {QString("ToolTip.text"), QString("Accessible.description")}) {
+                QQmlExpression expression(QQmlEngine::contextForObject(exportButton), exportButton, property);
+                const auto value = expression.evaluate();
+                QVERIFY2(!expression.hasError(), qPrintable(expression.error().toString()));
+                QCOMPARE(value.toString(), description);
+            }
+            auto *dialog = window->findChild<QObject *>("dlg_report_" + format); QVERIFY(dialog);
+            QVERIFY(dialog->property("title").toString().startsWith(format == "excel"
+                ? QString("导出完整 Excel 验收报告") : QString("导出完整 PDF 验收报告")));
+        }
         auto *clear=findItem(findItem,window->contentItem(),"btn_report_clear");QVERIFY(clear);QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));QCOMPARE(report->summary().value("visible").toInt(),2);report->showDetails(0);QVERIFY(report->detail().contains("验收人"));workflow.setTheme(2);QTest::qWait(30);workflow.setTheme(0);QTest::qWait(30);
-        const auto capture=qEnvironmentVariable("PMG_QML_REPORT_CAPTURE");if(!capture.isEmpty())QVERIFY(window->grabWindow().save(capture));for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);
+        const auto capture=qEnvironmentVariable("PMG_QML_REPORT_CAPTURE");
+        if(!capture.isEmpty()) {
+            QVERIFY(window->grabWindow().save(capture));
+            window->resize(820, 600); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".narrow.png"));
+            window->resize(1920, 1000);
+        }
+        for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);
+        QVERIFY(QMetaObject::invokeMethod(failures, "clicked")); QCOMPARE(report->summary().value("visible").toInt(), 1);
         const auto output=f.source.filePath("ui.xlsx");report->exportReport(QUrl::fromLocalFile(output));QVERIFY(report->exporting());imports.closeProject();QVERIFY(imports.hasProject());QTRY_VERIFY(!report->exporting());QVERIFY2(QFileInfo::exists(output),qPrintable(report->message()));
+        QXlsx::Document workbook(output); QVERIFY(workbook.load()); QVERIFY(workbook.selectSheet("逐点验收明细"));
+        QStringList statuses;
+        for (int row = 2; row < fullCount + 2; ++row) statuses.append(workbook.read(row, 1).toString());
+        QCOMPARE(statuses.count("PASS"), 1); QCOMPARE(statuses.count("TIMEOUT"), 1);
+        QVERIFY(!workbook.read(fullCount + 2, 1).isValid());
+        QCOMPARE(report->summary().value("visible").toInt(), 1);
+        QVERIFY(PointMatchReportExport::verify(output, imports.accounts()->configPath()).isEmpty());
         report->refresh();imports.closeProject();QTRY_VERIFY(!report->busy());QVERIFY(!report->canExport());QCOMPARE(report->summary().value("count").toInt(),0);
     }
 };

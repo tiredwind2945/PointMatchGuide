@@ -99,8 +99,13 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
         }
         m_busy = false;
         emit busyChanged();
-        if (createdProjectOpened)
-            emit importSucceeded(QStringLiteral("SCD 导入成功，工程已创建并打开。"));
+        if (createdProjectOpened) {
+            bool createdWithScd = false;
+            for (const auto &file : result.files)
+                if (file.value(QStringLiteral("file_type")).toInt() == 1) createdWithScd = true;
+            emit importSucceeded(createdWithScd ? QStringLiteral("SCD 导入成功，工程已创建并打开。")
+                : QStringLiteral("工程已创建并打开，请导入主站点表。"));
+        }
     });
     connect(&m_importWatcher, &QFutureWatcher<CimeImportCompletion>::finished, this, [this] {
         const auto completed = m_importWatcher.result();
@@ -247,13 +252,40 @@ bool ImportPageState::canImportPointTable() const
 QVariantList ImportPageState::files() const
 {
     QVariantList rows;
+    const auto policy = ProjectMode::uiPolicy(projectModeId());
+    const bool masterSimulation = policy.simulator104 && !policy.simulator61850;
     const QStringList names{QStringLiteral("SCD"), QStringLiteral("RCD"),
                             QStringLiteral("主站点表"), QStringLiteral("CIME")};
-    const QList<int> types{1, 2, 4, 3};
+    const QStringList purposes{
+        masterSimulation ? QStringLiteral("补充 IED 与站内点位资料") : QStringLiteral("提供 IED 模型与站内点位"),
+        masterSimulation ? QStringLiteral("用于与主站点表进行一致性比对") : QStringLiteral("提供远动点位及 SCD 关联"),
+        masterSimulation ? QStringLiteral("提供预验收点位与期望信息")
+            : policy.backendVerification ? QStringLiteral("用于监控后台日志比对")
+                                         : QStringLiteral("提供主站点号、点名与远动点位关联"),
+        QStringLiteral("补充 CIME 遥信、遥测资料")};
+    const QStringList helpTexts{
+        QStringLiteral("SCD 描述站内 IED 及其点位。导入时选择 IED，确认后保存到工程。"),
+        QStringLiteral("RCD 描述远动点位。导入时可确认点号偏移。")
+            + (masterSimulation ? QString() : QStringLiteral("需先导入 SCD。")),
+        QStringLiteral("主站点表支持 XLS / XLSX。导入时确认工作表识别结果与点号偏移。")
+            + (masterSimulation ? QString() : QStringLiteral("需先导入 SCD。")),
+        QStringLiteral("CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。")};
+    const QList<bool> required{!masterSimulation, !masterSimulation,
+        masterSimulation || policy.masterStationPointMatch || policy.sequenceForwarding, false};
+    const QList<int> types = masterSimulation ? QList<int>{4, 2, 1, 3} : QList<int>{1, 2, 4, 3};
+    bool hasScd = false;
+    for (const auto &file : m_overview.files)
+        if (file.value(QStringLiteral("file_type")).toInt() == 1
+            && !file.value(QStringLiteral("file_path")).toString().isEmpty()) hasScd = true;
     for (int index = 0; index < types.size(); ++index) {
         const int type = types.at(index);
-        QVariantMap row{{QStringLiteral("title"), names.at(index)},
+        const int visualIndex = type == 4 ? 2 : type == 3 ? 3 : type - 1;
+        QVariantMap row{{QStringLiteral("title"), names.at(visualIndex)},
                         {QStringLiteral("fileType"), type},
+                        {QStringLiteral("visualIndex"), visualIndex},
+                        {QStringLiteral("required"), required.at(visualIndex)},
+                        {QStringLiteral("purpose"), purposes.at(visualIndex)},
+                        {QStringLiteral("help"), helpTexts.at(visualIndex)},
                         {QStringLiteral("loaded"), false},
                         {QStringLiteral("fileName"), QString()},
                         {QStringLiteral("filePath"), QString()},
@@ -286,9 +318,31 @@ QVariantList ImportPageState::files() const
             row[QStringLiteral("status")] = QStringLiteral("已导入");
             break;
         }
+        QString hint;
+        if (!hasProject()) hint = QStringLiteral("请先打开工程。");
+        else if (type != 1 && (type == 3 || !masterSimulation) && !hasScd)
+            hint = QStringLiteral("请先导入 SCD 文件，再导入 %1。").arg(names.at(visualIndex));
+        else if (row.value(QStringLiteral("loaded")).toBool())
+            hint = QStringLiteral("重新导入将生成新版本，之后需重新校验。");
+        else hint = (required.at(visualIndex) ? QStringLiteral("本模式必需。") : QStringLiteral("本模式可选。"))
+                + purposes.at(visualIndex) + QStringLiteral("。");
+        row.insert(QStringLiteral("importHint"), hint);
         rows.append(row);
     }
     return rows;
+}
+
+QString ImportPageState::importGuidance() const
+{
+    if (!hasProject()) return QStringLiteral("请先打开工程。");
+    QStringList missing;
+    for (const auto &value : files()) {
+        const auto file = value.toMap();
+        if (file.value(QStringLiteral("required")).toBool() && !file.value(QStringLiteral("loaded")).toBool())
+            missing.append(file.value(QStringLiteral("title")).toString());
+    }
+    return missing.isEmpty() ? QStringLiteral("必需资料已导入，可开始静态校验。")
+        : QStringLiteral("还需导入：%1；完成后进行静态校验。").arg(missing.join(QStringLiteral("、")));
 }
 
 void ImportPageState::setError(const QString &error)

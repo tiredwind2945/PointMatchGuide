@@ -179,7 +179,13 @@ ColumnLayout {
                     Layout.leftMargin: 2; Layout.rightMargin: 2
                     color: page.colors.edge
                 }
-                Ui.Button { colors: page.colors; objectName: "btn_master_station_start"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "▷ 开始"; primary: true; enabled: page.state.canStart; onClicked: { page.receivedPointId = 0; followDelay.stop(); page.state.start() } }
+                Ui.Button {
+                    colors: page.colors; objectName: "btn_master_station_start"; implicitHeight: type.implicitHeight
+                    topPadding: 6; bottomPadding: 6; text: "▷ 开始"; primary: true; enabled: page.state.canStart
+                    toolTipText: page.state.startHint
+                    Accessible.description: toolTipText
+                    onClicked: { page.receivedPointId = 0; followDelay.stop(); page.state.start() }
+                }
                 Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: page.state.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.state.running && !page.state.stopping && page.imports.accounts.canOperate; onClicked: page.state.pause() }
                 Ui.Button { colors: page.colors; objectName: "btn_master_station_stop"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: page.state.persistenceFailed ? "重试保存" : "□ 结束"; enabled: page.state.canStop; onClicked: page.state.stop() }
 
@@ -190,7 +196,14 @@ ColumnLayout {
             spacing: 12
             Item { Layout.fillWidth: true }
             Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; implicitHeight: type.implicitHeight; topPadding: 7; bottomPadding: 7; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名、子信号或 Reference"; Accessible.name: "搜索点名、子信号或 Reference"; onTextEdited: page.applyFilter() }
-            Ui.Button { colors: page.colors; id: clearDisplay; objectName: "btn_master_station_clear"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "清空显示"; enabled: !page.state.busy && page.imports.accounts.canOperate; onClicked: page.state.clear() }
+            Ui.Button {
+                colors: page.colors; id: clearDisplay; objectName: "btn_master_station_clear"
+                implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "清空显示"
+                enabled: !page.state.busy && page.imports.accounts.canOperate
+                toolTipText: "清空全部点的接收、转发结果显示和计数。\n点表、搜索、筛选条件及已保存记录和报告保留。"
+                Accessible.description: toolTipText
+                onClicked: page.state.clear()
+            }
             Ui.DisplayFilter {
                 colors: page.colors; objectName: "btn_master_station_filter"
                 implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6

@@ -14,6 +14,7 @@ Dialog {
     property int creationStep: 0
     property bool openingProject: false
     property var selectedIeds: []
+    readonly property bool creationRequiresScd: projects.modes[mode.currentIndex]?.creationRequiresScd !== false
     readonly property int selectedScdPointCount: selectedIeds.reduce((total, index) => total + Number(projects.scdIeds[index]?.count || 0), 0)
     signal documentationRequested()
     readonly property bool compact: width < 1100
@@ -41,7 +42,7 @@ Dialog {
     topPadding: 18
     closePolicy: projects.scdBusy || projects.creating || projects.protectsSession || imports.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: projects.refresh()
-    function showNew() { projects.clearScd(); creationStep = 0; if (mode.item) mode.item.currentIndex = 0; selectedTab = 1; open() }
+    function showNew() { projects.clearScd(); name.clear(); station.clear(); voltage.clear(); description.clear(); creationStep = 0; if (mode.item) mode.item.currentIndex = 0; selectedTab = 1; open() }
     function showRecent() { selectedTab = 0; open() }
     onClosed: projects.clearScd()
     function openSelected() { openingProject = true; projects.openRecent(projects.selectedPath) }
@@ -71,10 +72,12 @@ Dialog {
         function onScdChanged() {
             const data = dialog.projects.scdInformation
             dialog.selectedIeds = dialog.projects.scdIeds.map((item, index) => index)
-            name.text = data.name || ""
-            station.text = data.station || ""
-            voltage.text = data.voltage || ""
-            description.text = data.description || ""
+            if (dialog.projects.scdReady) {
+                name.text = data.name || ""
+                station.text = data.station || ""
+                voltage.text = data.voltage || ""
+                description.text = data.description || ""
+            }
             if (dialog.projects.scdReady && dialog.visible && dialog.selectedTab === 1 && dialog.creationStep === 1)
                 scdIedPicker.open()
             else if (!dialog.projects.scdReady)
@@ -221,13 +224,14 @@ Dialog {
                     Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
                     ColumnLayout {
                         width: Math.min(parent.width, 1080); x: (parent.width - width) / 2; spacing: 20; enabled: !dialog.projects.creating
-                        Label { text: "导入 SCD · 确认工程信息"; font.bold: true; font.pixelSize: 26; color: dialog.colors.ink }
+                        Label { text: dialog.creationRequiresScd ? "导入 SCD · 确认工程信息" : "确认工程信息 · SCD 可选"; font.bold: true; font.pixelSize: 26; color: dialog.colors.ink }
                         Label { text: "工作模式：" + (dialog.projects.modes[mode.currentIndex]?.name || ""); font.pixelSize: 17; color: dialog.colors.ink }
-                        Label { Layout.fillWidth: true; text: "先选择 SCD，自动读取站名、说明与厂商，再确认工程名称和保存位置。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
+                        Label { Layout.fillWidth: true; text: dialog.creationRequiresScd ? "先选择 SCD，自动读取站名、说明与厂商，再确认工程名称和保存位置。" : "填写工程名称、变电站和保存位置即可创建。创建后在数据导入页导入主站点表；也可选择 SCD 读取工程信息并导入所选 IED。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
                         RowLayout {
                             Layout.fillWidth: true
-                            Ui.Field { objectName: "le_new_project_scd"; colors: dialog.colors; Layout.fillWidth: true; readOnly: true; text: dialog.projects.scdInformation.source || ""; placeholderText: "必须选择 SCD 文件"; selectByMouse: true }
+                            Ui.Field { objectName: "le_new_project_scd"; colors: dialog.colors; Layout.fillWidth: true; readOnly: true; text: dialog.projects.scdInformation.source || ""; placeholderText: dialog.creationRequiresScd ? "必须选择 SCD 文件" : "SCD 可选，可直接填写下方工程信息"; selectByMouse: true }
                             Action { objectName: "btn_new_project_scd"; text: dialog.projects.scdBusy ? "正在读取…" : "选择 SCD…"; enabled: !dialog.projects.busy; onClicked: { newScdFile.currentFolder = dialog.imports.importFolder; newScdFile.open() } }
+                            Action { objectName: "btn_clear_new_project_scd"; text: "清除 SCD"; visible: !dialog.creationRequiresScd && dialog.projects.scdSelected; enabled: !dialog.projects.busy; onClicked: dialog.projects.clearScd() }
                         }
                         Label { Layout.fillWidth: true; visible: text.length > 0; text: dialog.projects.scdError; wrapMode: Text.Wrap; color: "#c65050" }
                         RowLayout {
@@ -244,13 +248,13 @@ Dialog {
                         }
                         GridLayout {
                             Layout.fillWidth: true; columns: 2; rowSpacing: 14; columnSpacing: 20
-                            enabled: dialog.projects.scdReady && !dialog.projects.scdBusy
+                            enabled: (dialog.projects.scdReady || !dialog.creationRequiresScd) && !dialog.projects.scdBusy
                             Label { text: "工程名称 *"; color: dialog.colors.ink }
-                            Ui.Field { colors: dialog.colors; id: name; objectName: "le_new_project_name"; Layout.fillWidth: true; maximumLength: 120; placeholderText: "从 SCD 读取，可修改"; selectByMouse: true }
+                            Ui.Field { colors: dialog.colors; id: name; objectName: "le_new_project_name"; Layout.fillWidth: true; maximumLength: 120; placeholderText: dialog.creationRequiresScd ? "从 SCD 读取，可修改" : "填写工程名称"; selectByMouse: true }
                             Label { text: "变电站 *"; color: dialog.colors.ink }
                             Ui.Field { colors: dialog.colors; id: station; objectName: "le_new_project_station"; Layout.fillWidth: true; maximumLength: 200; selectByMouse: true }
                             Label { text: "电压等级"; color: dialog.colors.ink }
-                            Ui.Field { colors: dialog.colors; id: voltage; objectName: "le_new_project_voltage"; Layout.fillWidth: true; maximumLength: 100; placeholderText: "按原流程从 SCD 文件名识别，可补充" }
+                            Ui.Field { colors: dialog.colors; id: voltage; objectName: "le_new_project_voltage"; Layout.fillWidth: true; maximumLength: 100; placeholderText: "填写本工程电压等级（可选）" }
                             Label { text: "厂商"; color: dialog.colors.ink }
                             Ui.Field { colors: dialog.colors; Layout.fillWidth: true; readOnly: true; selectByMouse: true; text: dialog.projects.scdInformation.manufacturers || ""; placeholderText: "SCD 未提供厂商" }
                             Label { text: "工程说明"; color: dialog.colors.ink }
@@ -262,7 +266,7 @@ Dialog {
                                 Action { text: "选择…"; onClicked: parentFolder.open() }
                             }
                         }
-                        Label { Layout.fillWidth: true; text: "创建时导入勾选的 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
+                        Label { Layout.fillWidth: true; text: dialog.creationRequiresScd || dialog.projects.scdSelected ? "创建时导入勾选的 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。" : "创建后进入数据导入页，导入主站点表并校验后再开始预验收。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
                         Label { Layout.fillWidth: true; visible: dialog.projects.modes[mode.currentIndex].key === "sequence_forwarding"; text: "顺序转发当前提供手动批次。"; wrapMode: Text.Wrap; color: dialog.colors.accent }
                     }
                 }
@@ -276,7 +280,7 @@ Dialog {
             anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; spacing: 12
             Action { objectName: "btn_confirm_project_mode"; visible: dialog.creationStep === 0; primary: true; text: "选择此模式 · 下一步"; onClicked: dialog.creationStep = 1 }
             Action { visible: dialog.creationStep === 1; text: "上一步"; enabled: !dialog.projects.creating && !dialog.projects.scdBusy; onClicked: dialog.creationStep = 0 }
-            Action { objectName: "btn_create_project"; visible: dialog.creationStep === 1; primary: true; text: dialog.projects.creating ? "正在创建…" : "创建并打开"; enabled: dialog.imports.accounts.canOperate && !dialog.projects.busy && !dialog.imports.busy && dialog.projects.scdReady && dialog.selectedIeds.length > 0 && name.text.trim().length > 0 && station.text.trim().length > 0; onClicked: { dialog.openingProject = true; dialog.projects.createProject(name.text, station.text, voltage.text, description.text, dialog.projects.modes[mode.currentIndex].key, dialog.selectedIeds) } }
+            Action { objectName: "btn_create_project"; visible: dialog.creationStep === 1; primary: true; text: dialog.projects.creating ? "正在创建…" : "创建并打开"; enabled: dialog.imports.accounts.canOperate && !dialog.projects.busy && !dialog.imports.busy && (dialog.projects.scdReady ? dialog.selectedIeds.length > 0 : !dialog.creationRequiresScd && !dialog.projects.scdSelected) && name.text.trim().length > 0 && station.text.trim().length > 0; onClicked: { dialog.openingProject = true; dialog.projects.createProject(name.text, station.text, voltage.text, description.text, dialog.projects.modes[mode.currentIndex].key, dialog.selectedIeds) } }
             Action { objectName: "btn_project_close"; text: "取消"; enabled: !dialog.projects.creating && !dialog.imports.busy; onClicked: { dialog.projects.clearScd(); dialog.selectedTab = 0 } }
         }
     }

@@ -411,7 +411,7 @@ RCD 与主站点表分别保存各自适用的四遥偏移参数；RCD 偏移只
 主站 XLS/XLSX 预解析直接消费 PowerCommCore 返回的工作表/表头诊断；偏移确认窗口
 展示实际选择的点号列、信号列和跳过行数量，不在 UI 层重复推断 Excel 结构。
 
-QML 新建工程在四模式轮播确认后必须选取 SCD。`projectdata/import/projectcreationtask` 通过 PowerComm::Data 预解析稳定副本，展示工程信息、IED 列表及解析检查摘要；用户至少选择一个 IED。创建时在暂存工程内复用 SCD 导入流程，只写入所选 IED 和点位；Store 门面负责将已登记文件路径改为最终目录并发布完整工程。未成功导入不发布、不进入工作台，失败清理私有暂存目录且不覆盖已有工程。此必选条件只约束新建工程；已有主站模拟工程仍可在数据导入页无 SCD 导入主站点表及可选 RCD。
+QML 新建工程的 SCD 前置条件由 `ProjectMode::UiPolicy::creationRequiresScd` 统一表达：主站模拟预验收可手填工程信息，无 SCD 创建完整空工程，随后在数据导入页导入必需的主站点表及可选 RCD；其他模式必须选取 SCD 并至少选择一个 IED。主站模拟也可选择 SCD，此时与其他模式共用 `projectdata/import/projectcreationtask` 的 PowerComm::Data 稳定副本预解析、工程信息与解析摘要展示及 IED 选择流程；所选 SCD 读取失败时拒绝创建，只有明确清除可选 SCD 后才能按空工程创建。带 SCD 创建时在暂存工程内复用导入流程，只写入所选 IED 和点位；Store 门面负责将已登记文件路径改为最终目录并发布完整工程，未成功导入不发布。无 SCD 创建复用 `ProjectSessionRepository` 的完整建表、元数据写入及发布流程。两条路径均异步执行，失败只清理本次私有暂存目录，不覆盖已有工程。
 
 ### 8.2 静态校验
 

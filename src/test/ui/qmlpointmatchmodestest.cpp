@@ -305,6 +305,51 @@ private slots:
             : "SELECT state FROM master_simulation_run").toString(), QStringLiteral("INTERRUPTED"));
         QCOMPARE(warnings.size(), 0);
     }
+    void masterStartHintsAndDisabledTooltip()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "master_station_point_match"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        auto *state = qobject_cast<MasterStationPointMatchState *>(imports.masterPointMatch());
+        QVERIFY(state);
+        QVERIFY(!state->canStart());
+        QVERIFY(state->startHint().contains("有效"));
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        QVERIFY(state->startHint().contains("通信就绪"));
+        transport.server = false; emit transport.channelStateChanged();
+        QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("服务未启动"));
+        transport.server = true; transport.receiver = false; emit transport.channelStateChanged();
+        QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("接收方接入"));
+        transport.receiver = true; transport.connected = false; emit transport.channelStateChanged();
+        QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("104 通道未连接"));
+        WorkflowState workflow;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        workflow.setCurrentPage(3);
+        auto *start = findVisualItem(window->contentItem(), "btn_master_station_start"); QVERIFY(start);
+        auto *tip = start->findChild<QObject *>("tip_btn_master_station_start"); QVERIFY(tip);
+        QTRY_VERIFY(start->isVisible() && start->width() > 0);
+        QVERIFY(!start->isEnabled());
+        QTest::qWait(50);
+        QTest::mouseMove(window, start->mapToScene(QPointF(start->width()/2, start->height()/2)).toPoint());
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QCOMPARE(tip->property("text").toString(), state->startHint());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            start->mapToScene(QPointF(start->width()/2, start->height()/2)).toPoint());
+        QVERIFY(!state->running());
+        transport.connected = true; emit transport.channelStateChanged();
+        QTRY_VERIFY(start->isEnabled());
+        QCOMPARE(tip->property("text").toString(), state->startHint());
+        QVERIFY(tip->property("text").toString().contains("通信就绪"));
+        QTest::mouseMove(window, QPoint(1, 1));
+        QTRY_VERIFY(!tip->property("visible").toBool());
+        QCOMPARE(warnings.size(), 0);
+    }
     void masterInitializationPersistenceAndReport()
     {
         ProjectFixture f;
@@ -3176,6 +3221,7 @@ QtObject {
         readonly property QtObject live: testImports.masterPointMatch
         property string counts: live.counts
         readonly property bool canStart: live.canStart
+        readonly property string startHint: live.startHint
         readonly property bool paused: live.paused
         readonly property bool running: live.running
         readonly property bool stopping: live.stopping

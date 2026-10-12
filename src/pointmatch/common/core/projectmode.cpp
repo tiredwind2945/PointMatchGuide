@@ -60,7 +60,7 @@ UiPolicy uiPolicy(const QString &mode)
     const QString normalized = normalize(mode);
     if (normalized == QLatin1String(kMasterStationSimulation)) {
         // 现场由继保仪或真实装置发点，本工具仅承担模拟主站和记录。
-        return {true, false, false, false, true, false, false, false, false, 4};
+        return {true, false, false, false, true, false, false, false, false, 4, false};
     }
     if (normalized == QLatin1String(kMasterStationPointMatch)) {
         // 主厂站自动对点隐藏人工 104 模拟页，使用独立的 104 接收转 61850 工作台。

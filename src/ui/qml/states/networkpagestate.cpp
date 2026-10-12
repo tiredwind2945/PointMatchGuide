@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QNetworkInterface>
 #include <QSet>
+#include <QTimer>
 
 using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
@@ -46,6 +47,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
 {
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::advanceStartup, Qt::QueuedConnection);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
+    connect(this, &NetworkPageState::changed, this, &NetworkPageState::channelDiagnosticsChanged);
     connect(imports, &ImportPageState::busyChanged, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::serviceStartupAborted, this, [this] {
         if (!startupInProgress()) return;
@@ -87,6 +89,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         }
         if (m_saveServer) {
             m_preview = ReceiverNetworkPlanPolicy::preview(m_plan);
+            const auto summaryEnd = m_preview.indexOf(QLatin1Char('\n'));
+            m_preview.insert(summaryEnd < 0 ? m_preview.size() : summaryEnd,
+                QStringLiteral("\n模拟 IED：%1 台").arg(m_selectedIeds.size()));
             if (m_sync.enabled) m_preview += QStringLiteral("\nSNTP：使用 %1 向 %2 校准系统时钟。").arg(m_sync.interfaceName, m_sync.serverIp);
             setMessage(true, QStringLiteral("配置已保存，请确认应用网络并启动服务。"));
         } else {
@@ -106,10 +111,19 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                     connect(client, &Client104::frameReceived, this, [this, i](const QByteArray &raw) {
                         if (i == m_config.client.activeChannel) emit currentFrame(raw, false);
                     });
+                    connect(client, &Client104::frameObservedDetailed, this,
+                            [this, i](const PowerComm::Iec104::FrameObservation &frame) {
+                        if (m_clients[i]->state() == Client104::Disconnected) return;
+                        (frame.sent ? m_lastTx[i] : m_lastRx[i]) = frame.observedAtUtc;
+                        scheduleChannelDiagnostics();
+                    });
                     connect(client, &Client104::eventOccurred, this, [this, i](const QString &event) {
                         if (i == m_config.client.activeChannel) emit currentEvent(event);
                     });
                     connect(client, &Client104::stateChanged, this, [this, i](Client104::ConnState state) {
+                        if (state == Client104::Disconnected || state == Client104::Connecting) {
+                            m_lastTx[i] = {}; m_lastRx[i] = {};
+                        }
                         if (state != Client104::Connected) m_connectedAt[i] = {};
                         else if (!m_connectedAt[i].isValid()) m_connectedAt[i] = QDateTime::currentDateTime();
                         if (state == Client104::Connected) m_channelErrors[i].clear();
@@ -123,7 +137,12 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                         emit changed();
                     });
                     connect(client, &Client104::errorOccurred, this, [this, i](const PowerComm::Error &error) {
-                        if (!m_clients[i]->isConnected()) m_channelErrors[i] = error.message;
+                        if (!m_clients[i]->isConnected()) {
+                            m_channelErrors[i] = error.message;
+                            const auto target = error.context.value(QStringLiteral("ip")).toString();
+                            if (!target.isEmpty()) m_channelErrors[i].prepend(QStringLiteral("%1:%2 · ")
+                                .arg(target).arg(error.context.value(QStringLiteral("port")).toInt()));
+                        }
                         setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message)); emit serviceStartupAborted(); emit changed();
                     });
                     connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
@@ -149,6 +168,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 auto *client = m_clients[i];
                 if (client->isConnected()) continue;
                 m_channelErrors[i].clear();
+                m_lastTx[i] = {}; m_lastRx[i] = {};
                 client->setLocalAddress({}); client->setAsduAddr(quint16(config.asdu));
                 client->setCommandTimeoutMs(config.timeout);
                 client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
@@ -396,6 +416,7 @@ void NetworkPageState::reload()
 {
     cancelStartup();
     m_channelErrors.fill({});
+    m_lastTx.fill({}); m_lastRx.fill({});
     m_startupFailed = false;
     m_startupStatus = QStringLiteral("准备建立通道");
     m_startupDetail = QStringLiteral("配置自动保存，全部就绪后进入数据模拟。");
@@ -491,6 +512,39 @@ QVariantList NetworkPageState::channels() const
     }
     return rows;
 }
+QVariantList NetworkPageState::channelDiagnostics() const
+{
+    QVariantList rows;
+    const auto states = channels();
+    for (int i = 0; i < max104Channels(); ++i) {
+        if (!m_config.client.channels.value(i).enabled) continue;
+        auto row = states.at(i).toMap();
+        const auto *client = m_clients[i];
+        row.insert("index", i);
+        row.insert("port", m_config.client.remotePort);
+        row.insert("asdu", m_config.client.asdu);
+        row.insert("current", i == m_config.client.activeChannel);
+        row.insert("connectedAt", client && client->isConnected()
+            ? m_connectedAt[i].toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString());
+        row.insert("txCount", client ? client->txCount() : quint32(0));
+        row.insert("rxCount", client ? client->rxCount() : quint32(0));
+        row.insert("lastTx", m_lastTx[i].toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        row.insert("lastRx", m_lastRx[i].toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        row.insert("error", m_channelErrors[i]);
+        rows.append(row);
+    }
+    return rows;
+}
+void NetworkPageState::scheduleChannelDiagnostics()
+{
+    if (m_channelDiagnosticsPending) return;
+    m_channelDiagnosticsPending = true;
+    // Coalesce frame events without refreshing the entire configuration page per APDU.
+    QTimer::singleShot(100, this, [this] {
+        m_channelDiagnosticsPending = false;
+        emit channelDiagnosticsChanged();
+    });
+}
 QVariantList NetworkPageState::ieds() const
 {
     QVariantList rows;
@@ -550,7 +604,12 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     if (!editable(!clientField)) return;
     auto &c = m_config.client; auto &s = m_config.server;
     const int number = value.toInt(); const QString text = value.toString().trimmed();
-    if (key == "port104") c.remotePort = number;
+    if (key == "port104") {
+        if (c.remotePort != number) {
+            m_channelErrors.fill({}); m_lastTx.fill({}); m_lastRx.fill({});
+        }
+        c.remotePort = number;
+    }
     else if (key == "asdu") c.asdu = number;
     else if (key == "timeout") c.timeout = number;
     else if (key == "format") c.scoFormat = number;
@@ -582,6 +641,7 @@ void NetworkPageState::addChannel()
         if (m_config.client.channels[i].enabled) continue;
         m_config.client.channels[i].enabled = true;
         m_channelErrors[i].clear();
+        m_lastTx[i] = {}; m_lastRx[i] = {};
         m_channelCount = qMax(m_channelCount, i + 1);
         if (!m_config.client.channels.value(m_config.client.activeChannel).enabled) m_config.client.activeChannel = i;
         emit changed(); return;
@@ -598,6 +658,7 @@ void NetworkPageState::removeChannel(int index)
     }
     client.channels[--m_channelCount] = {};
     m_channelErrors[m_channelCount].clear();
+    m_lastTx.fill({}); m_lastRx.fill({});
     if (client.activeChannel > index) {
         --client.activeChannel;
     } else if (client.activeChannel == index) {
@@ -620,8 +681,10 @@ void NetworkPageState::updateChannel(int index, bool enabled, const QString &ip,
 {
     if (!canEditChannel(index)) return;
     if (active104() && m_config.client.channels.value(index).enabled != enabled) return;
-    if (m_config.client.channels[index].remoteIp != ip.trimmed() || m_config.client.channels[index].enabled != enabled)
+    if (m_config.client.channels[index].remoteIp != ip.trimmed() || m_config.client.channels[index].enabled != enabled) {
         m_channelErrors[index].clear();
+        m_lastTx[index] = {}; m_lastRx[index] = {};
+    }
     m_config.client.channels[index] = {ip.trimmed(), enabled};
     m_channelCount = qMax(m_channelCount, index + 1);
     if (!enabled && m_config.client.activeChannel == index) {
@@ -697,7 +760,9 @@ QString NetworkPageState::validate104() const
 QString NetworkPageState::prepareServer()
 {
     auto &s = m_config.server;
-    if (m_selectedIeds.isEmpty()) return QStringLiteral("请至少选择一个 IED。");
+    if (m_selectedIeds.isEmpty()) return m_config.ieds.isEmpty()
+        ? QStringLiteral("当前工程没有可模拟的 IED，请先导入 SCD 文件。")
+        : QStringLiteral("当前 IED 模拟范围为空，请恢复工程范围。");
     if (!QFileInfo(s.scdFile).isFile()) return QStringLiteral("请先导入有效的 SCD 文件。");
     const auto configError = Iec61850DualNetworkPolicy::validateConfig(s);
     if (!configError.isEmpty()) return configError;

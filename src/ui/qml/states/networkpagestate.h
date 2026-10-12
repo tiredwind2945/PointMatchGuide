@@ -40,6 +40,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
     Q_PROPERTY(int max104Channels READ max104Channels NOTIFY changed)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
+    Q_PROPERTY(QVariantList channelDiagnostics READ channelDiagnostics NOTIFY channelDiagnosticsChanged)
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
     Q_PROPERTY(QVariantList ieds READ ieds NOTIFY changed)
     Q_PROPERTY(QVariantList receivers READ receivers NOTIFY changed)
@@ -82,6 +83,7 @@ public:
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
     QVariantList channels() const;
+    QVariantList channelDiagnostics() const;
     QVariantList interfaces() const { return m_interfaces; }
     QVariantList ieds() const;
     QVariantList receivers() const;
@@ -135,6 +137,7 @@ signals:
     void canStopServicesChanged();
     void currentFrame(const QByteArray &raw, bool sent);
     void currentEvent(const QString &event);
+    void channelDiagnosticsChanged();
     void channelSample(int channel, const PowerComm::Iec104::PointSample &sample);
     void channelInterrogationFinished(int channel, quint64 requestId, bool success, const QString &reason);
     void channelYx(int channel, quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
@@ -149,6 +152,7 @@ private:
     void updateField(const QString &key, const QVariant &value, bool notify);
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
+    void scheduleChannelDiagnostics();
     void reload();
     void save(bool serverSection, bool startupAuthorized = false);
     void advanceStartup();
@@ -175,7 +179,10 @@ private:
     QFutureWatcher<QString> m_saver;
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
     std::array<QDateTime, 4> m_connectedAt{};
+    std::array<QDateTime, 4> m_lastTx{};
+    std::array<QDateTime, 4> m_lastRx{};
     std::array<QString, 4> m_channelErrors{};
+    bool m_channelDiagnosticsPending = false;
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
     QMap<quint64,QVariantMap> m_sessions;

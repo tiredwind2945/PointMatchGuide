@@ -16,6 +16,17 @@ ColumnLayout {
     readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.activeServer && !network.preview
     readonly property bool wide: page.width >= 1052
     readonly property var enabledChannels: network.channels.slice(0, network.max104Channels).filter(channel => channel.enabled)
+    readonly property var channelDiagnostics: network.channelDiagnostics || []
+    readonly property string detailsProjectMode: network.projectMode
+    function diagnosticText(value) {
+        return value === undefined || value === null || String(value).length === 0 ? "—" : String(value)
+    }
+    function closeConnectionDetails() {
+        if (channelDetails) channelDetails.close()
+        if (sessions) sessions.close()
+    }
+    onVisibleChanged: if (!visible) closeConnectionDetails()
+    onDetailsProjectModeChanged: closeConnectionDetails()
     function revealInput(input) {
         if (!input) return
         if (input.objectName === "le_network_mask" || input.objectName === "le_network_maskB") serverProtocol.expanded = true
@@ -62,7 +73,7 @@ ColumnLayout {
         if (!page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
         if (page.f.dual && (!page.f.netcardB || page.f.netcard === page.f.netcardB)) { revealInput(findInput(page, "cmb_network_card_b")); return }
         if (page.f.selectedCount === 0 || page.network.serverMessage.includes("IED")) {
-            details.expanded = true; revealInput(findInput(page, "btn_network_ied_all")); return
+            revealInput(page.f.selectedCount === 0 && page.network.ieds.length > 0 ? restoreIeds : iedCount); return
         }
         const names = ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
         for (const name of names) {
@@ -292,6 +303,13 @@ ColumnLayout {
         onActivated: page.network.setField(field, currentValue)
     }
     component Divider: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
+    component DiagnosticCaption: Label { color: page.colors.muted; font.pixelSize: 12 }
+    component DiagnosticValue: Label {
+        property var value
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        text: page.diagnosticText(value); textFormat: Text.PlainText
+        color: page.colors.ink; font.pixelSize: 12; wrapMode: Text.WrapAnywhere
+    }
     Label {
         visible: !page.network.channel104Supported && !page.network.serverSupported
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
@@ -622,60 +640,23 @@ ColumnLayout {
                                     }
                                     Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡与地址。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider {}
-                                    SectionToggle {
-                                        id: details; objectName: "btn_network_ieds"
-                                        text: "模拟 IED · " + (page.f.dual ? "双网" : "单网") + " · 已选 " + page.f.selectedCount + " / " + page.network.ieds.length
-                                    }
-                                    ColumnLayout {
-                                        visible: details.expanded; enabled: page.editServer
-                                        Layout.fillWidth: true; spacing: 12
-                                        RowLayout {
-                                            NetInput { id: iedSearch; objectName: "le_network_ied_search"; Layout.fillWidth: true; placeholderText: "搜索 IED 或 IP" }
-                                            Ui.CheckBox {
-                                                objectName: "btn_network_ied_all"
-                                                colors: page.colors
-                                                Layout.preferredWidth: 42; Layout.preferredHeight: 42
-                                                implicitWidth: 42; implicitHeight: 42; padding: 11
-                                                enabled: page.editServer && page.network.ieds.length > 0
-                                                checkState: page.f.selectedCount === 0 ? Qt.Unchecked
-                                                    : page.f.selectedCount === page.network.ieds.length ? Qt.Checked : Qt.PartiallyChecked
-                                                nextCheckState: function() { return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked }
-                                                Accessible.name: checkState === Qt.Checked ? "取消全部 IED" : "全选 IED"
-                                                ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
-                                                contentItem: Item {}
-                                                background: Rectangle {
-                                                    radius: 6
-                                                    color: parent.down || parent.hovered ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-                                                }
-                                                onClicked: page.network.toggleAllIeds()
-                                            }
+                                    RowLayout {
+                                        Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 8
+                                        Label {
+                                            Layout.fillWidth: true; text: "模拟 IED"
+                                            color: page.colors.ink; font.pixelSize: 13; font.bold: true
                                         }
-                                        ListView {
-                                            Layout.fillWidth: true; Layout.preferredHeight: 180; clip: true
-                                            model: page.network.ieds.length
-                                            ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
-                                            delegate: Ui.CheckBox {
-                                                id: iedControl
-                                                colors: page.colors; required property int index
-                                                readonly property var ied: page.network.ieds[index]
-                                                objectName: "chk_network_ied_" + index
-                                                width: ListView.view.width
-                                                visible: (ied.name + " " + (ied.ip || "") + (page.f.dual ? " " + (ied.ipB || "") : "")).toLowerCase().includes(iedSearch.text.trim().toLowerCase())
-                                                height: visible ? implicitHeight : 0
-                                                text: ied.name + " A 网 " + (ied.ip || "—") + (page.f.dual ? " B 网 " + (ied.ipB || "—") : "")
-                                                checked: ied.selected
-                                                onClicked: page.network.selectIed(ied.name, checked)
-                                                contentItem: RowLayout {
-                                                    spacing: 8
-                                                    Item { Layout.preferredWidth: iedControl.indicator.width + iedControl.spacing }
-                                                    Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: iedControl.ied.name; color: page.colors.ink; font.pixelSize: 13; wrapMode: Text.WrapAnywhere }
-                                                    ColumnLayout {
-                                                        spacing: 2
-                                                        Label { objectName: "lbl_network_ied_a_" + iedControl.index; text: "A 网 " + (iedControl.ied.ip || "—"); color: page.colors.muted; font.pixelSize: 12 }
-                                                        Label { objectName: "lbl_network_ied_b_" + iedControl.index; visible: page.f.dual; text: "B 网 " + (iedControl.ied.ipB || "—"); color: page.colors.muted; font.pixelSize: 12 }
-                                                    }
-                                                }
-                                            }
+                                        Label {
+                                            id: iedCount; objectName: "lbl_network_ied_count"
+                                            text: page.f.selectedCount + " 台"
+                                            color: page.colors.muted; font.pixelSize: 13
+                                        }
+                                        Action {
+                                            id: restoreIeds; objectName: "btn_network_restore_ieds"
+                                            text: "恢复工程范围"; flat: true; implicitHeight: 32; font.pixelSize: 12
+                                            visible: page.f.selectedCount === 0 && page.network.ieds.length > 0
+                                            enabled: page.editServer
+                                            onClicked: page.network.toggleAllIeds()
                                         }
                                     }
                                 }
@@ -868,19 +849,86 @@ ColumnLayout {
                     }
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 22
-                ColumnLayout {
-                    visible: page.network.channel104Supported; spacing: 2
-                    Label { text: "104"; color: page.colors.ink; font.pixelSize: 12; font.bold: true }
-                    Label { objectName: "lbl_network_104_status"; text: page.enabledChannels.filter(channel => channel.connected).length + " / " + page.enabledChannels.length + " 已连接"; color: page.colors.muted; font.pixelSize: 12 }
+            Rectangle {
+                objectName: "grp_network_protocol_status"
+                Layout.fillWidth: !page.wide
+                Layout.minimumWidth: protocolStatuses.implicitWidth + 28
+                implicitWidth: protocolStatuses.implicitWidth + 28
+                implicitHeight: protocolStatuses.implicitHeight + 8
+                radius: 6; color: "transparent"; border.width: 1; border.color: page.colors.edge
+                RowLayout {
+                    id: protocolStatuses
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 4; anchors.bottomMargin: 4
+                    spacing: 16
+                    RowLayout {
+                        id: clientStatusGroup
+                        objectName: "grp_network_104_status"
+                        readonly property int connectedCount: page.enabledChannels.filter(channel => channel.connected).length
+                        readonly property int failedCount: page.enabledChannels.filter(channel => channel.failed).length
+                        readonly property color statusColor: failedCount > 0 ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                            : connectedCount > 0 && connectedCount === page.enabledChannels.length ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                            : page.network.startupInProgress ? page.colors.accent : page.colors.muted
+                        visible: page.network.channel104Supported; spacing: 10
+                        Label { text: "104"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
+                        RowLayout {
+                            spacing: 6
+                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: clientStatusGroup.statusColor; Accessible.ignored: true }
+                            Label {
+                                objectName: "lbl_network_104_status"
+                                text: clientStatusGroup.connectedCount + " / " + page.enabledChannels.length + " 已连接"
+                                    + (clientStatusGroup.failedCount > 0 ? " · " + clientStatusGroup.failedCount + " 失败" : "")
+                                color: clientStatusGroup.statusColor; font.pixelSize: 12
+                            }
+                        }
+                        Action {
+                            id: channelDetailsButton; objectName: "btn_network_104_details"
+                            property int returnFocusReason: Qt.OtherFocusReason
+                            focusBorderVisible: visualFocus
+                            text: "连接详情"; flat: true; implicitHeight: 32
+                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                            onClicked: { returnFocusReason = focusReason; channelDetails.open() }
+                            // Clicking an already focused control does not produce a new FocusIn event.
+                            TapHandler { onPressedChanged: if (pressed) channelDetailsButton.focusReason = Qt.MouseFocusReason }
+                            Accessible.description: "查看各启用通道的地址、连接状态、报文统计和最近错误"
+                            ToolTip.visible: hovered || activeFocus
+                            ToolTip.text: Accessible.description
+                        }
+                    }
+                    Rectangle {
+                        objectName: "sep_network_protocol_status"
+                        visible: page.network.channel104Supported && page.network.serverSupported
+                        Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: page.colors.edge
+                    }
+                    RowLayout {
+                        id: serverStatusGroup
+                        objectName: "grp_network_61850_status"
+                        readonly property color statusColor: page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                            : page.network.serverConnectionPhase === "failed" ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                            : page.network.serverStarting ? page.colors.accent : page.colors.muted
+                        visible: page.network.serverSupported; spacing: 10
+                        Label { text: "61850"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
+                        RowLayout {
+                            spacing: 6
+                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: serverStatusGroup.statusColor; Accessible.ignored: true }
+                            Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
+                        }
+                        Action {
+                            id: sessionsButton; objectName: "btn_network_sessions"
+                            property int returnFocusReason: Qt.OtherFocusReason
+                            focusBorderVisible: visualFocus
+                            text: "接入详情"; flat: true; implicitHeight: 32
+                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                            onClicked: { returnFocusReason = focusReason; sessions.open() }
+                            TapHandler { onPressedChanged: if (pressed) sessionsButton.focusReason = Qt.MouseFocusReason }
+                            Accessible.description: "查看接收设备、IED、MMS 会话和报告订阅状态"
+                            ToolTip.visible: hovered || activeFocus
+                            ToolTip.text: Accessible.description
+                        }
+                    }
+                    Item { visible: !page.wide; Layout.fillWidth: true }
                 }
-                ColumnLayout {
-                    visible: page.network.serverSupported; spacing: 2
-                    Label { text: "61850"; color: page.colors.ink; font.pixelSize: 12; font.bold: true }
-                    Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: page.colors.muted; font.pixelSize: 12 }
-                }
-                Item { Layout.fillWidth: true }
             }
             RowLayout {
                 Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
@@ -908,21 +956,142 @@ ColumnLayout {
             }
         }
     }
-    Ui.Button { colors: page.colors; visible: false; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
     Ui.ThemedDialog {
-        id: sessions; title: "Association、RptEna 与 Report 提交"
-        colors: page.colors
-        anchors.centerIn: parent; width: Math.min(900,page.width-32); height: Math.min(500,page.height-32)
+        id: channelDetails; objectName: "dlg_network_104_details"; title: "104 连接详情"
+        parent: Overlay.overlay
+        colors: page.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(900,parent.width-32); height: Math.min(620,parent.height-32)
         standardButtons: Dialog.Close
+        acceptObjectName: "btn_network_104_details_close"
+        onClosed: if (page.visible && channelDetailsButton.visible) channelDetailsButton.forceActiveFocus(channelDetailsButton.returnFocusReason)
+        contentItem: ScrollView {
+            id: channelDetailsScroll
+            contentWidth: availableWidth; clip: true
+            ScrollBar.vertical: Ui.ScrollBar {
+                colors: page.colors; parent: channelDetailsScroll
+                x: channelDetailsScroll.mirrored ? 0 : channelDetailsScroll.width - width
+                y: channelDetailsScroll.topPadding; height: channelDetailsScroll.availableHeight
+            }
+            ColumnLayout {
+                width: parent.width; spacing: 14
+                Label {
+                    objectName: "lbl_network_104_details_scope"
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: page.network.projectMode === "master_station_simulation"
+                        ? "接收记录覆盖全部启用通道；“当前控制”用于遥控与遥调。"
+                        : "查看当前模式的启用通道；“当前对点”表示当前选定的通道。"
+                    color: page.colors.muted; font.pixelSize: 13
+                }
+                Label {
+                    objectName: "lbl_network_104_details_summary"
+                    Layout.fillWidth: true
+                    text: "已连接 " + page.channelDiagnostics.filter(channel => channel.connected).length + " / " + page.channelDiagnostics.length
+                        + "　连接失败 " + page.channelDiagnostics.filter(channel => channel.failed).length
+                    color: page.colors.ink; font.pixelSize: 13
+                }
+                Label {
+                    objectName: "lbl_network_104_details_empty"
+                    Layout.fillWidth: true; visible: page.channelDiagnostics.length === 0
+                    text: "尚未启用 104 通道。"; color: page.colors.muted; font.pixelSize: 13
+                }
+                Repeater {
+                    objectName: "grp_network_104_detail_entries"
+                    model: page.channelDiagnostics
+                    Rectangle {
+                        id: channelCard
+                        required property var modelData
+                        readonly property var channel: modelData
+                        objectName: "grp_network_104_detail_" + channel.index
+                        Layout.fillWidth: true
+                        implicitHeight: channelCardContent.implicitHeight + 32
+                        color: page.colors.surface; radius: 6; border.width: 1; border.color: page.colors.edge
+                        ColumnLayout {
+                            id: channelCardContent
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+                            spacing: 12
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                Label {
+                                    objectName: "lbl_network_104_detail_title_" + channelCard.channel.index
+                                    text: page.remoteRole + (page.network.max104Channels > 1 ? " " + (Number(channelCard.channel.index) + 1) : "")
+                                    color: page.colors.ink; font.pixelSize: 14; font.bold: true
+                                }
+                                Rectangle {
+                                    visible: channelCard.channel.current
+                                    implicitWidth: currentChannelLabel.implicitWidth + 12; implicitHeight: currentChannelLabel.implicitHeight + 6
+                                    radius: 3; color: page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
+                                    Label {
+                                        id: currentChannelLabel
+                                        objectName: "lbl_network_104_detail_current_" + channelCard.channel.index
+                                        anchors.centerIn: parent
+                                        text: page.network.projectMode === "master_station_simulation" ? "当前控制" : "当前对点"
+                                        color: page.colors.accent; font.pixelSize: 11
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    objectName: "lbl_network_104_detail_status_" + channelCard.channel.index
+                                    text: page.diagnosticText(channelCard.channel.status); textFormat: Text.PlainText
+                                    color: channelCard.channel.failed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                                        : channelCard.channel.connected ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1") : page.colors.muted
+                                    font.pixelSize: 12
+                                }
+                            }
+                            GridLayout {
+                                Layout.fillWidth: true; columns: 4; columnSpacing: 14; rowSpacing: 10
+                                DiagnosticCaption { text: "目标 IP" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_ip_" + channelCard.channel.index; value: channelCard.channel.ip }
+                                DiagnosticCaption { text: "端口" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_port_" + channelCard.channel.index; value: channelCard.channel.port }
+                                DiagnosticCaption { text: "公共地址 CA" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_asdu_" + channelCard.channel.index; value: channelCard.channel.asdu }
+                                DiagnosticCaption { text: "建立时间" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_connected_at_" + channelCard.channel.index; value: channelCard.channel.connectedAt }
+                                DiagnosticCaption { text: "发送帧数" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_tx_count_" + channelCard.channel.index; value: channelCard.channel.txCount }
+                                DiagnosticCaption { text: "接收帧数" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_rx_count_" + channelCard.channel.index; value: channelCard.channel.rxCount }
+                                DiagnosticCaption { text: "最近发送" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_last_tx_" + channelCard.channel.index; value: channelCard.channel.lastTx }
+                                DiagnosticCaption { text: "最近接收" }
+                                DiagnosticValue { objectName: "lbl_network_104_detail_last_rx_" + channelCard.channel.index; value: channelCard.channel.lastRx }
+                            }
+                            Divider {}
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 14
+                                DiagnosticCaption { text: "最近连接错误" }
+                                DiagnosticValue {
+                                    objectName: "lbl_network_104_detail_error_" + channelCard.channel.index
+                                    value: channelCard.channel.error
+                                    color: channelCard.channel.error ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ui.ThemedDialog {
+        id: sessions; objectName: "dlg_network_sessions"; title: "61850 接入详情"
+        parent: Overlay.overlay
+        colors: page.colors
+        anchors.centerIn: parent; width: Math.min(900,parent.width-32); height: Math.min(500,parent.height-32)
+        standardButtons: Dialog.Close
+        acceptObjectName: "btn_network_sessions_close"
+        onClosed: if (page.visible && sessionsButton.visible) sessionsButton.forceActiveFocus(sessionsButton.returnFocusReason)
         contentItem: ScrollView {
             ColumnLayout {
                 width: parent.width; spacing: 12
                 Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Report 提交计数表示已交给本地协议栈，实收和业务处理请在接收系统核对。"; color: page.colors.muted }
-                Label { visible: page.network.sessions.length === 0; text: "当前没有 MMS Association"; color: page.colors.muted }
+                Label { objectName: "lbl_network_sessions_empty"; visible: page.network.sessions.length === 0; text: "当前没有接收设备接入（MMS 会话为 0）。"; color: page.colors.muted }
                 Repeater {
+                    objectName: "grp_network_session_entries"
                     model: page.network.sessions
                     Label {
+                        required property int index
                         required property var modelData
+                        objectName: "lbl_network_session_" + index
                         Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
                         text: "Association " + modelData.id + " · " + modelData.ied + " / " + modelData.accessPoint + " · " + modelData.leg + " 网 · " + modelData.remoteIp
                             + "\n已提交 " + modelData.submitted + " · 最近 " + modelData.last + " · 启用 RCB " + modelData.enabledReports + "\n" + (modelData.controls || "暂无 RCB 状态")
@@ -951,6 +1120,8 @@ ColumnLayout {
                         markup += "<p style='margin:0 0 12px 0'>" + content + "</p>"
                 } else if (i === 0) {
                     markup += "<p style='font-size:16px; margin:0 0 16px 0'><b>" + content + "</b></p>"
+                } else if (line.startsWith("模拟 IED：")) {
+                    markup += "<p style='margin:0 0 12px 0'><b>" + content + "</b></p>"
                 } else if (line.includes(" 网：承载网卡 ")) {
                     markup += "<p style='margin:0 0 8px 0'><b>" + content + "</b></p>"
                 } else if (line.startsWith("  ")) {

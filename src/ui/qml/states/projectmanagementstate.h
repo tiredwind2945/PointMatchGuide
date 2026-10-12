@@ -12,6 +12,7 @@ class ProjectManagementState final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool scdBusy READ scdBusy NOTIFY scdChanged)
     Q_PROPERTY(bool scdReady READ scdReady NOTIFY scdChanged)
+    Q_PROPERTY(bool scdSelected READ scdSelected NOTIFY scdChanged)
     Q_PROPERTY(QVariantMap scdInformation READ scdInformation NOTIFY scdChanged)
     Q_PROPERTY(QVariantList scdIeds READ scdIeds NOTIFY scdChanged)
     Q_PROPERTY(QString scdRecognitionSummary READ scdRecognitionSummary NOTIFY scdChanged)
@@ -67,6 +68,7 @@ public:
     Q_INVOKABLE void clearScd();
     bool scdBusy() const { return m_scdBusy; }
     bool scdReady() const { return m_scd.isValid(); }
+    bool scdSelected() const { return m_scdSelected; }
     QVariantMap scdInformation() const { return m_scd.information; }
     QVariantList scdIeds() const;
     QString scdRecognitionSummary() const { return m_scd.recognitionSummary; }
@@ -85,6 +87,7 @@ private:
     QFutureWatcher<ProjectScdPreview> m_scdReader;
     ProjectScdPreview m_scd;
     bool m_scdBusy = false;
+    bool m_scdSelected = false;
     quint64 m_scdGeneration = 0, m_readScdGeneration = 0;
     void startPreview();
     QFutureWatcher<ProjectMaintenanceSnapshot> m_preview;

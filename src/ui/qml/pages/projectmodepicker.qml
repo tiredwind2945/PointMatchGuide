@@ -11,7 +11,7 @@ ColumnLayout {
     signal activated()
     spacing: 18
     Label { text: "选择工作模式"; font.pixelSize: 28; font.bold: true; color: picker.colors.ink; Layout.alignment: Qt.AlignHCenter }
-    Label { text: "切换查看模式架构，确认后导入 SCD 并读取工程信息"; color: picker.colors.muted; Layout.alignment: Qt.AlignHCenter }
+    Label { text: picker.modes[picker.currentIndex]?.creationRequiresScd === false ? "确认模式后填写工程信息；SCD 可选，创建后导入主站点表" : "切换查看模式架构，确认后导入 SCD 并读取工程信息"; color: picker.colors.muted; Layout.alignment: Qt.AlignHCenter }
     PathView {
         id: carousel
         objectName: "swp_new_project_mode"
@@ -40,7 +40,8 @@ ColumnLayout {
             required property var modelData
             required property int index
             width: Math.min(980, carousel.width * 0.76); height: carousel.height - 8
-            scale: PathView.cardScale; opacity: PathView.cardOpacity
+            scale: PathView.cardScale === undefined ? 1 : PathView.cardScale
+            opacity: PathView.cardOpacity === undefined ? 1 : PathView.cardOpacity
             z: PathView.isCurrentItem ? 2 : 1
             radius: 12; color: picker.colors.surface; border.color: picker.colors.edge
             ColumnLayout {

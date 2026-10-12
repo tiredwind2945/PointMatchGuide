@@ -6,6 +6,8 @@ Controls.Button {
     required property QtObject colors
     property bool primary: highlighted
     property bool outlined: false
+    property bool focusBorderVisible: activeFocus
+    property string toolTipText: ""
     implicitWidth: Math.max(80, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: 40
     leftPadding: 15
@@ -23,13 +25,30 @@ Controls.Button {
     palette.text: primary ? "white" : colors.accent
     palette.brightText: primary ? "white" : colors.accent
     palette.windowText: primary ? "white" : colors.accent
+    // Observe the enabled container so disabled buttons can still explain their prerequisite.
+    HoverHandler {
+        id: tipHover
+        parent: control.parent
+        enabled: control.visible && control.toolTipText.length > 0
+    }
+    Controls.ToolTip {
+        objectName: "tip_" + control.objectName
+        parent: control.parent
+        x: control.x + (control.width - width) / 2
+        y: control.y + control.height + 8
+        visible: control.visible && control.toolTipText.length > 0 && (control.activeFocus
+            || (tipHover.hovered && control.contains(control.mapFromItem(tipHover.parent, tipHover.point.position))))
+        text: control.toolTipText
+        delay: 500
+        width: Math.min(implicitWidth, 480)
+    }
     background: Rectangle {
         radius: 6
         color: control.primary ? (control.down ? Qt.darker(control.colors.primaryFill, 1.2) : control.hovered ? Qt.lighter(control.colors.primaryFill, 1.1) : control.colors.primaryFill)
             : control.down || control.hovered || control.checked ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f"))
             : control.flat ? "transparent" : control.colors.surface
-        border.color: control.activeFocus || control.outlined ? control.colors.accent
+        border.color: control.focusBorderVisible || control.outlined ? control.colors.accent
             : control.primary ? color : control.flat ? "transparent" : control.colors.edge
-        border.width: control.activeFocus ? 2 : 1
+        border.width: control.focusBorderVisible ? 2 : 1
     }
 }
