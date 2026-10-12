@@ -52,6 +52,7 @@
 <file alias="controls/combo.qml">../widgets/qml/combo.qml</file>
 <file alias="controls/tab.qml">../widgets/qml/tab.qml</file>
 <file alias="controls/segmented.qml">../widgets/qml/segmented.qml</file>
+<file alias="controls/connectionstatus.qml">../widgets/qml/connectionstatus.qml</file>
 <file alias="assets/upload.svg">../../resources/import/upload.svg</file>
 <file alias="assets/location.svg">../../resources/import/location.svg</file>
 <file alias="assets/chartcolumnmuted.svg">../../resources/import/chartcolumnmuted.svg</file>

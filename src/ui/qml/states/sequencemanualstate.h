@@ -5,6 +5,7 @@
 #include "pointmatch/common/models/pointmatchtablemodel.h"
 #include <QFutureWatcher>
 #include <QLockFile>
+#include <QPair>
 #include <QTimer>
 #include <memory>
 class ImportPageState;
@@ -21,6 +22,9 @@ class SequenceManualState final : public QObject
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
+    Q_PROPERTY(int pointCount READ pointCount NOTIFY changed)
+    Q_PROPERTY(int succeededCount READ succeededCount NOTIFY changed)
+    Q_PROPERTY(int failedCount READ failedCount NOTIFY changed)
     Q_PROPERTY(QString confirmation READ confirmation NOTIFY changed)
     Q_PROPERTY(double offset READ offset NOTIFY changed)
 public:
@@ -36,6 +40,9 @@ public:
     bool hasData() const;
     QString message() const { return m_message; }
     QString counts() const;
+    int pointCount() const;
+    int succeededCount() const;
+    int failedCount() const;
     QString confirmation() const { return m_confirmation; }
     double offset() const { return m_config.ycValueOffset; }
     Q_INVOKABLE void reload();
@@ -61,6 +68,7 @@ private:
     void dispatch();
     void interrupt(const QString& state);
     void closeRun(const QString& state);
+    QPair<int, int> updateCounts() const;
     PointMappingRecord effective(int id) const;
     SequenceForwardingItem item(int id) const;
     ImportPageState* m_imports;
@@ -89,6 +97,7 @@ private:
     QTimer m_readinessTimer;
     QSet<int> m_blocked;
     int m_runId = 0;
+    int m_pointType = PointType::YX;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_stopServices = false;
     QString m_message, m_confirmation, m_endState;

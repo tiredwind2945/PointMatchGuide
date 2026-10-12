@@ -208,7 +208,8 @@ function renderReport(){
  $('#report-task-title').textContent=task?task.mode+' · 本轮执行报告':'尚未开始任务';
  $('#report-task-status').textContent=task?.status||'待执行';
  $('#report-task-status').classList.toggle('warn',!!task&&task.status!=='已完成');
- $('#report-meta').innerHTML=`<span>开始时间 <b>${task?.started||'—'}</b></span><span>当前通道 <b>${task?'远动机 '+task.channel:'—'}</b></span><span>计划点数 <b>${total||'—'}</b></span>`;
+ const targetLabel=task?.mode==='顺序转发'?'IEC 61850 模拟服务':task?.mode==='主厂站自动对点'?'主站对点模块':task?'远动机 '+task.channel:'—';
+ $('#report-meta').innerHTML=`<span>开始时间 <b>${task?.started||'—'}</b></span><span>当前通道 <b>${targetLabel}</b></span><span>计划点数 <b>${total||'—'}</b></span>`;
  $('#report-progress-text').textContent=total?`已执行 ${count} / ${total} 点 · ${Math.round(count/total*100)}%`:'等待任务开始';
  $('#report-progress').max=total||1;$('#report-progress').value=count;
  $('#report-stats').innerHTML=stats([['已通过',passed],['异常',failed],['未执行',Math.max(0,total-count)],['通过率（已执行）',count?Math.round(passed/count*100)+'%':'—']]);

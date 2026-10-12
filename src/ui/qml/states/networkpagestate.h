@@ -20,6 +20,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY changed)
     Q_PROPERTY(bool canOperate READ canOperate NOTIFY changed)
+    Q_PROPERTY(bool canStopServices READ canStopServices NOTIFY canStopServicesChanged)
     Q_PROPERTY(bool channel104Supported READ channel104Supported NOTIFY changed)
     Q_PROPERTY(bool serverSupported READ serverSupported NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
@@ -59,6 +60,7 @@ public:
     QVariantList sessions() const;
     QString projectMode() const;
     bool canOperate() const;
+    bool canStopServices() const;
     bool channel104Supported() const;
     bool serverSupported() const;
     bool ready() const { return m_ready; }
@@ -127,6 +129,7 @@ signals:
     void serverAvailable();
     void currentInitializationComplete();
     void servicesStopRequested();
+    void canStopServicesChanged();
     void currentFrame(const QByteArray &raw, bool sent);
     void currentEvent(const QString &event);
     void channelSample(int channel, const PowerComm::Iec104::PointSample &sample);

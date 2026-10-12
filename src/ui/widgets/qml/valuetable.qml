@@ -13,10 +13,22 @@ ColumnLayout {
     property real choicePopupWidth: 0
     property bool editable: false
     property var widths: []
+    property int frozenColumnCount: 0
     property var defaultHiddenColumns: ({})
     property var hiddenColumns: Object.assign({}, defaultHiddenColumns)
     readonly property int rowHeight: 44
-    readonly property real contentHeight: header.implicitHeight + Math.max(1, table.rows) * rowHeight + horizontalScrollBar.implicitHeight
+    readonly property real frozenWidth: {
+        let width = 0
+        for (let column = 0; column < Math.min(frozenColumnCount, table.columns); ++column)
+            if (!hiddenColumns[column]) width += widths[column] || 180
+        return width
+    }
+    readonly property bool hasScrollableColumns: {
+        for (let column = Math.max(0, frozenColumnCount); column < table.columns; ++column)
+            if (!hiddenColumns[column]) return true
+        return false
+    }
+    readonly property real contentHeight: headers.implicitHeight + Math.max(1, table.rows) * rowHeight + horizontalScrollBar.implicitHeight
     readonly property int visibleColumnCount: {
         let count = 0
         for (let column = 0; column < header.columns; ++column)
@@ -28,9 +40,9 @@ ColumnLayout {
     signal choiceSelected(int row, int choice)
     spacing: 0
     function statusTone(status) {
-        if (status === "UPDATED") return "success"
-        if (status === "PAUSED" || status === "CANCELLED") return "warning"
-        if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED"].includes(status))
+        if (["UPDATED", "COMPLETED", "ACCEPTED"].includes(status)) return "success"
+        if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN"].includes(status)) return "warning"
+        if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED"].includes(status))
             return "failure"
         return ""
     }
@@ -46,14 +58,25 @@ ColumnLayout {
         if (row >= 0 && row < table.rows)
             table.positionViewAtRow(row, TableView.AlignVCenter)
     }
+    function openColumnMenu(anchor) {
+        const owner = anchor || panel
+        columnMenu.popup(owner, 0, anchor ? anchor.height : 0)
+    }
     function updateColumnLayout() {
         Qt.callLater(function() {
             table.forceLayout()
             header.forceLayout()
+            if (frozenTable.visible) {
+                frozenTable.forceLayout()
+                frozenHeader.forceLayout()
+                frozenTable.contentX = 0
+            }
             table.contentX = Math.min(table.contentX, Math.max(0, table.contentWidth - table.width))
         })
     }
     onHiddenColumnsChanged: updateColumnLayout()
+    onFrozenColumnCountChanged: updateColumnLayout()
+    onWidthsChanged: updateColumnLayout()
     onHighlightedKeyChanged: if (highlightedKey === "") selectedRow = -1
     onDefaultHiddenColumnsChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
     onTableModelChanged: hiddenColumns = Object.assign({}, defaultHiddenColumns)
@@ -86,18 +109,9 @@ ColumnLayout {
             onTriggered: panel.hiddenColumns = ({})
         }
     }
-    HorizontalHeaderView {
-        id: header
-        objectName: "header_mode_points"
-        syncView: table
-        Layout.fillWidth: true
-        clip: true
-        resizableColumns: true
-        TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: eventPoint => columnMenu.popup(header, eventPoint.position.x, eventPoint.position.y)
-        }
-        delegate: Rectangle {
+    Component {
+        id: headerDelegate
+        Rectangle {
             required property var display
             implicitWidth: 180; implicitHeight: 42
             color: panel.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
@@ -105,20 +119,9 @@ ColumnLayout {
             Label { anchors.fill: parent; anchors.margins: 8; text: display; elide: Text.ElideRight; color: panel.colors.muted; verticalAlignment: Text.AlignVCenter }
         }
     }
-    TableView {
-        id: table
-        objectName: "tbv_mode_points"
-        Layout.fillWidth: true; Layout.fillHeight: true
-        model: panel.tableModel
-        clip: true
-        columnWidthProvider: function(column) {
-            if (panel.hiddenColumns[column]) return 0
-            return table.explicitColumnWidth(column) > 0 ? table.explicitColumnWidth(column) : (panel.widths[column] || 180)
-        }
-        rowHeightProvider: function(row) { return panel.rowHeight }
-        ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
-        ScrollBar.horizontal: Ui.ScrollBar { id: horizontalScrollBar; colors: panel.colors }
-        delegate: Rectangle {
+    Component {
+        id: cellDelegate
+        Rectangle {
             required property int row
             required property int column
             required property var display
@@ -137,7 +140,8 @@ ColumnLayout {
                     const cells = tableCopyMenu.modelRowTexts(panel.tableModel, row)
                     if (panel.choiceColumn >= 0 && choices.length > 0) {
                         // An async selection write may leave the displayed option ahead of the model.
-                        const choiceCell = table.itemAtCell(Qt.point(panel.choiceColumn, row))
+                        const choiceView = panel.choiceColumn < panel.frozenColumnCount ? frozenTable : table
+                        const choiceCell = choiceView.itemAtCell(Qt.point(panel.choiceColumn, row))
                         cells[panel.choiceColumn] = choiceCell ? choiceCell.currentChoiceText
                             : choice >= 0 && choice < choices.length ? choices[choice].text : ""
                     }
@@ -197,12 +201,102 @@ ColumnLayout {
             }
         }
     }
-    Label {
-        objectName: "lbl_mode_empty"
-        parent: table
-        anchors.centerIn: parent
-        visible: table.rows === 0
-        text: "暂无符合条件的点位"
-        color: panel.colors.muted
+    RowLayout {
+        id: headers
+        Layout.fillWidth: true
+        spacing: 0
+        HorizontalHeaderView {
+            id: frozenHeader
+            objectName: "header_mode_frozen_points"
+            visible: panel.frozenWidth > 0
+            Layout.preferredWidth: panel.frozenWidth
+            Layout.minimumWidth: panel.frozenWidth
+            Layout.maximumWidth: panel.frozenWidth
+            syncView: visible ? frozenTable : null
+            clip: true
+            resizableColumns: false
+            delegate: headerDelegate
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: eventPoint => columnMenu.popup(frozenHeader, eventPoint.position.x, eventPoint.position.y)
+            }
+        }
+        HorizontalHeaderView {
+            id: header
+            objectName: "header_mode_points"
+            syncView: table
+            Layout.fillWidth: true
+            clip: true
+            resizableColumns: true
+            delegate: headerDelegate
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: eventPoint => columnMenu.popup(header, eventPoint.position.x, eventPoint.position.y)
+            }
+        }
+    }
+    Item {
+        id: tableViewport
+        Layout.fillWidth: true; Layout.fillHeight: true
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
+            TableView {
+                id: frozenTable
+                objectName: "tbv_mode_frozen_points"
+                visible: panel.frozenWidth > 0
+                Layout.preferredWidth: panel.frozenWidth
+                Layout.minimumWidth: panel.frozenWidth
+                Layout.maximumWidth: panel.frozenWidth
+                Layout.fillHeight: true
+                model: panel.frozenColumnCount > 0 ? panel.tableModel : null
+                syncView: visible ? table : null
+                syncDirection: Qt.Vertical
+                flickableDirection: Flickable.VerticalFlick
+                clip: true
+                columnWidthProvider: function(column) {
+                    return column < panel.frozenColumnCount && !panel.hiddenColumns[column]
+                        ? panel.widths[column] || 180 : 0
+                }
+                delegate: cellDelegate
+            }
+            TableView {
+                id: table
+                objectName: "tbv_mode_points"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                model: panel.tableModel
+                clip: true
+                columnWidthProvider: function(column) {
+                    if (column < panel.frozenColumnCount || panel.hiddenColumns[column]) return 0
+                    return table.explicitColumnWidth(column) > 0 ? table.explicitColumnWidth(column) : (panel.widths[column] || 180)
+                }
+                rowHeightProvider: function(row) { return panel.rowHeight }
+                ScrollBar.vertical: Ui.ScrollBar {
+                    objectName: "scb_mode_points_vertical"
+                    colors: panel.colors
+                }
+                ScrollBar.horizontal: Ui.ScrollBar {
+                    id: horizontalScrollBar
+                    objectName: "scb_mode_points_horizontal"
+                    colors: panel.colors
+                }
+                delegate: cellDelegate
+            }
+        }
+        Binding {
+            target: table
+            property: "contentHeight"
+            when: panel.frozenWidth > 0 && !panel.hasScrollableColumns
+            // Without a visible scrolling cell, TableView cannot estimate its row extent.
+            value: table.rows * panel.rowHeight
+            restoreMode: Binding.RestoreBindingOrValue
+        }
+        Label {
+            objectName: "lbl_mode_empty"
+            anchors.centerIn: parent
+            visible: table.rows === 0
+            text: "暂无符合条件的点位"
+            color: panel.colors.muted
+        }
     }
 }

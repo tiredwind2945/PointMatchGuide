@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PointMatchGuide · 交互原型</title><link rel="stylesheet" href="style.css?v=files1"><link rel="stylesheet" href="runtimelogs.css?v=2"><link rel="stylesheet" href="channelstartup.css?v=4"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PointMatchGuide · 交互原型</title><link rel="stylesheet" href="style.css?v=workbench1"><link rel="stylesheet" href="runtimelogs.css?v=2"><link rel="stylesheet" href="channelstartup.css?v=5"><link rel="stylesheet" href="masterworkbench.css?v=6"><link rel="stylesheet" href="sequenceworkbench.css?v=7"></head>
 <body>
 <header class="app-header"><div class="brand"><img src="assets/wiscomlogo.png" alt="金智科技 Wiscom System"></div><nav aria-label="工作流程" id="nav"></nav><div class="header-tools" role="group" aria-label="工具栏"><button id="logs" title="日志" aria-label="日志"><span class="log-icon" aria-hidden="true"></span></button><button id="theme" title="主题" aria-label="主题"><span class="theme-icon" aria-hidden="true"></span></button><button id="help" title="帮助" aria-label="帮助"><span class="help-icon" aria-hidden="true"></span></button><div id="toolbar-menu" class="toolbar-menu" hidden></div></div></header>
 <div class="project-bar"><span><strong>500kV 示例变电站</strong><span class="divider">/</span><select id="mode" aria-label="工程模式"><option>站内远动校核</option><option>主站模拟预验收</option><option>主厂站自动对点</option><option>顺序转发</option></select></span><div class="actions"><span class="prototype-badge">交互原型 · 演示数据</span></div></div>
@@ -111,7 +111,7 @@
       <div id="channel-operation-menu" class="channel-operation-menu" role="menu" aria-label="通信服务操作" hidden>
         <button id="connect104" role="menuitem" hidden>断开 104</button>
         <button id="start-server" role="menuitem" hidden>停止 61850</button>
-        <button id="channel-stop" role="menuitem" hidden>停止全部通信</button>
+        <button id="channel-stop" role="menuitem" hidden>停止通信服务</button>
       </div>
     </div>
     <button id="channel-start" class="primary">建立通道</button>
@@ -123,4 +123,4 @@
   <footer><button id="channel-preview-cancel">取消</button><button id="channel-preview-apply" class="primary">确认并建立通道</button></footer>
 </dialog>
 
-<div class="statusbar"><span id="global-status">● 就绪</span><span id="connection-status">104 未连接　|　61850 未启动</span><span>PointMatchGuide · 网页原型 v1</span></div><div id="toast" role="status" hidden></div><dialog id="dialog"><div class="row"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="关闭">×</button></div><div id="dialog-content"></div></dialog><input type="file" id="file-picker" hidden><script src="app.js?v=channel4"></script><script src="coherence.js?v=files1"></script><script src="filevalidation.js?v=files1"></script><script src="logzip.js?v=1"></script><script src="runtimelogs.js?v=2"></script><script src="channelstartup.js?v=3"></script></body></html>
+<div class="statusbar"><span id="global-status">● 就绪</span><span id="connection-status">104 未连接　|　61850 未启动</span><span>PointMatchGuide · 网页原型 v1</span></div><div id="toast" role="status" hidden></div><dialog id="dialog"><div class="row"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="关闭">×</button></div><div id="dialog-content"></div></dialog><input type="file" id="file-picker" hidden><script src="app.js?v=workbench2"></script><script src="coherence.js?v=files1"></script><script src="filevalidation.js?v=files1"></script><script src="logzip.js?v=1"></script><script src="runtimelogs.js?v=2"></script><script src="channelstartup.js?v=4"></script><script src="masterworkbench.js?v=6"></script><script src="sequenceworkbench.js?v=7"></script></body></html>

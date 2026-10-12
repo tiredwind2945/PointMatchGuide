@@ -6,6 +6,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -194,6 +195,132 @@ private slots:
         QTRY_COMPARE(view->property("rows").toInt(), 0);
         rightClick(root.get(), view);
         QVERIFY(!menu->property("visible").toBool());
+    }
+    void nestedScrollBarsKeepIndependentMouseTargets()
+    {
+        PointMatchTableModel model;
+        QVector<PointMatchTableRow> rows;
+        for (int i = 0; i < 81; ++i)
+            rows.append(row(QString::number(i), QString("滚动点%1").arg(i)));
+        model.load({"名称", "选项", "引用", "尾列"}, rows);
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("scrollModel", &model);
+        auto root = window(engine, R"QML(
+            ScrollView {
+                id: outer
+                objectName: "view_nested_scroll"
+                anchors.fill: parent
+                property bool overflowing: true
+                contentWidth: availableWidth
+                contentHeight: overflowing ? availableHeight * 2 : availableHeight
+                rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: Ui.ScrollBar {
+                    objectName: "scb_nested_outer_vertical"
+                    colors: theme
+                    policy: ScrollBar.AsNeeded
+                    parent: outer
+                    anchors.right: parent.right
+                    y: outer.topPadding
+                    height: outer.availableHeight
+                }
+                Ui.ValueTable {
+                    width: outer.availableWidth
+                    height: outer.availableHeight
+                    tableModel: scrollModel
+                    colors: theme
+                    widths: [180, 180, 180, 180]
+                }
+            }
+        )QML");
+        QVERIFY(root);
+        QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *outer = root->findChild<QQuickItem *>("view_nested_scroll");
+        auto *outerBar = root->findChild<QQuickItem *>("scb_nested_outer_vertical");
+        auto *table = root->findChild<QQuickItem *>("tbv_mode_points");
+        auto *innerBar = root->findChild<QQuickItem *>("scb_mode_points_vertical");
+        QVERIFY(outer && outerBar && table && innerBar);
+        auto *outerContent = qobject_cast<QQuickItem *>(outer->property("contentItem").value<QObject *>());
+        QVERIFY(outerContent);
+        QTRY_COMPARE(table->property("rows").toInt(), 81);
+        QTRY_VERIFY(outerBar->isVisible() && innerBar->isVisible());
+        QTRY_VERIFY(outerBar->property("size").toReal() < 1);
+        QTRY_VERIFY(innerBar->property("size").toReal() < 0.5);
+        QTRY_COMPARE(outer->property("rightPadding").toReal(), outerBar->width());
+        QQmlExpression horizontalPolicy(QQmlEngine::contextForObject(outer), outer,
+            QStringLiteral("ScrollBar.horizontal.policy === ScrollBar.AlwaysOff"));
+        QVERIFY(horizontalPolicy.evaluate().toBool());
+        QVERIFY2(!horizontalPolicy.hasError(), qPrintable(horizontalPolicy.error().toString()));
+        const auto bounds = [](QQuickItem *item) {
+            return QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height()));
+        };
+        QTRY_VERIFY(!bounds(innerBar).intersects(bounds(outerBar)));
+        QVERIFY(QRectF(QPointF(), QSizeF(root->size())).contains(bounds(innerBar)));
+        const auto clickTrack = [&](QQuickItem *bar) {
+            const QPoint position = bar->mapToScene(QPointF(bar->width() / 2, bar->height() * 0.75)).toPoint();
+            QTest::mousePress(root.get(), Qt::LeftButton, Qt::NoModifier, position);
+            QTest::qWait(30);
+            const bool pressed = bar->property("pressed").toBool();
+            QTest::mouseRelease(root.get(), Qt::LeftButton, Qt::NoModifier, position);
+            return pressed;
+        };
+        const auto dragThumb = [&](QQuickItem *bar) {
+            auto *thumb = qobject_cast<QQuickItem *>(bar->property("contentItem").value<QObject *>());
+            if (!thumb || thumb->width() <= 0 || thumb->height() <= 0) return false;
+            const QPoint start = thumb->mapToScene(QPointF(thumb->width() / 2, thumb->height() / 2)).toPoint();
+            const QPoint end = start - QPoint(0, int(bar->height() * 0.15));
+            QTest::mousePress(root.get(), Qt::LeftButton, Qt::NoModifier, start);
+            QTest::qWait(30);
+            const bool pressed = bar->property("pressed").toBool();
+            QTest::mouseMove(root.get(), start + (end - start) / 2, 30);
+            QTest::mouseMove(root.get(), end, 30);
+            QTest::mouseRelease(root.get(), Qt::LeftButton, Qt::NoModifier, end);
+            return pressed;
+        };
+        const qreal initialOuterY = outerContent->property("contentY").toReal();
+        const qreal initialTableY = table->property("contentY").toReal();
+        QVERIFY(clickTrack(innerBar));
+        QTRY_VERIFY(table->property("contentY").toReal() > initialTableY + 20);
+        QTRY_COMPARE(outerContent->property("contentY").toReal(), initialOuterY);
+        const qreal beforeInnerDrag = table->property("contentY").toReal();
+        QVERIFY(dragThumb(innerBar));
+        QTRY_VERIFY(table->property("contentY").toReal() < beforeInnerDrag - 20);
+        QTRY_COMPARE(outerContent->property("contentY").toReal(), initialOuterY);
+        const qreal tableY = table->property("contentY").toReal();
+        qInfo() << "nested inner track/drag" << initialTableY << beforeInnerDrag << tableY
+                << "outer unchanged" << initialOuterY;
+        QVERIFY(clickTrack(outerBar));
+        QTRY_VERIFY(outerContent->property("contentY").toReal() > initialOuterY + 20);
+        QTRY_COMPARE(table->property("contentY").toReal(), tableY);
+        const qreal beforeOuterDrag = outerContent->property("contentY").toReal();
+        QVERIFY(dragThumb(outerBar));
+        QTRY_VERIFY(outerContent->property("contentY").toReal() < beforeOuterDrag - 20);
+        QTRY_COMPARE(table->property("contentY").toReal(), tableY);
+        qInfo() << "nested outer track/drag" << initialOuterY << beforeOuterDrag
+                << outerContent->property("contentY") << "table unchanged" << tableY;
+        QVERIFY(outer->setProperty("overflowing", false));
+        QTRY_VERIFY(outerBar->property("size").toReal() >= 1);
+        QTRY_VERIFY(!outerBar->isVisible());
+        QTRY_COMPARE(outer->property("rightPadding").toReal(), qreal(0));
+        QTRY_COMPARE(outerContent->property("contentY").toReal(), qreal(0));
+        QTRY_VERIFY(innerBar->isVisible());
+        QVERIFY(clickTrack(innerBar));
+        QTRY_VERIFY(table->property("contentY").toReal() > tableY + 20);
+        QTRY_COMPARE(outerContent->property("contentY").toReal(), qreal(0));
+        QQmlExpression policy(QQmlEngine::contextForObject(outer), outer,
+            QStringLiteral("ScrollBar.AlwaysOff"));
+        QVERIFY(outerBar->setProperty("policy", policy.evaluate()));
+        QVERIFY2(!policy.hasError(), qPrintable(policy.error().toString()));
+        QTRY_VERIFY(!outerBar->isVisible());
+        policy.setExpression(QStringLiteral("ScrollBar.AlwaysOn"));
+        QVERIFY(outerBar->setProperty("policy", policy.evaluate()));
+        QVERIFY2(!policy.hasError(), qPrintable(policy.error().toString()));
+        QTRY_VERIFY(outerBar->isVisible());
+        QTRY_COMPARE(outer->property("rightPadding").toReal(), outerBar->width());
+        QTRY_VERIFY(!bounds(innerBar).intersects(bounds(outerBar)));
+        QCOMPARE(warnings.count(), 0);
     }
     void coherenceFrozenColumnUsesDisplayedPoint()
     {

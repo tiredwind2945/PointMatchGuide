@@ -888,14 +888,14 @@ ColumnLayout {
                     id: moreOperations; objectName: "btn_network_more"
                     text: "更多操作"
                     visible: page.network.active104 || page.network.activeServer
-                    enabled: !page.network.busy && !page.network.startupInProgress && !page.network.parametersFrozen && !page.network.preview
+                    enabled: page.network.canStopServices
                     onClicked: operations.popup(moreOperations, 0, -operations.height)
                     Ui.Menu {
                         id: operations; objectName: "menu_network_operations"; colors: page.colors
                         onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
                         Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
                         Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_stop_all"; text: page.network.channel104Supported && page.network.serverSupported ? "停止全部通信" : page.network.channel104Supported ? "断开 104" : "停止 61850"; onTriggered: page.network.stopAllServices() }
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_stop_all"; text: "停止通信服务"; enabled: page.network.canStopServices; onTriggered: page.network.stopAllServices() }
                     }
                 }
                 Action {

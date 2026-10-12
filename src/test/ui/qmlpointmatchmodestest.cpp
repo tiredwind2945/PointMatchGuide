@@ -32,6 +32,8 @@
 #include <QScopeGuard>
 #include <QColor>
 #include <QSet>
+#include <QMetaMethod>
+#include <QMetaProperty>
 #include <memory>
 
 class ModeTransport final : public PointMatchTransport
@@ -795,7 +797,7 @@ private slots:
         QTRY_COMPARE(transport.writes, 2);
         QTRY_VERIFY(!state->sending());
         QVERIFY(!transport.current);
-        QVERIFY(state->table()->data(state->table()->index(0, 8)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 1);
         state->send(0, 1);
@@ -822,11 +824,11 @@ private slots:
         state->start();
         QTRY_VERIFY(state->active());
         QTRY_VERIFY(!state->sending());
-        QVERIFY(!state->table()->data(state->table()->index(0, 8)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 4);
         QTRY_VERIFY(!state->sending());
-        QVERIFY(!state->table()->data(state->table()->index(0, 8)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
         state->finish();
         QVERIFY(!state->confirmation().isEmpty());
         state->cancelConfirmation();
@@ -844,7 +846,117 @@ private slots:
         QVERIFY(!imports.hasProject());
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->canStart());
-        QVERIFY(state->table()->data(state->table()->index(0, 8)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+    }
+    void sequenceCountsTrackLatestPointUpdate()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        QVERIFY(points.saveMasterPoint(1, 103, "未关联主站点", "", PointType::YX, 502, 1, 3) > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        auto* state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        QCOMPARE(state->pointCount(), 2);
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->rowCount(), 2);
+        QCOMPARE(state->table()->columnCount(), 13);
+        QCOMPARE(state->table()->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
+        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+        const QString yxMapping = state->table()->data(state->table()->index(0, 9)).toString();
+        QCOMPARE(yxMapping, QString("RCD → SCD 已关联"));
+        QVERIFY(yxMapping != state->table()->data(state->table()->index(0, 5)).toString());
+        QCOMPARE(state->table()->data(state->table()->index(1, 5)).toString(), QString("不可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(1, 9)).toString(), QString("未关联 RCD"));
+        state->filter(PointType::YX, "no matching point", true);
+        QCOMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->pointCount(), 2);
+        state->filter(PointType::YX, "", false);
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), yxMapping);
+        // Only the master point name dispatches; reordered status/choice columns do not.
+        for (int column : {0, 5, 7, 9})
+            state->send(0, column);
+        QCOMPARE(transport.writes, 0);
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), yxMapping);
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString("分"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), yxMapping);
+        state->filter(PointType::YX, "no matching point", true);
+        QCOMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->pointCount(), 2);
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->failedCount(), 0);
+        state->filter(PointType::YC, "", false);
+        QCOMPARE(state->pointCount(), 1);
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0);
+        const QString ycMapping = state->table()->data(state->table()->index(0, 9)).toString();
+        QCOMPARE(ycMapping, QString("RCD → SCD 已关联"));
+        transport.accept = false;
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 3);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 1);
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.1"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
+        state->filter(PointType::YC, "no matching point", true);
+        QCOMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->pointCount(), 1);
+        QCOMPARE(state->failedCount(), 1);
+        state->filter(PointType::YC, "", false);
+        transport.accept = true;
+        transport.autoReply = false;
+        const auto settleOnExit = qScopeGuard([&transport] { transport.reply(transport.pending); });
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 4);
+        QVERIFY(state->sending());
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("发送中"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("IN_PROGRESS"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
+        QCOMPARE(state->failedCount(), 1);
+        QCOMPARE(state->succeededCount(), 0);
+        transport.reply(transport.pending);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.2"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString("8.1"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
+        state->finish();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
+        state->filter(PointType::YX, "", false);
+        QCOMPARE(state->pointCount(), 2);
+        QCOMPARE(state->succeededCount(), 1);
+        QCOMPARE(state->failedCount(), 0);
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), yxMapping);
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 4);
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        QCOMPARE(state->pointCount(), 2);
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0);
+        state->finish();
+        QVERIFY(!state->confirmation().isEmpty());
+        state->finish(true);
+        QTRY_VERIFY(!state->busy());
     }
     void readinessFailedValueAndStopSettlement()
     {
@@ -973,10 +1085,19 @@ private slots:
         QTRY_VERIFY(state->ready());
         auto* table = state->table();
         QCOMPARE(table->rowCount(), 1);
-        QVERIFY(table->data(table->index(0, 5), Qt::UserRole + 1).toList().isEmpty());
-        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), -1);
+        QCOMPARE(table->columnCount(), 13);
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("RCD → SCD 已关联"));
+        QVERIFY(table->data(table->index(0, 7), Qt::UserRole + 1).toList().isEmpty());
+        QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), -1);
 
         QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE rcd_point SET order_index=0 WHERE point_no=7"));
+        state->reload();
+        QTRY_VERIFY(state->ready());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("RCD → SCD 已关联"));
+        QVERIFY(!table->data(table->index(0, 10)).toString().isEmpty());
+        QVERIFY(query.exec(QString("UPDATE rcd_point SET order_index=%1 WHERE point_no=7").arg(yx.orderIndex)));
         QVERIFY(query.exec("UPDATE rcd_point SET reference='DST/synthetic'"));
         QVERIFY(points.saveRcdMergedMember(1, yc.id, 2, "missing-yc", false, "测量缺失") > 0);
         const int fallback = points.saveRcdMergedMember(1, yx.id, 3, "fallback-yx", false, "", " ");
@@ -988,7 +1109,7 @@ private slots:
         state->reload();
         QTRY_VERIFY(state->ready());
         QCOMPARE(table->rowCount(), 2);
-        const auto choices = table->data(table->index(0, 5), Qt::UserRole + 1).toList();
+        const auto choices = table->data(table->index(0, 7), Qt::UserRole + 1).toList();
         QCOMPARE(choices.size(), 3);
         QCOMPARE(choices[0].toMap().value("id").toInt(), aliased);
         QCOMPARE(choices[1].toMap().value("id").toInt(), described);
@@ -996,24 +1117,43 @@ private slots:
         QCOMPARE(choices[0].toMap().value("text").toString(), QString(" 别名A "));
         QCOMPARE(choices[1].toMap().value("text").toString(), QString(" 描述B "));
         QCOMPARE(choices[2].toMap().value("text").toString(), QString("fallback-yx"));
-        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 0);
-        QCOMPARE(table->data(table->index(0, 7)).toString(), yx.reference);
-        QVERIFY(table->data(table->index(1, 5), Qt::UserRole + 1).toList().isEmpty());
-        QCOMPARE(table->data(table->index(1, 8)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), 0);
+        QCOMPARE(table->data(table->index(0, 11)).toString(), yx.reference);
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
+        QVERIFY(table->data(table->index(1, 7), Qt::UserRole + 1).toList().isEmpty());
+        QCOMPARE(table->data(table->index(1, 5)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(1, 9)).toString(), QString("未关联 RCD"));
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 1);
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString(" 描述B "));
-        QCOMPARE(table->data(table->index(0, 8)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), 1);
+        QCOMPARE(table->data(table->index(0, 7)).toString(), QString(" 描述B "));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("未关联 SCD"));
+        QVERIFY(!table->data(table->index(0, 10)).toString().isEmpty());
+        QCOMPARE(table->data(table->index(0, 11)).toString(), QString());
+        state->selectChild(0, 0);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
+        QCOMPARE(table->data(table->index(0, 10)).toString(), QString());
+        QCOMPARE(table->data(table->index(0, 11)).toString(), yx.reference);
         state->filter(PointType::YC, "", false);
         QCOMPARE(table->rowCount(), 1);
-        const auto ycChoices = table->data(table->index(0, 5), Qt::UserRole + 1).toList();
+        const auto ycChoices = table->data(table->index(0, 7), Qt::UserRole + 1).toList();
         QCOMPARE(ycChoices.size(), 2);
         QCOMPARE(ycChoices[0].toMap().value("id").toInt(), ycMember);
         QCOMPARE(ycChoices[0].toMap().value("text").toString(), yc.reference);
-        QCOMPARE(table->data(table->index(0, 5), Qt::UserRole + 2).toInt(), 0);
-        QCOMPARE(table->data(table->index(0, 7)).toString(), yc.reference);
-        QCOMPARE(table->data(table->index(0, 8)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), 0);
+        QCOMPARE(table->data(table->index(0, 11)).toString(), yc.reference);
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("不可执行"));
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("未关联 SCD"));
+        state->selectChild(0, 0);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
     }
     void mergedSelectionAndOffsetAreDurable()
     {
@@ -1052,7 +1192,8 @@ private slots:
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->busy());
         QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, QString("missing"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 8)).toString(), QString("不可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("不可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("未关联 SCD"));
         QVERIFY(query.exec("CREATE TRIGGER reject_child BEFORE UPDATE ON rcd_merged_member BEGIN SELECT "
                            "RAISE(ABORT,'injected');END"));
         state->selectChild(0, 0);
@@ -1062,11 +1203,13 @@ private slots:
         state->selectChild(0, 0);
         QTRY_VERIFY(!state->busy());
         QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, reference);
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("合成信号 → 子信号"));
         state->start();
         QTRY_VERIFY(state->active());
         QTRY_VERIFY(!state->sending());
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("未关联 SCD"));
         state->send(0, 1);
         QCOMPARE(transport.writes, 0);
         state->selectChild(0, 0);
@@ -1074,6 +1217,7 @@ private slots:
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 1);
         QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("合成信号 → 子信号"));
         QCOMPARE(
             f.scalar("SELECT scd_reference FROM sequence_forwarding_result WHERE queue_index=1").toString(),
             reference);
@@ -1101,7 +1245,10 @@ private slots:
         QCOMPARE(f.scalar("SELECT status FROM sequence_forwarding_result WHERE queue_index=1").toString(),
             QString("UNKNOWN"));
         QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 0);
-        QVERIFY(!state->table()->data(state->table()->index(0, 8)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("RCD → SCD 已关联"));
+        QCOMPARE(state->succeededCount(), 0);
+        QCOMPARE(state->failedCount(), 0); // A missing durable receipt is explicitly unknown.
         QVERIFY(query.exec("DROP TRIGGER reject_attempt"));
         QVERIFY(query.exec("UPDATE sequence_forwarding_run SET state='RUNNING',finished_at=NULL"));
         state->reload();
@@ -1224,6 +1371,8 @@ private slots:
         QTRY_VERIFY(window->property("workspaceReady").toBool());
         QTRY_VERIFY(header->isVisible() && table->isVisible());
         auto* panel = table->parentItem();
+        while (panel && !panel->property("hiddenColumns").isValid())
+            panel = panel->parentItem();
         QVERIFY(panel);
         auto* model = mode == "sequence_forwarding" ? sequence->table() : master->table();
         const int pointNameColumn = mode == "sequence_forwarding" ? 3 : 1;
@@ -1304,9 +1453,16 @@ private slots:
             return cell;
         };
         const QVariantMap defaults = mode == "master_station_point_match"
-            ? QVariantMap{ { "7", true }, { "8", true } } : QVariantMap{};
+            ? QVariantMap{ { "7", true }, { "8", true } }
+            : QVariantMap{ { "8", true }, { "11", true }, { "12", true } };
         QCOMPARE(hidden(), defaults);
         QCOMPARE(panel->property("visibleColumnCount").toInt(), columnCount - defaults.size());
+        if (mode == "sequence_forwarding") {
+            QCOMPARE(columnCount, 13);
+            QCOMPARE(model->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
+            QCOMPARE(model->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+            QTRY_VERIFY(cellAt(table, 9) && cellAt(table, 9)->isVisible());
+        }
         const auto capture = [&](const QString& name) {
             const auto directory = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
             return directory.isEmpty() || window->grabWindow().save(QDir(directory).filePath(name));
@@ -1725,9 +1881,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QTRY_COMPARE(state->table()->rowCount(), 0);
         QTRY_COMPARE(table->property("rows").toInt(), 0);
-        QTRY_VERIFY(hasText(table, "暂无符合条件的点位"));
-        QTRY_VERIFY(findVisualItem(table, "lbl_mode_empty"));
-        auto* empty = findVisualItem(table, "lbl_mode_empty");
+        QTRY_VERIFY(hasText(panel, "暂无符合条件的点位"));
+        QTRY_VERIFY(findVisualItem(panel, "lbl_mode_empty"));
+        auto* empty = findVisualItem(panel, "lbl_mode_empty");
         QVERIFY(empty);
         QTRY_VERIFY(empty->isVisible());
         QTRY_VERIFY(QRectF(0, 0, table->width(), table->height()).contains(
@@ -1827,6 +1983,400 @@ private slots:
         QTRY_VERIFY(!panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("12").toBool());
         QCOMPARE(warnings.size(), 0);
     }
+    void tableScrollBarsAcceptMouseInput_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("horizontal");
+        QTest::newRow("sequence-horizontal") << QString("sequence_forwarding") << true;
+        QTest::newRow("sequence-vertical") << QString("sequence_forwarding") << false;
+        QTest::newRow("master-horizontal") << QString("master_station_point_match") << true;
+        QTest::newRow("master-vertical") << QString("master_station_point_match") << false;
+    }
+    void tableScrollBarsAcceptMouseInput()
+    {
+        QFETCH(QString, mode);
+        QFETCH(bool, horizontal);
+        ProjectFixture f;
+        QVERIFY(configure(f, mode));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        for (int i = 0; i < 80; ++i)
+            QVERIFY(points.saveMasterPoint(1, 103 + i, QString("滚动测试主站点%1").arg(i), "",
+                PointType::YX, 502 + i, 1, 3 + i) > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, &transport, &transport);
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto* sequence = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        auto* master = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        QTRY_VERIFY(mode == "sequence_forwarding" ? sequence->ready() : master->ready());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({ { "imports", QVariant::fromValue(&imports) },
+            { "workflow", QVariant::fromValue(&workflow) } });
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(820, 600);
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "tbv_mode_points"));
+        auto* table = findVisualItem(window->contentItem(), "tbv_mode_points");
+        auto* header = findVisualItem(window->contentItem(), "header_mode_points");
+        auto* frozen = findVisualItem(window->contentItem(), "tbv_mode_frozen_points");
+        QVERIFY(table && header);
+        QTRY_COMPARE(table->property("rows").toInt(), 81);
+        QTRY_VERIFY(table->property("contentWidth").toReal() > table->width() * 2);
+        QTRY_VERIFY(table->property("contentHeight").toReal() > table->height() * 4);
+        QQmlExpression attachedBar(QQmlEngine::contextForObject(table), table,
+            horizontal ? QStringLiteral("ScrollBar.horizontal") : QStringLiteral("ScrollBar.vertical"));
+        auto* bar = qobject_cast<QQuickItem*>(attachedBar.evaluate().value<QObject*>());
+        QVERIFY2(!attachedBar.hasError(), qPrintable(attachedBar.error().toString()));
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible() && bar->isEnabled() && bar->width() > 0 && bar->height() > 0);
+        QTRY_VERIFY(bar->property("size").toReal() < 0.5);
+        QTest::qWait(100);
+        const char* offset = horizontal ? "contentX" : "contentY";
+        const auto itemBounds = [](QQuickItem* item) {
+            return QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height()));
+        };
+        QVERIFY(QRectF(QPointF(), QSizeF(window->size())).contains(itemBounds(bar)));
+        const auto cellAt = [](QQuickItem* view, int column, int row) {
+            QQuickItem* cell = nullptr;
+            QMetaObject::invokeMethod(view, "itemAtCell", Q_RETURN_ARG(QQuickItem*, cell),
+                Q_ARG(QPoint, QPoint(column, row)));
+            return cell;
+        };
+        QQuickItem* firstName = frozen ? cellAt(frozen, 1, 0) : nullptr;
+        QVERIFY(mode != "sequence_forwarding" || firstName);
+        const qreal firstNameX = firstName ? firstName->mapToScene(QPointF()).x() : 0;
+        auto* thumb = qobject_cast<QQuickItem*>(bar->property("contentItem").value<QObject*>());
+        QVERIFY(thumb);
+        QTRY_VERIFY(thumb->width() > 0 && thumb->height() > 0);
+        // The initial vertical thumb can overlap a transparent outer ScrollView bar,
+        // even when a later track click moves it into an unobstructed part of the table.
+        const qreal beforeInitialDrag = table->property(offset).toReal();
+        const QPoint initialStart = thumb->mapToScene(QPointF(thumb->width() / 2, thumb->height() / 2)).toPoint();
+        const int initialDistance = int((horizontal ? bar->width() : bar->height()) * 0.18);
+        const QPoint initialEnd = initialStart + (horizontal ? QPoint(initialDistance, 0) : QPoint(0, initialDistance));
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, initialStart);
+        QTest::qWait(30);
+        const bool initialThumbPressed = bar->property("pressed").toBool();
+        QTest::mouseMove(window, initialStart + (initialEnd - initialStart) / 2, 30);
+        QTest::mouseMove(window, initialEnd, 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, initialEnd);
+        QTest::qWait(50);
+        const qreal initialDragChange = qAbs(table->property(offset).toReal() - beforeInitialDrag);
+        qInfo() << "scrollbar initial thumb" << mode << horizontal << "bounds" << itemBounds(thumb)
+            << "pressed" << initialThumbPressed << "content before/after" << beforeInitialDrag << table->property(offset);
+        const qreal beforeTrack = table->property(offset).toReal();
+        const QPoint track = bar->mapToScene(horizontal ? QPointF(bar->width() * 0.75, bar->height() / 2)
+            : QPointF(bar->width() / 2, bar->height() * 0.75)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, track);
+        QTest::qWait(50);
+        const bool trackPressed = bar->property("pressed").toBool();
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, track);
+        qInfo() << "scrollbar track" << mode << horizontal << "bounds" << itemBounds(bar)
+            << "pressed" << trackPressed << "content before/after" << beforeTrack << table->property(offset);
+        QVERIFY2(trackPressed, "The visible scrollbar track must receive the real mouse press");
+        QTRY_VERIFY(table->property(offset).toReal() > beforeTrack + 20);
+        QVERIFY2(initialThumbPressed, "The initial scrollbar thumb must receive the real mouse press");
+        QVERIFY(initialDragChange > 20);
+        QTRY_VERIFY(qAbs(header->property("contentX").toReal() - table->property("contentX").toReal()) < 1);
+        if (frozen) {
+            QTRY_COMPARE(frozen->property("contentX").toReal(), qreal(0));
+            QTRY_COMPARE(frozen->property("contentY").toReal(), table->property("contentY").toReal());
+        }
+        const qreal beforeDrag = table->property(offset).toReal();
+        const QPoint dragStart = thumb->mapToScene(QPointF(thumb->width() / 2, thumb->height() / 2)).toPoint();
+        const int distance = int((horizontal ? bar->width() : bar->height()) * 0.2)
+            * (bar->property("position").toReal() > 0.3 ? -1 : 1);
+        const QPoint dragEnd = dragStart + (horizontal ? QPoint(distance, 0) : QPoint(0, distance));
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, dragStart);
+        QTest::qWait(30);
+        const bool thumbPressed = bar->property("pressed").toBool();
+        QTest::mouseMove(window, dragStart + (dragEnd - dragStart) / 2, 30);
+        QTest::mouseMove(window, dragEnd, 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, dragEnd);
+        qInfo() << "scrollbar thumb" << mode << horizontal << "pressed" << thumbPressed
+            << "content before/after" << beforeDrag << table->property(offset);
+        QVERIFY2(thumbPressed, "The visible scrollbar thumb must receive the real mouse press");
+        QTRY_VERIFY(qAbs(table->property(offset).toReal() - beforeDrag) > 20);
+        QTRY_VERIFY(qAbs(header->property("contentX").toReal() - table->property("contentX").toReal()) < 1);
+        if (frozen) {
+            QTRY_COMPARE(frozen->property("contentX").toReal(), qreal(0));
+            QTRY_COMPARE(frozen->property("contentY").toReal(), table->property("contentY").toReal());
+            if (horizontal) {
+                QTRY_VERIFY(cellAt(frozen, 1, 0));
+                QCOMPARE(cellAt(frozen, 1, 0)->mapToScene(QPointF()).x(), firstNameX);
+            } else {
+                const int row = table->property("topRow").toInt();
+                QTRY_VERIFY(cellAt(frozen, 1, row) && cellAt(table, 3, row));
+                QVERIFY(qAbs(cellAt(frozen, 1, row)->mapToScene(QPointF()).y()
+                    - cellAt(table, 3, row)->mapToScene(QPointF()).y()) < 1);
+            }
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void sequenceWorkbenchLayoutAndActions()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        for (int i = 0; i < 80; ++i)
+            QVERIFY(points.saveMasterPoint(1, 103 + i, QString("未关联主站点%1").arg(i), "",
+                PointType::YX, 502 + i, 1, 3 + i) > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        WorkflowState workflow;
+        const int originalTheme = workflow.theme();
+        const auto restoreTheme = qScopeGuard([&] { workflow.setTheme(originalTheme); });
+        auto* state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        auto* network = qobject_cast<NetworkPageState*>(imports.network());
+        auto* report = qobject_cast<ReportPageState*>(imports.report());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart() && network->ready());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({ { "imports", QVariant::fromValue(&imports) },
+            { "workflow", QVariant::fromValue(&workflow) } });
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "tbv_sequence_points"));
+        auto* page = findVisualItem(window->contentItem(), "page_sequence_manual");
+        auto* counts = findVisualItem(page, "lbl_sequence_manual_counts");
+        auto* actions = findVisualItem(page, "bar_sequence_actions");
+        auto* start = findVisualItem(page, "btn_sequence_manual_start");
+        auto* finish = findVisualItem(page, "btn_sequence_manual_finish");
+        auto* panel = findVisualItem(page, "tbv_sequence_points");
+        auto* table = findVisualItem(panel, "tbv_mode_points");
+        auto* frozen = findVisualItem(panel, "tbv_mode_frozen_points");
+        auto* frozenHeader = findVisualItem(panel, "header_mode_frozen_points");
+        QVERIFY(page && counts && actions && start && finish && panel && table && frozen && frozenHeader);
+        QCOMPARE(start->property("text").toString(), QString("▷ 开始"));
+        QCOMPARE(finish->property("text").toString(), QString("□ 结束"));
+        QVERIFY(!page->findChild<QObject*>("btn_sequence_manual_session"));
+        QVERIFY(!page->findChild<QObject*>("btn_sequence_manual_stop_services"));
+        QVERIFY(!page->findChild<QObject*>("btn_sequence_more"));
+        QVERIFY(!page->findChild<QObject*>("menu_sequence_operations"));
+        QVERIFY(!page->findChild<QObject*>("lbl_connstatus_104"));
+        QVERIFY(findVisualItem(page, "grp_sequence_connection_61850"));
+        QVERIFY(!hasText(page, "刷新点表"));
+        QCOMPARE(panel->property("choiceColumn").toInt(), 7);
+        QCOMPARE(panel->property("statusColumn").toInt(), 5);
+        QCOMPARE(state->table()->columnCount(), 13);
+        QCOMPARE(state->table()->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
+        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+        QCOMPARE(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(),
+            (QVariantMap{{"8", true}, {"11", true}, {"12", true}}));
+        QCOMPARE(panel->findChildren<QObject*>("menu_mode_columns").size(), 1);
+        QCOMPARE(panel->findChildren<QObject*>("lbl_mode_empty").size(), 1);
+        QCOMPARE(state->pointCount(), 81);
+        QVERIFY(!findVisualItem(page, "le_sequence_offset"));
+        const auto capture = [&](const QString& name) {
+            const auto directory = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
+            QTest::mouseMove(window, QPoint(1, 1));
+            QTest::qWait(250);
+            return directory.isEmpty() || window->grabWindow().save(QDir(directory).filePath(name));
+        };
+        const auto cellAt = [](QQuickItem* view, int column, int row) {
+            QQuickItem* cell = nullptr;
+            QMetaObject::invokeMethod(view, "itemAtCell", Q_RETURN_ARG(QQuickItem*, cell),
+                Q_ARG(QPoint, QPoint(column, row)));
+            return cell;
+        };
+        for (const QSize size : {QSize(1920, 1100), QSize(820, 600)}) {
+            window->resize(size);
+            QTest::qWait(100);
+            const QRectF bounds(QPointF(), QSizeF(window->size()));
+            const QRectF countBounds(counts->mapToScene(QPointF()), QSizeF(counts->width(), counts->height()));
+            const QRectF actionBounds(actions->mapToScene(QPointF()), QSizeF(actions->width(), actions->height()));
+            QVERIFY(bounds.contains(countBounds) && bounds.contains(actionBounds));
+            QVERIFY(!countBounds.intersects(actionBounds));
+            QVERIFY(qAbs(countBounds.center().y() - actionBounds.center().y()) < 1);
+            QVERIFY(counts->property("contentWidth").toReal() <= counts->width() + 1);
+            for (auto* control : {start, finish, panel})
+                QVERIFY(bounds.contains(QRectF(control->mapToScene(QPointF()), QSizeF(control->width(), control->height()))));
+            QTRY_VERIFY(cellAt(frozen, 1, 0) && cellAt(frozenHeader, 1, 0));
+            QVERIFY(capture(size.width() == 820 ? "sequence_forwarding.table.many.narrow.png"
+                                              : "sequence_forwarding.table.many.wide.png"));
+        }
+        QTRY_VERIFY(table->property("contentWidth").toReal() > table->width());
+        const qreal masterNameX = cellAt(frozen, 1, 0)->mapToScene(QPointF()).x();
+        QVERIFY(table->setProperty("contentX", 300));
+        QTRY_COMPARE(table->property("contentX").toReal(), qreal(300));
+        QCOMPARE(frozen->property("contentX").toReal(), qreal(0));
+        QCOMPARE(cellAt(frozen, 1, 0)->mapToScene(QPointF()).x(), masterNameX);
+        workflow.setTheme(2);
+        QTest::qWait(100);
+        QVERIFY(capture("sequence_forwarding.table.dark.png"));
+        workflow.setTheme(originalTheme);
+        QVERIFY(table->setProperty("contentY", 44 * 30));
+        QTRY_COMPARE(frozen->property("contentY").toReal(), table->property("contentY").toReal());
+        QTRY_VERIFY(cellAt(frozen, 1, 30) && cellAt(table, 4, 30));
+        QVERIFY(qAbs(cellAt(frozen, 1, 30)->mapToScene(QPointF()).y()
+            - cellAt(table, 4, 30)->mapToScene(QPointF()).y()) < 1);
+        QVERIFY(capture("sequence_forwarding.table.many.horizontal.png"));
+        QVERIFY(table->setProperty("contentX", 0));
+        QVERIFY(table->setProperty("contentY", 0));
+        QTRY_VERIFY(cellAt(frozen, 1, 0));
+        const auto openColumnsMenu = [&] {
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                frozenHeader->mapToScene(QPointF(20, frozenHeader->height() / 2)).toPoint());
+        };
+        openColumnsMenu();
+        auto* columnsMenu = panel->findChild<QObject*>("menu_mode_columns");
+        QVERIFY(columnsMenu);
+        QTRY_VERIFY(columnsMenu->property("opened").toBool());
+        auto* iedColumn = panel->findChild<QQuickItem*>("menu_mode_column_8");
+        QVERIFY(iedColumn);
+        auto* menuView = qobject_cast<QQuickItem*>(columnsMenu->property("contentItem").value<QObject*>());
+        QVERIFY(menuView);
+        const auto iedCanBeClicked = [&] {
+            const QRectF entry(iedColumn->mapToScene(QPointF()), QSizeF(iedColumn->width(), iedColumn->height()));
+            const QRectF menuBounds(menuView->mapToScene(QPointF()), QSizeF(menuView->width(), menuView->height()));
+            return menuBounds.contains(entry) && QRectF(QPointF(), QSizeF(window->size())).contains(entry);
+        };
+        const auto activateIedWithKeyboard = [&] {
+            // Opening precedes popup reparenting/polish. Keyboard navigation also
+            // brings the highlighted item into this scrollable menu's viewport.
+            QTest::mouseMove(window, QPoint(1, 1));
+            QTest::qWait(100);
+            const int limit = columnsMenu->property("count").toInt() + 2;
+            for (int step = 0; step < limit; ++step) {
+                const int current = columnsMenu->property("currentIndex").toInt();
+                if (current == 8 && step > 0) break;
+                QTest::keyClick(window, current < 8 ? Qt::Key_Down : Qt::Key_Up);
+                QTest::qWait(20);
+            }
+            if (!QTest::qWaitFor([&] {
+                return columnsMenu->property("currentIndex").toInt() == 8
+                    && iedColumn->isVisible() && iedColumn->isEnabled()
+                    && iedColumn->width() > 0 && iedColumn->height() > 0 && iedCanBeClicked();
+            })) {
+                qWarning() << "IED menu item not reachable" << "currentIndex"
+                    << columnsMenu->property("currentIndex") << "entry"
+                    << QRectF(iedColumn->mapToScene(QPointF()), QSizeF(iedColumn->width(), iedColumn->height()))
+                    << "viewport" << QRectF(menuView->mapToScene(QPointF()), QSizeF(menuView->width(), menuView->height()));
+                return false;
+            }
+            QTest::keyClick(window, Qt::Key_Return);
+            return true;
+        };
+        QCOMPARE(iedColumn->property("text").toString(), QString("IED"));
+        QVERIFY(!iedColumn->property("checked").toBool());
+        QVERIFY(activateIedWithKeyboard());
+        QTRY_VERIFY(!columnsMenu->property("visible").toBool());
+        QTRY_VERIFY(!panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap().value("8").toBool());
+        QQmlExpression revealIed(QQmlEngine::contextForObject(table), table,
+            QStringLiteral("positionViewAtCell(Qt.point(8, 0), %1)").arg(int(Qt::AlignRight)));
+        revealIed.evaluate();
+        QVERIFY2(!revealIed.hasError(), qPrintable(revealIed.error().toString()));
+        QTRY_VERIFY(cellAt(table, 8, 0) && cellAt(table, 8, 0)->isVisible());
+        openColumnsMenu();
+        QTRY_VERIFY(columnsMenu->property("opened").toBool());
+        QVERIFY(iedColumn->property("checked").toBool());
+        QVERIFY(activateIedWithKeyboard());
+        QTRY_VERIFY(!columnsMenu->property("visible").toBool());
+        QCOMPARE(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(),
+            (QVariantMap{{"8", true}, {"11", true}, {"12", true}}));
+        QTRY_VERIFY(!cellAt(table, 8, 0) || !cellAt(table, 8, 0)->isVisible());
+        QVERIFY(table->setProperty("contentX", 0));
+        for (int column : {2, 3, 4, 5, 6, 7, 9, 10})
+            QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(column))));
+        QTRY_COMPARE(panel->property("visibleColumnCount").toInt(), 2);
+        QTRY_COMPARE(table->property("contentHeight").toReal(), qreal(81 * 44));
+        QVERIFY(table->setProperty("contentY", table->property("contentHeight").toReal() - table->height()));
+        QTRY_COMPARE(frozen->property("contentY").toReal(), table->property("contentY").toReal());
+        QTRY_VERIFY(cellAt(frozen, 1, 80));
+        const QRectF frozenBounds(frozen->mapToScene(QPointF()), QSizeF(frozen->width(), frozen->height()));
+        const auto* lastFrozen = cellAt(frozen, 1, 80);
+        QVERIFY(frozenBounds.contains(QRectF(lastFrozen->mapToScene(QPointF()),
+            QSizeF(lastFrozen->width(), lastFrozen->height()))));
+        QVERIFY(capture("sequence_forwarding.table.frozen-only.png"));
+        for (int column : {2, 3, 4, 5, 6, 7, 9, 10})
+            QVERIFY(QMetaObject::invokeMethod(panel, "toggleColumn", Q_ARG(QVariant, QVariant(column))));
+        QCOMPARE(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(),
+            (QVariantMap{{"8", true}, {"11", true}, {"12", true}}));
+        QVERIFY(table->setProperty("contentY", 0));
+        QVERIFY(clickButton(window, start));
+        QTRY_VERIFY(state->active() && !state->sending());
+        QVERIFY(network->parametersFrozen());
+        QVERIFY(network->canStopServices());
+        const auto sendName = [&] {
+            if (!QTest::qWaitFor([&] { return cellAt(frozen, 1, 0) != nullptr; })) return false;
+            auto* cell = cellAt(frozen, 1, 0);
+            QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier,
+                cell->mapToScene(QPointF(cell->width() / 2, cell->height() / 2)).toPoint());
+            return true;
+        };
+        QVERIFY(sendName());
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(state->succeededCount(), 1);
+        QVERIFY(clickButton(window, finish));
+        QTRY_VERIFY(!state->confirmation().isEmpty());
+        auto* confirmation = page->findChild<QObject*>("dlg_sequence_finish");
+        QVERIFY(confirmation);
+        QTRY_VERIFY(confirmation->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirmation, "reject"));
+        QTRY_VERIFY(state->confirmation().isEmpty());
+        QVERIFY(state->active());
+        QVERIFY(clickButton(window, findVisualItem(page, "tab_sequence_type_1")));
+        auto* offset = findVisualItem(page, "le_sequence_offset");
+        QVERIFY(offset && !offset->isEnabled());
+        for (const QString& name : {QString("tab_sequence_type"), QString("le_sequence_search"),
+                 QString("chk_sequence_failures"), QString("le_sequence_offset"), QString("btn_sequence_clearfilter")}) {
+            auto* control = findVisualItem(page, name);
+            QVERIFY(control);
+            QVERIFY(QRectF(QPointF(), QSizeF(window->size())).contains(
+                QRectF(control->mapToScene(QPointF()), QSizeF(control->width(), control->height()))));
+        }
+        const double originalOffset = state->offset();
+        state->setOffset(0.75);
+        QCOMPARE(state->offset(), originalOffset);
+        QVERIFY(sendName());
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(transport.measurement, 8.1);
+        QVERIFY(capture("sequence_forwarding.actions.yc.narrow.png"));
+        QVERIFY(clickButton(window, findVisualItem(page, "tab_sequence_type_0")));
+        QVERIFY(!findVisualItem(page, "le_sequence_offset"));
+        QVERIFY(clickButton(window, finish));
+        QTRY_VERIFY(confirmation->property("visible").toBool());
+        auto* footer = qobject_cast<QQuickItem*>(confirmation->property("footer").value<QObject*>());
+        QVERIFY(footer);
+        QQuickItem* confirmFinish = nullptr;
+        for (auto* child : footer->childItems())
+            if (child->property("text").toString() == QString("确认结束")) confirmFinish = child;
+        QVERIFY(confirmFinish);
+        QVERIFY(clickButton(window, confirmFinish));
+        QTRY_VERIFY(!state->busy());
+        QTest::qWait(100);
+        QVERIFY(!confirmation->property("visible").toBool());
+        QVERIFY(!network->parametersFrozen());
+        QVERIFY(network->canStopServices());
+        QCOMPARE(state->succeededCount(), 1);
+        QTRY_VERIFY(report->hasData() && !report->busy());
+        auto* reportButton = findVisualItem(window->contentItem(), "btn_workflow_report");
+        QVERIFY(reportButton && reportButton->isEnabled());
+        QVERIFY(clickButton(window, findVisualItem(page, "tab_sequence_type_1")));
+        QTRY_VERIFY(offset->isEnabled());
+        auto* search = findVisualItem(page, "le_sequence_search");
+        QVERIFY(search->setProperty("text", QString("no matching point")));
+        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
+        QCOMPARE(state->table()->rowCount(), 0);
+        QCOMPARE(state->pointCount(), 1);
+        QCOMPARE(state->succeededCount(), 1);
+        QVERIFY(capture("sequence_forwarding.table.empty.png"));
+        QVERIFY(clickButton(window, reportButton));
+        QTRY_COMPARE(workflow.currentPage(), 4);
+        QCOMPARE(warnings.size(), 0);
+    }
     void masterActionLayoutAndSavedReport()
     {
         ProjectFixture f;
@@ -1859,13 +2409,17 @@ private slots:
         QVERIFY(!hasText(page, "主站侧 104 Server → 本工具 104 Client → 三表映射 → 61850 模型。开始后逐条转发收到的初始化和测试点值，本工具不发送总召。"));
         const QStringList names{ "chk_master_station_follow", "sep_master_station_follow",
             "btn_master_station_start", "btn_master_station_pause",
-            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connection_104",
-            "grp_master_station_connection_61850", "btn_master_station_stop_services" };
+            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connections" };
         auto* counts = findVisualItem(window->contentItem(), "lbl_master_station_counts");
         auto* connection104 = findVisualItem(window->contentItem(), "grp_master_station_connection_104");
         auto* connection61850 = findVisualItem(window->contentItem(), "grp_master_station_connection_61850");
         QVERIFY(counts && connection104 && connection61850);
         QCOMPARE(counts->property("text").toString(), state->counts());
+        QVERIFY(!page->findChild<QObject*>("btn_master_station_stop_services"));
+        QCOMPARE(findVisualItem(page, "btn_master_station_start")->property("text").toString(), QString("▷ 开始"));
+        QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("Ⅱ 暂停"));
+        QCOMPARE(findVisualItem(page, "btn_master_station_stop")->property("text").toString(), QString("□ 结束"));
+        QCOMPARE(findVisualItem(page, "grp_master_station_connections")->height(), qreal(40));
         for (const QSize size : { QSize(1920, 1100), QSize(820, 600) })
         {
             window->resize(size);
@@ -1892,7 +2446,7 @@ private slots:
                 previousRight = right;
             }
             for (auto* badge : { connection104, connection61850 }) {
-                QCOMPARE(badge->width(), qreal(120)); QCOMPARE(badge->height(), qreal(40));
+                QVERIFY(badge->width() >= 105); QCOMPARE(badge->height(), qreal(28));
             }
             QVERIFY(qAbs(previousRight - actions->mapToScene(QPointF(actions->width(), 0)).x()) < 1);
             const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
@@ -1908,6 +2462,12 @@ private slots:
         QVERIFY(!reportButton->isEnabled());
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_station_start")));
         QTRY_VERIFY(state->running());
+        QVERIFY(clickButton(window, findVisualItem(page, "btn_master_station_pause")));
+        QTRY_VERIFY(state->paused());
+        QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("▷ 继续"));
+        QVERIFY(clickButton(window, findVisualItem(page, "btn_master_station_pause")));
+        QTRY_VERIFY(!state->paused());
+        QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("Ⅱ 暂停"));
         QVERIFY(reportButton->isVisible());
         QVERIFY(!reportButton->isEnabled());
         emit transport.yxReceived(500, true, 0, { });
@@ -1960,20 +2520,20 @@ private slots:
         auto* viewport = findVisualItem(window->contentItem(), "page_master_station_point_match");
         auto* actions = findVisualItem(window->contentItem(), "bar_master_station_actions");
         auto* counts = findVisualItem(window->contentItem(), "lbl_master_station_counts");
-        auto* connection104 = findVisualItem(window->contentItem(), "grp_master_station_connection_104");
-        auto* connection61850 = findVisualItem(window->contentItem(), "grp_master_station_connection_61850");
-        auto* status104 = findVisualItem(window->contentItem(), "lbl_connstatus_104");
-        auto* status61850 = findVisualItem(window->contentItem(), "lbl_connstatus_61850");
-        QVERIFY(viewport && actions && counts && connection104 && connection61850 && status104 && status61850);
+        const auto connection104 = [&] { return findVisualItem(window->contentItem(), "grp_master_station_connection_104"); };
+        const auto connection61850 = [&] { return findVisualItem(window->contentItem(), "grp_master_station_connection_61850"); };
+        const auto status104 = [&] { return findVisualItem(window->contentItem(), "lbl_connstatus_104"); };
+        const auto status61850 = [&] { return findVisualItem(window->contentItem(), "lbl_connstatus_61850"); };
+        QVERIFY(viewport && actions && counts && connection104() && connection61850() && status104() && status61850());
         QVERIFY(transport.connected && state->canStart());
         QVERIFY(!network->channels().first().toMap().value("connected").toBool());
         QVERIFY(!network->activeServer());
-        QVERIFY(!connection104->property("connected").toBool());
-        QVERIFY(!connection61850->property("connected").toBool());
-        QCOMPARE(connection104->property("tone").toString(), QString("neutral"));
-        QCOMPARE(connection61850->property("tone").toString(), QString("neutral"));
-        QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 未启动"));
+        QVERIFY(!connection104()->property("connected").toBool());
+        QVERIFY(!connection61850()->property("connected").toBool());
+        QCOMPARE(connection104()->property("tone").toString(), QString("neutral"));
+        QCOMPARE(connection61850()->property("tone").toString(), QString("neutral"));
+        QCOMPARE(status104()->property("text").toString(), QString("未连接"));
+        QCOMPARE(status61850()->property("text").toString(), QString("未启动"));
 
         // Property notifications exercise presentation; protocol state lifecycles are covered by qmlnetwork.
         QQmlComponent component(&engine);
@@ -2016,8 +2576,8 @@ QtObject {
         auto* mockState = mockImports->property("masterPointMatch").value<QObject*>();
         QVERIFY(mockNetwork && mockState);
         QVERIFY(viewport->setProperty("imports", QVariant::fromValue(mockImports.get())));
-        QTRY_COMPARE(status104->property("text").toString(), QString("104 · 未连接"));
-        QTRY_COMPARE(status61850->property("text").toString(), QString("61850 · 未启动"));
+        QTRY_COMPARE(status104()->property("text").toString(), QString("未连接"));
+        QTRY_COMPARE(status61850()->property("text").toString(), QString("未启动"));
         const auto setChannel = [&](const QString& channelStatus, bool connected, const QString& connectedAt) {
             return mockNetwork->setProperty("channels", QVariantList{ QVariantMap{
                 { "status", channelStatus }, { "connected", connected }, { "connectedAt", connectedAt },
@@ -2028,48 +2588,48 @@ QtObject {
                 && mockNetwork->setProperty("serverConnectionPhase", phase);
         };
         QVERIFY(setChannel("连接中", false, {}));
-        QTRY_COMPARE(connection104->property("tone").toString(), QString("pending"));
-        QVERIFY(!connection104->property("connected").toBool());
-        QCOMPARE(status104->property("text").toString(), QString("104 · 连接中"));
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 未启动"));
+        QTRY_COMPARE(connection104()->property("tone").toString(), QString("pending"));
+        QVERIFY(!connection104()->property("connected").toBool());
+        QCOMPARE(status104()->property("text").toString(), QString("连接中"));
+        QCOMPARE(status61850()->property("text").toString(), QString("未启动"));
         QVERIFY(setChannel("已连接", true, "12:34:56"));
-        QTRY_VERIFY(connection104->property("connected").toBool());
-        QCOMPARE(connection104->property("tone").toString(), QString("connected"));
-        QCOMPARE(status104->property("text").toString(), QString("104 · 已连接"));
-        QVERIFY(!connection61850->property("connected").toBool());
+        QTRY_VERIFY(connection104()->property("connected").toBool());
+        QCOMPARE(connection104()->property("tone").toString(), QString("connected"));
+        QCOMPARE(status104()->property("text").toString(), QString("已连接"));
+        QVERIFY(!connection61850()->property("connected").toBool());
         QVERIFY(mockNetwork->setProperty("activeServer", true));
         QVERIFY(mockNetwork->setProperty("serverStatus", QString("服务端运行中")));
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 未启动"));
-        QVERIFY(!connection61850->property("connected").toBool());
+        QCOMPARE(status61850()->property("text").toString(), QString("未启动"));
+        QVERIFY(!connection61850()->property("connected").toBool());
         QVERIFY(setServer("未连接", "neutral"));
-        QTRY_COMPARE(status61850->property("text").toString(), QString("61850 · 未连接"));
-        QVERIFY(!connection61850->property("connected").toBool());
+        QTRY_COMPARE(status61850()->property("text").toString(), QString("未连接"));
+        QVERIFY(!connection61850()->property("connected").toBool());
         QVERIFY(mockNetwork->setProperty("sessions", QVariantList{QVariantMap{{"id", "1"}, {"ied", "IED1"}}}));
         QVERIFY(setServer("已连接", "connected"));
-        QTRY_VERIFY(connection61850->property("connected").toBool());
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 已连接"));
+        QTRY_VERIFY(connection61850()->property("connected").toBool());
+        QCOMPARE(status61850()->property("text").toString(), QString("已连接"));
         QVERIFY(setChannel("未连接", false, {}));
-        QTRY_VERIFY(!connection104->property("connected").toBool());
-        QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
-        QVERIFY(connection61850->property("connected").toBool());
+        QTRY_VERIFY(!connection104()->property("connected").toBool());
+        QCOMPARE(status104()->property("text").toString(), QString("未连接"));
+        QVERIFY(connection61850()->property("connected").toBool());
         QVERIFY(mockNetwork->setProperty("sessions", QVariantList{}));
         QVERIFY(setServer("未连接", "neutral"));
-        QTRY_VERIFY(!connection61850->property("connected").toBool());
-        QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
+        QTRY_VERIFY(!connection61850()->property("connected").toBool());
+        QCOMPARE(status104()->property("text").toString(), QString("未连接"));
         for (const auto& serverState : {QString("启动中"), QString("停止中")}) {
             QVERIFY(setServer(serverState, "pending"));
-            QTRY_COMPARE(status61850->property("text").toString(), QString("61850 · ") + serverState);
-            QCOMPARE(connection61850->property("tone").toString(), QString("pending"));
-            QVERIFY(!connection61850->property("connected").toBool());
-            QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
+            QTRY_COMPARE(status61850()->property("text").toString(), serverState);
+            QCOMPARE(connection61850()->property("tone").toString(), QString("pending"));
+            QVERIFY(!connection61850()->property("connected").toBool());
+            QCOMPARE(status104()->property("text").toString(), QString("未连接"));
         }
         QVERIFY(setServer("启动失败", "failed"));
-        QTRY_COMPARE(connection61850->property("tone").toString(), QString("failed"));
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 启动失败"));
-        QVERIFY(!connection61850->property("connected").toBool());
-        QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
+        QTRY_COMPARE(connection61850()->property("tone").toString(), QString("failed"));
+        QCOMPARE(status61850()->property("text").toString(), QString("启动失败"));
+        QVERIFY(!connection61850()->property("connected").toBool());
+        QCOMPARE(status104()->property("text").toString(), QString("未连接"));
         QVERIFY(setChannel("已连接", true, "13:45:00"));
-        QTRY_COMPARE(status104->property("text").toString(), QString("104 · 已连接"));
+        QTRY_COMPARE(status104()->property("text").toString(), QString("已连接"));
         QVERIFY(mockNetwork->setProperty("sessions", QVariantList{QVariantMap{{"id", "2"}, {"ied", "IED1"}}}));
         QVERIFY(setServer("已连接", "connected"));
 
@@ -2081,13 +2641,12 @@ QtObject {
             "已收到点数 1/2 · 点值接收 3 次")));
         workflow.setTheme(0);
         const QStringList controls{ "btn_master_station_start", "btn_master_station_pause",
-            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connection_104",
-            "grp_master_station_connection_61850",
-            "btn_master_station_stop_services" };
+            "btn_master_station_stop", "sep_master_station_connection", "grp_master_station_connections" };
         const auto badgeFits = [](QQuickItem* badge, QQuickItem* label) {
+            if (!badge || !label) return false;
             const QRectF badgeBounds(badge->mapToScene(QPointF()), QSizeF(badge->width(), badge->height()));
             const QRectF labelBounds(label->mapToScene(QPointF()), QSizeF(label->width(), label->height()));
-            return badge->width() == 120 && badge->height() == 40 && badge->property("radius").toReal() == 6
+            return badge->width() >= 105 && badge->height() == 28
                 && badgeBounds.contains(labelBounds)
                 && label->property("contentWidth").toReal() <= label->width() + 1
                 && label->property("contentHeight").toReal() <= label->height() + 1;
@@ -2125,7 +2684,7 @@ QtObject {
                 }
                 previousRight = bounds.right();
             }
-            QTRY_VERIFY(badgeFits(connection104, status104) && badgeFits(connection61850, status61850));
+            QTRY_VERIFY(badgeFits(connection104(), status104()) && badgeFits(connection61850(), status61850()));
             QVERIFY(capture(size.width() == 820 ? "master_station_point_match.stats.narrow.png"
                                                : "master_station_point_match.stats.wide.png"));
         }
@@ -2137,25 +2696,25 @@ QtObject {
                 {"已连接", "connected"}, {"启动失败", "failed"}};
             for (const auto& item : states) {
                 QVERIFY(setServer(item.first, item.second));
-                QTRY_COMPARE(connection61850->property("tone").toString(), item.second);
-                QCOMPARE(status61850->property("text").toString(), QString("61850 · ") + item.first);
-                QCOMPARE(connection61850->property("connected").toBool(), item.second == "connected");
-                const auto background = connection61850->property("color").value<QColor>();
+                QTRY_COMPARE(connection61850()->property("tone").toString(), item.second);
+                QCOMPARE(status61850()->property("text").toString(), item.first);
+                QCOMPARE(connection61850()->property("connected").toBool(), item.second == "connected");
+                const auto background = status61850()->property("color").value<QColor>();
                 QVERIFY(background.isValid() && background.alpha() > 0);
                 serverPalette.append(background.rgba());
-                if (!badgeFits(connection61850, status61850)) {
+                if (!badgeFits(connection61850(), status61850())) {
                     QTest::qWait(100);
                     QVERIFY(capture(QString("master_station_point_match.failed-fit.%1.png").arg(theme)));
                 }
-                QTRY_VERIFY2(badgeFits(connection61850, status61850), qPrintable(
+                QTRY_VERIFY2(badgeFits(connection61850(), status61850()), qPrintable(
                     QString("theme=%1, status=%2, badge=%3x%4 radius=%5, label=(%6,%7) %8x%9, content=%10x%11")
-                        .arg(theme).arg(item.first).arg(connection61850->width()).arg(connection61850->height())
-                        .arg(connection61850->property("radius").toReal())
-                        .arg(status61850->mapToItem(connection61850, QPointF()).x())
-                        .arg(status61850->mapToItem(connection61850, QPointF()).y())
-                        .arg(status61850->width()).arg(status61850->height())
-                        .arg(status61850->property("contentWidth").toReal())
-                        .arg(status61850->property("contentHeight").toReal())));
+                        .arg(theme).arg(item.first).arg(connection61850()->width()).arg(connection61850()->height())
+                        .arg(connection61850()->property("radius").toReal())
+                        .arg(status61850()->mapToItem(connection61850(), QPointF()).x())
+                        .arg(status61850()->mapToItem(connection61850(), QPointF()).y())
+                        .arg(status61850()->width()).arg(status61850()->height())
+                        .arg(status61850()->property("contentWidth").toReal())
+                        .arg(status61850()->property("contentHeight").toReal())));
             }
             QSet<QRgb> distinctServerColors;
             for (const auto color : serverPalette) distinctServerColors.insert(color);
@@ -2165,13 +2724,13 @@ QtObject {
             for (const auto& channelStatus : {QString("未连接"), QString("连接中"), QString("已连接")}) {
                 const bool connected = channelStatus == "已连接";
                 QVERIFY(setChannel(channelStatus, connected, "12:34:56"));
-                QTRY_COMPARE(status104->property("text").toString(), QString("104 · ") + channelStatus);
-                QCOMPARE(connection104->property("tone").toString(), connected ? QString("connected")
+                QTRY_COMPARE(status104()->property("text").toString(), channelStatus);
+                QCOMPARE(connection104()->property("tone").toString(), connected ? QString("connected")
                     : channelStatus == "连接中" ? QString("pending") : QString("neutral"));
-                const auto background = connection104->property("color").value<QColor>();
+                const auto background = status104()->property("color").value<QColor>();
                 QVERIFY(background.isValid() && background.alpha() > 0);
                 clientColors.insert(background.rgba());
-                QTRY_VERIFY(badgeFits(connection104, status104));
+                QTRY_VERIFY(badgeFits(connection104(), status104()));
             }
             QCOMPARE(clientColors.size(), qsizetype(3));
             QVERIFY(setChannel("连接中", false, {}));
@@ -2188,16 +2747,16 @@ QtObject {
         QTest::qWait(100);
         QVERIFY(capture("master_station_point_match.connection.png"));
         QVERIFY(mockNetwork->setProperty("channels", QVariantList{}));
-        QTRY_COMPARE(status104->property("text").toString(), QString("104 · 未连接"));
-        QVERIFY(!connection104->property("connected").toBool());
-        QVERIFY(connection61850->property("connected").toBool());
+        QTRY_COMPARE(status104()->property("text").toString(), QString("未连接"));
+        QVERIFY(!connection104()->property("connected").toBool());
+        QVERIFY(connection61850()->property("connected").toBool());
         QVERIFY(viewport->setProperty("imports", QVariant::fromValue(&imports)));
         QTRY_COMPARE(counts->property("text").toString(), state->counts());
-        QCOMPARE(status104->property("text").toString(), QString("104 · 未连接"));
-        QCOMPARE(status61850->property("text").toString(), QString("61850 · 未启动"));
+        QCOMPARE(status104()->property("text").toString(), QString("未连接"));
+        QCOMPARE(status61850()->property("text").toString(), QString("未启动"));
         QCOMPARE(warnings.size(), 0);
     }
-    void masterStopServicesButtonWaitsForReceipt()
+    void masterChannelStopServicesWaitsForReceipt()
     {
         ProjectFixture f;
         QVERIFY(configure(f, "master_station_point_match"));
@@ -2210,8 +2769,10 @@ QtObject {
         const auto settleOnExit = qScopeGuard([&transport] { transport.reply(transport.pending); });
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->canStart() && network->ready());
+        std::unique_ptr<QObject> networkPresentation;
         QQmlApplicationEngine engine;
         QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("testNetwork", network);
         engine.setInitialProperties({ { "imports", QVariant::fromValue(&imports) },
             { "workflow", QVariant::fromValue(&workflow) } });
         engine.load(QUrl("qrc:/qml/workflowshell.qml"));
@@ -2226,6 +2787,56 @@ QtObject {
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(500, true, 0, { });
         QTRY_COMPARE(transport.writes, 1);
+        QVERIFY(network->parametersFrozen());
+        QVERIFY(network->canStopServices());
+        workflow.setCurrentPage(2);
+        QTRY_VERIFY(window->findChild<QQuickItem*>("btn_network_more"));
+        auto* more = window->findChild<QQuickItem*>("btn_network_more");
+        auto* networkPage = more;
+        while (networkPage && networkPage->property("network").value<QObject*>() != network)
+            networkPage = networkPage->parentItem();
+        QVERIFY(networkPage);
+        // The fake point transport owns no real sockets. Present a running service,
+        // while every parameter, operation and stop gate stays bound to the live state.
+        QByteArray proxy = "import QtQuick\nQtObject {\n"
+            "id: presentation\n"
+            "signal changed()\n"
+            "signal configurationInvalid(bool serverSection)\n"
+            "property Connections networkNotifications: Connections {\n"
+            "    target: testNetwork\n"
+            "    function onChanged() { presentation.changed() }\n"
+            "    function onConfigurationInvalid(serverSection) { presentation.configurationInvalid(serverSection) }\n"
+            "}\n";
+        const auto* meta = network->metaObject();
+        for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) {
+            const QByteArray name = meta->property(i).name();
+            proxy += "readonly property var " + name + ": ";
+            proxy += name == "active104" || name == "activeServer" ? "true\n" : "testNetwork." + name + "\n";
+        }
+        for (int i = meta->methodOffset(); i < meta->methodCount(); ++i) {
+            const auto method = meta->method(i);
+            if (method.methodType() == QMetaMethod::Signal || method.access() != QMetaMethod::Public)
+                continue;
+            QByteArrayList args;
+            for (int j = 0; j < method.parameterCount(); ++j)
+                args.append("arg" + QByteArray::number(j));
+            proxy += "function " + method.name() + "(" + args.join(',') + ") { return testNetwork."
+                + method.name() + "(" + args.join(',') + ") }\n";
+        }
+        proxy += "}\n";
+        QQmlComponent component(&engine);
+        component.setData(proxy, QUrl("qrc:/qml/testnetworkpresentation.qml"));
+        networkPresentation.reset(component.create());
+        QVERIFY2(networkPresentation, qPrintable(component.errorString()));
+        QVERIFY(networkPage->setProperty("network", QVariant::fromValue(networkPresentation.get())));
+        QTRY_VERIFY(more->isVisible() && more->isEnabled());
+        QVERIFY(clickButton(window, more));
+        auto* operations = window->findChild<QObject*>("menu_network_operations");
+        QVERIFY(operations);
+        QTRY_VERIFY(operations->property("opened").toBool());
+        auto* stopServices = window->findChild<QQuickItem*>("btn_network_stop_all");
+        QVERIFY(stopServices);
+        QCOMPARE(stopServices->property("text").toString(), QString("停止通信服务"));
         QSignalSpy networkChanges(network, &NetworkPageState::changed);
         bool allNotificationsAfterCommit = true;
         QObject serviceStopObserver;
@@ -2235,8 +2846,6 @@ QtObject {
                 && f.scalar("SELECT state FROM master_station_point_match_run").toString() == "INTERRUPTED"
                 && f.scalar("SELECT status FROM master_station_point_match_result").toString() == "UPDATED";
         });
-        auto* stopServices = findVisualItem(window->contentItem(), "btn_master_station_stop_services");
-        QVERIFY(stopServices);
         QVERIFY(clickButton(window, stopServices));
         QVERIFY(state->stopping());
         QVERIFY(state->busy());
@@ -2248,17 +2857,19 @@ QtObject {
         QTRY_VERIFY(!state->busy());
         QTRY_VERIFY(!networkChanges.isEmpty());
         QVERIFY(allNotificationsAfterCommit);
+        QVERIFY(!network->parametersFrozen());
+        QVERIFY(network->canStopServices());
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result").toInt(), 1);
         QCOMPARE(warnings.size(), 0);
     }
-    void reportEntryHiddenInOtherModes_data()
+    void reportEntryFollowsMode_data()
     {
         QTest::addColumn<QString>("mode");
         QTest::newRow("station-remote-check") << QString("station_remote_check");
         QTest::newRow("master-station-simulation") << QString("master_station_simulation");
         QTest::newRow("sequence-forwarding") << QString("sequence_forwarding");
     }
-    void reportEntryHiddenInOtherModes()
+    void reportEntryFollowsMode()
     {
         QFETCH(QString, mode);
         ProjectFixture f;
@@ -2286,7 +2897,8 @@ QtObject {
         QTRY_VERIFY(workflow.canEnter(3));
         workflow.setCurrentPage(3);
         QTRY_COMPARE(workflow.currentPage(), 3);
-        QVERIFY(!findVisualItem(window->contentItem(), "btn_workflow_report"));
+        QCOMPARE(findVisualItem(window->contentItem(), "btn_workflow_report") != nullptr,
+            mode == "sequence_forwarding");
         QCOMPARE(warnings.size(), 0);
     }
     void pagesAndModeChannels()
@@ -2321,11 +2933,11 @@ QtObject {
             workflow.setCurrentPage(3);
             QTest::qWait(30);
             QVERIFY(window->findChild<QObject*>(
-                mode == "sequence_forwarding" ? "btn_sequence_manual_session" : "btn_master_station_start"));
+                mode == "sequence_forwarding" ? "btn_sequence_manual_start" : "btn_master_station_start"));
             window->resize(820, 600);
             QTest::qWait(30);
             auto* start = qobject_cast<QQuickItem*>(window->findChild<QObject*>(
-                mode == "sequence_forwarding" ? "btn_sequence_manual_session" : "btn_master_station_start"));
+                mode == "sequence_forwarding" ? "btn_sequence_manual_start" : "btn_master_station_start"));
             QVERIFY(start);
             const auto position = start->mapToItem(window->contentItem(), QPointF());
             QVERIFY(position.x() >= 0);
@@ -2338,6 +2950,9 @@ QtObject {
             workflow.setCurrentPage(2);
             QTest::qWait(30);
             QVERIFY(window->findChild<QObject*>("btn_network_start_server"));
+            auto* stopServices = window->findChild<QObject*>("btn_network_stop_all");
+            QVERIFY(stopServices);
+            QCOMPARE(stopServices->property("text").toString(), QString("停止通信服务"));
             QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         }
     }

@@ -917,6 +917,9 @@ private slots:
         QVERIFY(header && table && columnMenu);
         QTRY_COMPARE(table->property("columns").toInt(), 13);
         auto* valueTable = table->parentItem();
+        while (valueTable && !valueTable->property("visibleColumnCount").isValid())
+            valueTable = valueTable->parentItem();
+        QVERIFY(valueTable);
         auto* acceptance = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
         QVERIFY(acceptance);
         auto* type = acceptancePanel->findChild<QQuickItem*>("tab_preacceptance_type");

@@ -1,10 +1,10 @@
 /* Review extension: one action for the services required by the current mode. */
 html { height: 100%; }
-body { --channel-surface: #fff; display: grid; grid-template-rows: auto auto minmax(100px, 1fr) auto; height: 100vh; height: 100dvh; min-height: 420px; overflow: hidden; }
+body { --channel-surface: #fff; display: grid; grid-template-rows: auto minmax(100px, 1fr) auto; height: 100vh; height: 100dvh; min-height: 420px; overflow: hidden; }
 body[data-theme=dark] { --channel-surface: #17243a; }
 body > main { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 20px; scrollbar-gutter: stable; }
 body > .statusbar { position: static; min-height: 34px; padding: 7px 24px; z-index: auto; }
-body.channel-startup-visible { grid-template-rows: auto auto minmax(100px, 1fr) auto; }
+body.channel-startup-visible { grid-template-rows: auto minmax(100px, 1fr) auto; }
 body.channel-startup-visible > .statusbar { display: none; }
 .channel-startup-bar[hidden], #page-network [hidden] { display: none !important; }
 .channel-review-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 2px 14px; }

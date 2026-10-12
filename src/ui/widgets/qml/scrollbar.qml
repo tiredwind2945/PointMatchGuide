@@ -7,6 +7,9 @@ Controls.ScrollBar {
     padding: 2
     minimumSize: 0.08
     hoverEnabled: true
+    // Transparent bars still receive mouse input and can cover nested table bars.
+    visible: policy === Controls.ScrollBar.AlwaysOn
+        || (policy === Controls.ScrollBar.AsNeeded && size < 1)
     implicitWidth: horizontal ? 100 : 10
     implicitHeight: horizontal ? 10 : 100
     contentItem: Rectangle {

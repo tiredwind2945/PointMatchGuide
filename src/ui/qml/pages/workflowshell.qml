@@ -653,6 +653,9 @@ ApplicationWindow {
                     if (imports.projectModeId === "master_station_point_match" && workflow.currentPage === 3
                             && imports.masterPointMatch.message.length > 0)
                         return imports.masterPointMatch.message
+                    if (imports.projectModeId === "sequence_forwarding" && workflow.currentPage === 3
+                            && imports.sequenceManual.message.length > 0)
+                        return imports.sequenceManual.message
                     return "就绪 · 已打开工程"
                 }
                 elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
@@ -703,7 +706,7 @@ ApplicationWindow {
                 flat: true; implicitHeight: 32; font.pixelSize: 12
                 leftPadding: 8; rightPadding: 8
                 text: "查看执行报告"
-                visible: window.imports.projectModeId === "master_station_point_match" && window.workflow.currentPage === 3
+                visible: ["master_station_point_match", "sequence_forwarding"].includes(window.imports.projectModeId) && window.workflow.currentPage === 3
                 enabled: window.workflow.navigation[4].available && !window.imports.accounts.busy && !window.imports.accounts.pending
                 Accessible.description: window.workflow.navigation[4].reason
                 onClicked: window.workflow.currentPage = 4

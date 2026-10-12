@@ -347,6 +347,24 @@
   items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
    : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
  });
+ // Review-only service snapshots keep the workbench and channel page in sync.
+ document.addEventListener('prototype-demo-services', event => {
+  if (!['主厂站自动对点', '顺序转发'].includes(find('mode').value) || startup.busy) return;
+  const snapshot = event.detail || {};
+  if (typeof snapshot.server === 'boolean') {
+   state.server = policy().server && snapshot.server;
+   startup.server = state.server ? 'running' : 'idle';
+  }
+  if (typeof snapshot.connected === 'boolean') {
+   startup.channels.fill('idle');
+   if (policy().client && snapshot.connected)
+    enabledChannels().forEach(channel => { startup.channels[channel.index] = 'connected'; });
+  }
+  startup.phase = (!policy().client || hasClient()) && (!policy().server || state.server) ? 'ready' : 'idle';
+  startup.pendingNavigation = false;
+  startup.detail = '';
+  renderReceivers(); renderIeds(); refreshConnection();
+ });
  document.addEventListener('prototype-connection-change', render);
  document.addEventListener('prototype-navigation', event => {
   if (event.detail.page !== 'network') {

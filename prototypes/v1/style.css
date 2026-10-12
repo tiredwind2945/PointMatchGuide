@@ -123,6 +123,8 @@
 .project-bar .divider { color: #c4cfdf; padding: 0 16px; }
 .project-bar select { font-size: 13px; color: #6c809f; padding: 4px 6px; }
 .prototype-badge { border: 0; padding: 0; font-size: 11px; color: #8797ad; }
+/* Current QML shell keeps project context out of the workflow content. */
+.project-bar { display: none !important; }
 @media(max-width:1100px) {
   .app-header { grid-template-columns: 160px minmax(0,1fr) 100px; gap: 16px; padding: 14px 20px; }
   .app-header nav { order: initial; }

@@ -17,6 +17,8 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
       m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read))
 {
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::advanceStartup, Qt::QueuedConnection);
+    connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
+    connect(imports, &ImportPageState::busyChanged, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::serviceStartupAborted, this, [this] {
         if (!startupInProgress()) return;
         m_startupFailed = true;
@@ -327,6 +329,14 @@ QVariantList NetworkPageState::sessions() const
 }
 QString NetworkPageState::projectMode() const { return m_imports->projectModeId(); }
 bool NetworkPageState::canOperate() const { return m_imports->accounts()->canOperate() && !m_imports->accounts()->locked(); }
+bool NetworkPageState::canStopServices() const
+{
+    const auto mode = projectMode();
+    const bool taskManagedStop = mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        || mode == QLatin1String(ProjectMode::kSequenceForwarding);
+    return canOperate() && !m_imports->busy() && !busy() && !startupInProgress()
+        && m_preview.isEmpty() && (!parametersFrozen() || taskManagedStop);
+}
 bool NetworkPageState::channel104Supported() const
 {
     return m_imports->hasProject() && ProjectMode::isValid(m_imports->projectModeId())

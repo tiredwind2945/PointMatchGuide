@@ -12,8 +12,43 @@
 #include <algorithm>
 namespace
 {
-const QStringList headers = { "主站点号", "主站点名", "RCD点号", "RCD点名", "下次发送值", "子信号", "IED",
-    "61850 Reference", "本地模型状态", "发送值", "不可执行原因", "时间" };
+const QStringList headers = { "主站点号", "主站点名", "RCD点号", "RCD点名", "下次发送值", "本地模型状态",
+    "已发送值", "子信号", "IED", "映射状态", "不可执行原因", "61850 Reference", "时间" };
+QString mappingStatusText(int pointType, const RcdPointRecord& rcd, const PointMappingRecord& mapping,
+    const SequenceForwardingMapping::ScdIndex& scd)
+{
+    // Association is independent of point order, communication readiness and batch results.
+    if (rcd.id <= 0)
+        return QStringLiteral("未关联 RCD");
+    if (mapping.mappingStatus == QLatin1String("CONFLICT"))
+        return QStringLiteral("映射冲突/信息不完整");
+    const auto gate = gatewayNetworkTarget(rcd.reference);
+    if (gate.isValid())
+    {
+        if (mapping.id <= 0)
+            return QStringLiteral("未建立映射");
+        if (pointType != PointType::YX || rcd.pointType != PointType::YX)
+            return QStringLiteral("类型不匹配");
+        return QStringLiteral("通信控制 → %1 %2网").arg(gate.iedName, gate.networkLeg);
+    }
+    const bool usesChild = SequenceForwardingMapping::usesMergedChild(rcd, scd);
+    if (usesChild && !scd.find(rcd.selectedMergedReference))
+        return QStringLiteral("未关联 SCD");
+    if (mapping.mappingStatus == QLatin1String("MANUAL")
+        && (mapping.id <= 0 || mapping.scdPointId <= 0))
+        return QStringLiteral("映射冲突/信息不完整");
+    if (mapping.id <= 0 || mapping.scdPointId <= 0)
+        return QStringLiteral("未关联 SCD");
+    if (mapping.scdReference.isEmpty())
+        return QStringLiteral("映射冲突/信息不完整");
+    const auto target = scd.find(mapping.scdReference);
+    if (!target)
+        return QStringLiteral("未关联 SCD");
+    if (rcd.pointType != pointType || mapping.scdPointType != pointType
+        || target->pointType != pointType)
+        return QStringLiteral("类型不匹配");
+    return usesChild ? QStringLiteral("合成信号 → 子信号") : QStringLiteral("RCD → SCD 已关联");
+}
 QString readinessText(PointMatchReadiness r)
 {
     switch (r)
@@ -208,24 +243,41 @@ bool SequenceManualState::hasData() const
 
 QString SequenceManualState::counts() const
 {
-    int yx = 0, yc = 0, unsupported = 0;
-    for (const auto& r : m_snapshot.master)
-    {
-        if (r.pointType == PointType::YX)
-            ++yx;
-        else if (r.pointType == PointType::YC)
-            ++yc;
-        else
-            ++unsupported;
-    }
-    const auto summary = SequenceForwardingPolicy::summarizeResults({ }, m_results);
-    return QStringLiteral(
-        "主站点表 遥信 %1 · 遥测 %2 · 其他类型 %3（不适用于顺序转发） · 本批次成功 %4 · 异常 %5")
-        .arg(yx)
-        .arg(yc)
-        .arg(unsupported)
-        .arg(summary.succeededCount)
-        .arg(summary.failedCount);
+    const auto updates = updateCounts();
+    return QStringLiteral("%1总点数 %2 点 · 本批次模型更新 成功 %3 点 · 失败 %4 点")
+        .arg(m_pointType == PointType::YX ? QStringLiteral("遥信") : QStringLiteral("遥测"))
+        .arg(pointCount())
+        .arg(updates.first)
+        .arg(updates.second);
+}
+int SequenceManualState::pointCount() const
+{
+    return std::count_if(m_snapshot.master.cbegin(), m_snapshot.master.cend(),
+        [this](const auto& point) { return point.pointType == m_pointType; });
+}
+QPair<int, int> SequenceManualState::updateCounts() const
+{
+    // Attempts append only after their audit transaction succeeds. Coverage and report
+    // terminal states must not replace the latest acknowledged model update.
+    QHash<int, bool> latest;
+    for (const auto& attempt : m_attempts)
+        if (m_points.value(attempt.rcdPointId).pointType == m_pointType)
+            latest.insert(attempt.rcdPointId, attempt.success);
+    for (const auto& result : m_results)
+        if (result.status == QLatin1String("UNKNOWN"))
+            latest.remove(result.rcdPointId);
+    QPair<int, int> counts { 0, 0 };
+    for (bool success : latest)
+        success ? ++counts.first : ++counts.second;
+    return counts;
+}
+int SequenceManualState::succeededCount() const
+{
+    return updateCounts().first;
+}
+int SequenceManualState::failedCount() const
+{
+    return updateCounts().second;
 }
 PointMappingRecord SequenceManualState::effective(int id) const
 {
@@ -316,10 +368,10 @@ void SequenceManualState::populate()
                 QString::number(qint64(mp.masterPointNo)
                     - (type == PointType::YX ? m_snapshot.offsets.yxOffset : m_snapshot.offsets.ycOffset)),
                 mp.name, p.id ? QString::number(p.pointNo) : QStringLiteral("—"), p.name, "",
-                row.choice >= 0 ? row.choices[row.choice].toMap().value("text").toString() : QString(),
-                m.iedName, m.scdReference,
                 code.isEmpty() ? QStringLiteral("可执行") : QStringLiteral("不可执行"), "",
-                SequenceForwardingPolicy::executabilityReason(code), ""
+                row.choice >= 0 ? row.choices[row.choice].toMap().value("text").toString() : QString(),
+                m.iedName, mappingStatusText(type, p, m, m_scdIndex),
+                SequenceForwardingPolicy::executabilityReason(code), m.scdReference, ""
             };
             rows.append(row);
             if (p.id)
@@ -345,8 +397,9 @@ void SequenceManualState::updateRow(int id)
     for (const auto& key : m_rowsByRcd.value(id))
     {
         auto row = m_model.row(key);
-        row.cells[6] = current.iedName;
-        row.cells[7] = current.scdReference;
+        row.cells[8] = current.iedName;
+        row.cells[9] = mappingStatusText(row.type, p, m, m_scdIndex);
+        row.cells[11] = current.scdReference;
         row.cells[4] = p.pointType == PointType::YC
             ? SequenceForwardingPolicy::formatYcValue(m_values.value(id).toDouble())
             : m_values.contains(id)
@@ -355,7 +408,7 @@ void SequenceManualState::updateRow(int id)
         if (!code.isEmpty())
         {
             row.status = "UNAVAILABLE";
-            row.cells[8] = QStringLiteral("不可执行");
+            row.cells[5] = QStringLiteral("不可执行");
             row.cells[10] = SequenceForwardingPolicy::executabilityReason(code);
         }
         else
@@ -363,7 +416,7 @@ void SequenceManualState::updateRow(int id)
             if (row.status == "UNAVAILABLE")
             {
                 row.status = "PENDING";
-                row.cells[8] = QStringLiteral("可执行");
+                row.cells[5] = QStringLiteral("可执行");
                 row.cells[10].clear();
             }
             const auto progress = active() ? m_batchAcceptance.value(id) : m_snapshot.acceptance.value(id);
@@ -371,7 +424,7 @@ void SequenceManualState::updateRow(int id)
                 && row.status != "UNKNOWN")
             {
                 row.status = "ACCEPTED";
-                row.cells[8] = QStringLiteral("已验收（本地值覆盖）");
+                row.cells[5] = QStringLiteral("已验收（本地值覆盖）");
             }
             if (m_blocked.contains(id))
             {
@@ -386,7 +439,7 @@ void SequenceManualState::updateRow(int id)
             if (row.choices[c].toMap().value("reference").toString() == p.selectedMergedReference)
             {
                 row.choice = c;
-                row.cells[5] = row.choices[c].toMap().value("text").toString();
+                row.cells[7] = row.choices[c].toMap().value("text").toString();
             }
         m_model.apply(row);
     }
@@ -474,10 +527,10 @@ void SequenceManualState::completeWrite()
                 if (row.status != "UNAVAILABLE")
                 {
                     row.status = "PENDING";
-                    row.cells[8] = QStringLiteral("本批次待转发");
-                    row.cells[9].clear();
+                    row.cells[5] = QStringLiteral("本批次待转发");
+                    row.cells[6].clear();
                     row.cells[10].clear();
-                    row.cells[11].clear();
+                    row.cells[12].clear();
                     m_model.apply(row);
                 }
             }
@@ -517,10 +570,10 @@ void SequenceManualState::completeWrite()
             {
                 auto row = m_model.row(key);
                 row.status = r.status;
-                row.cells[8] = SequenceForwardingPolicy::resultStatusText(r.status);
-                row.cells[9] = r.sentValue;
+                row.cells[5] = SequenceForwardingPolicy::resultStatusText(r.status);
+                row.cells[6] = r.sentValue;
                 row.cells[10] = r.reason;
-                row.cells[11] = r.finishedAt.toString("yyyy-MM-dd HH:mm:ss.zzz");
+                row.cells[12] = r.finishedAt.toString("yyyy-MM-dd HH:mm:ss.zzz");
                 m_model.apply(row);
             }
             updateRow(r.rcdPointId);
@@ -564,10 +617,10 @@ void SequenceManualState::completeWrite()
                 {
                     auto row = m_model.row(key);
                     row.status = r.status;
-                    row.cells[8] = SequenceForwardingPolicy::resultStatusText(r.status);
-                    row.cells[9] = r.sentValue;
+                    row.cells[5] = SequenceForwardingPolicy::resultStatusText(r.status);
+                    row.cells[6] = r.sentValue;
                     row.cells[10] = r.reason;
-                    row.cells[11] = r.finishedAt.toString("yyyy-MM-dd HH:mm:ss.zzz");
+                    row.cells[12] = r.finishedAt.toString("yyyy-MM-dd HH:mm:ss.zzz");
                     m_model.apply(row);
                 }
             m_runId = 0;
@@ -744,7 +797,8 @@ void SequenceManualState::dispatch()
         for (const auto& key : m_rowsByRcd.value(m_currentItem.rcdPointId))
         {
             auto row = m_model.row(key);
-            row.cells[8] = QStringLiteral("发送中");
+            row.status = "IN_PROGRESS";
+            row.cells[5] = QStringLiteral("发送中");
             m_model.apply(row);
         }
         emit changed();
@@ -867,5 +921,11 @@ void SequenceManualState::stopServices()
 void SequenceManualState::filter(int type, const QString& search, bool failuresOnly)
 {
     if (type == PointType::YX || type == PointType::YC)
+    {
+        const bool typeChanged = m_pointType != type;
+        m_pointType = type;
         m_filter.filter(type, search, failuresOnly);
+        if (typeChanged)
+            emit changed();
+    }
 }
