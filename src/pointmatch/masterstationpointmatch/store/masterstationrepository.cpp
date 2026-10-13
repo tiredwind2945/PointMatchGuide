@@ -63,14 +63,16 @@ void buildTaskBasis(MasterStationSnapshot &out, const QVariantMap &metadata, con
     QHash<quint64,int> sources;
     const auto sourceKey=[](int type,int ioa){return (quint64(quint32(type))<<32)|quint32(normalize104Ioa(type,ioa));};
     for (const auto &p : out.master) ++sources[sourceKey(p.pointType,p.ioa)];
+    QHash<int, QVector<MasterStationRoute>> routesByMaster;
+    for (const auto &route : out.routes)
+        routesByMaster[route.mapping.masterPointId].append(route);
     for (const auto &p : sortedMaster) {
         masterRows.append(QJsonObject{{"id",p.id},{"number",p.masterPointNo},{"name",p.name},
             {"bayId",p.bayId},{"bayName",p.bayName},{"description",p.description},{"type",p.pointType},{"ioa",p.ioa},{"asdu",p.asdu},{"ratio",p.ratio},{"remark",p.remark}});
         MasterStationTaskPoint point;
         point.masterPointId=p.id; point.ioa=quint32(normalize104Ioa(p.pointType,p.ioa));
         point.pointType=p.pointType; point.pointName=p.name;
-        QVector<MasterStationRoute> routes;
-        for (const auto &route : out.routes) if (route.mapping.masterPointId==p.id) routes.append(route);
+        const auto routes = routesByMaster.value(p.id);
         if (routes.size()==1) {
             const auto &route=routes.first(); const auto &m=route.mapping;
             point.mappingId=m.id; point.childMemberId=route.childMemberId; point.iedName=m.iedName; point.reference=m.scdReference;
@@ -270,6 +272,15 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
             target.iedName = scd.iedName;
             return route;
         };
+        QHash<quint64, QVector<RcdPointRecord>> rcdByNumber;
+        QHash<quint64, int> sourceCounts;
+        const auto sourceKey = [](int type, int number) {
+            return (quint64(quint32(type)) << 32) | quint32(number);
+        };
+        for (const auto &rcd : out.rcd)
+            rcdByNumber[sourceKey(rcd.pointType, rcd.pointNo)].append(rcd);
+        for (const auto &master : out.master)
+            ++sourceCounts[sourceKey(master.pointType, normalize104Ioa(master.pointType, master.ioa))];
         for (const auto &master : out.master) {
             const auto ordinary = byMaster.value(master.id);
             if (!ordinary.isEmpty()) {
@@ -289,14 +300,9 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
                     out.routes.append({mapping, 0});
                 continue;
             }
-            QVector<RcdPointRecord> gateCandidates;
-            for (const auto &rcd : out.rcd)
-                if (rcd.pointType == master.pointType && rcd.pointNo == master.masterPointNo)
-                    gateCandidates.append(rcd);
-            int matchingSources = 0;
-            for (const auto &sourcePoint : out.master)
-                if (sourcePoint.pointType == master.pointType
-                    && normalize104Ioa(sourcePoint.pointType, sourcePoint.ioa) == normalize104Ioa(master.pointType, master.ioa)) ++matchingSources;
+            const auto gateCandidates = rcdByNumber.value(sourceKey(master.pointType, master.masterPointNo));
+            const int matchingSources = sourceCounts.value(sourceKey(master.pointType,
+                normalize104Ioa(master.pointType, master.ioa)));
             if (gateCandidates.size() == 1 && matchingSources == 1) {
                 const auto gate = gateRoute(master, gateCandidates.first());
                 if (gate.communicationControl) { out.routes.append(gate); continue; }
@@ -332,7 +338,7 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
         const auto files = project.getProjectFiles(0, &out.error);
         if (out.error.isEmpty()) buildTaskBasis(out, metadata, files, iedRecords, config104, config61850);
     }
-    if (out.error.isEmpty()) out.runs = results.loadRuns(1, &out.error);
+    if (out.error.isEmpty()) out.runs = results.loadRunSummaries(1, &out.error);
     if (out.error.isEmpty()) out.latestRun = runId > 0 ? results.loadRun(runId, &out.error) : results.loadLatestRun(1, &out.error);
     if (out.error.isEmpty() && runId > 0 && !out.latestRun.isValid()) out.error=QStringLiteral("未找到指定主厂站任务。");
     if (out.error.isEmpty() && out.latestRun.isValid()) out.results=results.loadResults(out.latestRun.id,&out.error);
@@ -423,16 +429,17 @@ MasterStationWriteResult MasterStationRepository::write(
     for(auto event:request.events)if(ok) {
         if(event.operatorName.isEmpty())event.operatorName=request.operatorName.isEmpty()?QStringLiteral("本地操作员"):request.operatorName;
         if(!event.timestamp.isValid())event.timestamp=QDateTime::currentDateTimeUtc();
-        if(!event.sequence)event.sequence=store.loadRun(out.runId).lastSequence;
+        if(!event.sequence)event.sequence=store.loadRunStatus(out.runId).lastSequence;
         ok=store.appendEvent(out.runId,event);
     }
     if(ok && !request.finishState.isEmpty())ok=store.finishRun(out.runId,request.finishState,request.operatorName);
-    if(ok)out.run=store.loadRun(out.runId,&out.error);
-    if(ok && out.error.isEmpty())out.events=store.loadEvents(out.runId,&out.error);
+    if(ok)out.status=store.loadRunStatus(out.runId,&out.error);
+    if(ok && out.error.isEmpty() && (request.begin || request.resume))out.run=store.loadRun(out.runId,&out.error);
+    if(ok && out.error.isEmpty() && (request.begin || request.resume))out.events=store.loadEvents(out.runId,&out.error);
     if(!ok || !out.error.isEmpty() || !db.commit()) {
         db.rollback();
         if(out.error.isEmpty())out.error=QStringLiteral("主厂站任务记录保存失败，请检查工程数据库。");
-        out.run={}; out.events.clear();
+        out.run={}; out.status={}; out.events.clear();
     }
     return out;
 }

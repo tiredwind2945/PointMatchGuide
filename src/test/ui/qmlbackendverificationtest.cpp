@@ -10,6 +10,7 @@
 #include "store/configuration/pointmatchconfigstore.h"
 #include "store/configuration/channelconfigstore.h"
 #include <QAbstractItemModelTester>
+#include <QScopeGuard>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -155,6 +156,7 @@ private slots:
             emit transport.soeSampleReceived(sample);
         }
         backend->finishSoeCapture(false,"人工中断");QVERIFY(!backend->canImport());
+        QTRY_VERIFY(!backend->executing());
         auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
         QVERIFY(snapshot.error.isEmpty());QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),4);const int runId=snapshot.runId;
         QVERIFY(backend->beginSoeCapture(context).isEmpty());
@@ -200,9 +202,11 @@ private slots:
         BackendTransport transport;backend->attachTransport(&transport);QSignalSpy failed(backend,&BackendVerificationState::captureFailed);
         PointMatchSoeSample sample;sample.ioa=7;sample.value=true;sample.typeId=30;sample.cause=3;
         sample.hasFullTimestamp=true;sample.sourceTime=QDateTime::currentDateTime();sample.receivedTime=sample.sourceTime;emit transport.soeSampleReceived(sample);
-        QCOMPARE(failed.size(),1);QVERIFY(backend->persistenceFailed());backend->finishSoeCapture(false,"证据写失败");
+        QTRY_COMPARE(failed.size(),1);QVERIFY(backend->persistenceFailed());backend->finishSoeCapture(false,"证据写失败");
+        QVERIFY(!backend->capturing());
+        for(int i=0;i<100;++i)emit transport.soeSampleReceived(sample);
         QVERIFY(imports.pointMatchBusy());imports.closeProject();QVERIFY(imports.hasProject());
-        QVERIFY(query.exec("DROP TRIGGER reject_soe"));backend->retryCaptureSave();QVERIFY(!backend->persistenceFailed());
+        QVERIFY(query.exec("DROP TRIGGER reject_soe"));backend->retryCaptureSave();QTRY_VERIFY(!backend->executing());QVERIFY(!backend->persistenceFailed());
         snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
         QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),1);QVERIFY(!backend->canVerify());
     }
@@ -273,7 +277,7 @@ private slots:
         emit transport.yxReceived(8,true,0,timestamp());emit transport.ycReceived(7,1,0,timestamp());
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_verify_run").toInt(),0);
         engine.pause();emit transport.yxReceived(7,true,0,timestamp());QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_verify_run").toInt(),0);
-        engine.resume();emit transport.yxReceived(7,false,0,{});QTRY_VERIFY(!engine.isRunning());QVERIFY(backend->canImport());
+        engine.resume();emit transport.yxReceived(7,false,0,{});QTRY_VERIFY(!engine.isRunning());QTRY_VERIFY(backend->canImport());
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),1);
         backend->importLog(QUrl::fromLocalFile(csv(f)));QVERIFY(backend->busy());imports.closeProject();QVERIFY(imports.hasProject());QTRY_VERIFY(!backend->busy());QVERIFY(backend->canVerify());
         engine.startSelected(1,{1});QVERIFY(!backend->canVerify());QVERIFY(backend->source().contains("等待"));engine.stop();
@@ -300,6 +304,107 @@ private slots:
         model.setView(2,"730013",false);QCOMPARE(model.rowCount(),1);
         model.setView(2,"5011",false);QCOMPARE(model.rowCount(),1);
         model.setView(2,"missing",false);QCOMPARE(model.rowCount(),0);
+    }
+    void captureBatchIsAtomicAndChecksFrozenScope(){
+        ProjectFixture f;QVERIFY(configure(f));
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="batch-atomic";
+        context.operatorName="capture-test";context.channels={0};context.expectedIoas={7};
+        int run=-1;QVERIFY(BackendVerificationRepository::beginCapture(f.directory.path(),context,run).isEmpty());
+        BackendCaptureWrite request;request.directory=f.directory.path();request.runId=run;request.strict=true;
+        request.operatorName=context.operatorName;
+        MasterStationYxEvent event{7,true,0,timestamp(),timestamp().addMSecs(10)};
+        request.events={event,event};request.events[1].ioa=8;
+        QVERIFY(!BackendVerificationRepository::writeCapture(request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
+        request.events.fill(event,256);
+        QSqlQuery q(f.db);QVERIFY(q.exec("CREATE TRIGGER reject_batch_middle BEFORE INSERT ON backend_master_yx_event WHEN NEW.event_index=130 BEGIN SELECT RAISE(ABORT,'write failure'); END"));
+        QVERIFY(!BackendVerificationRepository::writeCapture(request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
+        QVERIFY(q.exec("DROP TRIGGER reject_batch_middle"));
+        request.finish=true;request.completed=true;
+        QVERIFY(BackendVerificationRepository::writeCapture(request).error.isEmpty());
+        const auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.master.size(),256);QCOMPARE(snapshot.state,QString("CAPTURED"));
+        QVERIFY(!BackendVerificationRepository::writeCapture(request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),256);
+    }
+    void captureBurstKeepsProtectionUntilSaved(){
+        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="burst";
+        context.operatorName="capture-test";context.channels={0};context.expectedIoas={7};
+        QVERIFY(backend->beginSoeCapture(context).isEmpty());backend->filter(1,"GOOD",false);
+        QSignalSpy resets(backend->table(),&QAbstractItemModel::modelReset);
+        BackendTransport transport;backend->attachTransport(&transport);
+        PointMatchSoeSample sample;sample.ioa=7;sample.cause=3;sample.typeId=30;sample.value=true;
+        sample.hasFullTimestamp=true;sample.sourceTime=timestamp();sample.receivedTime=timestamp().addMSecs(10);
+        for(int i=0;i<512;++i)emit transport.soeSampleReceived(sample);
+        backend->finishSoeCapture(true,{});QVERIFY(backend->executing());QVERIFY(!backend->canImport());
+        imports.closeProject();QVERIFY(imports.hasProject());
+        QTRY_VERIFY(!backend->executing());QVERIFY(backend->canImport());
+        QCOMPARE(backend->table()->rowCount(),512);QCOMPARE(resets.size(),0);
+        const auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.master.size(),512);QCOMPARE(snapshot.state,QString("CAPTURED"));
+    }
+    void captureWriteLockKeepsGuiResponsive(){
+        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="locked-capture";
+        context.operatorName="capture-test";context.channels={0};context.expectedIoas={7};
+        QVERIFY(backend->beginSoeCapture(context).isEmpty());
+        QSqlQuery q(f.db);QVERIFY(q.exec("BEGIN IMMEDIATE"));auto unlock=qScopeGuard([&]{q.exec("ROLLBACK");});
+        BackendTransport transport;backend->attachTransport(&transport);
+        PointMatchSoeSample sample;sample.ioa=7;sample.cause=3;sample.typeId=30;
+        sample.sourceTime=timestamp();sample.receivedTime=timestamp().addMSecs(10);
+        for(int i=0;i<8;++i){sample.value=i%2;emit transport.soeSampleReceived(sample);}
+        backend->finishSoeCapture(false,"人工结束");
+        bool heartbeat=false;QTimer::singleShot(0,this,[&]{heartbeat=true;});QTRY_VERIFY(heartbeat);
+        QVERIFY(backend->executing());imports.closeProject();QVERIFY(imports.hasProject());
+        QTRY_VERIFY(backend->persistenceFailed());QVERIFY(!backend->capturing());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
+        emit transport.soeSampleReceived(sample);
+        QVERIFY(q.exec("ROLLBACK"));unlock.dismiss();backend->retryCaptureSave();
+        QTRY_VERIFY(!backend->executing());
+        const auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),8);
+        for(int i=0;i<8;++i)QCOMPARE(snapshot.master[i].value,bool(i%2));
+    }
+    void captureOverflowFreezesReception(){
+        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="overflow-capture";
+        context.operatorName="capture-test";context.channels={0};context.expectedIoas={7};
+        QVERIFY(backend->beginSoeCapture(context).isEmpty());
+        BackendTransport transport;backend->attachTransport(&transport);
+        PointMatchSoeSample sample;sample.ioa=7;sample.cause=3;sample.typeId=30;
+        sample.sourceTime=timestamp();sample.receivedTime=timestamp().addMSecs(10);
+        for(int i=0;i<16385;++i)emit transport.soeSampleReceived(sample);
+        QVERIFY(backend->persistenceFailed());QVERIFY(!backend->capturing());
+        for(int i=0;i<1000;++i)emit transport.soeSampleReceived(sample);
+        backend->retryCaptureSave();QTRY_VERIFY_WITH_TIMEOUT(!backend->executing(),15000);
+        const auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),16385);
+    }
+    void captureModelAppendsOnlyMatchingRows(){
+        BackendVerificationSnapshot snapshot;snapshot.runId=1;snapshot.state="RUNNING";
+        BackendVerificationModel model;QAbstractItemModelTester tester(&model,QAbstractItemModelTester::FailureReportingMode::QtTest);
+        model.setSnapshot(snapshot);model.setView(1,"GOOD",false);
+        QSignalSpy resets(&model,&QAbstractItemModel::modelReset);
+        MasterStationYxEvent event{730013,true,0,timestamp(),timestamp()};
+        for(int i=0;i<400;++i){
+            event.quality=i%2?0x80:0;snapshot.master.append(event);
+            model.appendCapture(snapshot,{event});
+        }
+        QCOMPARE(resets.size(),0);QCOMPARE(model.rowCount(),200);
+        QVERIFY(model.details(0).contains("104 IOA：730013"));
+        model.setView(1,"730013",false);QCOMPARE(model.rowCount(),0);
+        model.setView(1,"",false);QCOMPARE(model.rowCount(),400);
+        snapshot.state="CAPTURED";model.appendCapture(snapshot,{});
+        QVERIFY(model.details(0).contains("CAPTURED"));
+        model.setView(0,"",false);QCOMPARE(model.rowCount(),0);
     }
     void modelAndQml(){
         ProjectFixture f;QVERIFY(configure(f));int id=captured(f);QVERIFY(id>0);QVERIFY(BackendVerificationTask::importLog(f.directory.path(),id,csv(f)).error.isEmpty());auto verified=BackendVerificationTask::verify(f.directory.path(),id,.5,60);QVERIFY(verified.error.isEmpty());

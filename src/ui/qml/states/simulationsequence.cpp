@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
+#include <QtConcurrentRun>
 
 void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeoutMs,double offset,double tolerance,const QString& runId)
 {
@@ -17,13 +19,14 @@ void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeo
     QVariantMap previous;auto ids=selectedMappingIds();
     if(kind=="COMM"){ids.clear();for(const auto& p:m_snapshot.rows)if(m_snapshot.communicationMappingIds.contains(p.id))ids.append(p.id);}
     if(!runId.isEmpty()){
-        previous=YxBatchStore::read(m_snapshot.directory,runId,&m_message);
+        previous=YxBatchStore::read(m_snapshot.directory,runId,&m_message,false);
         if(previous.isEmpty() || !m_message.isEmpty()){emit changed();return;}
         ids.clear();for(const auto& p:previous.value("points").toList())ids.append(p.toMap().value("mappingId").toInt());
     }
-    QVariantList points;
+    QVariantList points;QHash<int,PointMappingRecord> mappings;
+    for(const auto& point:m_snapshot.rows)mappings.insert(point.id,point);
     for(int id:ids){
-        PointMappingRecord point;for(const auto& p:m_snapshot.rows)if(p.id==id){point=p;break;}
+        const auto point=mappings.value(id);
         if((kind=="COMM" && !m_snapshot.communicationMappingIds.contains(id))
             || (kind=="YX" && (!m_snapshot.ordinaryYxMappingIds.contains(id) || !StationRemoteCheckPolicy::hasRcdScdMapping(point)))
             || (kind=="YC" && (!StationRemoteCheckPolicy::hasRcdScdMapping(point) || point.rcdPointType!=2))){m_message=QStringLiteral("点集包含与策略不匹配的点。遥测请仅勾选已映射遥测；通讯策略使用工程全部可执行正极性网络告警点。");emit changed();return;}
@@ -42,15 +45,21 @@ void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeo
     m_lock=std::make_unique<QLockFile>(QDir(m_snapshot.directory).filePath(".qmlimport.lock"));m_lock->setStaleLockTime(0);
     if(!m_lock->tryLock(0)){m_lock.reset();m_message=QStringLiteral("工程被其他任务占用。");emit changed();return;}
     if(!runId.isEmpty()){
-        previous=YxBatchStore::read(m_snapshot.directory,runId,&m_message);
+        previous=YxBatchStore::read(m_snapshot.directory,runId,&m_message,false);
         if(previous.isEmpty() || !m_message.isEmpty()){m_lock.reset();emit changed();return;}
     }
     const auto path=m_snapshot.directory;
-    m_sequence=std::make_unique<StationSequence>(m_transport,[this,path](const QVariantMap& snapshot){
-        const auto error=YxBatchStore::save(path,snapshot,{});
-        if(!error.isEmpty() || snapshot.value("sequence").toMap().value("kind")=="YC")return error;
-        return captureSoeCheckpoint(QStringLiteral("STATION_SEQUENCE"),snapshot);
-    });
+    m_preparedSoeSourceKind.clear();m_preparedSoeRunId.clear();
+    m_sequence=std::make_unique<StationSequence>(m_transport,StationSequence::AsyncSave{
+        [this,path](const QVariantMap& snapshot,StationSequence::SaveFinished finished){
+            auto* watcher=new QFutureWatcher<QString>(this);
+            m_sequenceSaveWatcher=watcher;m_sequenceSavingSnapshot=snapshot;m_sequenceSaveFinished=std::move(finished);
+            connect(watcher,&QFutureWatcher<QString>::finished,this,[this,watcher]{
+                if(m_sequenceSaveWatcher==watcher)completeSequenceSave();
+            });
+            m_sequenceSaveFuture=QtConcurrent::run([path,snapshot]{return YxBatchStore::save(path,snapshot,{});});
+            watcher->setFuture(m_sequenceSaveFuture);
+        }});
     connect(m_sequence.get(),&StationSequence::changed,this,[this]{m_message=m_sequence->message();m_progress=m_message;emit changed();});
     connect(m_sequence.get(),&StationSequence::finished,this,[this]{
         const auto snapshot=m_sequence->snapshot();const bool pass=snapshot.value("state")=="COMPLETED";
@@ -67,4 +76,28 @@ void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeo
         m_model.endSession();m_lock.reset();m_message=m_sequence->message();
     }
     emit changed();
+}
+
+void SimulationPageState::completeSequenceSave()
+{
+    if(!m_sequenceSaveFinished || !m_sequenceSaveFuture.isFinished())return;
+    auto finished=std::move(m_sequenceSaveFinished);m_sequenceSaveFinished={};
+    const auto snapshot=std::move(m_sequenceSavingSnapshot);m_sequenceSavingSnapshot.clear();
+    if(m_sequenceSaveWatcher){
+        disconnect(m_sequenceSaveWatcher,nullptr,this,nullptr);m_sequenceSaveWatcher->deleteLater();m_sequenceSaveWatcher=nullptr;
+    }
+    auto error=m_sequenceSaveFuture.result();
+    if(error.isEmpty() && snapshot.value("sequence").toMap().value("kind")!="YC"){
+        error=captureSoeCheckpoint(QStringLiteral("STATION_SEQUENCE"),snapshot);
+    }
+    finished(error);
+}
+void SimulationPageState::waitForSequenceWrites()
+{
+    // Consume real save results while the page/transport/backend are still alive. A destructor
+    // cannot rely on a queued watcher signal, and must not start a nested event loop.
+    if(m_sequence)m_sequence->prepareForTeardown();
+    while(m_sequenceSaveFinished){
+        m_sequenceSaveFuture.waitForFinished();completeSequenceSave();
+    }
 }

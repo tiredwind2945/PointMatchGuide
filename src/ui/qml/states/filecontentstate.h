@@ -17,6 +17,7 @@ class FileContentState final : public QObject
     Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canExport READ canExport NOTIFY exportAvailabilityChanged)
+    Q_PROPERTY(QString exportUnavailableReason READ exportUnavailableReason NOTIFY exportAvailabilityChanged)
     Q_PROPERTY(QString exportMessage READ exportMessage NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString expressionStatus READ expressionStatus NOTIFY changed)
@@ -36,6 +37,7 @@ public:
     bool exporting() const { return m_exporting; }
     bool busy() const { return loading() || exporting(); }
     bool canExport() const;
+    QString exportUnavailableReason() const;
     QString exportMessage() const { return m_exportMessage; }
     QString error() const { return m_snapshot.error; }
     QString expressionStatus() const { return m_snapshot.expressionStatus; }
@@ -51,6 +53,7 @@ public:
     Q_INVOKABLE void exportReport(const QUrl &destination);
 signals:
     void changed();
+    void contentsChanged();
     void exportAvailabilityChanged();
 private:
     void startRead();

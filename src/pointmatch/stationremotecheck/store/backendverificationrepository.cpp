@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QUrl>
 #include <QUuid>
 #include <functional>
@@ -65,6 +66,49 @@ QString BackendVerificationRepository::capture(const QString &directory,int &run
 QString BackendVerificationRepository::finish(const QString &directory,int runId)
 {
     return withDatabase(directory,false,[&](QSqlDatabase &db){BackendVerificationStore store;store.setDatabase(db);return store.finishRun(runId)?QString():QStringLiteral("后台验证轮次结束状态保存失败。");});
+}
+BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const BackendCaptureWrite &request)
+{
+    BackendCaptureWriteResult result;result.runId=request.runId;
+    int selected=request.runId;
+    result.error=withDatabase(request.directory,false,[&](QSqlDatabase &db){
+        // Reserve the writer before reading metadata; a deferred read-to-write upgrade
+        // can fail immediately against another checkpoint writer despite the busy timeout.
+        QSqlQuery begin(db);
+        if(!begin.exec("BEGIN IMMEDIATE"))return begin.lastError().text();
+        BackendVerificationStore store;store.setDatabase(db);
+        if(selected<=0 && !request.events.isEmpty() && !request.strict){
+            BackendVerificationContext context;context.operatorName=request.operatorName;
+            MappingStore mappings;mappings.setDatabase(db);QString error;
+            context.mappings=mappings.loadPointMappings(1,&error);
+            if(!error.isEmpty()){db.rollback();return error;}
+            selected=store.beginRun(1,context);
+        }
+        if(selected<=0){
+            if(request.events.isEmpty() && !request.strict){db.rollback();return QString();}
+            db.rollback();return QStringLiteral("采集轮次不存在，证据未保存。");
+        }
+        QString error;const auto metadata=store.loadMetadata(selected,&error);
+        if(!error.isEmpty() || metadata.state!="RUNNING" || (metadata.checkKind=="SOE")!=request.strict){
+            db.rollback();return error.isEmpty()?QStringLiteral("采集轮次状态或类型不匹配。"):error;
+        }
+        if(request.strict){
+            const QSet<int> channels(metadata.context.channels.cbegin(),metadata.context.channels.cend());
+            const QSet<quint32> ioas(metadata.context.expectedIoas.cbegin(),metadata.context.expectedIoas.cend());
+            for(const auto &event:request.events)if(!channels.contains(event.channel) || !ioas.contains(event.ioa) || !event.receivedTime.isValid()){
+                db.rollback();return QStringLiteral("SOE 样本不属于冻结任务或缺少接收时刻。");
+            }
+        }
+        if(!store.appendMasterEvents(selected,request.events)){
+            db.rollback();return QStringLiteral("采集证据保存失败，请停止验收并重试保存。");
+        }
+        if(request.finish && !store.finishCapture(selected,request.completed,request.reason,request.operatorName)){
+            db.rollback();return QStringLiteral("SOE/后台采集终态保存失败。");
+        }
+        if(!db.commit())return db.lastError().text();return QString();
+    });
+    if(result.error.isEmpty())result.runId=selected;
+    return result;
 }
 QString BackendVerificationRepository::replaceHistory(const QString &directory,int runId,const QVector<BackendHistoryEventRecord>&events,const QString &source,const QString &sha256,const QString &operatorName)
 {

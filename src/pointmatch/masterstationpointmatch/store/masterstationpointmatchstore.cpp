@@ -65,6 +65,31 @@ QString actor(const QString &name)
 {
     return name.trimmed().isEmpty() ? QStringLiteral("本地操作员") : name;
 }
+MasterStationPointMatchRunStatus runStatus(const QSqlQuery &query)
+{
+    MasterStationPointMatchRunStatus run;
+    run.id = query.value(0).toInt();
+    run.projectId = query.value(1).toInt();
+    run.startedAt = utcDateTime(query.value(2));
+    run.finishedAt = utcDateTime(query.value(3));
+    run.state = query.value(4).toString();
+    run.taskId = query.value(5).toString();
+    run.operatorName = query.value(6).toString();
+    run.lastSequence = query.value(7).toULongLong();
+    return run;
+}
+}
+
+MasterStationPointMatchRunSummary summarizeMasterStationRun(const MasterStationPointMatchRunRecord &run)
+{
+    MasterStationPointMatchRunSummary summary;
+    static_cast<MasterStationPointMatchRunStatus &>(summary) = run;
+    summary.pointCount = run.points.size();
+    summary.hasFrozenBasis = !run.basis.isEmpty();
+    for (const auto &point : run.points)
+        if (gatewayNetworkTarget(point.reference).isValid())
+            summary.communicationPointIds.insert(point.masterPointId);
+    return summary;
 }
 
 bool MasterStationPointMatchStore::validateSchema(const QSqlDatabase &db, QString *error)
@@ -260,7 +285,7 @@ bool MasterStationPointMatchStore::resumeRun(int runId, const QJsonObject &basis
 bool MasterStationPointMatchStore::finishRun(int runId, const QString &state, const QString &operatorName)
 {
     if (runId <= 0 || !QStringList{"STOPPED","INTERRUPTED","COMPLETED","INCOMPLETE","PERSISTENCE_FAILED"}.contains(state)) return false;
-    const auto run = loadRun(runId);
+    const auto run = loadRunStatus(runId);
     if (!run.isValid() || run.state != "RUNNING") return false;
     QSqlQuery q(m_db);
     if (!q.exec("SAVEPOINT station_finish")) return false;
@@ -278,18 +303,22 @@ bool MasterStationPointMatchStore::saveResult(int runId, int projectId,
         || result.sequence > quint64(std::numeric_limits<qint64>::max())
         || result.retryOfSequence >= result.sequence
         || (result.status == "OUT_OF_SCOPE" && result.retryOfSequence)) return false;
-    const auto run = loadRun(runId);
+    const auto run = loadRunStatus(runId);
     if (!run.isValid() || run.projectId != projectId || run.state != "RUNNING" || result.sequence <= run.lastSequence) return false;
-    if (!run.points.isEmpty() && result.masterPointId <= 0) {
-        // Unidentified receive events can only be non-dispatch audit rows.
+    // The run and frozen identities are immutable. Indexed existence checks enforce
+    // the same scope contract without reparsing the basis or loading every point.
+    QSqlQuery scope(m_db);
+    scope.prepare("SELECT EXISTS(SELECT 1 FROM master_station_task_point WHERE run_id=?),"
+                  "EXISTS(SELECT 1 FROM master_station_task_point WHERE run_id=? AND master_point_id=? AND point_type=? AND ioa=?)");
+    scope.addBindValue(runId); scope.addBindValue(runId);
+    scope.addBindValue(result.masterPointId); scope.addBindValue(result.pointType); scope.addBindValue(result.ioa);
+    if (!scope.exec() || !scope.next()) return false;
+    const bool hasFrozenPoints = scope.value(0).toBool();
+    if (hasFrozenPoints && result.masterPointId <= 0) {
         if (result.retryOfSequence || !QStringList{"UNMAPPED","AMBIGUOUS","PAUSED","INVALID_VALUE","OUT_OF_SCOPE"}.contains(result.status)) return false;
     }
-    if (!run.points.isEmpty() && result.masterPointId > 0) {
-        bool included = false;
-        for (const auto &p : run.points)
-            included |= p.masterPointId == result.masterPointId && p.pointType == result.pointType && p.ioa == result.ioa;
-        if (!included && (result.status != "OUT_OF_SCOPE" || result.retryOfSequence)) return false;
-    }
+    if (hasFrozenPoints && result.masterPointId > 0 && !scope.value(1).toBool()
+        && (result.status != "OUT_OF_SCOPE" || result.retryOfSequence)) return false;
     if (result.retryOfSequence) {
         QSqlQuery source(m_db);
         source.prepare("SELECT master_point_id,point_type,ioa FROM master_station_point_match_result WHERE run_id=? AND sequence=?");
@@ -310,6 +339,53 @@ bool MasterStationPointMatchStore::saveResult(int runId, int projectId,
     query.addBindValue(result.status); query.addBindValue(result.reason);
     if (!query.exec()) { qWarning() << "Save station task result failed:" << query.lastError().text(); return false; }
     return true;
+}
+
+MasterStationPointMatchRunStatus MasterStationPointMatchStore::loadRunStatus(int runId, QString *error) const
+{
+    if (!validateSchema(m_db, error)) return {};
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id,project_id,started_at,finished_at,state,task_id,operator_name,"
+                  "(SELECT COALESCE(MAX(sequence),0) FROM master_station_point_match_result WHERE run_id=r.id) "
+                  "FROM master_station_point_match_run r WHERE id=?");
+    query.addBindValue(runId);
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return {}; }
+    return query.next() ? runStatus(query) : MasterStationPointMatchRunStatus{};
+}
+
+QVector<MasterStationPointMatchRunSummary> MasterStationPointMatchStore::loadRunSummaries(int projectId, QString *error) const
+{
+    QVector<MasterStationPointMatchRunSummary> summaries;
+    if (!validateSchema(m_db, error)) return summaries;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id,project_id,started_at,finished_at,state,task_id,operator_name,"
+                  "(SELECT COALESCE(MAX(sequence),0) FROM master_station_point_match_result WHERE run_id=r.id),"
+                  "(SELECT COUNT(*) FROM master_station_task_point WHERE run_id=r.id),basis_json<>'{}' "
+                  "FROM master_station_point_match_run r WHERE project_id=? ORDER BY id DESC");
+    query.addBindValue(projectId);
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return {}; }
+    QHash<int, int> positions;
+    while (query.next()) {
+        MasterStationPointMatchRunSummary summary;
+        static_cast<MasterStationPointMatchRunStatus &>(summary) = runStatus(query);
+        summary.pointCount = query.value(8).toInt();
+        summary.hasFrozenBasis = query.value(9).toBool();
+        positions.insert(summary.id, summaries.size());
+        summaries.append(std::move(summary));
+    }
+    // Ordinary point identities are not needed for the list. Retain only Gate
+    // points to preserve recovery admission while their receivers are disabled.
+    query.prepare("SELECT p.run_id,p.master_point_id,p.reference FROM master_station_task_point p "
+                  "JOIN master_station_point_match_run r ON r.id=p.run_id "
+                  "WHERE r.project_id=? AND p.reference LIKE 'Gate.LD0.%'");
+    query.addBindValue(projectId);
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return {}; }
+    while (query.next()) {
+        const auto position = positions.constFind(query.value(0).toInt());
+        if (position != positions.cend() && gatewayNetworkTarget(query.value(2).toString()).isValid())
+            summaries[position.value()].communicationPointIds.insert(query.value(1).toInt());
+    }
+    return summaries;
 }
 
 MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadRun(int runId, QString *error) const
@@ -335,15 +411,6 @@ MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadRun(int runId
     if (!q.exec()) { if(error) *error=q.lastError().text(); return {}; }
     while(q.next()) run.points.append({q.value(0).toInt(),q.value(1).toUInt(),q.value(2).toInt(),q.value(3).toString(),q.value(4).toString(),q.value(5).toString(),q.value(6).toInt(),q.value(7).toInt(),q.value(8).toString()});
     return run;
-}
-QVector<MasterStationPointMatchRunRecord> MasterStationPointMatchStore::loadRuns(int projectId, QString *error) const
-{
-    QVector<MasterStationPointMatchRunRecord> out;
-    if (!validateSchema(m_db,error)) return out;
-    QSqlQuery q(m_db); q.prepare("SELECT id FROM master_station_point_match_run WHERE project_id=? ORDER BY id DESC"); q.addBindValue(projectId);
-    if(!q.exec()){if(error)*error=q.lastError().text();return out;}
-    while(q.next()) {const auto run=loadRun(q.value(0).toInt(),error); if(!run.isValid()) return {}; out.append(run);}
-    return out;
 }
 MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int projectId, QString *error) const
 {
@@ -391,15 +458,22 @@ QVector<MasterStationTaskEvent> MasterStationPointMatchStore::loadEvents(int run
 bool MasterStationPointMatchStore::recoverInterruptedRuns(int projectId, const QString &operatorName)
 {
     QString error;
-    const auto runs=loadRuns(projectId,&error);
-    if(!error.isEmpty())return false;
+    if (!validateSchema(m_db, &error)) return false;
+    QSqlQuery running(m_db);
+    running.prepare("SELECT id,(SELECT COALESCE(MAX(sequence),0) FROM master_station_point_match_result WHERE run_id=r.id) "
+                    "FROM master_station_point_match_run r WHERE project_id=? AND state='RUNNING'");
+    running.addBindValue(projectId);
+    if (!running.exec()) return false;
+    QVector<QPair<int, quint64>> runs;
+    while (running.next()) runs.append({running.value(0).toInt(), running.value(1).toULongLong()});
+    running.finish();
     QSqlQuery q(m_db); if(!q.exec("SAVEPOINT station_recover"))return false;
     bool ok=true;
-    for(const auto &run:runs)if(ok && run.state=="RUNNING"){
+    for(const auto &run:runs)if(ok){
         // The actual interruption time is unknown; only the detection receives a timestamp.
-        q.prepare("UPDATE master_station_point_match_run SET state='INTERRUPTED',finished_at=NULL WHERE id=? AND state='RUNNING'"); q.addBindValue(run.id);
+        q.prepare("UPDATE master_station_point_match_run SET state='INTERRUPTED',finished_at=NULL WHERE id=? AND state='RUNNING'"); q.addBindValue(run.first);
         ok=q.exec() && q.numRowsAffected()==1;
-        if(ok)ok=appendEvent(run.id,{"RECOVERED",actor(operatorName),run.lastSequence,QDateTime::currentDateTimeUtc(),QStringLiteral("检测到上次未结束任务；实际中断时间未知。")});
+        if(ok)ok=appendEvent(run.first,{"RECOVERED",actor(operatorName),run.second,QDateTime::currentDateTimeUtc(),QStringLiteral("检测到上次未结束任务；实际中断时间未知。")});
     }
     return checkpoint(m_db,"station_recover",ok);
 }

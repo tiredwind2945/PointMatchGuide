@@ -128,7 +128,7 @@ struct SequenceForwardingAttemptRecord
     QDateTime finishedAt;
 };
 
-/// 一个 RCD 点跨多轮发送累计的验收进度。
+/// 一个 RCD 点向同一实际目标跨多轮发送累计的验收进度。
 struct SequenceForwardingAcceptanceProgress
 {
     bool yxOffSucceeded = false;
@@ -140,6 +140,10 @@ struct SequenceForwardingAcceptanceProgress
     /// 遥信要求分、合均成功过；遥测任意一次成功即可验收。
     bool isAccepted(int pointType) const;
 };
+
+/// 子信号切换后不能把不同实际目标的分、合覆盖合并为一次验收。
+using SequenceForwardingAcceptanceByTarget =
+    QHash<int, QHash<QString, SequenceForwardingAcceptanceProgress>>;
 
 /// 手动批次中某一类型的覆盖进度；失败尝试计入“已尝试”，不冒充“未转发”。
 struct SequenceForwardingManualTypeProgress

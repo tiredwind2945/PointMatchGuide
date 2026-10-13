@@ -8,7 +8,7 @@ struct SequenceManualSnapshot
     QVector<PointMappingRecord> mappings;
     QHash<QString, ScdPointRecord> scd;
     QVector<RcdMergedMemberRecord> members;
-    QHash<int, SequenceForwardingAcceptanceProgress> acceptance;
+    SequenceForwardingAcceptanceByTarget acceptance;
     PointTableImportConfig offsets;
     SequenceForwardingConfig config;
     QString error;

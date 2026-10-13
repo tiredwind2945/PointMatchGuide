@@ -12,6 +12,7 @@
 #include "networkpagestate.h"
 #include "qmlpointmatchtransport.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
+#include "pointmatch/stationremotecheck/ui/stationremotecheckasyncdata.h"
 #include <QtConcurrentRun>
 #include <QDir>
 #include <cmath>
@@ -27,7 +28,10 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
     m_backend->attachTransport(m_transport);
     connect(m_backend,&BackendVerificationState::captureFailed,this,&SimulationPageState::stop);
     connect(m_backend,&BackendVerificationState::changed,this,[this]{
-        if(!running() && !m_backend->executing())m_lock.reset();
+        if(!running() && !m_backend->executing()){
+            m_lock.reset();
+            if(m_stopServicesWanted)stopServices();
+        }
     });
     connect(m_backend,&BackendVerificationState::changed,this,&SimulationPageState::changed);
     m_filter.setSourceModel(&m_model);
@@ -48,7 +52,14 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
         emit changed();
     });
 }
-SimulationPageState::~SimulationPageState() { stop(); m_loader.waitForFinished(); }
+SimulationPageState::~SimulationPageState()
+{
+    stop();
+    if (m_engine) m_engine->waitForPendingSave();
+    waitForSequenceWrites();
+    m_backend->waitForCaptureWrites();
+    m_loader.waitForFinished();
+}
 QObject *SimulationPageState::backend() const { return m_backend; }
 bool SimulationPageState::busy() const { return running() || m_backend->executing(); }
 bool SimulationPageState::supported() const { return m_imports->projectMode()==QStringLiteral("站内远动校核"); }
@@ -246,7 +257,8 @@ void SimulationPageState::start(const QString &text, int interval)
         auto *network=qobject_cast<NetworkPageState*>(m_imports->network());
         const int channel=network->fields().value("activeChannel").toInt();
         m_snapshot.channelDescription=QStringLiteral("远动机 %1 (%2)").arg(channel+1).arg(network->channels().value(channel).toMap().value("ip").toString());
-        m_engine=std::make_unique<StationRemoteCheckEngine>(m_transport,std::make_shared<StationRemoteCheckRepository>(m_snapshot),nullptr);
+        auto data = std::make_shared<StationRemoteCheckAsyncData>(std::make_shared<StationRemoteCheckRepository>(m_snapshot));
+        m_engine=std::make_unique<StationRemoteCheckEngine>(m_transport,std::move(data),nullptr);
         connect(m_engine.get(), &StationRemoteCheckEngine::pointStarted,this,[this,ids](int i,int total,const QString &name){m_model.setCurrentMapping(ids.value(i-1));m_progress=QStringLiteral("执行中 · %1 / %2 · %3").arg(i).arg(total).arg(name); emit changed(); emit pointStarted(ids.value(i-1));});
         connect(m_engine.get(), &StationRemoteCheckEngine::pointFinished,this,[this](const PtmResult &r){m_model.apply(r); if(r.status=="PASS")++m_pass; else ++m_fail; event(r.name+" · "+r.status+" "+r.reason); emit changed();});
         // Persist the capture completion before releasing the shared project lock.
@@ -264,7 +276,7 @@ void SimulationPageState::resume() {if(!m_imports->accounts()->check())return;if
 void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(m_sequence && m_sequence->active())m_sequence->stop();else if(m_strategy && m_strategy->active())m_strategy->stop();else if(running())m_engine->stop();}
 void SimulationPageState::stopServices() {
     m_stopServicesWanted=true; stop();
-    if(running()) return;
+    if(busy()) return;
     m_stopServicesWanted=false;
     auto *n=qobject_cast<NetworkPageState*>(m_imports->network());n->disconnect104();n->stopServer();
 }
@@ -288,7 +300,7 @@ void SimulationPageState::startAutoReset(int holdMs,int timeoutMs,int delayMs,in
 void SimulationPageState::resumeStrategyBatch(const QString& runId)
 {
     if(runId.isEmpty() || !m_ready || busy() || m_loading)return;
-    QString error;const auto saved=YxBatchStore::read(m_snapshot.directory,runId,&error);
+    QString error;const auto saved=YxBatchStore::read(m_snapshot.directory,runId,&error,false);
     if(!error.isEmpty()){m_message=error;emit changed();return;}
     if(!saved.value("sequence").toMap().isEmpty()) {
         const auto settings=saved.value("sequence").toMap();
@@ -345,6 +357,7 @@ void SimulationPageState::startStrategyImpl(int holdMs,int timeoutMs,bool resume
         if(previous.isEmpty() || !m_message.isEmpty()){m_lock.reset();emit changed();return;}
     }
     const auto path=m_snapshot.directory;
+    m_preparedSoeSourceKind.clear();m_preparedSoeRunId.clear();
     m_strategy=std::make_unique<YxBatch>(m_transport,[this,path](const QVariantMap& batch,const QVariantMap& point){
         const auto error=YxBatchStore::save(path,batch,point);
         return error.isEmpty()?captureSoeCheckpoint(QStringLiteral("YX_BATCH"),batch):error;

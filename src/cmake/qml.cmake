@@ -237,6 +237,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxstrategystore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckengine.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/ui/stationremotecheckasyncdata.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/ui/stationremotecheckasyncdata.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationremotecheckrepository.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationremotecheckrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/models/stationremotetablemodel.h

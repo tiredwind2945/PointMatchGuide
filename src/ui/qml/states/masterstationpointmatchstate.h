@@ -98,6 +98,7 @@ private:
     QString taskFinishState() const;
     QString taskOperator() const;
     void updateTaskRun(const MasterStationPointMatchRunRecord& run);
+    void updateTaskStatus(const MasterStationPointMatchRunStatus& status);
     void retrySavedPoint(int masterPointId, quint64 sequence);
     bool canStartWithDisabledCommunication(bool forResume) const;
     ImportPageState* m_imports;

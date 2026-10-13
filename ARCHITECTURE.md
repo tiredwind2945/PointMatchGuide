@@ -329,6 +329,7 @@ Protocol Facades → Qt Core/Network、第三方协议栈
 | IEC 104 Client Worker | 专用 `QThread` | 排队信号调用和状态/数据事件 |
 | IEC 61850 Server 与 MMS 内核 | 专用工作线程 | 门面信号、排队调用 |
 | 名称批量匹配 | QtConcurrent 线程池 | 结果集合/完成通知 |
+| 站内结果、全点检查点及后台采集批量保存 | QtConcurrent 线程池 | 冻结值请求、独立 SQL 连接、真实提交回执；完成前保护会话 |
 
 线程规则：
 
@@ -503,6 +504,7 @@ Excel/PDF 保留逐通道值、品质、协议/接收时间及遥信动作/复�
 Qt 6/QML 站内报告由 `pointmatch/report/PointMatchReportReader` 获取独立只读事务快照，
 `PointMatchReportBuilder::buildSnapshot` 负责纯统计规则；报告 Model 只消费值对象。
 步骤准入的后台读取使用 `readCommitted`，读取一致的已提交数据且不占工程任务锁；QML 状态以会话代次丢弃工程或输入变化前的结果。原 `read` 保留工程任务锁检查。
+主厂站历史选择列表只读取轻量摘要，完整冻结依据和点集按所选任务读取；普通样本保存通过运行状态和索引身份查询验证，不重复读取全任务。
 当前以工程各点最近保存结果汇总，不虚构任务轮次。QML 状态负责后台读取、导出及生命周期，
 Excel 值对象 Writer 与原 PDF Writer 位于共享 `report`；跨模式报告导出编排位于 `pointmatch/report`。
 默认本地操作员导出使用原完整性封存，并通过 `store/metadata/ReportAuditStore` 在 QML 配置库
@@ -526,7 +528,7 @@ QML 通道页主厂站仅配置一个“主站对点模块”，由该模块提�
 
 ### 8.6 顺序转发
 
-当前仅提供手动流程，顺序自动转发已退役：`ui/qml/states/SequenceManualState` 编排原异步引擎，`sequenceforwarding/store/SequenceManualRepository` 组合现有模式 Store 和点表 Store，任务内连接由 `store/metadata/ProjectDatabase` 管理。打开工程只读取；开始批次前在工程锁内恢复遗留运行并保存全量遥信/遥测可执行点快照。可见任务以主站点表为集合，合成子信号解析由 `sequenceforwarding/core/SequenceForwardingMapping` 供 QML 使用。一次单点发送必须先保存 IN_PROGRESS，再提交协议请求；实际回执与尝试/结果事务保存结束后才解除发送互斥。未可靠保存的在途点由模式 Store 标记 UNKNOWN。遥信读取实时模型值反向变位，遥测仅成功后递增；一轮包含两类型，结束时提示未发送和遥信单状态覆盖，确认空批次取消记录。累计历史覆盖不替代本轮覆盖。Model 仅消费共享值行，QML 只负责显示、筛选、输入与触发用例。
+当前仅提供手动流程，顺序自动转发已退役：`ui/qml/states/SequenceManualState` 编排原异步引擎，`sequenceforwarding/store/SequenceManualRepository` 组合现有模式 Store 和点表 Store，任务内连接由 `store/metadata/ProjectDatabase` 管理。打开工程只读取；开始批次前在工程锁内恢复遗留运行并保存全量遥信/遥测可执行点快照。可见任务以主站点表为集合，合成子信号解析由 `sequenceforwarding/core/SequenceForwardingMapping` 供 QML 使用。一次单点发送必须先保存 IN_PROGRESS，再提交协议请求；实际回执与尝试/结果事务保存结束后才解除发送互斥。未可靠保存的在途点由模式 Store 标记 UNKNOWN。遥信读取实时模型值反向变位，遥测仅成功后递增；一轮包含两类型，结束时提示未发送和遥信单状态覆盖，确认空批次取消记录。累计历史覆盖不替代本轮覆盖。活动批次冻结合成子信号，只允许开始前或结束后改选；结果目标不可覆盖，累计覆盖按 RCD 点与实际 Reference 区分。Model 仅消费共享值行，QML 只负责显示、筛选、输入与触发用例。
 
 `SequenceForwardingMapping::ScdIndex` 为当前只读 SCD 快照建立精确引用及排序前缀索引，缓存命中和未命中结果，随工程重新加载整体替换。匹配顺序保持为原引用、归一化引用、前缀最小 ID、`general/stVal` 叶子兼容；只有原始合成引用未命中时才使用选中的子信号。索引只保存业务值对象，由页面所属线程使用。
 
@@ -538,7 +540,7 @@ Store 按实际逐点记录计算统计，部分完成与结果未知计入异�
 
 ### 8.7 自动策略、重验与文件传输
 
-`StationSequence` 负责普通遥信、通讯中断及遥测的全点初始化、逐点变化、独立终态与恢复；`YxStrategy` / `YxBatch` 保留历史逐点继验及自然复归/合成编排。`YxCompositePolicy` 只求值已解析布尔表达式，工程解析仍归公共 Data 门面。极性、公式、点集、版本、通道和参数冻结在只追加检查点，依据变化拒绝继验。总召样本与成功终态是验收证据，自发事件不能代替；收到本轮基线后持续监视异常。详细时序与证据见[工作流契约](docs/development/workflow.md#自动策略与版本重验)。
+`StationSequence` 负责普通遥信、通讯中断及遥测的全点初始化、逐点变化、独立终态与恢复；`YxStrategy` / `YxBatch` 保留历史逐点继验及自然复归/合成编排。`YxCompositePolicy` 只求值已解析布尔表达式，工程解析仍归公共 Data 门面。极性、公式、点集、版本、通道和参数冻结在只追加检查点，依据变化拒绝继验。总召样本与成功终态是验收证据，自发事件不能代替；收到本轮基线后持续监视异常。全点策略采用按冻结 IOA 定位的索引和按点数/通道数计算的阶段容量；GUI 串行等待后台增量检查点提交，持久历史仍只追加，完整报告重组全部修订，停止及析构先结算实际保存；正常停止等待实际协议回执，析构时仍无回执的请求如实按 UNKNOWN 中断留证。普通逐点通过 UI 的异步 Data 适配保存结果，Core 只消费异步保存回执；数值判定不依赖显示文本。后台实收按批次原子保存、增量更新模型，终态提交后才释放工程保护，失败或队列超限冻结采集。详细时序与证据见[工作流契约](docs/development/workflow.md#自动策略与版本重验)。
 
 `ReacceptanceStore` 管理版本绑定重验台账；导入建单和对应来源的新验收证据回写各自与所属业务同事务。按来源、类型和 IOA 关联，历史 PASS/档案不改写，旧未完成任务被后续版本替代，人工旧批次不能完成新任务。比较只提供保守影响候选；正式台账由导入产生，不声称精确依赖分析。
 

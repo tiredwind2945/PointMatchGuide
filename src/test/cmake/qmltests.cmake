@@ -114,9 +114,17 @@ set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 120 LABELS "ui;network;q
 add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlsimulationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlsimulation_test)
 target_link_libraries(pmg_qmlsimulation_test PRIVATE Qt6::Test QXlsx::QXlsx)
-add_test(NAME qmlsimulation COMMAND pmg_qmlsimulation_test)
-set_tests_properties(qmlsimulation PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
+add_test(NAME qmlsimulation COMMAND pmg_qmlsimulation_test --workflow)
+add_test(NAME qmlsimulationpersistence COMMAND pmg_qmlsimulation_test --persistence)
+set_tests_properties(qmlsimulation qmlsimulationpersistence PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+add_executable(pmg_stationremotecheckengine_test ${PMG_SOURCE_ROOT}/test/pointmatch/stationremotecheckenginetest.cpp)
+pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
+target_link_libraries(pmg_stationremotecheckengine_test PRIVATE Qt6::Test)
+add_test(NAME stationremotecheckengine COMMAND pmg_stationremotecheckengine_test)
+set_tests_properties(stationremotecheckengine PROPERTIES TIMEOUT 60 LABELS "pointmatch;performance;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_executable(pmg_qmlbackendverification_test ${PMG_SOURCE_ROOT}/test/ui/qmlbackendverificationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlbackendverification_test)

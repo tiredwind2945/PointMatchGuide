@@ -6,6 +6,12 @@
 
 BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObject *parent):QObject(parent),m_imports(imports)
 {
+    m_captureFlushTimer.setSingleShot(true);
+    m_captureFlushTimer.setInterval(10);
+    connect(&m_captureFlushTimer,&QTimer::timeout,this,&BackendVerificationState::savePendingCapture);
+    connect(&m_captureSaver,&QFutureWatcher<BackendCaptureWriteResult>::finished,this,[this]{
+        if(m_captureWriting)completeCaptureWrite(m_captureSaver.result());
+    });
     connect(imports,&ImportPageState::projectChanged,this,&BackendVerificationState::reload);
     connect(&m_reader,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         m_reading=false;
@@ -21,9 +27,20 @@ BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObj
         publish();
     });
 }
-BackendVerificationState::~BackendVerificationState(){m_reader.waitForFinished();m_worker.waitForFinished();}
+BackendVerificationState::~BackendVerificationState()
+{
+    disconnect(&m_captureSaver,nullptr,this,nullptr);
+    waitForCaptureWrites();
+    m_reader.waitForFinished();m_worker.waitForFinished();
+}
+void BackendVerificationState::waitForCaptureWrites()
+{
+    m_captureFlushTimer.stop();
+    if(m_capturing)finishCapture(false,QStringLiteral("工程状态销毁"));
+    while(m_captureWriting){m_captureSaver.waitForFinished();completeCaptureWrite(m_captureSaver.result());}
+}
 bool BackendVerificationState::canImport()const
-{return m_imports->accounts()->canOperate()&&!historical()&&!m_reading&&!m_working&&!m_capturing&&!m_captureFailed&&m_snapshot.error.isEmpty()&&m_snapshot.runId>0
+{return m_imports->accounts()->canOperate()&&!historical()&&!m_reading&&!m_working&&!m_captureWriting&&!m_finishPending&&!m_capturing&&!m_captureFailed&&m_snapshot.error.isEmpty()&&m_snapshot.runId>0
     &&(strictSoe()||!m_snapshot.master.isEmpty())&&(m_snapshot.state=="CAPTURED"||m_snapshot.state=="VERIFIED");}
 bool BackendVerificationState::canExport()const
 {return m_imports->accounts()->canOperate()&&!busy()&&!m_capturing&&!m_captureFailed&&m_snapshot.error.isEmpty()&&m_snapshot.runId>0
@@ -92,7 +109,7 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
         return m_snapshot.context.sourceKind==context.sourceKind && m_snapshot.context.sourceRunId==context.sourceRunId
             ? QString() : QStringLiteral("另一验收轮次仍在采集 SOE。");
     }
-    if(m_working || m_captureFailed)return QStringLiteral("请先完成后台操作或重试 SOE 证据保存。");
+    if(m_working || m_captureWriting || m_finishPending || m_captureFailed)return QStringLiteral("请先完成后台操作或重试 SOE 证据保存。");
     int runId=-1;
     const auto directory=m_imports->projectDirectory();
     const auto error=BackendVerificationRepository::beginCapture(directory,context,runId);
@@ -100,6 +117,8 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
     ++m_generation;m_reloadPending=false;m_selectedRevision=0;
     m_snapshot=BackendVerificationRepository::read(directory,runId);
     if(!m_snapshot.error.isEmpty())return m_snapshot.error;
+    m_captureChannels=QSet<int>(context.channels.cbegin(),context.channels.cend());
+    m_captureIoas=QSet<quint32>(context.expectedIoas.cbegin(),context.expectedIoas.cend());
     m_captureStartedAt=QDateTime::currentDateTimeUtc();
     m_capturing=true;m_captureFailed=false;m_finishPending=false;m_pendingEvents.clear();
     m_message=QStringLiteral("正在采集本轮各通道自发 SOE；总召记录不计入专项。");m_detail.clear();publish();
@@ -108,39 +127,64 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
 void BackendVerificationState::acceptSoeSample(const PointMatchSoeSample &sample)
 {
     if(!m_capturing || !strictSoe() || sample.cause!=3
-        || !m_snapshot.context.channels.contains(sample.channel)
-        || !m_snapshot.context.expectedIoas.contains(sample.ioa))return;
+        || !m_captureChannels.contains(sample.channel)
+        || !m_captureIoas.contains(sample.ioa))return;
     MasterStationYxEvent event{sample.ioa,sample.value,sample.quality,sample.sourceTime,sample.receivedTime};
     event.channel=sample.channel;event.typeId=sample.typeId;event.cause=sample.cause;
     event.hasFullTimestamp=sample.hasFullTimestamp;event.stage=m_stage;
     event.captureStartedAt=m_captureStartedAt;
     m_pendingEvents.append(event);
-    if(m_captureFailed){publish();return;}
-    if(!savePendingCapture())emit captureFailed();
-    publish();
+    if(!m_captureFailed && !m_captureFlushTimer.isActive())m_captureFlushTimer.start();
+    if(m_pendingEvents.size()>16384 && !m_captureFailed){
+        failCapture(QStringLiteral("SOE 证据写入积压，已停止验收；待写证据保留，可重试保存。"));
+    }
 }
-bool BackendVerificationState::savePendingCapture()
+void BackendVerificationState::savePendingCapture()
 {
-    while(!m_pendingEvents.isEmpty()) {
-        const auto &event=m_pendingEvents.first();
-        const auto error=strictSoe()?BackendVerificationRepository::captureSoe(m_snapshot.directory,m_snapshot.runId,event)
-            :BackendVerificationRepository::capture(m_snapshot.directory,m_snapshot.runId,event,m_imports->accounts()->username());
-        if(!error.isEmpty()){m_captureFailed=true;m_message=error;return false;}
-        m_snapshot.master.append(event);m_pendingEvents.removeFirst();
+    if(m_captureWriting || m_captureFailed)return;
+    if(m_pendingEvents.isEmpty() && !m_finishPending)return;
+    m_captureFlushTimer.stop();
+    m_captureRequest={};m_captureRequest.directory=m_snapshot.directory;
+    m_captureRequest.runId=m_snapshot.runId;m_captureRequest.strict=strictSoe();
+    m_captureRequest.operatorName=m_imports->accounts()->username();
+    m_captureRequest.events=std::move(m_pendingEvents);m_pendingEvents.clear();
+    m_captureRequest.finish=m_finishPending;m_captureRequest.completed=m_finishCompleted;
+    m_captureRequest.reason=m_finishReason;
+    m_captureWriting=true;const auto request=m_captureRequest;
+    m_captureSaver.setFuture(QtConcurrent::run([request]{return BackendVerificationRepository::writeCapture(request);}));
+    emit changed();
+}
+void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteResult &result)
+{
+    m_captureWriting=false;
+    if(!result.error.isEmpty()){
+        m_pendingEvents=m_captureRequest.events+m_pendingEvents;
+        failCapture(result.error);return;
     }
-    if(m_finishPending && m_snapshot.runId>0) {
-        const auto error=BackendVerificationRepository::finishCapture(m_snapshot.directory,m_snapshot.runId,m_finishCompleted,m_finishReason,m_imports->accounts()->username());
-        if(!error.isEmpty()){m_captureFailed=true;m_message=error;return false;}
-        m_snapshot.state=m_finishCompleted?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
+    m_snapshot.runId=result.runId;
+    m_snapshot.master+=m_captureRequest.events;
+    if(m_captureRequest.finish){
+        m_finishPending=false;m_snapshot.state=m_captureRequest.completed?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
+        m_message=m_snapshot.master.isEmpty()&&!strictSoe()?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。")
+            :m_captureRequest.completed?QStringLiteral("采集证据已保存，请导入本轮后台日志核对。")
+                                      :QStringLiteral("验收中断，采集证据已保存，不能形成专项通过结论。");
     }
-    m_captureFailed=false;m_finishPending=false;
-    return true;
+    m_model.appendCapture(m_snapshot,m_captureRequest.events);
+    m_captureRequest={};
+    if(!m_captureFailed)savePendingCapture();
+    emit changed();
+}
+void BackendVerificationState::failCapture(const QString &reason)
+{
+    m_captureFlushTimer.stop();
+    m_captureFailed=true;m_capturing=false;m_finishPending=true;m_finishCompleted=false;
+    m_message=reason;m_finishReason=reason;
+    emit captureFailed();emit changed();
 }
 void BackendVerificationState::retryCaptureSave()
 {
-    if(!m_imports->accounts()->check() || !m_captureFailed)return;
-    if(savePendingCapture())m_message=QStringLiteral("SOE 采集证据已保存；不会自动重新执行验收。");
-    publish();
+    if(!m_imports->accounts()->check() || !m_captureFailed || m_captureWriting)return;
+    m_captureFailed=false;savePendingCapture();emit changed();
 }
 void BackendVerificationState::beginCapture()
 {
@@ -154,24 +198,24 @@ void BackendVerificationState::acceptEvent(quint32 ioa,bool value,quint8 quality
     if(!m_capturing||m_captureFailed)return;
     MasterStationYxEvent event{ioa,value,quality,source,received};
     m_pendingEvents.append(event);
-    if(!savePendingCapture())emit captureFailed();
-    publish();
+    if(m_pendingEvents.size()>16384){
+        failCapture(QStringLiteral("后台采集证据积压，已停止验收；待写证据保留，可重试保存。"));return;
+    }
+    if(!m_captureFlushTimer.isActive())m_captureFlushTimer.start();
 }
 void BackendVerificationState::finishCapture(bool completed,const QString &reason)
 {
     if(!m_capturing)return;m_capturing=false;
     m_finishPending=true;m_finishCompleted=completed;m_finishReason=reason;
     if(!m_captureFailed)savePendingCapture();
-    if(!m_captureFailed)m_message=m_snapshot.master.isEmpty()?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。"):QStringLiteral("遥信采集已结束，请导入本轮后台日志。");
-    publish();
+    if(!m_captureFailed)m_message=QStringLiteral("正在保存采集证据和终态，请等待完成。");
+    emit changed();
 }
 void BackendVerificationState::finishSoeCapture(bool completed,const QString &reason)
 {
     if(!strictSoe())return;
     finishCapture(completed,reason);
-    if(!m_captureFailed)m_message=completed?QStringLiteral("本轮 SOE 采集已结束，请导入后台日志核对；零事件也需核查漏报。")
-        :QStringLiteral("验收中断，SOE 证据保留，继验完成前不能形成专项通过结论。");
-    publish();
+    emit changed();
 }
 void BackendVerificationState::importLog(const QUrl&url)
 {

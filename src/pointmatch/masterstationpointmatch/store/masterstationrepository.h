@@ -15,7 +15,7 @@ struct MasterStationSnapshot
     QJsonObject basis;
     QVector<MasterStationTaskPoint> taskPoints;
     MasterStationPointMatchRunRecord latestRun;
-    QVector<MasterStationPointMatchRunRecord> runs;
+    QVector<MasterStationPointMatchRunSummary> runs;
     QVector<MasterStationTaskEvent> events;
     QString error;
 };
@@ -37,6 +37,7 @@ struct MasterStationWriteResult
     bool rejected = false;
     QString error;
     MasterStationPointMatchRunRecord run;
+    MasterStationPointMatchRunStatus status;
     QVector<MasterStationTaskEvent> events;
 };
 class MasterStationRepository final

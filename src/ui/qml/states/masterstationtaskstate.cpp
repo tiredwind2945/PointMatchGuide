@@ -6,9 +6,9 @@
 #include <QtConcurrentRun>
 
 namespace {
-bool resumable(const MasterStationPointMatchRunRecord& run)
+bool resumable(const MasterStationPointMatchRunSummary& run)
 {
-    return run.isValid() && !run.points.isEmpty() && !run.basis.isEmpty()
+    return run.isValid() && run.pointCount > 0 && run.hasFrozenBasis
         && QStringList{"RUNNING", "INTERRUPTED", "STOPPED", "INCOMPLETE", "PERSISTENCE_FAILED"}.contains(run.state);
 }
 QSet<int> pointIds(const QVector<MasterStationTaskPoint>& points)
@@ -75,7 +75,7 @@ bool MasterStationPointMatchState::canStartWithDisabledCommunication(bool forRes
     if (!forResume)
         return m_engine.canStartWithoutReceivers(pointIds(selectedTaskPoints()));
     for (const auto& run : m_snapshot.runs)
-        if (resumable(run) && m_engine.canStartWithoutReceivers(pointIds(run.points)))
+        if (resumable(run) && m_engine.canStartWithoutReceivers(run.communicationPointIds))
             return true;
     return false;
 }
@@ -87,7 +87,7 @@ bool MasterStationPointMatchState::canResumeTask(int runId) const
     for (const auto& run : m_snapshot.runs)
         if (run.id == runId && resumable(run))
             return m_transport->hasRequiredReportReceivers()
-                || m_engine.canStartWithoutReceivers(pointIds(run.points));
+                || m_engine.canStartWithoutReceivers(run.communicationPointIds);
     return false;
 }
 
@@ -125,14 +125,27 @@ void MasterStationPointMatchState::updateTaskRun(const MasterStationPointMatchRu
         return;
     m_task = run;
     m_snapshot.latestRun = run;
+    const auto summary = summarizeMasterStationRun(run);
     bool found = false;
     for (auto& previous : m_snapshot.runs)
         if (previous.id == run.id) {
-            previous = run;
+            previous = summary;
             found = true;
         }
     if (!found)
-        m_snapshot.runs.prepend(run);
+        m_snapshot.runs.prepend(summary);
+}
+
+void MasterStationPointMatchState::updateTaskStatus(const MasterStationPointMatchRunStatus& status)
+{
+    if (!status.isValid()) return;
+    if (m_task.id == status.id)
+        static_cast<MasterStationPointMatchRunStatus &>(m_task) = status;
+    if (m_snapshot.latestRun.id == status.id)
+        static_cast<MasterStationPointMatchRunStatus &>(m_snapshot.latestRun) = status;
+    for (auto& summary : m_snapshot.runs)
+        if (summary.id == status.id)
+            static_cast<MasterStationPointMatchRunStatus &>(summary) = status;
 }
 
 QString MasterStationPointMatchState::taskFinishState() const

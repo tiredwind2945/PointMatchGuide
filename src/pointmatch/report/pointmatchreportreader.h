@@ -10,7 +10,7 @@ struct PointMatchReportSnapshot {
     BackendVerificationSnapshot backendLog;
     QVector<PreAcceptanceRun> preAcceptanceRuns;
     PreAcceptanceRun preAcceptanceRun;
-    QVector<MasterStationPointMatchRunRecord> masterStationRuns;
+    QVector<MasterStationPointMatchRunSummary> masterStationRuns;
     MasterStationPointMatchRunRecord masterStationRun;
     QVector<MasterStationPointMatchResult> masterStationResults;
     QVector<MasterStationTaskEvent> masterStationEvents;

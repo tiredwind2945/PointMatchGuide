@@ -4,6 +4,8 @@
 #include <QFutureWatcher>
 #include <QUrl>
 #include <QVariantMap>
+#include <QTimer>
+#include <QSet>
 #include "pointmatch/common/core/pointmatchtransport.h"
 class ImportPageState;
 class StationRemoteCheckEngine;
@@ -30,8 +32,8 @@ public:
     explicit BackendVerificationState(ImportPageState *imports,QObject *parent);
     ~BackendVerificationState()override;
     QAbstractItemModel* table(){return &m_model;}
-    bool busy()const{return m_working||m_reading;}
-    bool executing()const{return m_working || m_capturing || m_captureFailed;}
+    bool busy()const{return m_working||m_reading||m_captureWriting;}
+    bool executing()const{return m_working || m_capturing || m_captureFailed || m_captureWriting || m_finishPending;}
     bool strictSoe()const{return m_snapshot.context.sourceKind.size()>0;}
     bool persistenceFailed()const{return m_captureFailed;}
     bool capturing()const{return m_capturing;}
@@ -51,6 +53,7 @@ public:
     QString beginSoeCapture(const BackendVerificationContext &context);
     void setCaptureStage(const QString &stage){m_stage=stage;}
     void finishSoeCapture(bool completed,const QString &reason);
+    void waitForCaptureWrites();
     Q_INVOKABLE void reload();
     Q_INVOKABLE void selectRevision(int id);
     Q_INVOKABLE void importLog(const QUrl &source);
@@ -68,13 +71,21 @@ private:
     void acceptEvent(quint32,bool,quint8,const QDateTime&,const QDateTime&);
     void finishCapture(bool completed=true,const QString &reason={});
     void acceptSoeSample(const PointMatchSoeSample &sample);
-    bool savePendingCapture();
+    void savePendingCapture();
+    void completeCaptureWrite(const BackendCaptureWriteResult &);
+    void failCapture(const QString &reason);
     void publish();
     ImportPageState *m_imports;
     BackendVerificationModel m_model;
     BackendVerificationSnapshot m_snapshot;
     QFutureWatcher<BackendVerificationSnapshot> m_reader;
     QFutureWatcher<BackendVerificationCompletion> m_worker;
+    QFutureWatcher<BackendCaptureWriteResult> m_captureSaver;
+    QTimer m_captureFlushTimer;
+    BackendCaptureWrite m_captureRequest;
+    QSet<int> m_captureChannels;
+    QSet<quint32> m_captureIoas;
+    bool m_captureWriting=false;
     QString m_message,m_detail;
     quint64 m_generation=0,m_readGeneration=0;
     bool m_working=false,m_reading=false,m_reloadPending=false,m_capturing=false,m_captureFailed=false;

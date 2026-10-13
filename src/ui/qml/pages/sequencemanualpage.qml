@@ -163,7 +163,7 @@ ScrollView {
             defaultHiddenColumns: ({8: true, 11: true, 12: true})
             frozenColumnCount: 2
             choiceColumn: 7; statusColumn: 5; choicePopupWidth: 600
-            editable: !page.state.sending && page.imports.accounts.canOperate
+            editable: !page.state.busy && page.imports.accounts.canOperate
             onRowDoubleClicked: function(row, column) { page.state.send(row, column) }
             onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }
         }

@@ -254,14 +254,15 @@ private slots:
         QTRY_COMPARE(workflow.currentPage(), 3);
         QTest::mouseMove(window, QPoint(1, 1));
         QTRY_VERIFY(!simulationTip->property("visible").toBool());
-        QCOMPARE(footerReport->isVisible(), mode == ProjectMode::kMasterStationPointMatch);
+        QVERIFY(footerReport->isVisible());
+        QCOMPARE(footerReport->isEnabled(), workflow.canEnter(4));
         if (mode == ProjectMode::kStationRemoteCheck) {
             // Station reports include the unexecuted acceptance denominator from committed mappings.
             QTRY_VERIFY(workflow.canEnter(4));
             auto *report = qobject_cast<ReportPageState *>(imports.report()); QVERIFY(report);
             QCOMPARE(report->summary().value("total").toInt(), 1);
             QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
-            QVERIFY(!footerReport->isVisible());
+            QVERIFY(footerReport->isEnabled());
         }
         if (mode == ProjectMode::kMasterStationPointMatch) {
             QVERIFY(!workflow.canEnter(4));

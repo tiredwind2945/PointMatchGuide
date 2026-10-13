@@ -224,7 +224,7 @@ ctest --test-dir .build/qmltests \
   -R '^(qt6schemacontract|documentationstate)$' --output-on-failure --no-tests=error
 ```
 
-按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
+按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内模拟的流程回归与异步持久化压力用例分别注册为 `qmlsimulation` 和 `qmlsimulationpersistence`，修改该流程时应同时选择两组；两组都保留 120 秒超时及全部原断言。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
 
 Windows 原生部署、真实网卡/系统校时、现场闭环、大文件及目标发行版验收仍须完成；网页原型和离屏测试不代替这些验收。
 

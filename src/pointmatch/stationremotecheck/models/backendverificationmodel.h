@@ -12,11 +12,13 @@ public:
     QVariant headerData(int,Qt::Orientation,int role=Qt::DisplayRole)const override;
     QHash<int,QByteArray> roleNames()const override;
     void setSnapshot(const BackendVerificationSnapshot &snapshot);
+    void appendCapture(const BackendVerificationSnapshot &metadata, const QVector<MasterStationYxEvent> &events);
     void setView(int view,const QString &search,bool problemsOnly);
     QString details(int row)const;
 private:
     void rebuild();
     QStringList cells(int row)const;
+    bool acceptsRow(int row)const;
     BackendVerificationSnapshot m_snapshot;
     QVector<int> m_visible;
     int m_view=0;

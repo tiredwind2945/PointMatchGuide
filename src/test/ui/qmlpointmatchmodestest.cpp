@@ -48,6 +48,7 @@ public:
     double measurement = 0;
     quint64 next = 1, pending = 0;
     QVariant pendingValue;
+    QStringList requestedReferences;
     bool is104Connected() const override { return connected; }
     int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return server; }
@@ -82,9 +83,10 @@ public:
             return PointMatchReadiness::Ready;
         return receiver ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected;
     }
-    quint64 requestUpdate(const QString&, int, const QVariant& v, const QDateTime&, quint8 = 0) override
+    quint64 requestUpdate(const QString& reference, int, const QVariant& v, const QDateTime&, quint8 = 0) override
     {
         ++writes;
+        requestedReferences.append(reference);
         pending = next++;
         pendingValue = v;
         const auto id = pending;
@@ -1338,6 +1340,100 @@ private slots:
         QTRY_VERIFY(!state->busy());
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
     }
+    void sequenceBatchFreezesChildAndSeparatesTargetCoverage()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        PointTableStore points;
+        points.setDatabase(f.db);
+        const auto yx = points.loadRcdPointByPointNo(1, 7);
+        const auto other = points.loadRcdPointByPointNo(1, 8);
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE rcd_point SET reference='DST/synthetic' WHERE point_no=7"));
+        query.prepare("UPDATE scd_point SET point_type=1 WHERE reference=?");
+        query.addBindValue(other.reference);
+        QVERIFY(query.exec());
+        const int childA = points.saveRcdMergedMember(1, yx.id, 1, yx.reference, true, "子信号 A");
+        const int childB = points.saveRcdMergedMember(1, yx.id, 2, other.reference, false, "子信号 B");
+        QVERIFY(childA > 0 && childB > 0);
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        auto* state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        auto* table = state->table();
+
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, other.reference);
+        state->selectChild(0, 0);
+        QTRY_VERIFY(!state->busy());
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!state->sending());
+        state->selectChild(0, 1);
+        QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), 0);
+        QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, yx.reference);
+
+        // Direct callers must observe the same batch guard as the page state.
+        SequenceManualWrite selection;
+        selection.kind = SequenceManualWrite::Select;
+        selection.rcdPointId = yx.id;
+        selection.memberId = childB;
+        const auto rejected = SequenceManualRepository::write(f.directory.path(), selection);
+        QVERIFY(!rejected.error.isEmpty());
+        QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, yx.reference);
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(transport.requestedReferences, (QStringList { yx.reference, yx.reference }));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("已验收（本地值覆盖）"));
+        state->finish();
+        QTRY_VERIFY(!state->busy());
+
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 6)).toString(), QString());
+        QCOMPARE(state->succeededCount(), 0);
+        state->reload();
+        QTRY_VERIFY(state->canStart());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        transport.current = true;
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 3);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(transport.requestedReferences.last(), other.reference);
+        state->finish();
+        QVERIFY(!state->confirmation().isEmpty());
+        state->finish(true);
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(table->data(table->index(0, 5)).toString() != QString("已验收（本地值覆盖）"));
+
+        SequenceForwardingStore store;
+        store.setDatabase(f.db);
+        const auto runs = store.loadRuns(1);
+        QCOMPARE(runs.size(), 2);
+        QCOMPARE(store.loadResults(runs[1].id).first().scdReference, yx.reference);
+        QCOMPARE(store.loadResults(runs[0].id).first().scdReference, other.reference);
+        const auto progress = store.loadAcceptanceProgress(1).value(yx.id);
+        QVERIFY(progress.value(yx.reference).isAccepted(PointType::YX));
+        QVERIFY(!progress.value(other.reference).isAccepted(PointType::YX));
+        state->selectChild(0, 0);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("已验收（本地值覆盖）"));
+        state->selectChild(0, 1);
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        state->reload();
+        QTRY_VERIFY(state->ready());
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 3);
+    }
     void mergedSelectionAndOffsetAreDurable()
     {
         ProjectFixture f;
@@ -1392,11 +1488,9 @@ private slots:
         QTRY_VERIFY(!state->sending());
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->sending());
-        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("未关联 SCD"));
-        state->send(0, 1);
+        QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("合成信号 → 子信号"));
+        QCOMPARE(points.loadRcdPointByPointNo(1, 7).selectedMergedReference, reference);
         QCOMPARE(transport.writes, 0);
-        state->selectChild(0, 0);
-        QTRY_VERIFY(!state->sending());
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 1);
         QTRY_VERIFY(!state->sending());
@@ -1413,7 +1507,8 @@ private slots:
         QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("不可执行"));
         const QString unavailableReason = state->table()->data(state->table()->index(0, 10)).toString();
         QVERIFY(!unavailableReason.isEmpty());
-        QVERIFY(!state->table()->data(state->table()->index(0, 6)).toString().isEmpty());
+        QCOMPARE(state->table()->data(state->table()->index(0, 6)).toString(), QString());
+        QCOMPARE(state->table()->data(state->table()->index(0, 12)).toString(), QString());
         state->clearDisplay();
         QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("不可执行"));
         QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), unavailableReason);
@@ -2957,6 +3052,7 @@ private slots:
         QVERIFY(table->setProperty("contentY", 0));
         QVERIFY(clickButton(window, start));
         QTRY_VERIFY(state->active() && !state->sending());
+        QVERIFY(!panel->property("editable").toBool());
         QVERIFY(!clearDisplay->isEnabled());
         QVERIFY(network->parametersFrozen());
         QVERIFY(network->canStopServices());
@@ -3014,6 +3110,7 @@ private slots:
         QVERIFY(!network->parametersFrozen());
         QVERIFY(network->canStopServices());
         QVERIFY(clearDisplay->isEnabled());
+        QVERIFY(panel->property("editable").toBool());
         QCOMPARE(state->succeededCount(), 1);
         QTRY_VERIFY(report->hasData() && !report->busy());
         auto* reportButton = findVisualItem(window->contentItem(), "btn_workflow_report");

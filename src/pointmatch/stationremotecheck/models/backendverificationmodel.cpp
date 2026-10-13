@@ -21,20 +21,39 @@ QStringList BackendVerificationModel::cells(int row)const
     const auto&r=m_snapshot.results[row];return {statusText(r.status),r.name,QString::number(r.ioa),r.sent,timeText(r.sourceTime),timeText(r.receivedTime),timeText(r.backendTime),r.backendStation,r.backendBay,r.backendDevice,r.backendObject,r.backendAction,r.note,QString::number(r.channel+1),r.hasDelta?QString::number(r.deltaMs):QStringLiteral("—"),r.timeQuality,r.stage,QString::number(r.mappingId),QString::number(r.masterEventIndex),QString::number(r.backendEventIndex)};
 }
 void BackendVerificationModel::setSnapshot(const BackendVerificationSnapshot&s){beginResetModel();m_snapshot=s;rebuild();endResetModel();}
+void BackendVerificationModel::appendCapture(const BackendVerificationSnapshot &metadata,const QVector<MasterStationYxEvent> &events)
+{
+    // Keep our event storage independent from the producer so append never detaches its entire history.
+    auto master=std::move(m_snapshot.master);
+    m_snapshot=metadata;
+    m_snapshot.master=std::move(master);
+    const int first=m_snapshot.master.size();
+    m_snapshot.master+=events;
+    if(m_view!=1 || events.isEmpty())return;
+    QVector<int> added;
+    for(int row=first;row<m_snapshot.master.size();++row)if(acceptsRow(row))added.append(row);
+    if(added.isEmpty())return;
+    const int begin=m_visible.size();
+    beginInsertRows({},begin,begin+added.size()-1);
+    m_visible+=added;
+    endInsertRows();
+}
 void BackendVerificationModel::setView(int view,const QString&search,bool problems){if(view<0||view>2)return;beginResetModel();m_view=view;m_search=search.trimmed();m_problems=problems;rebuild();endResetModel();}
 void BackendVerificationModel::rebuild()
 {
     m_visible.clear();const int count=m_view==0?m_snapshot.results.size():m_view==1?m_snapshot.master.size():m_snapshot.history.size();
     for(int i=0;i<count;++i){
-        if(m_view==0&&m_problems&&m_snapshot.results[i].status=="PASS")continue;
-        if(!m_search.isEmpty()){
-            auto searchable=cells(i);
-            if(m_view==0)searchable.removeAt(2);
-            else if(m_view==1)searchable.removeFirst();
-            if(!searchable.join(' ').contains(m_search,Qt::CaseInsensitive))continue;
-        }
-        m_visible.append(i);
+        if(acceptsRow(i))m_visible.append(i);
     }
+}
+bool BackendVerificationModel::acceptsRow(int row)const
+{
+    if(m_view==0&&m_problems&&m_snapshot.results[row].status=="PASS")return false;
+    if(m_search.isEmpty())return true;
+    auto searchable=cells(row);
+    if(m_view==0)searchable.removeAt(2);
+    else if(m_view==1)searchable.removeFirst();
+    return searchable.join(' ').contains(m_search,Qt::CaseInsensitive);
 }
 QString BackendVerificationModel::details(int row)const
 {

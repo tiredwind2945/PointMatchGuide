@@ -5,11 +5,12 @@
 
 #include <QSqlDatabase>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <QJsonObject>
 
-/// 最近一次主厂站自动对点运行摘要，供报告页展示运行状态和耗时。
-struct MasterStationPointMatchRunRecord
+/// 不含冻结依据和点集的运行状态，供保存回执及摘要列表使用。
+struct MasterStationPointMatchRunStatus
 {
     int id = 0;
     int projectId = 0;
@@ -18,12 +19,27 @@ struct MasterStationPointMatchRunRecord
     QString state;
     QString taskId;
     QString operatorName;
-    QJsonObject basis;
-    QVector<MasterStationTaskPoint> points;
     quint64 lastSequence = 0;
 
     bool isValid() const { return id > 0; }
 };
+
+/// 历史选择只保存摘要；Gate 点身份用于无接收方时核对恢复命令的任务范围。
+struct MasterStationPointMatchRunSummary : MasterStationPointMatchRunStatus
+{
+    int pointCount = 0;
+    bool hasFrozenBasis = false;
+    QSet<int> communicationPointIds;
+};
+
+/// 只有选中的任务读取完整冻结依据和点集。
+struct MasterStationPointMatchRunRecord : MasterStationPointMatchRunStatus
+{
+    QJsonObject basis;
+    QVector<MasterStationTaskPoint> points;
+};
+
+MasterStationPointMatchRunSummary summarizeMasterStationRun(const MasterStationPointMatchRunRecord &run);
 
 /// 主厂站自动对点运行及点级处理记录存储。
 class MasterStationPointMatchStore
@@ -45,8 +61,9 @@ public:
     bool finishRun(int runId, const QString &state, const QString &operatorName = {});
     bool saveResult(int runId, int projectId, const MasterStationPointMatchResult &result);
     bool appendEvent(int runId, const MasterStationTaskEvent &event);
+    MasterStationPointMatchRunStatus loadRunStatus(int runId, QString *error = nullptr) const;
+    QVector<MasterStationPointMatchRunSummary> loadRunSummaries(int projectId, QString *error = nullptr) const;
     MasterStationPointMatchRunRecord loadRun(int runId, QString *error = nullptr) const;
-    QVector<MasterStationPointMatchRunRecord> loadRuns(int projectId, QString *error = nullptr) const;
     QVector<MasterStationPointMatchResult> loadResults(int runId, QString *error = nullptr) const;
     QVector<MasterStationTaskEvent> loadEvents(int runId, QString *error = nullptr) const;
     MasterStationPointMatchRunRecord loadLatestRun(int projectId, QString *error = nullptr) const;

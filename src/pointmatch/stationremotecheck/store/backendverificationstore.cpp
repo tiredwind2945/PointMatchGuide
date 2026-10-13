@@ -227,13 +227,27 @@ bool BackendVerificationStore::finishRun(int runId)
 }
 bool BackendVerificationStore::appendMasterEvent(int runId,const MasterStationYxEvent &event)
 {
+    return appendMasterEvents(runId, {event});
+}
+bool BackendVerificationStore::appendMasterEvents(int runId,const QVector<MasterStationYxEvent> &events)
+{
     if(!validateSchema(m_db))return false;
-    QSqlQuery q(m_db);
-    q.prepare("INSERT INTO backend_master_yx_event(run_id,event_index,ioa,value,quality,source_time,received_time,channel,type_id,cause,has_full_timestamp,stage,capture_started_at) SELECT ?,COUNT(*),?,?,?,?,?,?,?,?,?,?,? FROM backend_master_yx_event WHERE run_id=?");
-    q.addBindValue(runId);q.addBindValue(event.ioa);q.addBindValue(event.value?1:0);q.addBindValue(event.quality);
-    q.addBindValue(dateText(event.sourceTime));q.addBindValue(dateText(event.receivedTime));q.addBindValue(event.channel);
-    q.addBindValue(event.typeId);q.addBindValue(event.cause);q.addBindValue(event.hasFullTimestamp?1:0);
-    q.addBindValue(notNull(event.stage));q.addBindValue(dateText(event.captureStartedAt));q.addBindValue(runId);return q.exec();
+    return atomic(m_db,[&]{
+        QSqlQuery q(m_db);
+        q.prepare("SELECT COALESCE(MAX(event_index),-1)+1 FROM backend_master_yx_event WHERE run_id=?");
+        q.addBindValue(runId);
+        if(!q.exec() || !q.next())return false;
+        int next=q.value(0).toInt();
+        q.prepare("INSERT INTO backend_master_yx_event(run_id,event_index,ioa,value,quality,source_time,received_time,channel,type_id,cause,has_full_timestamp,stage,capture_started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        for(const auto &event:events){
+            q.bindValue(0,runId);q.bindValue(1,next++);q.bindValue(2,event.ioa);q.bindValue(3,event.value?1:0);
+            q.bindValue(4,event.quality);q.bindValue(5,dateText(event.sourceTime));q.bindValue(6,dateText(event.receivedTime));
+            q.bindValue(7,event.channel);q.bindValue(8,event.typeId);q.bindValue(9,event.cause);q.bindValue(10,event.hasFullTimestamp?1:0);
+            q.bindValue(11,notNull(event.stage));q.bindValue(12,dateText(event.captureStartedAt));
+            if(!q.exec())return false;
+        }
+        return true;
+    });
 }
 bool BackendVerificationStore::replaceHistoryEvents(int runId,const QVector<BackendHistoryEventRecord> &events,
     const QString &file,bool invalidateResults,const QString &sha256,const QString &name)

@@ -27,6 +27,7 @@ public:
     int latestSoeRunId(int projectId, QString *error = nullptr) const;
     bool finishRun(int runId);
     bool appendMasterEvent(int runId, const MasterStationYxEvent &event);
+    bool appendMasterEvents(int runId, const QVector<MasterStationYxEvent> &events);
     bool replaceHistoryEvents(int runId, const QVector<BackendHistoryEventRecord> &events,
                               const QString &sourceFile, bool invalidateResults = false,
                               const QString &sha256 = {}, const QString &operatorName = {});

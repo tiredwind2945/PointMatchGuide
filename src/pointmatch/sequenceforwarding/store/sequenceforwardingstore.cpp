@@ -289,12 +289,14 @@ bool SequenceForwardingStore::saveResult(const SequenceForwardingResultRecord &r
         "point_type,point_name,rcd_reference,scd_reference,ied_name,status,sent_value,reason,finished_at) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(run_id,queue_index) DO UPDATE SET "
-        "mapping_id=excluded.mapping_id,rcd_point_id=excluded.rcd_point_id,"
-        "scd_point_id=excluded.scd_point_id,order_index=excluded.order_index,"
-        "point_no=excluded.point_no,point_type=excluded.point_type,point_name=excluded.point_name,"
-        "rcd_reference=excluded.rcd_reference,scd_reference=excluded.scd_reference,"
-        "ied_name=excluded.ied_name,status=excluded.status,sent_value=excluded.sent_value,"
-        "reason=excluded.reason,finished_at=excluded.finished_at");
+        "status=excluded.status,sent_value=excluded.sent_value,"
+        "reason=excluded.reason,finished_at=excluded.finished_at "
+        "WHERE project_id IS excluded.project_id AND mapping_id IS excluded.mapping_id "
+        "AND rcd_point_id IS excluded.rcd_point_id AND scd_point_id IS excluded.scd_point_id "
+        "AND order_index IS excluded.order_index AND point_no IS excluded.point_no "
+        "AND point_type IS excluded.point_type AND point_name IS excluded.point_name "
+        "AND rcd_reference IS excluded.rcd_reference AND scd_reference IS excluded.scd_reference "
+        "AND ied_name IS excluded.ied_name");
     query.addBindValue(result.runId);
     query.addBindValue(result.projectId);
     query.addBindValue(result.queueIndex);
@@ -314,7 +316,23 @@ bool SequenceForwardingStore::saveResult(const SequenceForwardingResultRecord &r
     query.addBindValue(result.finishedAt.isValid() ? QVariant(result.finishedAt) : QVariant());
     if (!query.exec())
         qWarning() << "Save sequence forwarding result failed:" << query.lastError().text();
-    return query.isActive();
+    return query.isActive() && query.numRowsAffected() == 1;
+}
+
+bool SequenceForwardingStore::hasRunningRun(int projectId, QString *error) const
+{
+    if (!validateSchema(m_db, error) || projectId <= 0)
+        return true;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT EXISTS(SELECT 1 FROM sequence_forwarding_run "
+                  "WHERE project_id=? AND state='RUNNING')");
+    query.addBindValue(projectId);
+    if (!query.exec() || !query.next()) {
+        if (error)
+            *error = query.lastError().text();
+        return true;
+    }
+    return query.value(0).toBool();
 }
 
 SequenceForwardingRunRecord SequenceForwardingStore::loadLatestRun(int projectId) const
@@ -430,7 +448,9 @@ bool SequenceForwardingStore::saveAttempt(const SequenceForwardingAttemptRecord 
     query.prepare(
         "INSERT INTO sequence_forwarding_attempt("
         "run_id,queue_index,rcd_point_id,attempt_no,action,value,success,reason,"
-        "started_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+        "started_at,finished_at) SELECT ?,?,?,?,?,?,?,?,?,? "
+        "WHERE EXISTS(SELECT 1 FROM sequence_forwarding_result "
+        "WHERE run_id=? AND queue_index=? AND rcd_point_id=?)");
     query.addBindValue(attempt.runId);
     query.addBindValue(attempt.queueIndex);
     query.addBindValue(attempt.rcdPointId);
@@ -441,9 +461,12 @@ bool SequenceForwardingStore::saveAttempt(const SequenceForwardingAttemptRecord 
     query.addBindValue(attempt.reason);
     query.addBindValue(attempt.startedAt);
     query.addBindValue(attempt.finishedAt);
+    query.addBindValue(attempt.runId);
+    query.addBindValue(attempt.queueIndex);
+    query.addBindValue(attempt.rcdPointId);
     if (!query.exec())
         qWarning() << "Save sequence forwarding attempt failed:" << query.lastError().text();
-    return query.isActive();
+    return query.isActive() && query.numRowsAffected() == 1;
 }
 
 QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(int runId, QString *error) const
@@ -478,17 +501,17 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
     return attempts;
 }
 
-QHash<int, SequenceForwardingAcceptanceProgress>
+SequenceForwardingAcceptanceByTarget
 SequenceForwardingStore::loadAcceptanceProgress(int projectId, QString *error) const
 {
     if(!validateSchema(m_db,error))return {};
-    QHash<int, SequenceForwardingAcceptanceProgress> progressByPoint;
+    SequenceForwardingAcceptanceByTarget progressByPoint;
     if (projectId <= 0)
         return progressByPoint;
 
     QSqlQuery query(m_db);
     query.prepare(
-        "SELECT a.rcd_point_id,"
+        "SELECT a.rcd_point_id,s.scd_reference,"
         "MAX(CASE WHEN a.action='YX_OFF' OR (a.action='YX_WRITE' AND TRIM(a.value)='分') "
         "THEN 1 ELSE 0 END),"
         "MAX(CASE WHEN a.action='YX_ON' OR (a.action='YX_WRITE' AND TRIM(a.value)='合') "
@@ -496,7 +519,9 @@ SequenceForwardingStore::loadAcceptanceProgress(int projectId, QString *error) c
         "MAX(CASE WHEN a.action='YC_WRITE' THEN 1 ELSE 0 END) "
         "FROM sequence_forwarding_attempt a "
         "INNER JOIN sequence_forwarding_run r ON r.id=a.run_id "
-        "WHERE r.project_id=? AND a.success=1 GROUP BY a.rcd_point_id");
+        "INNER JOIN sequence_forwarding_result s ON s.run_id=a.run_id "
+        "AND s.queue_index=a.queue_index AND s.rcd_point_id=a.rcd_point_id "
+        "WHERE r.project_id=? AND a.success=1 GROUP BY a.rcd_point_id,s.scd_reference");
     query.addBindValue(projectId);
     if (!query.exec()) { if(error) *error=query.lastError().text(); }
     if (!query.isActive())
@@ -506,10 +531,10 @@ SequenceForwardingStore::loadAcceptanceProgress(int projectId, QString *error) c
         if (rcdPointId <= 0)
             continue;
         SequenceForwardingAcceptanceProgress progress;
-        progress.yxOffSucceeded = query.value(1).toBool();
-        progress.yxOnSucceeded = query.value(2).toBool();
-        progress.ycSucceeded = query.value(3).toBool();
-        progressByPoint.insert(rcdPointId, progress);
+        progress.yxOffSucceeded = query.value(2).toBool();
+        progress.yxOnSucceeded = query.value(3).toBool();
+        progress.ycSucceeded = query.value(4).toBool();
+        progressByPoint[rcdPointId].insert(query.value(1).toString(), progress);
     }
     return progressByPoint;
 }

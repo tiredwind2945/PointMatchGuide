@@ -38,6 +38,12 @@ bool lifecycleContract(QSqlDatabase db, MasterStationPointMatchStore &store)
     r.sequence=1;r.masterPointId=11;r.ioa=1001;r.pointType=1;r.pointName="原点名";r.status="UPDATE_FAILED";
     ok &= require(store.saveResult(runId,1,r),"任务应保存失败样本作为重试依据");
     ok &= require(!store.saveResult(runId,1,r),"重复序号不能覆盖既有结果");
+    auto wrongIdentity = r; wrongIdentity.sequence = 2; wrongIdentity.pointType = 2;
+    ok &= require(!store.saveResult(runId,1,wrongIdentity),"冻结身份查询必须同时匹配点类型");
+    wrongIdentity.pointType = 1; wrongIdentity.ioa = 1002;
+    ok &= require(!store.saveResult(runId,1,wrongIdentity),"冻结身份查询必须同时匹配 IOA");
+    wrongIdentity.ioa = 1001;
+    ok &= require(!store.saveResult(runId,2,wrongIdentity),"运行状态查询必须保持工程身份限制");
     auto unidentified=r;unidentified.sequence=2;unidentified.masterPointId=0;unidentified.status="UPDATED";
     ok &= require(!store.saveResult(runId,1,unidentified),"缺少点身份的成功结果不得落入冻结任务或报告兜底");
     unidentified.status="SEND_FAILED";
@@ -47,6 +53,8 @@ bool lifecycleContract(QSqlDatabase db, MasterStationPointMatchStore &store)
     auto outside=r;outside.sequence=2;outside.masterPointId=99;
     ok &= require(!store.saveResult(runId,1,outside),"冻结范围外的已知点不得写入任务");
     ok &= require(store.finishRun(runId,"INTERRUPTED","首验员"),"任务应中断并写生命周期");
+    auto endedResult = r; endedResult.sequence = 2;
+    ok &= require(!store.saveResult(runId,1,endedResult),"结束任务不能通过轻量结果写入口追加样本");
     auto changed=basis;changed["version"]=2;QString error;
     ok &= require(!store.resumeRun(runId,changed,"继验员",&error) && !error.isEmpty(),"依据变化必须拒绝继验");
     ok &= require(store.resumeRun(runId,basis,"继验员",&error),"未变化任务应沿用原运行继验");
@@ -72,9 +80,9 @@ bool lifecycleContract(QSqlDatabase db, MasterStationPointMatchStore &store)
     }
     ok &= require(!q.exec(QString("UPDATE master_station_point_match_run SET basis_json='{}' WHERE id=%1").arg(runId)),"任务冻结依据不可修改");
     ok &= require(!q.exec(QString("DELETE FROM master_station_point_match_run WHERE id=%1").arg(runId)),"任务运行不可删除");
-    const auto runCount=store.loadRuns(1).size();
+    const auto runCount=store.loadRunSummaries(1).size();
     auto duplicate=points;duplicate.append(points[0]);
-    ok &= require(store.beginRun(1,basis,duplicate,"操作员")==0 && store.loadRuns(1).size()==runCount,
+    ok &= require(store.beginRun(1,basis,duplicate,"操作员")==0 && store.loadRunSummaries(1).size()==runCount,
         "冻结点重复时应原子回滚运行与已写点集");
     const int abandoned=store.beginRun(1,basis,points,"上次操作员");
     auto outsideAudit=r;outsideAudit.sequence=1;outsideAudit.retryOfSequence=0;outsideAudit.masterPointId=99;outsideAudit.status="OUT_OF_SCOPE";
@@ -86,13 +94,60 @@ bool lifecycleContract(QSqlDatabase db, MasterStationPointMatchStore &store)
     ok &= require(store.appendEvent(abandoned,{"PAUSE","操作员",1,QDateTime::currentDateTimeUtc(),"已保存样本"}),
         "生命周期可关联该任务已经保存的样本");
     const auto before=store.loadEvents(abandoned);
-    store.loadRuns(1);store.loadRun(abandoned);
+    store.loadRunSummaries(1);store.loadRun(abandoned);
     ok &= require(store.loadEvents(abandoned).size()==before.size() && store.loadRun(abandoned).state=="RUNNING","读取历史不得恢复或改写运行");
     ok &= require(store.recoverInterruptedRuns(1,"检测员"),"显式启动写入应检测遗留任务");
     const auto recovered=store.loadRun(abandoned);const auto audit=store.loadEvents(abandoned);
     ok &= require(recovered.state=="INTERRUPTED" && !recovered.finishedAt.isValid() && audit.size()==before.size()+1
         && audit.last().action=="RECOVERED" && audit.last().operatorName=="检测员" && audit.last().timestamp.isValid()
         && audit.last().reason.contains("实际中断时间未知"),"遗留检测时间只能记审计，不得冒充真实中断时间");
+    return ok;
+}
+bool lightweightSummaryContract(QSqlDatabase db, MasterStationPointMatchStore &store)
+{
+    bool ok = true;
+    const QJsonObject basis{{"largeEvidence", QString(100000, QLatin1Char('x'))}};
+    const QVector<MasterStationTaskPoint> points{
+        {21, 2001, PointType::YX, "普通点", "IED1", "IED1/point", 0, 0, {}},
+        {22, 2002, PointType::YX, "恢复点", "IED1", "Gate.LD0.IED1.netAErr", 0, 0, {}},
+        {23, 2003, PointType::YX, "错误 Gate", "IED1", "Gate.LD0.IED1.notAnAction", 0, 0, {}}};
+    const int id = store.beginRun(1, basis, points, "摘要操作员");
+    ok &= require(id > 0, "应创建包含大依据和 Gate 范围的任务");
+    const auto full = store.loadRun(id);
+    const auto status = store.loadRunStatus(id);
+    ok &= require(status.id == id && status.taskId == full.taskId && status.startedAt == full.startedAt
+        && status.operatorName == full.operatorName && status.state == "RUNNING" && status.lastSequence == 0,
+        "轻量回执必须保留完整任务的运行身份和状态");
+    const auto summaries = store.loadRunSummaries(1);
+    ok &= require(!summaries.isEmpty() && summaries.first().id == id
+        && summaries.first().pointCount == 3 && summaries.first().hasFrozenBasis
+        && summaries.first().communicationPointIds == QSet<int>{22},
+        "历史摘要保留总点数及有效 Gate 身份，不保存全部普通点身份");
+    const auto summarized = summarizeMasterStationRun(full);
+    ok &= require(summarized.communicationPointIds == summaries.first().communicationPointIds
+        && summarized.pointCount == summaries.first().pointCount,
+        "从选中任务转换的摘要与 Store 读取摘要必须一致");
+    MasterStationPointMatchResult unknown;
+    unknown.sequence = 1; unknown.ioa = 9999; unknown.pointType = PointType::YX; unknown.status = "UNMAPPED";
+    ok &= require(store.saveResult(id, 1, unknown), "无唯一身份的非派发审计仍应保存");
+    auto frozen = unknown; frozen.sequence = 2; frozen.masterPointId = 21; frozen.ioa = 2001; frozen.status = "UPDATED";
+    ok &= require(store.saveResult(id, 1, frozen) && store.loadRunStatus(id).lastSequence == 2,
+        "轻量回执序号必须来自实际追加样本");
+    ok &= require(store.finishRun(id, "INTERRUPTED", "摘要操作员")
+        && store.loadRunStatus(id).state == "INTERRUPTED", "轻量结束保留真实终态");
+    QString error;
+    ok &= require(store.resumeRun(id, basis, "继验员", &error), "摘要读取不得损失完整冻结依据或影响继验");
+    const auto restored = store.loadRun(id);
+    ok &= require(restored.basis == basis && restored.points.size() == points.size()
+        && restored.operatorName == "摘要操作员" && restored.lastSequence == 2,
+        "选中任务仍恢复完整依据、点集和原操作员");
+    QSqlQuery query(db);
+    ok &= require(query.exec("DROP TRIGGER master_station_task_point_no_update"), "应构造保护失效");
+    error.clear();
+    ok &= require(!store.loadRunStatus(id, &error).isValid() && !error.isEmpty()
+        && !store.saveResult(id, 1, frozen), "轻量路径不能绕过冻结证据保护校验");
+    error.clear();
+    ok &= require(store.createTables(&error), "应恢复任务证据保护");
     return ok;
 }
 bool missingSchemaContract()
@@ -193,7 +248,11 @@ bool repositoryContract()
     MasterStationWrite write;write.runId=started.runId;write.operatorName="任务操作员";
     MasterStationPointMatchResult r;r.sequence=1;r.masterPointId=masterId;r.ioa=500;r.pointType=1;r.pointName="冻结主站点";r.status="UPDATED";
     write.results={r};write.finishState="INTERRUPTED";
-    ok &= require(MasterStationRepository::write(directory.path(),write).error.isEmpty(),"任务结果与中断应原子写入");
+    const auto written = MasterStationRepository::write(directory.path(),write);
+    ok &= require(written.error.isEmpty() && !written.run.isValid()
+        && written.status.id == started.runId && written.status.state == "INTERRUPTED"
+        && written.status.lastSequence == 1 && written.events.isEmpty(),
+        "任务结果与中断应原子写入，普通保存只返回轻量状态而非完整依据及生命周期");
     MasterStationWrite resume;resume.resume=true;resume.runId=started.runId;resume.operatorName="继验操作员";resume.basis=snapshot.basis;
     const auto moved=path+".held";
     ok &= require(QFile::rename(path,moved),"应构造已登记输入文件不可读");
@@ -254,6 +313,9 @@ bool repositoryContract()
     ok &= require(newer.error.isEmpty() && newer.runId>started.runId && newer.run.taskId!=started.run.taskId,"新任务应使用独立标识");
     const auto older=MasterStationRepository::read(directory.path(),started.runId);
     ok &= require(older.runs.size()==2 && older.latestRun.id==started.runId && older.latestRun.points[0].pointName=="冻结主站点","选中旧任务不得被最近任务替换");
+    ok &= require(older.runs.first().pointCount == 6 && older.runs.first().hasFrozenBasis
+        && older.runs.first().communicationPointIds == QSet<int>{gateMaster},
+        "工程历史列表只保留摘要和 Gate 恢复范围，完整点集只来自选中任务");
     return ok;
 }
 }
@@ -325,6 +387,7 @@ int main(int argc, char *argv[])
     }
 
     ok &= lifecycleContract(db,store);
+    ok &= lightweightSummaryContract(db,store);
     ok &= repositoryContract();
     ok &= missingSchemaContract();
     ok &= protectionSchemaContract();

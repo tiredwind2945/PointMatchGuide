@@ -262,9 +262,14 @@ QPair<int, int> SequenceManualState::updateCounts() const
         return { 0, 0 };
     // Attempts append only after their audit transaction succeeds. Coverage and report
     // terminal states must not replace the latest acknowledged model update.
+    QSet<int> currentTargets;
+    for (const auto& result : m_results)
+        if (result.scdReference == item(result.rcdPointId).scdReference)
+            currentTargets.insert(result.rcdPointId);
     QHash<int, bool> latest;
     for (const auto& attempt : m_attempts)
-        if (m_points.value(attempt.rcdPointId).pointType == m_pointType)
+        if (currentTargets.contains(attempt.rcdPointId)
+            && m_points.value(attempt.rcdPointId).pointType == m_pointType)
             latest.insert(attempt.rcdPointId, attempt.success);
     for (const auto& result : m_results)
         if (result.status == QLatin1String("UNKNOWN"))
@@ -428,7 +433,8 @@ void SequenceManualState::updateRow(int id)
                 row.cells[5] = QStringLiteral("可执行");
                 row.cells[10].clear();
             }
-            const auto progress = active() ? m_batchAcceptance.value(id) : m_snapshot.acceptance.value(id);
+            const auto progress = active() ? m_batchAcceptance.value(id)
+                : m_snapshot.acceptance.value(id).value(current.scdReference);
             if (!m_displayCleared && progress.isAccepted(p.pointType) && row.status != "FAILED" && row.status != "PARTIAL"
                 && row.status != "UNKNOWN")
             {
@@ -567,7 +573,7 @@ void SequenceManualState::completeWrite()
                 if (a.success)
                 {
                     m_batchAcceptance[a.rcdPointId].recordSuccessfulAttempt(a.action, a.value);
-                    m_snapshot.acceptance[a.rcdPointId].recordSuccessfulAttempt(a.action, a.value);
+                    m_snapshot.acceptance[a.rcdPointId][r.scdReference].recordSuccessfulAttempt(a.action, a.value);
                 }
             }
             if (r.status == "COMPLETED" && r.pointType == PointType::YC)
@@ -607,10 +613,33 @@ void SequenceManualState::completeWrite()
         case SequenceManualWrite::Select:
         {
             auto p = m_points.value(request.rcdPointId);
+            const auto previousReference = item(p.id).scdReference;
             for (const auto& m : m_snapshot.members)
                 if (m.id == request.memberId)
                     p.selectedMergedReference = m.reference;
             m_points[p.id] = p;
+            if (item(p.id).scdReference != previousReference)
+            {
+                // A displayed update belongs to its original target; keep it in the
+                // historical run, but do not present it as the new child's result.
+                for (const auto& key : m_rowsByRcd.value(p.id))
+                {
+                    auto row = m_model.row(key);
+                    row.status = "PENDING";
+                    row.cells[5] = QStringLiteral("可执行");
+                    row.cells[6].clear();
+                    row.cells[10].clear();
+                    row.cells[12].clear();
+                    m_model.apply(row);
+                }
+                m_values.remove(p.id);
+                if (p.pointType == PointType::YC)
+                {
+                    double value;
+                    if (SequenceForwardingPolicy::initialManualYcValue(p.pointNo, offset(), value))
+                        m_values[p.id] = value;
+                }
+            }
             updateRow(p.id);
             if (m_protocol)
             {
@@ -817,6 +846,12 @@ void SequenceManualState::dispatch()
 }
 void SequenceManualState::selectChild(int row, int choice)
 {
+    if (active())
+    {
+        m_message = QStringLiteral("当前手动批次已冻结子信号，请结束批次后再修改。");
+        emit changed();
+        return;
+    }
     if (!m_ready || m_loading || m_imports->busy()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting() || sending()
         || !m_confirmation.isEmpty() || !m_imports->accounts()->check())
@@ -829,17 +864,14 @@ void SequenceManualState::selectChild(int row, int choice)
     r.kind = SequenceManualWrite::Select;
     r.rcdPointId = id;
     r.memberId = p.choices[choice].toMap().value("id").toInt();
-    if (!active())
+    m_lock = std::make_unique<QLockFile>(QDir(m_imports->projectDirectory()).filePath(".qmlimport.lock"));
+    m_lock->setStaleLockTime(0);
+    if (!m_lock->tryLock(0))
     {
-        m_lock = std::make_unique<QLockFile>(QDir(m_imports->projectDirectory()).filePath(".qmlimport.lock"));
-        m_lock->setStaleLockTime(0);
-        if (!m_lock->tryLock(0))
-        {
-            m_lock.reset();
-            m_message = QStringLiteral("工程正在执行其他任务。");
-            emit changed();
-            return;
-        }
+        m_lock.reset();
+        m_message = QStringLiteral("工程正在执行其他任务。");
+        emit changed();
+        return;
     }
     write(r);
 }

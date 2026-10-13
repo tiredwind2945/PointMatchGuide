@@ -47,10 +47,10 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                 data.generatedTime=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
                 if(data.mode==QLatin1String(ProjectMode::kMasterStationPointMatch)) {
                     MasterStationPointMatchStore store;store.setDatabase(db);
-                    out.masterStationRuns=store.loadRuns(1,&out.error);
+                    out.masterStationRuns=store.loadRunSummaries(1,&out.error);
                     if(out.error.isEmpty()) {
                         if(runId>0)out.masterStationRun=store.loadRun(runId,&out.error);
-                        else if(!out.masterStationRuns.isEmpty())out.masterStationRun=out.masterStationRuns.first();
+                        else if(!out.masterStationRuns.isEmpty())out.masterStationRun=store.loadRun(out.masterStationRuns.first().id,&out.error);
                         if(runId>0 && (!out.masterStationRun.isValid() || out.masterStationRun.projectId!=1))
                             out.error=QStringLiteral("所选主厂站任务不存在。");
                     }

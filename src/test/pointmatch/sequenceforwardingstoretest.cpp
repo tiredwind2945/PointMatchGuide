@@ -35,6 +35,8 @@ int runStoreTests()
     SequenceForwardingStore store;
     store.setDatabase(db);
     store.createTables();
+    ok &= require(!store.hasRunningRun(1) && store.hasRunningRun(0),
+                  "无运行批次应允许维护子信号，无效工程必须保守拒绝修改");
 
     ok &= require(qAbs(store.loadConfig(1).ycValueOffset - 0.1) < 0.000001,
                   "未保存配置时遥测偏移量默认应为 0.1");
@@ -55,6 +57,7 @@ int runStoreTests()
     config.transferMode = SequenceForwardingTransferMode::Manual;
     const int runId = store.beginRun(1, PointType::YC, 2, config, QStringLiteral("operator"));
     ok &= require(runId > 0, "应创建顺序转发运行记录");
+    ok &= require(store.hasRunningRun(1), "活动批次必须禁止维护实际目标");
     ok &= require(store.beginRun(1, PointType::YK, 1, config, QString()) == 0,
                   "遥控不应创建顺序转发运行");
     SequenceForwardingConfig automaticConfig = config;
@@ -83,6 +86,12 @@ int runStoreTests()
     result.status = QStringLiteral("COMPLETED");
     result.reason = QStringLiteral("覆盖待执行快照后的最终状态");
     ok &= require(store.saveResult(result), "同一运行队列位置应可更新最终状态");
+    auto changedTarget = result;
+    changedTarget.scdReference = QStringLiteral("IED2LD0/MMXU1.TotV.mag.f");
+    changedTarget.scdPointId = 99;
+    ok &= require(!store.saveResult(changedTarget)
+                      && store.loadResults(runId).first().scdReference == result.scdReference,
+                  "已有队列快照的实际目标必须拒绝覆盖，历史尝试不能改指向其他叶子");
     ok &= require(store.finishRun(runId, QStringLiteral("COMPLETED"), 1, 1, 0),
                   "运行摘要应可结束");
 
@@ -192,9 +201,16 @@ int runStoreTests()
                       && attempts.at(1).action == QStringLiteral("RETRY"),
                   "尝试历史应按队列与次数恢复且不覆盖");
 
-    // 验收进度跨运行聚合成功 attempt，失败和未知动作不得计入。
-    const int acceptanceRunId = store.beginRun(
-        1, PointType::YX, 1, config, QStringLiteral("acceptance"));
+    // 验收进度只累计同一冻结目标的成功 attempt。
+    SequenceForwardingItem acceptanceYx = manualYx;
+    acceptanceYx.rcdPointId = 30;
+    acceptanceYx.scdReference = QStringLiteral("IED1LD0/GGIO1.Ind.stVal");
+    SequenceForwardingItem acceptanceYc = pending;
+    acceptanceYc.rcdPointId = 40;
+    SequenceForwardingItem failedYx = acceptanceYx;
+    failedYx.rcdPointId = 50;
+    const int acceptanceRunId = store.beginRunWithSnapshot(
+        1, PointType::Unknown, {acceptanceYx, acceptanceYc, failedYx}, config, QStringLiteral("acceptance"));
     SequenceForwardingAttemptRecord acceptanceAttempt;
     acceptanceAttempt.runId = acceptanceRunId;
     acceptanceAttempt.queueIndex = 1;
@@ -206,28 +222,47 @@ int runStoreTests()
     acceptanceAttempt.finishedAt = QDateTime::currentDateTime();
     ok &= require(store.saveAttempt(acceptanceAttempt), "遥信合成功应保存");
     auto acceptance = store.loadAcceptanceProgress(1);
-    ok &= require(!acceptance.value(30).isAccepted(PointType::YX),
+    ok &= require(!acceptance.value(30).value(acceptanceYx.scdReference).isAccepted(PointType::YX),
                   "只有遥信合成功时不能验收");
+    auto changedYx = acceptanceYx;
+    changedYx.scdReference = QStringLiteral("IED2LD0/GGIO1.Ind.stVal");
+    const int changedRunId = store.beginRunWithSnapshot(
+        1, PointType::YX, {changedYx}, config, QStringLiteral("changed child"));
+    auto changedAttempt = acceptanceAttempt;
+    changedAttempt.runId = changedRunId;
+    changedAttempt.value = QStringLiteral("分");
+    ok &= require(store.saveAttempt(changedAttempt), "另一子信号的分成功应独立保存");
+    acceptance = store.loadAcceptanceProgress(1);
+    ok &= require(!acceptance.value(30).value(acceptanceYx.scdReference).isAccepted(PointType::YX)
+                      && !acceptance.value(30).value(changedYx.scdReference).isAccepted(PointType::YX),
+                  "不同实际目标的分、合成功不得跨批次合并为覆盖完成");
     acceptanceAttempt.attemptNo = 2;
     acceptanceAttempt.action = QStringLiteral("YX_OFF");
     acceptanceAttempt.value = QStringLiteral("分");
     ok &= require(store.saveAttempt(acceptanceAttempt), "遥信分成功应保存");
     acceptanceAttempt.rcdPointId = 40;
+    acceptanceAttempt.queueIndex = 2;
     acceptanceAttempt.attemptNo = 3;
     acceptanceAttempt.action = QStringLiteral("YC_WRITE");
     acceptanceAttempt.value = QStringLiteral("40.1");
     ok &= require(store.saveAttempt(acceptanceAttempt), "遥测成功应保存");
     acceptanceAttempt.rcdPointId = 50;
+    acceptanceAttempt.queueIndex = 3;
     acceptanceAttempt.attemptNo = 4;
     acceptanceAttempt.action = QStringLiteral("YX_ON");
     acceptanceAttempt.value = QStringLiteral("合");
     acceptanceAttempt.success = false;
     ok &= require(store.saveAttempt(acceptanceAttempt), "失败尝试仍应保存");
     acceptance = store.loadAcceptanceProgress(1);
-    ok &= require(acceptance.value(30).isAccepted(PointType::YX)
-                      && acceptance.value(40).isAccepted(PointType::YC)
-                      && !acceptance.value(50).isAccepted(PointType::YX),
+    ok &= require(acceptance.value(30).value(acceptanceYx.scdReference).isAccepted(PointType::YX)
+                      && acceptance.value(40).value(acceptanceYc.scdReference).isAccepted(PointType::YC)
+                      && !acceptance.value(50).value(failedYx.scdReference).isAccepted(PointType::YX),
                   "工程验收进度应跨运行恢复且只累计成功尝试");
+    auto orphanAttempt = acceptanceAttempt;
+    orphanAttempt.queueIndex = 99;
+    ok &= require(!store.saveAttempt(orphanAttempt), "缺少冻结目标的尝试必须拒绝保存");
+    orphanAttempt.queueIndex = 1;
+    ok &= require(!store.saveAttempt(orphanAttempt), "尝试 RCD 身份与冻结队列不一致必须拒绝保存");
     const int originalAttempts=store.loadAttempts(runId).size();
     ok &= require(!schema.exec(QString("UPDATE sequence_forwarding_attempt SET success=0 WHERE run_id=%1").arg(runId))
                       && !schema.exec(QString("DELETE FROM sequence_forwarding_attempt WHERE run_id=%1").arg(runId)),

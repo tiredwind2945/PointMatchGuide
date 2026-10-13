@@ -8,7 +8,8 @@ public:
     bool createTables(QString *error = nullptr);
     static bool validateProtection(const QSqlDatabase &db,QString *error = nullptr);
     static QVariantList list(const QString& directory, QString* error = nullptr);
-    static QVariantMap read(const QString& directory, const QString& runId, QString* error);
+    // Execution resumes from the compact checkpoint; reports request the complete audit history.
+    static QVariantMap read(const QString& directory, const QString& runId, QString* error, bool includeHistory = true);
     static QString save(const QString& directory, const QVariantMap& batch, const QVariantMap& point = {});
 private:
     QSqlDatabase m_db;

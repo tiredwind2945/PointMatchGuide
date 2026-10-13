@@ -3,6 +3,17 @@
 #include "store/pointdata/pointdatarecords.h"
 #include <QString>
 
+struct BackendCaptureWrite {
+    QString directory, operatorName, reason;
+    int runId=-1;
+    QVector<MasterStationYxEvent> events;
+    bool strict=false, finish=false, completed=false;
+};
+struct BackendCaptureWriteResult {
+    int runId=-1;
+    QString error;
+};
+
 // Every call owns a connection on the caller's thread; no schema creation or global project state.
 class BackendVerificationRepository
 {
@@ -16,6 +27,7 @@ public:
     static QString finishCapture(const QString &directory, int runId, bool completed, const QString &reason, const QString &operatorName = {});
     static QString capture(const QString &directory, int &runId, const MasterStationYxEvent &event, const QString &operatorName = {});
     static QString finish(const QString &directory, int runId);
+    static BackendCaptureWriteResult writeCapture(const BackendCaptureWrite &);
     static QString replaceHistory(const QString &directory, int runId, const QVector<BackendHistoryEventRecord> &, const QString &source, const QString &sha256 = {}, const QString &operatorName = {});
     static QString replaceResults(const QString &directory, int runId, const QVector<BackendVerifyResult> &,
                                   const QString &checkKind = QStringLiteral("LOG"),

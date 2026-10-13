@@ -7,6 +7,15 @@
 #include "stationremotecheckpolicy.h"
 
 #include "pointmatch/common/core/ptmverifier.h"
+#include <QPointer>
+
+namespace {
+QString numericText(double value)
+{
+    const auto fixed = QString::number(value, 'f', 2);
+    return fixed.toDouble() == value ? fixed : QString::number(value, 'g', 17);
+}
+}
 
 StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transport,
                                    std::shared_ptr<StationRemoteCheckData> data, QObject *parent)
@@ -19,6 +28,9 @@ StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transpor
     m_intervalTimer.setSingleShot(true);
     connect(&m_timeoutTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::onTimeout);
     connect(&m_intervalTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::startNext);
+    connect(&m_saver, &QFutureWatcher<bool>::finished, this, [this] {
+        if (m_saving) completeSave(m_saver.result());
+    });
 
     if (m_transport) {
         connect(m_transport, &PointMatchTransport::yxReceived,
@@ -30,6 +42,19 @@ StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transpor
         connect(m_transport, &PointMatchTransport::channelStateChanged,
                 this, &StationRemoteCheckEngine::onChannelStateChanged);
     }
+}
+
+StationRemoteCheckEngine::~StationRemoteCheckEngine()
+{
+    stop();
+    waitForPendingSave();
+}
+
+void StationRemoteCheckEngine::waitForPendingSave()
+{
+    if (!m_saving) return;
+    m_saver.waitForFinished();
+    completeSave(m_saver.result());
 }
 
 bool StationRemoteCheckEngine::isLinkReady() const
@@ -54,6 +79,7 @@ void StationRemoteCheckEngine::start(int projectId, const QString &scope, int ty
     m_cfg = m_data->config(projectId);
     m_testValue = testValue;
     m_running = true;
+    m_stopRequested = false;
     m_paused = false;
     m_index = 0;
     m_pass = m_fail = 0;
@@ -84,6 +110,7 @@ void StationRemoteCheckEngine::startSelected(int projectId, const QVector<int> &
     m_cfg = m_data->config(projectId);
     m_testValue = testValue;
     m_running = true;
+    m_stopRequested = false;
     m_paused = false;
     m_index = 0;
     m_pass = m_fail = 0;
@@ -105,6 +132,7 @@ bool StationRemoteCheckEngine::retest(int projectId, int mappingId, double testV
         m_testValue = testValue;
         m_tasks = { t };
         m_running = true;
+        m_stopRequested = false;
         m_paused = false;
         m_index = 0;
         m_pass = m_fail = 0;
@@ -154,6 +182,11 @@ void StationRemoteCheckEngine::stop(PtmFinishReason reason)
     if (!m_running) return;
     m_timeoutTimer.stop();
     m_intervalTimer.stop();
+    if (m_saving) {
+        if (!m_stopRequested) m_stopReason = reason;
+        m_stopRequested = true;
+        return;
+    }
     m_running = false;
     m_paused = false;
     qCInfo(PointMatchGuide::Logging::pointMatchCategory,
@@ -164,7 +197,7 @@ void StationRemoteCheckEngine::stop(PtmFinishReason reason)
 
 void StationRemoteCheckEngine::pause()
 {
-    if (m_running && !m_paused) {
+    if (m_running && !m_paused && !m_stopRequested) {
         m_paused = true;
         m_timeoutTimer.stop();
         m_intervalTimer.stop();
@@ -175,6 +208,7 @@ void StationRemoteCheckEngine::resume()
 {
     if (!m_paused) return;
     m_paused = false;
+    if (m_saving || m_stopRequested) return;
     if (m_running && m_waitingNext) {
         m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
         return;
@@ -204,6 +238,7 @@ int StationRemoteCheckEngine::serverClientCount() const
 
 void StationRemoteCheckEngine::startNext()
 {
+    if (m_saving || m_paused || m_stopRequested) return;
     if (!m_running || m_index >= m_tasks.size()) {
         m_running = false;
         qCInfo(PointMatchGuide::Logging::pointMatchCategory,
@@ -238,7 +273,8 @@ void StationRemoteCheckEngine::sendCurrent()
     } else if (m_current.pointType == PointType::YC) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
         const double primary = m_testValue + (m_attempt - 1);
-        m_sentText = QString::number(primary, 'f', 2);
+        m_sentValue = primary;
+        m_sentText = numericText(primary);
         if (!m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio,
                                      0, m_sentAt)) {
             finishCurrent("FAIL", m_sentText, QString(), 0.0,
@@ -257,7 +293,8 @@ void StationRemoteCheckEngine::sendCurrent()
     } else {
         // 遥调（下行）：预置→执行设定值
         const double v = m_testValue + (m_attempt - 1);
-        m_sentText = QString::number(v, 'f', 2);
+        m_sentValue = v;
+        m_sentText = numericText(v);
         if (!m_transport->sendSetpoint(m_current.rcdIoa, v)) {
             // 104 未连接：直接判失败并记录原因，避免静默等待超时
             finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
@@ -265,7 +302,7 @@ void StationRemoteCheckEngine::sendCurrent()
         }
     }
 
-    m_timeoutTimer.start(m_cfg.timeoutMs);
+    if (!m_received && !m_saving && !m_stopRequested) m_timeoutTimer.start(m_cfg.timeoutMs);
 }
 
 // ================= 接收与判定 =================
@@ -311,18 +348,18 @@ void StationRemoteCheckEngine::on104YcReceived(quint32 ioa, float value, quint8 
     m_timeoutTimer.stop();
 
     double err = 0.0;
-    const double sent = m_sentText.toDouble();
+    const double sent = m_sentValue;
     const bool ok = PtmVerifier::verifyYC(sent, value, m_cfg.ycErrorThresholdPct,
                                           quality, m_cfg.requireQualityGood, &err);
     if (ok && !timeOk(ts)) {
-        finishCurrent("FAIL", m_sentText, QString::number(value, 'f', 2), err, "时标超差");
+        finishCurrent("FAIL", m_sentText, numericText(value), err, "时标超差");
     } else if (ok) {
-        finishCurrent("PASS", m_sentText, QString::number(value, 'f', 2), err, QString());
+        finishCurrent("PASS", m_sentText, numericText(value), err, QString());
     } else if (m_attempt <= m_cfg.retryCount) {
         m_received = false;
         sendCurrent();
     } else {
-        finishCurrent("FAIL", m_sentText, QString::number(value, 'f', 2), err,
+        finishCurrent("FAIL", m_sentText, numericText(value), err,
                       "值超差或品质无效");
     }
 }
@@ -351,7 +388,7 @@ void StationRemoteCheckEngine::onMmsWriteReceived(const QString &ref, const QVar
     } else {
         // 遥调：比对设定值误差
         double err = 0.0;
-        const double sent = m_sentText.toDouble();
+        const double sent = m_sentValue;
         const double recv = value.toDouble();
         // 遥调下发一次值，装置应收二次值 = 一次/变比
         const double expect = sent / m_current.ratio;
@@ -392,23 +429,38 @@ void StationRemoteCheckEngine::finishCurrent(const QString &status, const QStrin
     r.error = error;
     r.reason = reason;
 
-    // 写库失败属于本次对点失败，界面必须明确反馈，不能仅显示内存中的成功结果。
-    if (!saveResult(r)) {
+    m_timeoutTimer.stop();
+    m_received = true;
+    m_pendingResult = r;
+    m_saving = true;
+    const auto future = saveResult(r);
+    if (future.isFinished()) completeSave(future.result());
+    else m_saver.setFuture(future);
+}
+
+void StationRemoteCheckEngine::completeSave(bool saved)
+{
+    m_saving = false;
+    auto r = m_pendingResult;
+    // Publish only after the actual write has settled, including on stop/disconnect.
+    if (!saved) {
         r.status = "FAIL";
         r.reason = r.reason.isEmpty()
             ? QStringLiteral("结果保存失败")
             : r.reason + QStringLiteral("；结果保存失败");
     }
     if (r.status == "PASS") m_pass++; else m_fail++;
-    emit pointFinished(r);
-
     m_index++;
     // 相邻点按工程参数节流，避免远动与后台事件粘连；重试仍立即执行。
     m_waitingNext = true;
-    m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
+    QPointer<StationRemoteCheckEngine> guard(this);
+    emit pointFinished(r);
+    if (!guard || !m_running) return;
+    if (m_stopRequested) stop(m_stopReason);
+    else if (!m_paused) m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
 }
 
-bool StationRemoteCheckEngine::saveResult(const PtmResult &r)
+QFuture<bool> StationRemoteCheckEngine::saveResult(const PtmResult &r)
 {
     PointAcceptanceMetadata metadata;
     const QString sentTime = m_sentAt.toString(Qt::ISODateWithMs);
@@ -421,7 +473,7 @@ bool StationRemoteCheckEngine::saveResult(const PtmResult &r)
     metadata.acceptanceTime = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
     metadata.channelResults = QStringLiteral("IEC104 IOA=%1；接收值=%2；结果=%3")
         .arg(r.ioa).arg(r.recv, r.status);
-    return m_data->save(r, metadata);
+    return m_data->saveAsync(r, metadata);
 }
 
 void StationRemoteCheckEngine::onChannelStateChanged()

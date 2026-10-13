@@ -211,20 +211,20 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             else if (m_stopping && !running() && m_pending.isEmpty() && m_pendingEvents.isEmpty() && m_finishState.isEmpty()
                 && !m_request.finishState.isEmpty())
             {
-                updateTaskRun(r.run);
+                updateTaskStatus(r.status);
                 m_runId = 0;
                 m_stopping = false;
                 m_persistenceFailed = false;
                 m_lock.reset();
                 m_message = m_request.finishState == "PERSISTENCE_FAILED"
                     ? QStringLiteral("记录已重试保存，批次因持久化故障停止。")
-                    : r.run.state == "COMPLETED"
+                    : r.status.state == "COMPLETED"
                         ? QStringLiteral("任务全部点本地更新完成，记录已保存；主站验收结论仍需外部核对。")
                         : QStringLiteral("任务已结束，尚有未完成点；可确认现场状态后按原任务继验。");
                 emit resultsSaved();
             }
             else {
-                updateTaskRun(r.run);
+                updateTaskStatus(r.status);
                 for (const auto& result : m_request.results) {
                     m_snapshot.results.append(result);
                     if (m_taskPointIds.contains(result.masterPointId) && result.status != "OUT_OF_SCOPE")

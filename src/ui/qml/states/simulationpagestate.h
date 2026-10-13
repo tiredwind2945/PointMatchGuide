@@ -3,6 +3,7 @@
 #include "pointmatch/stationremotecheck/store/stationremotecheckrepository.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include <QFutureWatcher>
+#include <QPointer>
 #include <QLockFile>
 #include "pointmatch/stationremotecheck/core/stationsequence.h"
 #include "pointmatch/stationremotecheck/core/yxbatch.h"
@@ -45,6 +46,7 @@ class SimulationPageState final : public QObject
 public:
     explicit SimulationPageState(ImportPageState *imports, QObject *parent = nullptr, PointMatchTransport *transport = nullptr);
     ~SimulationPageState() override;
+    void waitForSequenceWrites();
     QAbstractItemModel *table() { return &m_filter; }
     QObject *backend() const;
     bool busy() const;
@@ -103,6 +105,7 @@ signals:
     void changed();
     void pointStarted(int mappingId);
 private:
+    void completeSequenceSave();
     QString captureSoeCheckpoint(const QString &sourceKind,const QVariantMap &batch);
     QVariantList buildCompositeOptions() const;
     void startStrategyImpl(int holdMs, int timeoutMs, bool resume, const QVariantMap& autoResetSettings, const QString& batchId = {}, int compositeId = 0);
@@ -116,6 +119,11 @@ private:
     StationRemoteFilter m_filter;
     StationRemoteCheckSnapshot m_snapshot;
     QFutureWatcher<StationRemoteCheckSnapshot> m_loader;
+    QFuture<QString> m_sequenceSaveFuture;
+    QPointer<QFutureWatcher<QString>> m_sequenceSaveWatcher;
+    StationSequence::SaveFinished m_sequenceSaveFinished;
+    QVariantMap m_sequenceSavingSnapshot;
+    QString m_preparedSoeSourceKind, m_preparedSoeRunId;
     std::unique_ptr<StationRemoteCheckEngine> m_engine;
     std::unique_ptr<YxBatch> m_strategy;
     std::unique_ptr<StationSequence> m_sequence;

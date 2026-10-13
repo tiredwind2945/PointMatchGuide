@@ -14,6 +14,7 @@ public:
     void replace(QVector<FileContentRow> rows);
     void filter(const QString &keyword, const QString &type, const QString &ied);
     QVector<QStringList> visibleRows() const;
+    Q_INVOKABLE QVariantMap pointAt(int visibleRow) const;
 signals:
     void countChanged();
 private:

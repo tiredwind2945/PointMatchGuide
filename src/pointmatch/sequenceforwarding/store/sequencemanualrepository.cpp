@@ -108,7 +108,13 @@ SequenceManualCompletion SequenceManualRepository::write(
         ok = store.saveConfig(1, r.config);
         break;
     case SequenceManualWrite::Select:
-        ok = points.selectRcdMergedMember(1, r.rcdPointId, r.memberId);
+        // Each attempt derives its actual target from the immutable batch result.
+        // Allowing a live selection change would sever that audit relationship.
+        ok = !store.hasRunningRun(1, &out.error);
+        if (!ok && out.error.isEmpty())
+            out.error = QStringLiteral("当前手动批次已冻结子信号，请结束批次后再修改。");
+        if (ok)
+            ok = points.selectRcdMergedMember(1, r.rcdPointId, r.memberId);
         break;
     case SequenceManualWrite::Finish:
     {

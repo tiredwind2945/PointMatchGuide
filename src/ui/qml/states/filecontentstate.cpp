@@ -18,6 +18,7 @@ FileContentState::FileContentState(ImportPageState *imports, Reader reader, Writ
         m_model.replace(std::move(m_snapshot.rows));
         filter(m_keyword, m_typeIndex, m_iedIndex);
         m_loading = false;
+        emit contentsChanged();
         emit changed();
     });
     connect(&m_writer, &QFutureWatcher<QString>::finished, this, [this] {
@@ -36,7 +37,8 @@ void FileContentState::clear()
 {
     ++m_generation; m_loading = false; m_total = 0; m_snapshot = {}; m_exportMessage.clear();
     m_typeIndex = 0; m_iedIndex = 0;
-    m_keyword.clear(); m_typeFilter.clear(); m_iedFilter.clear(); m_model.replace({}); emit changed();
+    m_keyword.clear(); m_typeFilter.clear(); m_iedFilter.clear(); m_model.replace({});
+    emit contentsChanged(); emit changed();
 }
 void FileContentState::openFile(int fileType)
 {
@@ -70,9 +72,22 @@ QVariantList FileContentState::iedMetadata() const
 }
 bool FileContentState::canExport() const
 {
-    return !busy() && m_snapshot.error.isEmpty() && m_model.rowCount() > 0
-        && m_imports->hasProject() && !m_imports->busy() && !m_imports->pointMatchBusy()
-        && m_imports->accounts()->canOperate() && !m_imports->accounts()->locked();
+    return exportUnavailableReason().isEmpty();
+}
+QString FileContentState::exportUnavailableReason() const
+{
+    if (loading()) return QStringLiteral("正在读取点表，请等待完成。");
+    if (exporting()) return QStringLiteral("正在导出点表，请等待完成。");
+    if (!m_snapshot.error.isEmpty()) return QStringLiteral("点表读取失败，无法导出。");
+    if (!m_imports->hasProject()) return QStringLiteral("请先打开工程。");
+    if (m_model.rowCount() == 0)
+        return m_total > 0 ? QStringLiteral("当前筛选没有匹配点位，请调整或清空筛选。")
+            : QStringLiteral("当前文件没有可导出的点位。");
+    if (m_imports->busy()) return QStringLiteral("工程任务正在进行，请等待完成。");
+    if (m_imports->pointMatchBusy()) return QStringLiteral("对点、验收或其他后台任务正在进行，请等待完成。");
+    if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有导出权限。");
+    if (m_imports->accounts()->locked()) return QStringLiteral("账号操作或权限复核正在进行，请等待完成。");
+    return {};
 }
 void FileContentState::exportReport(const QUrl &destination)
 {

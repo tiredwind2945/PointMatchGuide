@@ -2,12 +2,14 @@
 #include "projectdata/import/filecontenttask.h"
 #include "ui/qml/states/filecontentstate.h"
 #include "ui/qml/states/importpagestate.h"
+#include <QClipboard>
 #include <QCryptographicHash>
 #include <QSemaphore>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -58,6 +60,103 @@ class QmlFileContentTest final : public QObject
                          {{"voltage", "遥测", "B"}, "遥测", "B", {}, {}}};
         return snapshot;
     }
+    static void prepareQmlHost(QQmlComponent &component)
+    {
+        component.setData(
+            "import QtQuick\nimport QtQuick.Controls\n"
+            "ApplicationWindow {\n"
+            "    id: host\n"
+            "    required property QtObject contentState\n"
+            "    width: 1200; height: 900; visible: true\n"
+            "    readonly property color surface: 'white'\n"
+            "    readonly property color ink: '#172030'\n"
+            "    readonly property color muted: '#667080'\n"
+            "    readonly property color accent: '#2360aa'\n"
+            "    readonly property color edge: '#ccd0da'\n"
+            "    readonly property color primaryFill: '#2360aa'\n"
+            "    function themeColor(dark, light, black) { return light }\n"
+            "    Loader {\n"
+            "        objectName: 'file_content_loader'\n"
+            "        Component.onCompleted: setSource('qrc:/qml/filecontentdialog.qml', {'state':host.contentState,'colors':host,'parent':host.contentItem})\n"
+            "    }\n"
+            "}", QUrl("qrc:/qml/filecontenttest.qml"));
+    }
+    static QQuickItem *findVisualItem(QQuickItem *parent, const QString &name)
+    {
+        if (!parent) return nullptr;
+        if (parent->objectName() == name) return parent;
+        for (auto *child : parent->childItems())
+            if (auto *item = findVisualItem(child, name)) return item;
+        return nullptr;
+    }
+    struct DialogHost
+    {
+        QQmlApplicationEngine engine;
+        QQmlComponent component{&engine};
+        std::unique_ptr<QObject> root;
+        explicit DialogHost(FileContentState &state)
+        {
+            prepareQmlHost(component);
+            root.reset(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(&state))}}));
+        }
+        QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(root.get()); }
+        QObject *dialog() const
+        {
+            auto *loader = root ? root->findChild<QObject *>("file_content_loader") : nullptr;
+            return loader ? loader->property("item").value<QObject *>() : nullptr;
+        }
+    };
+    static FileContentSnapshot reviewSnapshot(int fileType, int rowCount = 96)
+    {
+        FileContentSnapshot snapshot;
+        snapshot.file = {{"file_name", fileType == 1 ? "station.scd" : "points.rcd"},
+            {"version", "20261013"}, {"create_time", "2026-10-13 09:30:26"},
+            {"file_path", "/project/imported/" + QString(fileType == 1 ? "station.scd" : "points.rcd")}};
+        snapshot.headers = fileType == 1
+            ? QStringList{"IED", "类型", "Reference", "FC", "LD", "LN", "DO", "DA", "描述"}
+            : QStringList{"点号", "类型", "名称", "描述", "别名", "Reference", "负序", "带时标", "子信号数", "原始合成表达式"};
+        snapshot.types = {"遥信", "遥测"};
+        if (fileType == 1) {
+            for (int ied = 0; ied < 8; ++ied) {
+                const QString name = QString("IED%1").arg(ied + 1);
+                snapshot.ieds.append(name);
+                snapshot.iedMetadata.append({{"name", name}, {"manufacturer", "Example Electric"},
+                    {"description", "线路保护测控装置"}, {"access_point", "S1"},
+                    {"ip", QString("192.0.2.%1").arg(ied + 1)}});
+            }
+        } else {
+            snapshot.expressionStatus = "已从当前登记 RCD 副本读取原始合成表达式。";
+        }
+        for (int row = 0; row < rowCount; ++row) {
+            FileContentRow point;
+            point.type = row % 2 ? "遥测" : "遥信";
+            point.ied = QString("IED%1").arg(row % 8 + 1);
+            point.reference = point.ied + "LD0/GGIO1$ST$Ind$stVal";
+            const QString name = QString("线路%1保护动作").arg(row + 1);
+            point.cells = fileType == 1
+                ? QStringList{point.ied, point.type, point.reference, "ST", "LD0", "GGIO1", "Ind", "stVal", name}
+                : QStringList{QString::number(1001 + row), point.type, name, "断路器三相位置及保护动作状态", "Trip", point.reference, "否", "是", "1", "(OP1=1)"};
+            for (int line = 0; line < 24; ++line)
+                point.details += QString("参与量%1：%2\n").arg(line + 1).arg(point.reference);
+            snapshot.rows.append(std::move(point));
+        }
+        return snapshot;
+    }
+    static QRectF sceneBounds(QQuickItem *item)
+    {
+        return QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height()));
+    }
+    static QQuickItem *itemAtIndex(QQuickItem *view, int row)
+    {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, row));
+        return item;
+    }
+    static void clickItem(QQuickWindow *window, QQuickItem *item)
+    {
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    }
 private slots:
     void initTestCase()
     {
@@ -84,6 +183,34 @@ private slots:
         QVERIFY(snapshot.expressionStatus.contains("已从当前登记"));
         QVERIFY(snapshot.expressionsLoaded);
         QCOMPARE(QSqlDatabase::connectionNames(), connections);
+    }
+    void visiblePointSnapshotAndUnchangedFilters()
+    {
+        FileContentModel model;
+        const auto snapshot = sample(2);
+        model.replace(snapshot.rows);
+        QCOMPARE(model.pointAt(0).value("cells").toStringList(), snapshot.rows.first().cells);
+        QVERIFY(model.pointAt(-1).isEmpty());
+        QVERIFY(model.pointAt(model.rowCount()).isEmpty());
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        model.filter("", "", "");
+        QCOMPARE(resets.size(), 0);
+        model.filter("voltage", "遥测", "B");
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.pointAt(0).value("cells").toStringList(), snapshot.rows.last().cells);
+        QCOMPARE(model.pointAt(0).value("type").toString(), QString("遥测"));
+        QCOMPARE(model.pointAt(0).value("ied").toString(), QString("B"));
+        QVERIFY(model.pointAt(1).isEmpty());
+        QCOMPARE(resets.size(), 1);
+        model.filter("  VOLTAGE  ", "遥测", "B");
+        QCOMPARE(resets.size(), 1);
+        model.filter("missing", "", "");
+        QCOMPARE(model.rowCount(), 0);
+        QVERIFY(model.pointAt(0).isEmpty());
+        QCOMPARE(resets.size(), 2);
+        model.filter("", "", "");
+        QCOMPARE(model.visibleRows().size(), snapshot.rows.size());
+        QCOMPARE(resets.size(), 3);
     }
     void relativeRegisteredCopyAndUppercaseDigest()
     {
@@ -255,24 +382,7 @@ private slots:
         auto *state = qobject_cast<FileContentState *>(imports.fileContent()); QVERIFY(state);
         QQmlApplicationEngine engine;
         QQmlComponent component(&engine);
-        component.setData(
-            "import QtQuick\nimport QtQuick.Controls\n"
-            "ApplicationWindow {\n"
-            "    id: host\n"
-            "    required property QtObject contentState\n"
-            "    width: 1200; height: 900; visible: true\n"
-            "    readonly property color surface: 'white'\n"
-            "    readonly property color ink: '#172030'\n"
-            "    readonly property color muted: '#667080'\n"
-            "    readonly property color accent: '#2360aa'\n"
-            "    readonly property color edge: '#ccd0da'\n"
-            "    readonly property color primaryFill: '#2360aa'\n"
-            "    function themeColor(dark, light, black) { return light }\n"
-            "    Loader {\n"
-            "        objectName: 'file_content_loader'\n"
-            "        Component.onCompleted: setSource('qrc:/qml/filecontentdialog.qml', {'state':host.contentState,'colors':host,'parent':host.contentItem})\n"
-            "    }\n"
-            "}", QUrl("qrc:/qml/filecontenttest.qml"));
+        prepareQmlHost(component);
         std::unique_ptr<QObject> root(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(state))}}));
         QVERIFY2(root, qPrintable(component.errorString()));
         auto *loader = root->findChild<QObject *>("file_content_loader"); QVERIFY(loader);
@@ -292,6 +402,399 @@ private slots:
         QVERIFY(!exportButton->property("enabled").toBool());
         QVERIFY(iedFilter->setProperty("currentIndex", 0));
         QVERIFY(exportButton->property("enabled").toBool());
+    }
+    void qmlTableScrollBars_data()
+    {
+        QTest::addColumn<int>("columnCount");
+        QTest::addColumn<int>("rowCount");
+        QTest::newRow("wide-long") << 10 << 81;
+        QTest::newRow("wide-empty") << 10 << 0;
+        QTest::newRow("narrow-short") << 3 << 2;
+    }
+    void qmlTableScrollBars()
+    {
+        QFETCH(int, columnCount);
+        QFETCH(int, rowCount);
+        FileContentSnapshot snapshot;
+        snapshot.file = {{"file_name", "scrollbars.rcd"}, {"version", "1"}};
+        snapshot.types = {"遥信"};
+        for (int column = 0; column < columnCount; ++column)
+            snapshot.headers.append(QString("列%1").arg(column));
+        for (int row = 0; row < rowCount; ++row) {
+            FileContentRow point;
+            point.type = "遥信";
+            for (int column = 0; column < columnCount; ++column)
+                point.cells.append(column == 0 && row == 0 ? QString("unique-point")
+                    : QString("点%1列%2").arg(row).arg(column));
+            snapshot.rows.append(std::move(point));
+        }
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; });
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        QQmlComponent component(&engine);
+        prepareQmlHost(component);
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(&state))}}));
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get()); QVERIFY(window);
+        window->resize(820, 600);
+        auto *loader = root->findChild<QObject *>("file_content_loader"); QVERIFY(loader);
+        QTRY_VERIFY(loader->property("item").value<QObject *>());
+        auto *dialog = loader->property("item").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant, QVariant(QVariantMap{{"fileType", 2}, {"title", "RCD"}}))));
+        QTRY_VERIFY(!state.loading());
+        QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "grp_file_content_table"));
+        auto *viewport = findVisualItem(window->contentItem(), "grp_file_content_table");
+        auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points");
+        auto *horizontalBar = findVisualItem(window->contentItem(), "scb_file_content_horizontal");
+        auto *verticalBar = findVisualItem(window->contentItem(), "scb_file_content_vertical");
+        QVERIFY(points && horizontalBar && verticalBar);
+        auto *horizontalContent = qobject_cast<QQuickItem *>(viewport->property("contentItem").value<QObject *>());
+        QVERIFY(horizontalContent);
+        QTRY_COMPARE(points->property("count").toInt(), rowCount);
+        QTRY_VERIFY(viewport->width() > 0 && viewport->height() > 0 && points->height() > 0);
+        const auto sceneBounds = [](QQuickItem *item) {
+            return QRectF(item->mapToScene(QPointF()), QSizeF(item->width(), item->height()));
+        };
+        const auto barFitsViewport = [&](QQuickItem *bar) {
+            return sceneBounds(viewport).adjusted(-1, -1, 1, 1).contains(sceneBounds(bar));
+        };
+        const auto thumbReady = [](QQuickItem *bar) {
+            auto *thumb = qobject_cast<QQuickItem *>(bar->property("contentItem").value<QObject *>());
+            return thumb && thumb->width() > 0 && thumb->height() > 0;
+        };
+        const auto dragThumb = [&](QQuickItem *bar, bool horizontal) {
+            auto *thumb = qobject_cast<QQuickItem *>(bar->property("contentItem").value<QObject *>());
+            const QPoint start = thumb->mapToScene(QPointF(thumb->width() / 2, thumb->height() / 2)).toPoint();
+            const int distance = int((horizontal ? bar->width() : bar->height()) * 0.2);
+            const QPoint end = start + (horizontal ? QPoint(distance, 0) : QPoint(0, distance));
+            QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+            QTest::qWait(30);
+            const bool pressed = bar->property("pressed").toBool();
+            QTest::mouseMove(window, start + (end - start) / 2, 30);
+            QTest::mouseMove(window, end, 30);
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+            return pressed;
+        };
+        const bool horizontalOverflow = columnCount == 10;
+        const bool verticalOverflow = rowCount > 2;
+        if (verticalOverflow) {
+            QTRY_VERIFY(verticalBar->isVisible() && verticalBar->isEnabled());
+            QTRY_VERIFY(verticalBar->property("size").toReal() < 1);
+            QTRY_VERIFY2(barFitsViewport(verticalBar), "The vertical scrollbar must be inside the visible table viewport before horizontal scrolling");
+            QTRY_VERIFY(thumbReady(verticalBar));
+            const qreal before = points->property("contentY").toReal();
+            QVERIFY2(dragThumb(verticalBar, false), "The initial vertical scrollbar thumb must receive mouse presses");
+            QTRY_VERIFY(points->property("contentY").toReal() > before + 20);
+        } else {
+            QTRY_VERIFY(points->property("contentHeight").toReal() <= points->height());
+            QTRY_VERIFY(!verticalBar->isVisible());
+        }
+        if (horizontalOverflow) {
+            QTRY_VERIFY(horizontalContent->property("contentWidth").toReal() > horizontalContent->width());
+            QTRY_VERIFY(horizontalBar->isVisible() && horizontalBar->isEnabled());
+            QTRY_VERIFY(horizontalBar->property("size").toReal() < 1);
+            QTRY_VERIFY2(barFitsViewport(horizontalBar), "The horizontal scrollbar must be inside the visible table viewport");
+            QTRY_VERIFY(thumbReady(horizontalBar));
+            const QRectF verticalBefore = sceneBounds(verticalBar);
+            const qreal before = horizontalContent->property("contentX").toReal();
+            QVERIFY2(dragThumb(horizontalBar, true), "The horizontal scrollbar thumb must receive mouse presses");
+            QTRY_VERIFY(horizontalContent->property("contentX").toReal() > before + 20);
+            if (verticalOverflow) {
+                QTRY_VERIFY(barFitsViewport(verticalBar));
+                QTRY_VERIFY(qAbs(sceneBounds(verticalBar).x() - verticalBefore.x()) < 1);
+                QTRY_VERIFY(qAbs(sceneBounds(verticalBar).y() - verticalBefore.y()) < 1);
+                const qreal beforeVertical = points->property("contentY").toReal();
+                QVERIFY2(dragThumb(verticalBar, false), "The vertical scrollbar must remain draggable after horizontal scrolling");
+                QTRY_VERIFY(points->property("contentY").toReal() > beforeVertical + 20);
+            }
+        } else {
+            QTRY_VERIFY(horizontalContent->property("contentWidth").toReal() <= horizontalContent->width() + 1);
+            QTRY_VERIFY(horizontalBar->property("size").toReal() >= 1);
+        }
+        if (verticalOverflow) {
+            auto *search = dialog->findChild<QObject *>("le_file_content_search"); QVERIFY(search);
+            QVERIFY(search->setProperty("text", "unique-point"));
+            QTRY_COMPARE(points->property("count").toInt(), 1);
+            QTRY_VERIFY(points->property("contentHeight").toReal() <= points->height());
+            QTRY_VERIFY(!verticalBar->isVisible());
+            QVERIFY(search->setProperty("text", "no-matching-point"));
+            QTRY_COMPARE(points->property("count").toInt(), 0);
+            QTRY_VERIFY(!verticalBar->isVisible());
+            QVERIFY(search->setProperty("text", ""));
+            QTRY_COMPARE(points->property("count").toInt(), rowCount);
+            QTRY_VERIFY(verticalBar->isVisible());
+            QTRY_VERIFY(barFitsViewport(verticalBar));
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void qmlMinimumSizeKeepsTableUsable_data()
+    {
+        QTest::addColumn<int>("fileType");
+        QTest::newRow("rcd-long-details") << 2;
+        QTest::newRow("scd-metadata-long-details") << 1;
+    }
+    void qmlMinimumSizeKeepsTableUsable()
+    {
+        QFETCH(int, fileType);
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        const auto snapshot = reviewSnapshot(fileType);
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; },
+            [](const TableReport &, const QString &) { return QString(); });
+        DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
+        auto *window = host.window(); QVERIFY(window);
+        window->setMinimumSize(QSize(640, 480));
+        window->resize(820, 600);
+        QTRY_VERIFY(host.dialog());
+        auto *dialog = host.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", fileType}, {"title", fileType == 1 ? "SCD" : "RCD"}}))));
+        QTRY_VERIFY(!state.loading());
+        QTRY_VERIFY(window->minimumWidth() >= 1120 && window->minimumHeight() >= 860);
+        QTRY_VERIFY(window->width() >= 1120 && window->height() >= 860);
+        QTRY_VERIFY(dialog->property("width").toReal() >= 1080 && dialog->property("height").toReal() >= 760);
+        QVERIFY(dialog->property("width").toReal() <= window->width());
+        QVERIFY(dialog->property("height").toReal() <= window->height());
+        auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points"); QVERIFY(points);
+        QTRY_COMPARE(points->property("count").toInt(), snapshot.rows.size());
+        QTRY_VERIFY2(points->height() >= 120, "The minimum window size must retain several usable table rows");
+        QVERIFY(QMetaObject::invokeMethod(dialog, "selectPoint", Q_ARG(QVariant, QVariant(0))));
+        QTRY_COMPARE(dialog->property("selectedRow").toInt(), 0);
+        QTRY_VERIFY(dialog->property("detailExpanded").toBool());
+        auto *details = dialog->findChild<QObject *>("txb_file_content_detail"); QVERIFY(details);
+        QTRY_VERIFY(details->property("text").toString().contains("参与量24"));
+        QTRY_VERIFY2(points->height() >= 120, "Long details and IED metadata must not collapse the table");
+        auto *informationToggle = findVisualItem(window->contentItem(), "btn_file_content_information"); QVERIFY(informationToggle);
+        clickItem(window, informationToggle);
+        auto *information = findVisualItem(window->contentItem(), "grp_file_content_information"); QVERIFY(information);
+        auto *table = findVisualItem(window->contentItem(), "grp_file_content_table"); QVERIFY(table);
+        auto *detailPanel = findVisualItem(window->contentItem(), "grp_file_content_detail"); QVERIFY(detailPanel);
+        auto *detailBar = findVisualItem(window->contentItem(), "scb_file_content_detail_vertical"); QVERIFY(detailBar);
+        auto *exportButton = findVisualItem(window->contentItem(), "btn_file_content_export"); QVERIFY(exportButton);
+        auto *footer = exportButton->parentItem(); QVERIFY(footer);
+        QTRY_VERIFY(information->isVisible() && detailPanel->isVisible());
+        QTRY_VERIFY2(points->height() >= 120, "Expanded file information and details must preserve several table rows");
+        QVERIFY2(sceneBounds(information).bottom() <= sceneBounds(table).top() + 1,
+            "Expanded file information must not overlap the table");
+        QVERIFY2(sceneBounds(table).bottom() <= sceneBounds(detailPanel).top() + 1,
+            "Expanded details must follow the table");
+        QVERIFY2(sceneBounds(detailPanel).bottom() <= sceneBounds(footer).top() + 1,
+            "Expanded details must stay above the footer");
+        QTRY_VERIFY(detailBar->isVisible());
+        QVERIFY2(qAbs(sceneBounds(detailBar).right() - sceneBounds(detailPanel).right()) <= 1,
+            "The detail scrollbar must stay on the right edge of its panel");
+        QVERIFY(state.canExport());
+        state.exportReport(QUrl::fromLocalFile(fixture.directory.filePath("layout-check.xlsx")));
+        QTRY_VERIFY(state.exportMessage().contains("已导出"));
+        QTRY_COMPARE(dialog->property("selectedRow").toInt(), 0);
+        QTRY_VERIFY2(points->height() >= 120, "Export status must not collapse the table at minimum size");
+        QVERIFY2(sceneBounds(detailPanel).bottom() <= sceneBounds(footer).top() + 1,
+            "Export status must not move details behind the footer");
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(window->minimumWidth(), 640);
+        QTRY_COMPARE(window->minimumHeight(), 480);
+    }
+    void qmlEmptyStateAndClearFilters_data()
+    {
+        QTest::addColumn<bool>("emptyFile");
+        QTest::newRow("wide-file-without-points") << true;
+        QTest::newRow("wide-filter-without-matches") << false;
+    }
+    void qmlEmptyStateAndClearFilters()
+    {
+        QFETCH(bool, emptyFile);
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        const auto snapshot = reviewSnapshot(2, emptyFile ? 0 : 96);
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; });
+        DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
+        auto *window = host.window(); QVERIFY(window); window->resize(820, 600);
+        QTRY_VERIFY(host.dialog()); auto *dialog = host.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", 2}, {"title", "RCD"}}))));
+        QTRY_VERIFY(!state.loading());
+        auto *search = dialog->findChild<QObject *>("le_file_content_search"); QVERIFY(search);
+        auto *type = dialog->findChild<QObject *>("cmb_file_content_type"); QVERIFY(type);
+        auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points"); QVERIFY(points);
+        if (!emptyFile) {
+            QVERIFY(type->setProperty("currentIndex", 1));
+            QVERIFY(search->setProperty("text", "missing-point"));
+        }
+        QTRY_COMPARE(points->property("count").toInt(), 0);
+        auto *viewport = findVisualItem(window->contentItem(), "grp_file_content_table"); QVERIFY(viewport);
+        auto *empty = findVisualItem(window->contentItem(), "lbl_file_content_empty"); QVERIFY(empty);
+        QTRY_VERIFY(empty->isVisible() && !empty->property("text").toString().isEmpty());
+        QTRY_VERIFY2(sceneBounds(viewport).contains(sceneBounds(empty)), "The empty-state explanation must be inside the visible viewport of a wide table");
+        auto *exportButton = dialog->findChild<QObject *>("btn_file_content_export"); QVERIFY(exportButton);
+        QVERIFY(!exportButton->property("enabled").toBool());
+        QVERIFY(!state.property("exportUnavailableReason").toString().isEmpty());
+        QVERIFY(!exportButton->property("toolTipText").toString().isEmpty());
+        if (!emptyFile) {
+            auto *clear = findVisualItem(window->contentItem(), "btn_file_content_empty_clear"); QVERIFY(clear);
+            QTRY_VERIFY(clear->isVisible() && clear->isEnabled());
+            QVERIFY(sceneBounds(viewport).contains(sceneBounds(clear)));
+            clickItem(window, clear);
+            QTRY_COMPARE(points->property("count").toInt(), snapshot.rows.size());
+            QCOMPARE(search->property("text").toString(), QString());
+            QCOMPARE(type->property("currentIndex").toInt(), 0);
+            QTRY_VERIFY(!empty->isVisible());
+            QVERIFY(exportButton->property("enabled").toBool());
+            QVERIFY(type->setProperty("currentIndex", 2));
+            QTRY_COMPARE(points->property("count").toInt(), snapshot.rows.size() / 2);
+            auto *clearAll = findVisualItem(window->contentItem(), "btn_file_content_clear_filters"); QVERIFY(clearAll);
+            clickItem(window, clearAll);
+            QTRY_COMPARE(points->property("count").toInt(), snapshot.rows.size());
+        }
+    }
+    void qmlColumnsResizeHideAndCopyWholeRow()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        const auto snapshot = reviewSnapshot(2);
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; });
+        DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
+        auto *window = host.window(); QVERIFY(window);
+        QTRY_VERIFY(host.dialog()); auto *dialog = host.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", 2}, {"title", "RCD"}}))));
+        QTRY_VERIFY(!state.loading());
+        auto *handle = findVisualItem(window->contentItem(), "drag_file_content_column_0"); QVERIFY(handle);
+        auto *header = handle->parentItem(); QVERIFY(header);
+        const qreal initialWidth = header->width();
+        const QPoint start = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, start + QPoint(60, 0), 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(60, 0));
+        QTRY_VERIFY(header->width() > initialWidth + 30);
+        auto *columnsButton = findVisualItem(window->contentItem(), "btn_file_content_columns"); QVERIFY(columnsButton);
+        clickItem(window, columnsButton);
+        auto *column = dialog->findChild<QObject *>("menu_file_content_column_1"); QVERIFY(column);
+        QVERIFY(column->property("checked").toBool());
+        auto *columnItem = qobject_cast<QQuickItem *>(column); QVERIFY(columnItem);
+        QTRY_VERIFY(columnItem->isVisible() && columnItem->width() > 0 && columnItem->height() > 0);
+        clickItem(window, columnItem);
+        QTRY_VERIFY(!column->property("checked").toBool());
+        auto *resetWidths = dialog->findChild<QObject *>("menu_file_content_columns_reset"); QVERIFY(resetWidths);
+        QVERIFY(QMetaObject::invokeMethod(resetWidths, "triggered"));
+        QTRY_VERIFY(!column->property("checked").toBool());
+        QTRY_COMPARE(header->width(), initialWidth);
+        // Copying a visible cell must still preserve every original data column.
+        auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points"); QVERIFY(points);
+        QTRY_VERIFY(itemAtIndex(points, 0));
+        auto *first = itemAtIndex(points, 0);
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+            first->mapToScene(QPointF(20, first->height() / 2)).toPoint());
+        auto *copyMenu = dialog->findChild<QObject *>("menu_table_copy"); QVERIFY(copyMenu);
+        QTRY_VERIFY(copyMenu->property("visible").toBool());
+        auto *copyRow = copyMenu->findChild<QObject *>("menu_table_copy_row"); QVERIFY(copyRow);
+        QVERIFY(QMetaObject::invokeMethod(copyRow, "triggered"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), snapshot.rows.first().cells.join('\t'));
+        QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "toggleColumn", Q_ARG(QVariant, QVariant(1))));
+        QTRY_VERIFY(column->property("checked").toBool());
+        for (int index = 1; index < snapshot.headers.size(); ++index)
+            QVERIFY(QMetaObject::invokeMethod(dialog, "toggleColumn", Q_ARG(QVariant, QVariant(index))));
+        auto *lastVisible = dialog->findChild<QObject *>("menu_file_content_column_0"); QVERIFY(lastVisible);
+        QTRY_VERIFY(lastVisible->property("checked").toBool() && !lastVisible->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "toggleColumn", Q_ARG(QVariant, QVariant(0))));
+        QVERIFY(lastVisible->property("checked").toBool());
+        QTRY_VERIFY(header->width() > 0);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "resizeColumn", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(1))));
+        QTRY_VERIFY(header->width() >= 64);
+    }
+    void qmlKeyboardSelectionAndExportPreserveDetails()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        const auto snapshot = reviewSnapshot(2, 8);
+        QSemaphore started, proceed;
+        TableReport frozen;
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; },
+            [&](const TableReport &report, const QString &) {
+                frozen = report; started.release(); proceed.acquire(); return QString();
+            });
+        const auto unblock = qScopeGuard([&] { proceed.release(); });
+        DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
+        auto *window = host.window(); QVERIFY(window);
+        QTRY_VERIFY(host.dialog()); auto *dialog = host.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", 2}, {"title", "RCD"}}))));
+        QTRY_VERIFY(!state.loading());
+        auto *search = findVisualItem(window->contentItem(), "le_file_content_search"); QVERIFY(search);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasActiveFocus());
+        auto *type = dialog->findChild<QObject *>("cmb_file_content_type"); QVERIFY(type);
+        QVERIFY(type->setProperty("currentIndex", 1));
+        auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points"); QVERIFY(points);
+        QTRY_COMPARE(points->property("count").toInt(), 4);
+        QTRY_VERIFY(itemAtIndex(points, 0));
+        auto *first = itemAtIndex(points, 0);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            first->mapToScene(QPointF(20, first->height() / 2)).toPoint());
+        QTRY_COMPARE(dialog->property("selectedRow").toInt(), 0);
+        QTRY_VERIFY(dialog->property("detailExpanded").toBool());
+        auto *title = dialog->findChild<QObject *>("lbl_file_content_detail_title"); QVERIFY(title);
+        QVERIFY(title->property("text").toString().contains(snapshot.rows.first().cells.first()));
+        auto *details = dialog->findChild<QObject *>("txb_file_content_detail"); QVERIFY(details);
+        QTRY_VERIFY(details->property("text").toString().contains(snapshot.rows.first().reference));
+        auto *detailPanel = findVisualItem(window->contentItem(), "grp_file_content_detail"); QVERIFY(detailPanel);
+        auto *splitHandle = findVisualItem(window->contentItem(), "sp_file_content_handle"); QVERIFY(splitHandle);
+        QTRY_VERIFY(detailPanel->width() > 1000 && detailPanel->height() >= 110 && detailPanel->height() <= 360);
+        QTRY_VERIFY(qAbs(sceneBounds(detailPanel).top() - sceneBounds(splitHandle).bottom()) <= 1);
+        const qreal initialDetailHeight = detailPanel->height();
+        const QPoint handleCenter = splitHandle->mapToScene(QPointF(splitHandle->width() / 2, splitHandle->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, handleCenter);
+        QTest::qWait(30);
+        QTest::mouseMove(window, handleCenter - QPoint(0, 30), 30);
+        QTest::mouseMove(window, handleCenter - QPoint(0, 60), 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, handleCenter - QPoint(0, 60));
+        QTRY_VERIFY2(detailPanel->height() > initialDetailHeight + 20, "Dragging the divider must enlarge the detail panel");
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(dialog->property("selectedRow").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_COMPARE(dialog->property("selectedRow").toInt(), 0);
+        auto *detailToggle = findVisualItem(window->contentItem(), "btn_file_content_detail_toggle"); QVERIFY(detailToggle);
+        clickItem(window, detailToggle);
+        QTRY_VERIFY(!dialog->property("detailExpanded").toBool());
+        points->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(dialog->property("detailExpanded").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(dialog->property("detailExpanded").toBool());
+        const QString beforeDetails = details->property("text").toString();
+        const QString beforeTitle = title->property("text").toString();
+        auto *model = qobject_cast<FileContentModel *>(state.model()); QVERIFY(model);
+        QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+        auto *exportButton = dialog->findChild<QObject *>("btn_file_content_export"); QVERIFY(exportButton);
+        QVERIFY(exportButton->property("text").toString().contains("4"));
+        state.exportReport(QUrl::fromLocalFile(fixture.directory.filePath("selected.xlsx")));
+        QVERIFY(state.exporting());
+        QVERIFY(started.tryAcquire(1, 2000));
+        QCOMPARE(dialog->property("selectedRow").toInt(), 0);
+        QCOMPARE(details->property("text").toString(), beforeDetails);
+        QCOMPARE(title->property("text").toString(), beforeTitle);
+        QCOMPARE(resets.size(), 0);
+        QVERIFY(!exportButton->property("enabled").toBool());
+        QVERIFY(!state.property("exportUnavailableReason").toString().isEmpty());
+        proceed.release();
+        QTRY_VERIFY(!state.exporting());
+        QCOMPARE(frozen.rows.size(), 4);
+        QCOMPARE(dialog->property("selectedRow").toInt(), 0);
+        QCOMPARE(details->property("text").toString(), beforeDetails);
+        QCOMPARE(title->property("text").toString(), beforeTitle);
+        QCOMPARE(resets.size(), 0);
+        QVERIFY(dialog->property("detailExpanded").toBool());
+        QVERIFY(exportButton->property("enabled").toBool());
+        QVERIFY(state.property("exportUnavailableReason").toString().isEmpty());
     }
 };
 

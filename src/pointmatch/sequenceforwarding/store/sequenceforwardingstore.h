@@ -32,11 +32,13 @@ public:
     bool discardEmptyRun(int runId);
     /// 首次派发前写入；若异常退出，IN_PROGRESS 只能恢复为 UNKNOWN，不能冒充未执行。
     bool markPointStarted(int runId, int queueIndex);
+    /// 查询失败时同样返回 true，防止在无法确认批次状态时改动目标。
+    bool hasRunningRun(int projectId, QString *error = nullptr) const;
     bool saveResult(const SequenceForwardingResultRecord &result);
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId, QString *error = nullptr) const;
-    /// 聚合工程内全部成功 attempt，恢复跨多轮的逐点验收进度。
-    QHash<int, SequenceForwardingAcceptanceProgress> loadAcceptanceProgress(
+    /// 按 RCD 点和冻结实际目标聚合成功 attempt，恢复同一目标的跨轮覆盖。
+    SequenceForwardingAcceptanceByTarget loadAcceptanceProgress(
         int projectId, QString *error = nullptr) const;
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
     /// 按时间倒序读取可供报告页选择的历史运行。

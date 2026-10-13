@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QTimer>
 #include <QDateTime>
+#include <QFutureWatcher>
 #include "pointmatch/common/core/ptmtypes.h"
 #include "projectdata/pointtypes.h"
 #include "store/configuration/configurationtypes.h"
@@ -24,8 +25,11 @@ class StationRemoteCheckEngine : public QObject
 public:
     StationRemoteCheckEngine(PointMatchTransport *transport,
                              std::shared_ptr<StationRemoteCheckData> data, QObject *parent);
+    ~StationRemoteCheckEngine() override;
 
     bool isRunning() const { return m_running; }
+    // Used only during teardown; normal stopping settles through the future completion event.
+    void waitForPendingSave();
 
     /// 对点链路是否就绪（104 已连接且 61850 服务运行）
     bool isLinkReady() const;
@@ -76,7 +80,8 @@ private:
     void sendCurrent();
     void finishCurrent(const QString &status, const QString &sent,
                        const QString &recv, double error, const QString &reason);
-    bool saveResult(const PtmResult &r);
+    QFuture<bool> saveResult(const PtmResult &r);
+    void completeSave(bool saved);
     /// 时标允差判定：无时标（ts 无效）时不校验；有则 |发送时刻-接收时标| ≤ 配置
     bool timeOk(const QDateTime &ts) const;
     /// 当前点是否为下行命令（遥控/遥调）：失败/超时一律不自动重试，
@@ -99,12 +104,18 @@ private:
     int m_attempt = 0;
     bool m_received = false;
     QString m_sentText;
+    double m_sentValue = 0.0;
     QDateTime m_sentAt;
     bool m_paused = false;
     bool m_waitingNext = false;     // 已完成当前点，正在等待发送间隔
     double m_testValue = 50.0;
     QTimer m_timeoutTimer;
     QTimer m_intervalTimer;
+    QFutureWatcher<bool> m_saver;
+    PtmResult m_pendingResult;
+    bool m_saving = false;
+    bool m_stopRequested = false;
+    PtmFinishReason m_stopReason = PtmFinishReason::UserStopped;
 
     // 对点参数
     PointMatchConfig m_cfg;
