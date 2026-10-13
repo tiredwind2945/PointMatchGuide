@@ -3,6 +3,9 @@
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 #include "pointmatch/common/core/projectmode.h"
 #include <QMap>
+#include <QSet>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include "projectdata/matching/gatewaynetworkpolicy.h"
 
 namespace {
@@ -11,13 +14,27 @@ namespace {
 ReportBackendResult toReportBackendResult(const BackendVerifyResult &src)
 {
     ReportBackendResult out;
+    out.mappingId = src.mappingId;
+    out.masterEventIndex = src.masterEventIndex;
+    out.backendEventIndex = src.backendEventIndex;
+    out.channel = src.channel;
     out.name = src.name;
     out.ioa = src.ioa;
+    out.sent = src.sent;
+    out.sourceTime = src.sourceTime;
+    out.receivedTime = src.receivedTime;
+    out.backendStation = src.backendStation;
+    out.backendBay = src.backendBay;
+    out.backendDevice = src.backendDevice;
     out.backendObject = src.backendObject;
     out.backendAction = src.backendAction;
     out.backendTime = src.backendTime;
     out.status = src.status;
     out.note = src.note;
+    out.deltaMs = src.deltaMs;
+    out.hasDelta = src.hasDelta;
+    out.timeQuality = src.timeQuality;
+    out.stage = src.stage;
     return out;
 }
 
@@ -78,6 +95,7 @@ ReportData PointMatchReportBuilder::buildSnapshot(ReportData d, const QVector<Po
         d.executed++;
 
         ReportRow row;
+        row.mappingId = m.id;
         row.status = m.checkStatus;
         row.name   = stationMode ? m.rcdPointName
                                  : (!m.masterPointName.isEmpty() ? m.masterPointName
@@ -108,20 +126,7 @@ ReportData PointMatchReportBuilder::buildSnapshot(ReportData d, const QVector<Po
             }
         }
 
-        // 后台验证结果：以同名同 IOA 回查后台验证记录，避免向报告层泄漏映射主键类型。
-        for (const auto &b : d.backendResults) {
-            if (!b.name.isEmpty() && b.name == row.name && b.ioa == row.ioa) {
-                row.backendStatus = b.status;
-                row.backendPointName = b.name;
-                row.backendObject = b.backendObject;
-                row.backendAction = b.backendAction;
-                row.backendTime   = b.backendTime.isValid()
-                    ? b.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz") : QString();
-                if (row.reason.isEmpty() && b.status == "SUSPECT")
-                    row.reason = b.note;
-                break;
-            }
-        }
+        // 此报告汇总最近结果，未关联轮次的普通日志不能附到任意点的当前结果。
         d.rows.append(row);
 
         const QDateTime t = QDateTime::fromString(m.lastTestTime, "yyyy-MM-dd HH:mm:ss");
@@ -141,4 +146,137 @@ ReportData PointMatchReportBuilder::buildSnapshot(ReportData d, const QVector<Po
         d.typeStats.append(ts);
     }
     return d;
+}
+
+void PointMatchReportBuilder::appendSoeEvidence(ReportData &data,
+                                                const BackendVerificationSnapshot &snapshot,
+                                                bool attachPointRows)
+{
+    auto &evidence = data.soe;
+    evidence = {};
+    evidence.runId = qMax(0, snapshot.runId);
+    evidence.sourceKind = snapshot.context.sourceKind;
+    evidence.sourceRunId = snapshot.context.sourceRunId;
+    evidence.operatorName = snapshot.context.operatorName;
+    evidence.sourceSha256=snapshot.sourceSha256;
+    evidence.historyRevisionId=snapshot.historyRevisionId;
+    evidence.checkRevisionId=snapshot.checkRevisionId;
+    evidence.sourceEventCount=snapshot.master.size();
+    for(const auto &revision:snapshot.checkRevisions)if(revision.id==snapshot.checkRevisionId){
+        evidence.checkedBy=revision.operatorName;evidence.checkedAt=revision.createdAt.toString(Qt::ISODateWithMs);
+        evidence.sourceEventCount=revision.sourceEventCount;
+    }
+    evidence.sourceFile = snapshot.sourceFile;
+    evidence.runState = snapshot.state;
+    evidence.checkKind = snapshot.checkKind;
+    evidence.toleranceMs = snapshot.toleranceMs;
+    evidence.nameThreshold = snapshot.nameThreshold;
+    evidence.windowSeconds = snapshot.windowSeconds;
+    QJsonArray mappings, channels, ioas;
+    for(const auto &point:snapshot.context.mappings)mappings.append(QJsonObject{{"id",point.id},{"masterId",point.masterPointId},
+        {"rcdId",point.rcdPointId},{"rcdNo",point.rcdPointNo},{"rcdType",point.rcdPointType},
+        {"masterName",point.masterPointName},{"rcdName",point.rcdPointName},{"rcdReference",point.rcdReference},
+        {"bayId",point.bayId},{"bayName",point.bayName},{"baySource",point.baySource},
+        {"masterBayId",point.masterBayId},{"masterBayName",point.masterBayName}});
+    for(int channel:snapshot.context.channels)channels.append(channel);
+    for(quint32 ioa:snapshot.context.expectedIoas)ioas.append(qint64(ioa));
+    evidence.basis = QString::fromUtf8(QJsonDocument(QJsonObject{{"basis",snapshot.context.basis},{"mappings",mappings},
+        {"channels",channels},{"expectedIoas",ioas}}).toJson(QJsonDocument::Indented));
+    evidence.reason = snapshot.finishReason;
+    evidence.masterHeaders = {"事件索引", "通道", "104 IOA", "实收值", "品质", "源端时标", "本机接收时间", "ASDU类型", "传送原因", "完整协议时标", "阶段", "本次采集开始时间"};
+    evidence.historyHeaders = {"事件索引", "序号", "等级", "后台时间", "厂站", "间隔", "装置", "对象", "动作"};
+    evidence.resultHeaders = {"结果", "映射ID", "实收事件索引", "后台事件索引", "通道", "名称", "104 IOA", "实收值", "源端时标", "本机接收时间", "后台时间", "厂站", "间隔", "装置", "后台对象", "后台动作", "时差(ms，后台减源端)", "时标质量", "阶段", "原因"};
+    evidence.historyRevisionHeaders={"日志修订ID","运行ID","修订号","操作员","时间","文件","文件SHA-256","事件数"};
+    evidence.checkRevisionHeaders={"核对修订ID","运行ID","修订号","日志修订ID","源事件数","操作员","时间","核对方式","名称阈值","候选窗(s)","容差(ms)","结果数"};
+    evidence.lifecycleHeaders={"事件ID","运行ID","操作","状态","操作员","时间","源事件数","原因"};
+    evidence.historicalLogHeaders=QStringList{"日志修订ID","日志修订号"}+evidence.historyHeaders;
+    evidence.historicalResultHeaders=QStringList{"核对修订ID","核对修订号","日志修订ID","当时源事件数"}+evidence.resultHeaders;
+    const auto time = [](const QDateTime &value) { return value.isValid() ? value.toString(Qt::ISODateWithMs) : QString(); };
+    const auto masterCells=[&time](int i,const MasterStationYxEvent &event)->QStringList{return {QString::number(i),QString::number(event.channel+1),QString::number(event.ioa),
+        event.value?QStringLiteral("合"):QStringLiteral("分"),QString::number(event.quality),time(event.sourceTime),time(event.receivedTime),
+        QString::number(event.typeId),QString::number(event.cause),event.hasFullTimestamp?QStringLiteral("是"):QStringLiteral("否"),event.stage,time(event.captureStartedAt)};};
+    for (int i = 0; i < snapshot.master.size(); ++i) {
+        const auto &event = snapshot.master[i];
+        evidence.masterRows.append(masterCells(i,event));
+    }
+    const auto &allMaster=snapshot.allMaster.isEmpty()?snapshot.master:snapshot.allMaster;
+    for(int i=0;i<allMaster.size();++i)evidence.allMasterRows.append(masterCells(i,allMaster[i]));
+    for (int i = 0; i < snapshot.history.size(); ++i) {
+        const auto &event = snapshot.history[i];
+        evidence.historyRows.append({QString::number(i), QString::number(event.seq), event.level, time(event.time),
+            event.station, event.bay, event.device, event.object, event.action});
+    }
+    const auto resultCells=[&time](const BackendVerifyResult &result)->QStringList{return {result.status, QString::number(result.mappingId), QString::number(result.masterEventIndex),
+        QString::number(result.backendEventIndex), QString::number(result.channel + 1), result.name, QString::number(result.ioa),
+        result.sent, time(result.sourceTime), time(result.receivedTime), time(result.backendTime), result.backendStation,
+        result.backendBay, result.backendDevice, result.backendObject, result.backendAction,
+        result.hasDelta ? QString::number(result.deltaMs) : QString(), result.timeQuality, result.stage, result.note};};
+    for(const auto &revision:snapshot.historyRevisions){
+        evidence.historyRevisionRows.append({QString::number(revision.id),QString::number(revision.runId),QString::number(revision.revision),revision.operatorName,
+            time(revision.createdAt),revision.sourceFile,revision.sha256,QString::number(revision.events.size())});
+        for(int i=0;i<revision.events.size();++i){const auto &event=revision.events[i];evidence.historicalLogRows.append(QStringList{QString::number(revision.id),QString::number(revision.revision),QString::number(i),QString::number(event.seq),event.level,time(event.time),event.station,event.bay,event.device,event.object,event.action});}
+    }
+    for(const auto &revision:snapshot.checkRevisions){
+        evidence.checkRevisionRows.append({QString::number(revision.id),QString::number(revision.runId),QString::number(revision.revision),QString::number(revision.historyRevisionId),QString::number(revision.sourceEventCount),
+            revision.operatorName,time(revision.createdAt),revision.checkKind,QString::number(revision.nameThreshold,'g',17),QString::number(revision.windowSeconds),QString::number(revision.toleranceMs),QString::number(revision.results.size())});
+        for(const auto &result:revision.results)evidence.historicalResultRows.append(QStringList{QString::number(revision.id),QString::number(revision.revision),QString::number(revision.historyRevisionId),QString::number(revision.sourceEventCount)}+resultCells(result));
+    }
+    for(const auto &event:snapshot.lifecycle)evidence.lifecycleRows.append({QString::number(event.id),QString::number(event.runId),event.action,event.state,event.operatorName,time(event.timestamp),QString::number(event.sourceEventCount),event.reason});
+    QSet<int> matchedMaster;
+    bool complete = (snapshot.context.sourceKind=="STATION_SEQUENCE" || snapshot.context.sourceKind=="YX_BATCH")
+        && !snapshot.context.sourceRunId.isEmpty() && !snapshot.master.isEmpty() && !snapshot.results.isEmpty()
+        && !snapshot.context.channels.isEmpty() && !snapshot.context.expectedIoas.isEmpty();
+    for (const auto &result : snapshot.results) {
+        if (result.status == "PASS") ++evidence.pass;
+        else if (result.status == "NOT_FOUND" || result.status == "UNMAPPED") ++evidence.missing;
+        else ++evidence.suspect;
+        if (result.masterEventIndex >= 0 && result.masterEventIndex < snapshot.master.size()) matchedMaster.insert(result.masterEventIndex);
+        complete &= result.status == "PASS";
+        evidence.resultRows.append(resultCells(result));
+    }
+    complete &= matchedMaster.size() == snapshot.master.size();
+    QSet<quint64> receivedPoints;
+    for(const auto &event:snapshot.master){
+        receivedPoints.insert((quint64(quint32(event.channel))<<32)|event.ioa);
+        complete &= event.cause==3 && (event.typeId==30 || event.typeId==31)
+            && event.hasFullTimestamp && event.sourceTime.isValid() && event.quality==0;
+    }
+    for (int channel : snapshot.context.channels) for (quint32 ioa : snapshot.context.expectedIoas) {
+        complete &= receivedPoints.contains((quint64(quint32(channel))<<32)|ioa);
+    }
+    if (snapshot.runId > 0 && snapshot.state == "VERIFIED" && snapshot.checkKind == "SOE" && snapshot.error.isEmpty()) {
+        evidence.status = complete ? QStringLiteral("PASS") : QStringLiteral("FAILED");
+        if (!complete && evidence.reason.isEmpty()) evidence.reason = QStringLiteral("实收事件、参与通道/点覆盖或事件级核对未全部通过。");
+    } else {
+        evidence.status = QStringLiteral("NOT_VERIFIED");
+        if (evidence.reason.isEmpty()) evidence.reason = snapshot.error.isEmpty()
+            ? QStringLiteral("尚无本来源批次的完整 SOE 专项核对结果。") : snapshot.error;
+    }
+    data.contextNotes.append(QStringLiteral("SOE 专项核对实收变位与后台日志，来源 %1 / %2；专项结论 %3，与本地执行结论分别保存。总召不作为 SOE，不代表全动作/复归覆盖或外部主站正式验收。")
+        .arg(evidence.sourceKind, evidence.sourceRunId, evidence.status));
+    if (!attachPointRows) return;
+    for (auto &row : data.rows) {
+        row.backendStatus = QStringLiteral("NOT_VERIFIED");
+        if(evidence.status=="NOT_VERIFIED")continue;
+        for (const auto &result : snapshot.results) {
+            if (result.mappingId <= 0 || result.mappingId != row.mappingId) continue;
+            if (row.backendStatus == "NOT_VERIFIED" || (row.backendStatus == "PASS" && result.status != "PASS")) {
+                row.backendStatus = result.status;
+                row.backendPointName = result.name;
+                row.backendObject = result.backendObject;
+                row.backendAction = result.backendAction;
+                row.backendTime = time(result.backendTime);
+            }
+        }
+    }
+}
+
+void PointMatchReportBuilder::appendBackendLogEvidence(ReportData &data,const BackendVerificationSnapshot &snapshot)
+{
+    ReportData projection;appendSoeEvidence(projection,snapshot);
+    data.backendLog=projection.soe;
+    data.backendLog.status=snapshot.runId>0 && snapshot.state=="VERIFIED"?QStringLiteral("VERIFIED"):QStringLiteral("NOT_VERIFIED");
+    data.backendLog.reason=QStringLiteral("普通名称、状态和候选时间窗核对；未关联验收批次，不属于严格 SOE 专项结论。");
+    if(snapshot.runId>0)data.contextNotes.append(QStringLiteral("普通日志核对轮次 %1，状态 %2；未关联验收批次，仅保留独立统计和事件明细，不归入各点最近验收结果。后台日志：%3")
+        .arg(snapshot.runId).arg(snapshot.state,snapshot.sourceFile));
 }

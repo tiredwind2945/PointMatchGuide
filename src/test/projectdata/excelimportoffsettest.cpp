@@ -3,12 +3,14 @@
 #include "store/configuration/pointtableimportconfigstore.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
+#include "store/pointdata/baystore.h"
 #include "projectdata/pointtypes.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSet>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <xlsxdocument.h>
 
@@ -85,23 +87,29 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
     if (!directory.isValid())
         return;
 
-    if (filePath.isEmpty()) {
+    const bool withBays = filePath.isEmpty();
+    if (withBays) {
         // 两列简表与现场省调文件一致：零起始点号、遥测名简称、没有遥控页。
         QXlsx::Document workbook;
         CHECK(workbook.addSheet(QStringLiteral("遥信")), "创建遥信页");
         workbook.write(1, 1, QStringLiteral("点号"));
         workbook.write(1, 2, QStringLiteral("信号描述"));
+        workbook.write(1, 3, QStringLiteral("间隔名称"));
         workbook.write(2, 1, 0);
         workbook.write(2, 2, QStringLiteral("全站事故总信号"));
+        workbook.write(2, 3, QStringLiteral("110kV 一号线"));
         workbook.write(3, 1, 1);
         workbook.write(3, 2, QStringLiteral("断路器合位"));
         CHECK(workbook.addSheet(QStringLiteral("遥测")), "创建遥测页");
         workbook.write(1, 1, QStringLiteral("点号"));
         workbook.write(1, 2, QStringLiteral("遥测名"));
+        workbook.write(1, 3, QStringLiteral("间隔名称"));
         workbook.write(2, 1, 0);
         workbook.write(2, 2, QStringLiteral("5011开关A相电流"));
+        workbook.write(2, 3, QStringLiteral("220kV 一号线"));
         workbook.write(3, 1, 1);
         workbook.write(3, 2, QStringLiteral("5011开关B相电流"));
+        workbook.write(3, 3, QStringLiteral("110kV 一号线"));
         filePath = directory.filePath(QStringLiteral("provincial.xlsx"));
         CHECK(workbook.saveAs(filePath), "保存两列主站点表");
     }
@@ -188,6 +196,39 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
                       "遥信遥测点号唯一且完整");
                 CHECK(metadataValid, "点类型、工程、IOA 与默认变比正确");
                 CHECK(zeroYxValid && zeroYcValid, "保留两类零号点及信号名称");
+                if (withBays) {
+                    BayStore bays; bays.setDatabase(db);
+                    CHECK(bays.loadBays(1).size() == 2 && bays.loadBindings(1).size() == 3,
+                        "真实间隔名称保存且重导不残留旧点归属，同名跨电压保持两个身份");
+                    for (const auto &point : points) {
+                        const QString expected = point.pointType == PointType::YX && point.masterPointNo == 1
+                            ? QString() : point.pointType == PointType::YC && point.masterPointNo == 0
+                            ? QStringLiteral("220kV 一号线") : QStringLiteral("110kV 一号线");
+                        CHECK(point.bayName == expected && (point.bayId > 0) == !expected.isEmpty(),
+                            "读取真实主站间隔，缺少字段保持未归属而不猜测");
+                    }
+                }
+            }
+            if (withBays) {
+                const auto original = store.loadAllMasterPoints();
+                auto withoutBay = std::make_shared<XlsxPointTable>(*preview.pointTable);
+                for (auto &point : withoutBay->yxPoints) point.bayName.clear();
+                for (auto &point : withoutBay->ycPoints) point.bayName.clear();
+                QSqlQuery query(db);
+                CHECK(query.exec("DROP TABLE point_bay_binding"), "模拟缺少间隔结构的旧工程库");
+                ExcelImportWorker rejected(directory.path(), 1, filePath, 0, 0, 0, withoutBay);
+                bool succeeded = true;
+                QString error;
+                QObject::connect(&rejected, &ExcelImportWorker::finished, &rejected,
+                    [&](bool ok, const QString &message, int) { succeeded = ok; error = message; });
+                rejected.process();
+                CHECK(!succeeded && !error.isEmpty() && !db.tables().contains("point_bay_binding"),
+                    "即使源点表未填间隔，导入也拒绝缺少当前归属结构的旧库且不迁移");
+                CHECK(query.exec("SELECT id FROM master_point ORDER BY master_point_no"), "核对失败导入仍保留原点表");
+                QVector<int> actualIds, expectedIds;
+                while (query.next()) actualIds.append(query.value(0).toInt());
+                for (const auto &point : original) expectedIds.append(point.id);
+                CHECK(actualIds == expectedIds, "旧结构导入被拒绝后原主站点ID与内容均未替换");
             }
             db.close();
         }

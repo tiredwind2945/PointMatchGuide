@@ -1,9 +1,12 @@
 #include "test/projectdata/qmlimportfixture.h"
+#include <QJsonArray>
 #include "pointmatch/report/pointmatchreportbuilder.h"
 #include "pointmatch/report/pointmatchreportreader.h"
 #include "pointmatch/report/pointmatchreportexport.h"
 #include "pointmatch/report/pointmatchreportmodel.h"
+#include "pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "pointmatch/stationremotecheck/report/backendverificationexport.h"
 #include "store/metadata/configstore.h"
 #include "ui/qml/states/reportpagestate.h"
 #include "ui/qml/states/importpagestate.h"
@@ -37,6 +40,23 @@ class QmlReportTest final : public QObject {
         if(!preview.isValid()||!EngineeringImportTask::commit(preview.prepared,{}, {0,0,0,0}).committed)return false;
         QSqlQuery q(f.db);return q.exec("UPDATE point_mapping SET check_status='PASS',last_test_time='2026-09-29 14:30:00',test_value_sent='合',test_value_recv='合',acceptor_name='本地操作员',channel_results='远动机 1' WHERE scd_point_id IS NOT NULL") && q.exec("UPDATE point_mapping SET check_status='TIMEOUT',test_reason='等待远动机回传超时' WHERE id=(SELECT MAX(id) FROM point_mapping WHERE scd_point_id IS NOT NULL)");
     }
+    static BackendVerificationSnapshot soeSnapshot(){
+        BackendVerificationSnapshot snapshot;snapshot.runId=17;snapshot.state="VERIFIED";snapshot.checkKind="SOE";
+        snapshot.toleranceMs=10;snapshot.nameThreshold=.75;snapshot.windowSeconds=30;
+        snapshot.context.sourceKind="STATION_SEQUENCE";snapshot.context.sourceRunId="original-soe-run";snapshot.context.operatorName="original-operator";
+        snapshot.context.channels={0};snapshot.context.expectedIoas={7};snapshot.context.basis={{"file","original-version"}};
+        PointMappingRecord mapping;mapping.id=1;mapping.masterPointId=11;mapping.masterPointName="frozen-name";mapping.rcdPointId=21;
+        mapping.rcdPointNo=7;mapping.rcdPointType=1;mapping.rcdPointName="frozen-rcd-name";mapping.rcdReference="frozen-reference";snapshot.context.mappings={mapping};
+        MasterStationYxEvent event;event.ioa=7;event.value=true;event.channel=0;event.cause=3;event.typeId=30;event.hasFullTimestamp=true;
+        event.sourceTime=QDateTime::fromString("2026-10-13T10:00:00.123Z",Qt::ISODateWithMs);event.receivedTime=event.sourceTime.addMSecs(100);event.captureStartedAt=event.sourceTime.addSecs(-1);event.stage="action-stage";snapshot.master={event};
+        BackendHistoryEventRecord history;history.seq=42;history.level="SOE";history.time=event.sourceTime.addMSecs(10);
+        history.station="station";history.bay="bay";history.device="device";history.object="frozen-name";history.action="SOE 由分到合";snapshot.history={history};
+        BackendVerifyResult result;result.mappingId=1;result.masterEventIndex=0;result.backendEventIndex=0;result.channel=0;
+        result.ioa=7;result.name="frozen-name";result.sent="合";result.sourceTime=event.sourceTime;result.receivedTime=event.receivedTime;
+        result.backendTime=history.time;result.backendStation=history.station;result.backendBay=history.bay;result.backendDevice=history.device;
+        result.backendObject=history.object;result.backendAction=history.action;result.status="PASS";result.deltaMs=10;result.hasDelta=true;result.timeQuality="FULL";result.stage=event.stage;snapshot.results={result};
+        return snapshot;
+    }
 private slots:
     void initTestCase(){QQuickStyle::setStyle("Basic");QStandardPaths::setTestModeEnabled(true);QCoreApplication::setApplicationName("QmlReportTest-"+QUuid::createUuid().toString(QUuid::WithoutBraces));}
     void statisticsAndFilters(){
@@ -45,6 +65,110 @@ private slots:
         model.filter(1,"遥信","");QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("远动机 2"));QVERIFY(model.details(0).contains("链路等待超时"));
         model.filter(2,"","");QCOMPARE(model.rowCount(),1);model.filter(0,"遥控","");QCOMPARE(model.rowCount(),0);model.filter(0,"","测试点 1");QCOMPARE(model.rowCount(),1);
         model.setReport({});QCOMPARE(model.rowCount(),0);QVERIFY(model.details(-1).isEmpty());
+    }
+    void soeEvidenceKeepsExecutionSeparate(){
+        auto report=data();const auto localPass=report.pass;auto snapshot=soeSnapshot();
+        PointMatchReportBuilder::appendSoeEvidence(report,snapshot,true);
+        QCOMPARE(report.soe.status,QString("PASS"));QCOMPARE(report.pass,localPass);QCOMPARE(report.rows[0].backendStatus,QString("PASS"));
+        QVERIFY(report.soe.basis.contains("frozen-reference"));QCOMPARE(report.soe.masterRows[0][7],QString("30"));
+        QCOMPARE(report.soe.resultRows[0][16],QString("10"));QCOMPARE(report.soe.historyRows[0][6],QString("device"));
+        auto secondEvent=snapshot.master[0];secondEvent.value=false;secondEvent.sourceTime=secondEvent.sourceTime.addSecs(1);snapshot.master.append(secondEvent);
+        auto missing=snapshot.results[0];missing.masterEventIndex=1;missing.backendEventIndex=-1;missing.status="NOT_FOUND";missing.note="missing-reset";snapshot.results.append(missing);
+        PointMatchReportBuilder::appendSoeEvidence(report,snapshot,true);
+        QCOMPARE(report.soe.status,QString("FAILED"));QCOMPARE(report.rows[0].backendStatus,QString("NOT_FOUND"));QCOMPARE(report.pass,localPass);
+        QCOMPARE(report.soe.pass,1);QCOMPARE(report.soe.missing,1);QCOMPARE(report.soe.resultRows.size(),2);
+        PointMatchReportModel model;model.setReport(report);QVERIFY(model.details(0).contains("SOE 专项结论：FAILED"));
+        PointMatchReportBuilder::appendSoeEvidence(report,snapshot,false);
+        QCOMPARE(report.soe.sourceRunId,QString("original-soe-run"));
+    }
+    void missingSoeCannotBePassed_data(){
+        QTest::addColumn<QString>("missing");for(const auto &value:{"no-run","not-verified","wrong-check","no-results","no-source","missing-point","missing-channel","gi","missing-time","master-input"})QTest::newRow(value)<<QString(value);
+    }
+    void missingSoeCannotBePassed(){
+        QFETCH(QString,missing);auto snapshot=soeSnapshot();
+        if(missing=="no-run")snapshot.runId=-1;
+        if(missing=="not-verified")snapshot.state="CAPTURED";
+        if(missing=="wrong-check")snapshot.checkKind="LOG";
+        if(missing=="no-results")snapshot.results.clear();
+        if(missing=="no-source")snapshot.context.sourceRunId.clear();
+        if(missing=="missing-point")snapshot.context.expectedIoas.append(8);
+        if(missing=="missing-channel")snapshot.context.channels.append(1);
+        if(missing=="gi")snapshot.master[0].cause=20;
+        if(missing=="missing-time")snapshot.master[0].hasFullTimestamp=false;
+        if(missing=="master-input")snapshot.context.sourceKind="MASTER_STATION_TASK";
+        auto report=data();PointMatchReportBuilder::appendSoeEvidence(report,snapshot);
+        QVERIFY(report.soe.status!="PASS");QCOMPARE(report.pass,1);QVERIFY(report.rows[0].backendStatus.isEmpty());
+    }
+    void soeSourceIsolationInReader(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));BackendVerificationStore store;store.setDatabase(fixture.db);
+        auto original=soeSnapshot();int run=store.beginSoeRun(1,original.context);QVERIFY(run>0);
+        QVERIFY(store.appendMasterEvent(run,original.master[0]));QVERIFY(store.finishCapture(run,true,"complete"));
+        QVERIFY(store.replaceHistoryEvents(run,original.history,"frozen-backend.csv"));QVERIFY(store.replaceResults(run,original.results,"SOE",.75,30,10));
+        const int logRun=store.beginRun(1);QVERIFY(logRun>run);QVERIFY(store.finishRun(logRun));
+        QVERIFY(store.replaceHistoryEvents(logRun,original.history,"log-backend.csv"));
+        QVERIFY(store.replaceResults(logRun,original.results));
+        QSqlQuery query(fixture.db);QVERIFY(query.exec("UPDATE point_mapping SET check_status='FAIL',last_test_time='2026-10-13 12:00:00',test_reason='new-task-failed'"));
+        const auto read=PointMatchReportReader::readCommitted(fixture.directory.path());QVERIFY2(read.error.isEmpty(),qPrintable(read.error));
+        QCOMPARE(read.soe.runId,run);QCOMPARE(read.data.soe.sourceRunId,original.context.sourceRunId);QCOMPARE(read.data.soe.status,QString("PASS"));
+        QCOMPARE(read.data.backendLog.runId,logRun);QCOMPARE(read.data.backendPass,1);QCOMPARE(read.data.backendResults.size(),1);
+        for(const auto &row:read.data.rows)QVERIFY(row.backendStatus.isEmpty());QCOMPARE(read.data.pass,0);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));MasterStationPointMatchStore master;master.setDatabase(fixture.db);QVERIFY(master.createTables());
+        MasterStationTaskPoint point;point.masterPointId=123;point.ioa=7;point.pointType=PointType::YX;point.pointName="same-address-new-task";
+        const int masterRun=master.beginRun(1,{}, {point},"operator");QVERIFY(masterRun>0);QVERIFY(master.finishRun(masterRun,"STOPPED"));
+        const auto masterReport=PointMatchReportReader::readCommitted(fixture.directory.path(),masterRun);QVERIFY2(masterReport.error.isEmpty(),qPrintable(masterReport.error));
+        QCOMPARE(masterReport.data.soe.status,QString("NOT_VERIFIED"));QVERIFY(masterReport.data.backendResults.isEmpty());QCOMPARE(masterReport.data.soe.sourceRunId,masterReport.masterStationRun.taskId);
+    }
+    void completeSoeEvidenceExports(){
+        QTemporaryDir directory;auto report=data();auto snapshot=soeSnapshot();snapshot.results[0].note=QString(2200,'x')+"complete-evidence-tail";
+        PointMatchReportBuilder::appendSoeEvidence(report,snapshot);
+        const auto path=directory.filePath("soe.xlsx");const auto exported=PointMatchReportExport::write(report,path,directory.filePath("config.db"));QVERIFY2(exported.error.isEmpty(),qPrintable(exported.error));
+        QXlsx::Document book(path);QVERIFY(book.load());QVERIFY(book.selectSheet("SOE专项核对"));QCOMPARE(book.read(1,2).toString(),QString("PASS"));QCOMPARE(book.read(3,2).toString(),snapshot.context.sourceRunId);
+        QVERIFY(book.selectSheet("SOE事件级结果"));QCOMPARE(book.read(2,20).toString(),snapshot.results[0].note);QCOMPARE(book.read(2,17).toString(),QString("10"));
+        QVERIFY(book.selectSheet("SOE实收原始事件"));QCOMPARE(book.read(2,8).toString(),QString("30"));QCOMPARE(book.read(2,9).toString(),QString("3"));
+        QVERIFY(book.selectSheet("SOE后台原始日志"));QCOMPARE(book.read(2,7).toString(),QString("device"));
+        QVERIFY(BackendVerificationExport::write(directory.filePath("backend.xlsx"),snapshot).isEmpty());QXlsx::Document details(directory.filePath("backend.xlsx"));QVERIFY(details.load());
+        QVERIFY(details.selectSheet("Sheet1"));QCOMPARE(details.read(2,13).toString(),snapshot.results[0].note);QCOMPARE(details.read(2,15).toString(),QString("10"));
+        QVERIFY(details.selectSheet("104实收SOE"));QCOMPARE(details.read(2,8).toString(),QString("30"));
+        const auto pdf=PointMatchReportExport::write(report,directory.filePath("soe.pdf"),directory.filePath("config.db"));QVERIFY2(pdf.error.isEmpty(),qPrintable(pdf.error));
+        const auto capture=qEnvironmentVariable("PMG_SOE_REPORT_PDF");if(!capture.isEmpty())QVERIFY(QFile::copy(pdf.path,capture));
+    }
+    void historicalSoeAuditRetainsEveryRevision(){
+        auto snapshot=soeSnapshot();snapshot.historyRevisionId=701;snapshot.checkRevisionId=901;snapshot.sourceSha256="original-sha";
+        snapshot.context.mappings[0].bayId=9;snapshot.context.mappings[0].bayName=QStringLiteral("110kV 原间隔");
+        snapshot.context.mappings[0].baySource="MASTER_INHERITED";
+        snapshot.context.mappings[0].masterBayId=9;snapshot.context.mappings[0].masterBayName=QStringLiteral("110kV 原间隔");
+        BackendHistoryRevision original;original.id=701;original.runId=snapshot.runId;original.revision=1;original.operatorName="original-importer";
+        original.createdAt=snapshot.master[0].sourceTime;original.sourceFile="original-file.csv";original.sha256=snapshot.sourceSha256;original.events=snapshot.history;
+        auto replacement=original;replacement.id=702;replacement.revision=2;replacement.operatorName="later-importer";replacement.sha256="later-sha";replacement.events[0].action="later-log-action";
+        snapshot.historyRevisions={original,replacement};
+        BackendCheckRevision first;first.id=901;first.runId=snapshot.runId;first.revision=1;first.historyRevisionId=701;first.sourceEventCount=1;
+        first.operatorName="original-checker";first.createdAt=original.createdAt;first.checkKind="SOE";first.toleranceMs=10;first.results=snapshot.results;
+        auto second=first;second.id=902;second.revision=2;second.historyRevisionId=702;second.sourceEventCount=2;second.operatorName="later-checker";second.toleranceMs=1000;second.results[0].status="SUSPECT";
+        snapshot.checkRevisions={first,second};snapshot.allMaster=snapshot.master;auto later=snapshot.master[0];later.value=false;later.stage="later-resume-stage";snapshot.allMaster.append(later);
+        BackendLifecycleEvent resumed;resumed.id=10;resumed.runId=snapshot.runId;resumed.action="RESUME";resumed.state="RUNNING";resumed.operatorName="resume-operator";resumed.reason="resume-reason";resumed.timestamp=original.createdAt;resumed.sourceEventCount=1;snapshot.lifecycle={resumed};
+        auto report=data();PointMatchReportBuilder::appendSoeEvidence(report,snapshot);
+        QCOMPARE(report.soe.status,QString("PASS"));QCOMPARE(report.soe.checkedBy,first.operatorName);QCOMPARE(report.soe.sourceEventCount,1);
+        QCOMPARE(report.soe.masterRows.size(),1);QCOMPARE(report.soe.allMasterRows.size(),2);QCOMPARE(report.soe.historyRevisionRows.size(),2);QCOMPARE(report.soe.checkRevisionRows.size(),2);
+        QCOMPARE(report.soe.historicalResultRows[0][4],QString("PASS"));QCOMPARE(report.soe.historicalResultRows[1][4],QString("SUSPECT"));
+        const auto frozenMappings=QJsonDocument::fromJson(report.soe.basis.toUtf8()).object().value("mappings").toArray();
+        QCOMPARE(frozenMappings[0].toObject().value("bayId").toInt(),9);
+        QCOMPARE(frozenMappings[0].toObject().value("bayName").toString(),QStringLiteral("110kV 原间隔"));
+        QTemporaryDir directory;const auto file=directory.filePath("history.xlsx");const auto exported=PointMatchReportExport::write(report,file,directory.filePath("config.db"));QVERIFY2(exported.error.isEmpty(),qPrintable(exported.error));
+        QXlsx::Document book(file);QVERIFY(book.load());QVERIFY(book.selectSheet("SOE日志修订台账"));QCOMPARE(book.read(2,7).toString(),QString("original-sha"));QCOMPARE(book.read(3,7).toString(),QString("later-sha"));
+        QVERIFY(book.selectSheet("SOE核对修订台账"));QCOMPARE(book.read(2,6).toString(),QString("original-checker"));QCOMPARE(book.read(3,11).toString(),QString("1000"));
+        QVERIFY(book.selectSheet("SOE历史核对结果"));QCOMPARE(book.read(2,5).toString(),QString("PASS"));QCOMPARE(book.read(3,5).toString(),QString("SUSPECT"));
+        QVERIFY(book.selectSheet("SOE全过程审计"));QCOMPARE(book.read(2,3).toString(),QString("RESUME"));QCOMPARE(book.read(2,8).toString(),QString("resume-reason"));
+        QVERIFY(book.selectSheet("SOE全程源事件"));QCOMPARE(book.read(3,11).toString(),QString("later-resume-stage"));
+        QVERIFY(BackendVerificationExport::write(directory.filePath("backend-history.xlsx"),snapshot).isEmpty());QXlsx::Document backendBook(directory.filePath("backend-history.xlsx"));QVERIFY(backendBook.load());
+        QVERIFY(backendBook.selectSheet("历史核对完整结果"));QCOMPARE(backendBook.read(2,5).toString(),QString("PASS"));QCOMPARE(backendBook.read(3,5).toString(),QString("SUSPECT"));
+        QVERIFY(backendBook.selectSheet("全过程源事件"));QCOMPARE(backendBook.read(3,11).toString(),QString("later-resume-stage"));
+        QVERIFY(backendBook.selectSheet("核对依据"));
+        bool hasFrozenBay=false;for(int row=1;row<=backendBook.dimension().lastRow();++row)
+            hasFrozenBay|=backendBook.read(row,10).toString()==QStringLiteral("110kV 原间隔");
+        QVERIFY(hasFrozenBay);
+        const auto pdf=PointMatchReportExport::write(report,directory.filePath("history.pdf"),directory.filePath("config.db"));
+        QVERIFY2(pdf.error.isEmpty(),qPrintable(pdf.error));
+        const auto capture=qEnvironmentVariable("PMG_SOE_ARCHIVE_PDF");if(!capture.isEmpty())QVERIFY(QFile::copy(pdf.path,capture));
     }
     void pausedMasterEventsAreNotFailures(){
         ReportData report;report.mode="master_station_point_match";
@@ -60,6 +184,92 @@ private slots:
         model.filter(0,"","");report.mode="station_remote_check";model.setReport(report);
         QCOMPARE(model.data(model.index(1,5)).toString(),QStringLiteral("异常"));
         model.filter(1,"","");QCOMPARE(model.rowCount(),2);
+    }
+    void unreceivedMasterTaskPointsAreUnexecuted(){
+        ReportData report;report.mode="master_station_point_match";
+        for(const auto& status : {QString("NOT_RECEIVED"),QString("PENDING"),QString("CANCELLED"),QString("PAUSED"),QString("SEND_FAILED"),QString("UPDATED")}){
+            ReportRow row;row.status=status;row.type=QStringLiteral("遥信");report.rows.append(row);
+        }
+        PointMatchReportModel model;model.setReport(report);QCOMPARE(model.rowCount(),6);
+        QCOMPARE(model.data(model.index(0,5)).toString(),QStringLiteral("未收到"));
+        QCOMPARE(model.data(model.index(1,5)).toString(),QStringLiteral("待处理"));
+        QCOMPARE(model.data(model.index(2,5)).toString(),QStringLiteral("取消未转发"));
+        model.filter(1,"","");QCOMPARE(model.rowCount(),1);
+        QCOMPARE(model.data(model.index(0,5)).toString(),QStringLiteral("异常"));
+        model.filter(2,"","");QCOMPARE(model.rowCount(),1);
+        QCOMPARE(model.data(model.index(0,5)).toString(),QStringLiteral("模型已更新"));
+    }
+    void historicalMasterTaskSnapshot(){
+        ProjectFixture f;QVERIFY(configure(f));
+        QSqlQuery query(f.db);QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        MasterStationPointMatchStore store;store.setDatabase(f.db);QVERIFY(store.createTables());
+        MasterStationTaskPoint first;first.masterPointId=501;first.ioa=1001;first.pointType=PointType::YX;
+        first.pointName=QStringLiteral("原任务点名");first.iedName="original-IED";first.reference="original/LLN0$ST$Alm$stVal";
+        auto unreceived=first;unreceived.masterPointId=502;unreceived.ioa=1002;unreceived.pointName=QStringLiteral("原任务未收点");
+        const QJsonObject originalBasis{{"project",QJsonObject{{"name","原任务工程名称"}}},
+            {"files",QJsonObject{{"SCD","original-scd-version"},{"RCD","original-rcd-version"}}}};
+        const int oldRun=store.beginRun(1,originalBasis,{first,unreceived},"original-operator");QVERIFY(oldRun>0);
+        MasterStationPointMatchResult sample;sample.sequence=1;sample.masterPointId=first.masterPointId;
+        sample.ioa=first.ioa;sample.pointType=first.pointType;sample.pointName="event-name";sample.status="UPDATED";
+        sample.reference=first.reference;sample.iedName=first.iedName;sample.timestamp=QDateTime::currentDateTimeUtc();
+        QVERIFY(store.saveResult(oldRun,1,sample));QVERIFY(store.finishRun(oldRun,"STOPPED"));
+        auto currentPoint=first;currentPoint.pointName="new-point-name";currentPoint.reference="new-reference";
+        const int newRun=store.beginRun(1,QJsonObject{{"files","new-version"}},{currentPoint},"new-operator");QVERIFY(newRun>oldRun);
+        QVERIFY(store.finishRun(newRun,"STOPPED"));
+        QVERIFY(query.exec("UPDATE project SET name='当前工程新名称'"));
+        QVERIFY(query.exec("UPDATE scd_point SET name='当前文件新点名'"));
+        const auto snapshot=PointMatchReportReader::read(f.directory.path(),oldRun);
+        QVERIFY2(snapshot.error.isEmpty(),qPrintable(snapshot.error));
+        QCOMPARE(snapshot.masterStationRuns.size(),2);QCOMPARE(snapshot.masterStationRun.id,oldRun);
+        QCOMPARE(snapshot.masterStationRun.basis,originalBasis);QCOMPARE(snapshot.masterStationEvents.size(),2);
+        QCOMPARE(snapshot.data.runId,oldRun);QCOMPARE(snapshot.data.operatorName,QString("original-operator"));
+        QCOMPARE(snapshot.data.projectName,QStringLiteral("原任务工程名称"));
+        QCOMPARE(snapshot.data.total,2);QCOMPARE(snapshot.data.pass,1);QCOMPARE(snapshot.data.unexecuted,1);
+        QCOMPARE(snapshot.data.rows[0].name,first.pointName);QCOMPARE(snapshot.data.rows[0].ref,first.reference);
+        QCOMPARE(snapshot.data.rows[1].status,QString("NOT_RECEIVED"));QCOMPARE(snapshot.data.auditRows.size(),1);
+        QVERIFY(snapshot.data.taskBasis.contains("original-scd-version"));QVERIFY(!snapshot.data.taskBasis.contains("new-version"));
+        const auto current=PointMatchReportReader::readCommitted(f.directory.path());
+        QVERIFY(current.error.isEmpty());QCOMPARE(current.masterStationRun.id,newRun);QCOMPARE(current.data.rows[0].name,currentPoint.pointName);
+        QVERIFY(!PointMatchReportReader::readCommitted(f.directory.path(),newRun+1000).error.isEmpty());
+    }
+    void masterTaskReaderDoesNotRepairMissingSchema(){
+        ProjectFixture f;QVERIFY(configure(f));
+        QSqlQuery query(f.db);QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        MasterStationPointMatchStore store;store.setDatabase(f.db);QVERIFY(store.createTables());
+        QVERIFY(query.exec("ALTER TABLE master_station_task_event RENAME TO missing_task_event"));
+        const auto snapshot=PointMatchReportReader::readCommitted(f.directory.path());
+        QVERIFY(!snapshot.error.isEmpty());
+        QVERIFY(query.exec("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='master_station_task_event'"));
+        QVERIFY(query.next());QCOMPARE(query.value(0).toInt(),0);
+    }
+    void masterTaskEvidenceWriters_data(){QTest::addColumn<QString>("format");QTest::newRow("excel")<<QString("xlsx");QTest::newRow("pdf")<<QString("pdf");}
+    void masterTaskEvidenceWriters(){
+        QFETCH(QString,format);QTemporaryDir directory;
+        ReportData base;base.mode="master_station_point_match";base.title=QStringLiteral("厂站任务执行报告");base.projectName="test-project";
+        MasterStationPointMatchRunRecord run;run.id=12;run.taskId="task-uuid";run.operatorName="task-creator";
+        run.state="STOPPED";run.basis=QJsonObject{{"SCD","frozen-version"}};
+        MasterStationTaskPoint point;point.masterPointId=101;point.ioa=1001;point.pointType=PointType::YX;
+        point.pointName=QStringLiteral("任务点");point.reference="frozen-reference";run.points.append(point);
+        MasterStationPointMatchResult outside;outside.sequence=1;outside.masterPointId=999;outside.ioa=9999;
+        outside.pointType=PointType::YX;outside.status="UNMAPPED";outside.reason=QStringLiteral("范围外证据不可丢弃");
+        MasterStationTaskEvent start;start.action="START";start.operatorName=run.operatorName;start.timestamp=QDateTime::currentDateTimeUtc();
+        const auto report=PointMatchReport::buildMasterStation(base,run,{outside},{start});
+        const auto path=directory.filePath("task."+format);
+        const auto exported=PointMatchReportExport::write(report,path,directory.filePath("config.db"));
+        QVERIFY2(exported.error.isEmpty(),qPrintable(exported.error));
+        if(format=="xlsx"){
+            QXlsx::Document book(path);QVERIFY(book.load());QVERIFY(book.selectSheet("主厂站执行明细"));
+            QCOMPARE(book.read(2,1).toString(),QString("NOT_RECEIVED"));QCOMPARE(book.read(2,2).toString(),point.pointName);
+            QVERIFY(book.selectSheet("104接收与重试记录"));QCOMPARE(book.read(2,3).toString(),QStringLiteral("任务范围外"));
+            QCOMPARE(book.read(2,16).toString(),outside.reason);
+            QVERIFY(book.selectSheet("任务生命周期"));QCOMPARE(book.read(2,1).toString(),QString("START"));
+            QCOMPARE(book.read(2,2).toString(),run.operatorName);
+            QVERIFY(book.selectSheet("任务依据快照"));QCOMPARE(book.read(1,2).toString(),run.taskId);
+            QStringList lines;for(int i=4;i<12;++i)lines.append(book.read(i,1).toString());QVERIFY(lines.join('\n').contains("frozen-version"));
+        }else{
+            QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));QVERIFY(file.read(5).startsWith("%PDF"));
+            const auto capture=qEnvironmentVariable("PMG_MASTER_TASK_REPORT_PDF");if(!capture.isEmpty())QVERIFY(QFile::copy(path,capture));
+        }
     }
     void snapshotAndFailures(){
         ProjectFixture f;QVERIFY(configure(f));const auto snapshot=PointMatchReportReader::read(f.directory.path());QVERIFY2(snapshot.error.isEmpty(),qPrintable(snapshot.error));QVERIFY(snapshot.data.executed>0);QCOMPARE(snapshot.data.projectName,QString("导入测试"));
@@ -117,6 +327,8 @@ private slots:
         auto*report=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(imports.hasProject());report->refresh();QTRY_VERIFY(report->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(4);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto*window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);
         const auto findItem=[](auto &&self,QQuickItem *item,const QString &name)->QQuickItem*{if(item->objectName()==name)return item;for(auto*child:item->childItems())if(auto*found=self(self,child,name))return found;return nullptr;};
+        auto *soeStatus=findItem(findItem,window->contentItem(),"lbl_report_soe_status");QVERIFY(soeStatus);QCOMPARE(soeStatus->property("text").toString(),QStringLiteral("未核对"));
+        report->showSoeDetails();QVERIFY(report->detail().contains("SOE 专项结论：NOT_VERIFIED"));
         auto *failures=findItem(findItem,window->contentItem(),"btn_report_filter_failures");QVERIFY(failures);QVERIFY(QMetaObject::invokeMethod(failures,"clicked"));QCOMPARE(report->summary().value("visible").toInt(),1);
         const int fullCount = report->summary().value("count").toInt(); QCOMPARE(fullCount, 2);
         for (const auto &format : {QString("excel"), QString("pdf")}) {

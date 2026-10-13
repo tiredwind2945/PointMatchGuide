@@ -1,4 +1,5 @@
 #include <QStandardPaths>
+#include <QCryptographicHash>
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/states/backendverificationstate.h"
 #include "ui/qml/states/importpagestate.h"
@@ -60,6 +61,151 @@ class QmlBackendVerificationTest final : public QObject {
     }
 private slots:
     void initTestCase(){QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");}
+    void immutableSourceDigestRejectsTampering_data(){
+        QTest::addColumn<bool>("strict");QTest::newRow("log")<<false;QTest::newRow("soe")<<true;
+    }
+    void immutableSourceDigestRejectsTampering(){
+        QFETCH(bool,strict);ProjectFixture f;QVERIFY(configure(f));int run=-1;QString source;
+        if(strict){
+            BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="hash-batch";
+            context.operatorName="capture-one";context.channels={0};context.expectedIoas={7};
+            MappingStore mappings;mappings.setDatabase(f.db);QString error;context.mappings=mappings.loadPointMappings(1,&error);QVERIFY(error.isEmpty());
+            context.basis=QJsonObject::fromVariantMap({{"points",QVariantList{QVariantMap{{"ioa",7},{"inverted",false}}}}});
+            QVERIFY(BackendVerificationRepository::beginCapture(f.directory.path(),context,run).isEmpty());
+            MasterStationYxEvent action{7,true,0,timestamp(),timestamp().addMSecs(10),0,30,3,true,"action"};
+            auto reset=action;reset.value=false;reset.sourceTime=timestamp().addMSecs(100);reset.receivedTime=reset.sourceTime.addMSecs(10);
+            QVERIFY(BackendVerificationRepository::captureSoe(f.directory.path(),run,action).isEmpty());
+            QVERIFY(BackendVerificationRepository::captureSoe(f.directory.path(),run,reset).isEmpty());
+            QVERIFY(BackendVerificationRepository::finishCapture(f.directory.path(),run,true,"completed","capture-one").isEmpty());
+            source=f.write("hash-soe.csv",QStringLiteral("序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n1,变位,2026-09-29 10:00:00.123,测试站,间隔1,测控1,断路器1,SOE 合\n2,变位,2026-09-29 10:00:00.223,测试站,间隔1,测控1,断路器1,SOE 分\n").toUtf8());
+        }else{run=captured(f);source=csv(f);}
+        QVERIFY(run>0);QFile original(source);QVERIFY(original.open(QIODevice::ReadOnly));const auto bytes=original.readAll();original.close();
+        const auto imported=BackendVerificationTask::importLog(f.directory.path(),run,source,"importer-one");
+        QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));const auto frozenFile=imported.snapshot.sourceFile;
+        QVERIFY(frozenFile!=source);QVERIFY(QFile::exists(frozenFile));
+        QCOMPARE(imported.snapshot.sourceSha256,QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(imported.snapshot.historyRevisions.size(),1);QCOMPARE(imported.snapshot.historyRevisions[0].operatorName,QString("importer-one"));
+        QVERIFY(!(QFileInfo(frozenFile).permissions()&QFileDevice::WriteOwner));
+        const auto verified=strict?BackendVerificationTask::verifySoe(f.directory.path(),run,1.0,60,0,"checker-one")
+                                  :BackendVerificationTask::verify(f.directory.path(),run,.5,60,"checker-one");
+        QVERIFY2(verified.error.isEmpty(),qPrintable(verified.error));QVERIFY(verified.snapshot.checkRevisionId>0);
+        QCOMPARE(verified.snapshot.results.size(),strict?2:1);
+        for(const auto &result:verified.snapshot.results)QCOMPARE(result.status,QString("PASS"));
+        const int originalCheck=verified.snapshot.checkRevisionId;
+        // 模拟应用外部修改：必须先显式改权限，不能把源文件改动当作同一修订。
+        QVERIFY(QFile::setPermissions(frozenFile,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ReadUser|QFileDevice::WriteUser));
+        QFile corrupted(frozenFile);QVERIFY(corrupted.open(QIODevice::Append));QCOMPARE(corrupted.write("tampered"),qint64(8));corrupted.close();
+        const auto rejected=strict?BackendVerificationTask::verifySoe(f.directory.path(),run,1.0,60,0,"checker-two")
+                                 :BackendVerificationTask::verify(f.directory.path(),run,.5,60,"checker-two");
+        QVERIFY(rejected.error.contains("SHA-256"));
+        const auto preserved=BackendVerificationRepository::read(f.directory.path(),run);QVERIFY2(preserved.error.isEmpty(),qPrintable(preserved.error));
+        QCOMPARE(preserved.checkRevisionId,originalCheck);QCOMPARE(preserved.checkRevisions.size(),1);
+        QCOMPARE(preserved.checkRevisions[0].operatorName,QString("checker-one"));
+        QCOMPARE(preserved.sourceSha256,imported.snapshot.sourceSha256);
+        for(const auto &result:preserved.checkRevisions[0].results)QCOMPARE(result.status,QString("PASS"));
+        const auto historical=BackendVerificationRepository::readRevision(f.directory.path(),run,originalCheck);
+        QVERIFY(historical.error.isEmpty());QCOMPARE(historical.checkRevisionId,originalCheck);
+    }
+    void historicalCheckIsReadOnlyAndExportable(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));const int run=captured(fixture);QVERIFY(run>0);
+        const auto firstImport=BackendVerificationTask::importLog(fixture.directory.path(),run,csv(fixture),"importer-one");QVERIFY2(firstImport.error.isEmpty(),qPrintable(firstImport.error));
+        const auto first=BackendVerificationTask::verify(fixture.directory.path(),run,.5,60,"checker-one");QVERIFY2(first.error.isEmpty(),qPrintable(first.error));
+        const int firstId=first.snapshot.checkRevisionId;QVERIFY(firstId>0);QCOMPARE(first.snapshot.results[0].status,QString("PASS"));
+        const auto altered=fixture.write("changed.csv",QStringLiteral("序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n1,变位,2026-09-29 10:00:00.123,测试站,间隔1,测控1,断路器1,SOE 由合到分\n").toUtf8());
+        QVERIFY(BackendVerificationTask::importLog(fixture.directory.path(),run,altered,"importer-two").error.isEmpty());
+        const auto latest=BackendVerificationTask::verify(fixture.directory.path(),run,.75,30,"checker-two");QVERIFY2(latest.error.isEmpty(),qPrintable(latest.error));
+        QVERIFY(latest.snapshot.checkRevisionId>firstId);QCOMPARE(latest.snapshot.results[0].status,QString("SUSPECT"));
+        ImportPageState imports;imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());QTRY_VERIFY(backend->canExport());
+        QCOMPARE(backend->revisions().size(),3);QVERIFY(!backend->historical());backend->selectRevision(firstId);QTRY_VERIFY(!backend->busy());
+        QVERIFY(backend->historical());QVERIFY(backend->canExport());QVERIFY(!backend->canImport());QVERIFY(!backend->canVerify());
+        QCOMPARE(backend->revisionSummary().value("operatorName").toString(),QString("checker-one"));QCOMPARE(backend->revisionSummary().value("sourceEventCount").toInt(),1);
+        QCOMPARE(backend->revisionSummary().value("sourceSha256").toString(),first.snapshot.sourceSha256);
+        QCOMPARE(backend->table()->data(backend->table()->index(0,0)).toString(),QStringLiteral("一致"));
+        backend->importLog(QUrl::fromLocalFile(altered));backend->verify(.1,99);QVERIFY(!backend->busy());
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="unrelated-new-task";
+        QVERIFY(!backend->beginSoeCapture(context).isEmpty());
+        QCOMPARE(BackendVerificationRepository::read(fixture.directory.path(),run).checkRevisionId,latest.snapshot.checkRevisionId);
+        const auto destination=fixture.source.filePath("historical.xlsx");backend->exportResults(QUrl::fromLocalFile(destination));QVERIFY(backend->busy());QTRY_VERIFY(!backend->busy());QVERIFY2(QFileInfo::exists(destination),qPrintable(backend->message()));
+        QXlsx::Document book(destination);QVERIFY(book.load());QCOMPARE(book.read(2,1).toString(),QString("PASS"));QVERIFY(book.selectSheet("核对修订台账"));
+        QCOMPARE(backend->selectedRevision(),firstId);backend->selectRevision(0);QTRY_VERIFY(!backend->busy());QVERIFY(!backend->historical());
+        QCOMPARE(backend->table()->data(backend->table()->index(0,0)).toString(),QStringLiteral("可疑"));
+        QCOMPARE(BackendVerificationRepository::read(fixture.directory.path(),run).checkRevisionId,latest.snapshot.checkRevisionId);
+    }
+    void strictSoeScopeResumeAndMilliseconds(){
+        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        BackendTransport transport;backend->attachTransport(&transport);
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="soe-batch-1";context.operatorName="验收员";
+        context.channels={0,1};context.expectedIoas={7};
+        MappingStore mappings;mappings.setDatabase(f.db);QString error;context.mappings=mappings.loadPointMappings(1,&error);QVERIFY(error.isEmpty());
+        context.basis=QJsonObject::fromVariantMap({{"points",QVariantList{QVariantMap{{"ioa",7},{"inverted",false}}}}});
+        QVERIFY2(backend->beginSoeCapture(context).isEmpty(),qPrintable(backend->message()));
+        QVERIFY(backend->strictSoe());QVERIFY(backend->capturing());
+        const auto eventTime=QDateTime::currentDateTime();
+        PointMatchSoeSample sample;sample.ioa=7;sample.value=true;sample.typeId=30;sample.cause=20;
+        sample.hasFullTimestamp=true;sample.sourceTime=eventTime;sample.receivedTime=eventTime.addMSecs(10);
+        emit transport.soeSampleReceived(sample); // 总召不能补足 SOE。
+        sample.cause=3;sample.ioa=8;emit transport.soeSampleReceived(sample);
+        sample.ioa=7;sample.channel=3;emit transport.soeSampleReceived(sample);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
+        for(int index=0;index<2;++index)for(int channel=0;channel<2;++channel){
+            sample.channel=channel;sample.value=index==0;sample.sourceTime=eventTime.addMSecs(index*100);sample.receivedTime=sample.sourceTime.addMSecs(10);
+            emit transport.soeSampleReceived(sample);
+        }
+        backend->finishSoeCapture(false,"人工中断");QVERIFY(!backend->canImport());
+        auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QVERIFY(snapshot.error.isEmpty());QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),4);const int runId=snapshot.runId;
+        QVERIFY(backend->beginSoeCapture(context).isEmpty());
+        for(int index=2;index<4;++index)for(int channel=0;channel<2;++channel){
+            sample.channel=channel;sample.value=index%2==0;sample.sourceTime=eventTime.addMSecs(index*100);sample.receivedTime=sample.sourceTime.addMSecs(10);
+            emit transport.soeSampleReceived(sample);
+        }
+        backend->finishSoeCapture(true,{});QTRY_VERIFY(backend->canImport());
+        snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.runId,runId);QCOMPARE(snapshot.master.size(),8);
+        QString text="序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n";
+        for(int i=0;i<4;++i)text+=QString("%1,变位,%2,测试站,间隔1,测控1,断路器1,SOE %3\n")
+            .arg(i+1).arg(eventTime.addMSecs(i*100+1).toString("yyyy-MM-dd HH:mm:ss.zzz"),i%2==0?QStringLiteral("合"):QStringLiteral("分"));
+        backend->importLog(QUrl::fromLocalFile(f.write("soe.csv",text.toUtf8())));QTRY_VERIFY(!backend->busy());QVERIFY2(backend->canVerify(),qPrintable(backend->message()));
+        backend->verifySoe(1.0,60,0);QTRY_VERIFY(!backend->busy());
+        snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.checkKind,QString("SOE"));QVERIFY(!snapshot.results.isEmpty());
+        for(const auto &result:snapshot.results)QVERIFY(result.status!="PASS");
+        backend->verifySoe(1.0,60,1);QTRY_VERIFY(!backend->busy());
+        snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.results.size(),8);for(const auto &result:snapshot.results){QVERIFY2(result.status=="PASS",qPrintable(result.status+" / "+result.note+" / "+result.sourceTime.toString(Qt::ISODateWithMs)+" / "+result.backendTime.toString(Qt::ISODateWithMs)));QCOMPARE(result.deltaMs,1);QVERIFY(result.hasDelta);}
+        const auto originalFile=snapshot.sourceFile;
+        backend->importLog(QUrl::fromLocalFile(csv(f,true)));QTRY_VERIFY(!backend->busy());
+        snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.sourceFile,originalFile);QCOMPARE(snapshot.results.size(),8);
+        for(const auto &result:snapshot.results)QCOMPARE(result.status,QString("PASS"));
+        auto changed=context;changed.expectedIoas={8};QVERIFY(!backend->beginSoeCapture(changed).isEmpty());
+        const auto other=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,"other-batch");
+        QVERIFY(other.error.isEmpty());QVERIFY(other.runId<=0);QVERIFY(other.results.isEmpty());
+    }
+    void strictSoeZeroEventsAndFailedSave(){
+        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="empty-soe";context.operatorName="验收员";
+        context.channels={0};context.expectedIoas={7};MappingStore mappings;mappings.setDatabase(f.db);context.mappings=mappings.loadPointMappings(1);
+        QVERIFY(backend->beginSoeCapture(context).isEmpty());backend->finishSoeCapture(true,{});QTRY_VERIFY(backend->canImport());
+        backend->importLog(QUrl::fromLocalFile(csv(f)));QTRY_VERIFY(!backend->busy());backend->verifySoe(1.0,60,0);QTRY_VERIFY(!backend->busy());
+        auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QVERIFY(!snapshot.results.isEmpty());for(const auto &result:snapshot.results)QVERIFY(result.status!="PASS");
+        context.sourceRunId="failed-soe";QVERIFY(backend->beginSoeCapture(context).isEmpty());
+        QSqlQuery query(f.db);QVERIFY(query.exec("CREATE TRIGGER reject_soe BEFORE INSERT ON backend_master_yx_event BEGIN SELECT RAISE(ABORT,'disk failure'); END"));
+        BackendTransport transport;backend->attachTransport(&transport);QSignalSpy failed(backend,&BackendVerificationState::captureFailed);
+        PointMatchSoeSample sample;sample.ioa=7;sample.value=true;sample.typeId=30;sample.cause=3;
+        sample.hasFullTimestamp=true;sample.sourceTime=QDateTime::currentDateTime();sample.receivedTime=sample.sourceTime;emit transport.soeSampleReceived(sample);
+        QCOMPARE(failed.size(),1);QVERIFY(backend->persistenceFailed());backend->finishSoeCapture(false,"证据写失败");
+        QVERIFY(imports.pointMatchBusy());imports.closeProject();QVERIFY(imports.hasProject());
+        QVERIFY(query.exec("DROP TRIGGER reject_soe"));backend->retryCaptureSave();QVERIFY(!backend->persistenceFailed());
+        snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
+        QCOMPARE(snapshot.state,QString("INTERRUPTED"));QCOMPARE(snapshot.master.size(),1);QVERIFY(!backend->canVerify());
+    }
     void importVerifyReopenExport(){
         ProjectFixture f;QVERIFY(configure(f));const int id=captured(f,2);QVERIFY(id>0);
         const auto imported=BackendVerificationTask::importLog(f.directory.path(),id,csv(f,true));QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));QCOMPARE(imported.snapshot.history.size(),1);QVERIFY(imported.message.contains("跳过 1"));QVERIFY(QFile::exists(imported.snapshot.sourceFile));

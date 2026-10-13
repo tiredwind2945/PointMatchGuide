@@ -1,11 +1,19 @@
 #pragma once
 #include "report/reporttypes.h"
+#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
 #include "pointmatch/masterstationsimulation/store/preacceptancetypes.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 struct PointMatchReportSnapshot {
     ReportData data;
+    BackendVerificationSnapshot soe;
+    BackendVerificationSnapshot backendLog;
     QVector<PreAcceptanceRun> preAcceptanceRuns;
     PreAcceptanceRun preAcceptanceRun;
+    QVector<MasterStationPointMatchRunRecord> masterStationRuns;
+    MasterStationPointMatchRunRecord masterStationRun;
+    QVector<MasterStationPointMatchResult> masterStationResults;
+    QVector<MasterStationTaskEvent> masterStationEvents;
     QVector<SequenceForwardingRunRecord> runs;
     SequenceForwardingRunRecord sequenceRun;
     QVector<SequenceForwardingResultRecord> sequenceResults;

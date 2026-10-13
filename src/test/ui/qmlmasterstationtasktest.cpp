@@ -1,0 +1,310 @@
+#include "test/projectdata/qmlimportfixture.h"
+#include "ui/qml/states/importpagestate.h"
+#include "ui/qml/states/masterstationpointmatchstate.h"
+#include "pointmatch/report/pointmatchreportreader.h"
+#include "store/configuration/channelconfigstore.h"
+#include "store/configuration/pointmatchconfigstore.h"
+#include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
+
+#include <QStandardPaths>
+#include <QTimer>
+#include <QQuickStyle>
+#include <QQmlApplicationEngine>
+#include <QSignalSpy>
+#include "ui/qml/states/workflowstate.h"
+
+class TaskTransport final : public PointMatchTransport
+{
+public:
+    bool connected = true;
+    bool receiver = true, gatewayDisabled = false, accept = true;
+    int writes = 0;
+    quint64 nextRequest = 1;
+    bool is104Connected() const override { return connected; }
+    int commonAddress() const override { return 1; }
+    bool is61850ServerRunning() const override { return true; }
+    int clientCount() const override { return receiver ? 1 : 0; }
+    bool hasRequiredReportReceivers() const override { return receiver; }
+    bool is61850PointReady(const QString&, int) const override { return receiver; }
+    bool readYXValue(const QString& ref, bool& value) const override
+    { value = ref.startsWith("Gate.LD0.") && gatewayDisabled; return true; }
+    PointMatchReadiness asyncPointReadiness(const QString& ref, int) const override
+    { return ref.startsWith("Gate.LD0.") || receiver ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected; }
+    bool simulateYX(const QString&, bool, quint8, const QDateTime&) override { return false; }
+    bool simulateYC(const QString&, double, quint8, const QDateTime&) override { return false; }
+    bool sendRemoteControl(int, bool) override { return false; }
+    bool sendSetpoint(int, double) override { return false; }
+    quint64 requestUpdate(const QString& ref, int, const QVariant& value, const QDateTime&, quint8) override
+    {
+        ++writes;
+        const auto request = nextRequest++;
+        QTimer::singleShot(0, this, [this, request, ref, value] {
+            if (ref.startsWith("Gate.LD0.")) {
+                gatewayDisabled = value.toBool(); receiver = !gatewayDisabled;
+                emit channelStateChanged();
+            }
+            emit updateFinished(request, accept ? UpdateResult::Updated : UpdateResult::Rejected);
+        });
+        return request;
+    }
+};
+
+class QmlMasterStationTaskTest final : public QObject
+{
+    Q_OBJECT
+    static bool configure(ProjectFixture& fixture)
+    {
+        if (!fixture.init() || !fixture.importScd())
+            return false;
+        ChannelConfigStore channels; channels.setDatabase(fixture.db); channels.createTables();
+        PointMatchConfigStore config; config.setDatabase(fixture.db); config.createTables();
+        BackendVerificationStore backend; backend.setDatabase(fixture.db); backend.createTables();
+        SequenceForwardingStore sequence; sequence.setDatabase(fixture.db); sequence.createTables();
+        MasterStationPointMatchStore tasks; tasks.setDatabase(fixture.db);
+        if (!tasks.createTables())
+            return false;
+        QSqlQuery query(fixture.db);
+        if (!query.exec("UPDATE project SET point_match_mode='master_station_point_match'"))
+            return false;
+        IedStore ieds; ieds.setDatabase(fixture.db);
+        const auto scd = ieds.loadAllScdPoints();
+        if (scd.size() < 2)
+            return false;
+        PointTableStore points; points.setDatabase(fixture.db);
+        MappingStore maps; maps.setDatabase(fixture.db);
+        for (int index = 0; index < 2; ++index) {
+            const int type = index + 1;
+            query.prepare("UPDATE scd_point SET point_type=? WHERE id=?");
+            query.addBindValue(type); query.addBindValue(scd[index].id);
+            if (!query.exec())
+                return false;
+            const int rcd = points.saveRcdPoint(1, 1, 7 + index, type,
+                QStringLiteral("RCD%1").arg(type), "", "", scd[index].reference, 0, true, "");
+            const int master = points.saveMasterPoint(1, 101 + index, QStringLiteral("主站%1").arg(type),
+                "", type, 500 + index, 1);
+            if (rcd <= 0 || master <= 0 || maps.savePointMapping(1, scd[index].id, rcd, master, 0, 1, "AUTO") <= 0)
+                return false;
+        }
+        ProjectStore files; files.setDatabase(fixture.db);
+        return files.saveProjectFile(2, "1", "points.rcd", fixture.rcd()) > 0
+            && files.saveProjectFile(4, "1", "master.xlsx", fixture.master()) > 0;
+    }
+    static MasterStationPointMatchState* state(ImportPageState& imports)
+    { return qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch()); }
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Basic");
+    }
+    void scopeIsFrozenAndSearchDoesNotChangeExecution()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports);
+        QTRY_VERIFY(task->canStart());
+        task->configureTask(PointType::YX, 500, 500);
+        task->filter(PointType::YC, "主站2", false);
+        task->start();
+        QTRY_VERIFY(task->running());
+        task->configureTask(PointType::YC, 0, 0);
+        QCOMPARE(task->taskType(), PointType::YX);
+        emit transport.ycReceived(0x4000 + 501, 7, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 1);
+        QCOMPARE(transport.writes, 0);
+        QCOMPARE(fixture.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("OUT_OF_SCOPE"));
+        task->filter(PointType::YC, "", true);
+        QCOMPARE(task->table()->rowCount(), 0);
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 2);
+        task->stop(); QTRY_VERIFY(!task->busy());
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1);
+        QCOMPARE(run.points.size(), 1);
+        QCOMPARE(run.state, QString("COMPLETED"));
+        QVERIFY(!run.taskId.isEmpty()); QVERIFY(!run.basis.isEmpty());
+        QVERIFY(task->resumableRuns().isEmpty());
+        const auto report = PointMatchReportReader::read(fixture.directory.path());
+        QVERIFY2(report.error.isEmpty(), qPrintable(report.error));
+        QCOMPARE(report.data.total, 1); QCOMPARE(report.data.pass, 1);
+        QCOMPARE(report.data.rows.size(), 1);
+    }
+    void interruptedTaskContinuesOriginalRunWithoutReplay()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport;
+        ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        task->start(); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 1);
+        transport.connected = false; emit transport.channelStateChanged();
+        QTRY_VERIFY(!task->busy());
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto original = store.loadLatestRun(1);
+        QCOMPARE(original.state, QString("INTERRUPTED"));
+        QCOMPARE(original.lastSequence, quint64(1));
+        const auto firstReport = PointMatchReportReader::read(fixture.directory.path());
+        QCOMPARE(firstReport.data.total, 2); QCOMPARE(firstReport.data.unexecuted, 1);
+        transport.connected = true; emit transport.channelStateChanged();
+        QTRY_VERIFY(task->canResume());
+        task->resumeTask(original.id); QTRY_VERIFY(task->running());
+        QCOMPARE(transport.writes, 1);
+        QCOMPARE(task->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 1 次"));
+        emit transport.ycReceived(0x4000 + 501, 9.99f, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 2);
+        task->stop(); QTRY_VERIFY(!task->busy());
+        const auto resumed = store.loadLatestRun(1);
+        QCOMPARE(task->counts(), QStringLiteral("已收到点数 2/2 · 点值接收 2 次"));
+        QCOMPARE(resumed.id, original.id); QCOMPARE(resumed.taskId, original.taskId);
+        QCOMPARE(resumed.operatorName, original.operatorName);
+        QCOMPARE(resumed.lastSequence, quint64(2)); QCOMPARE(resumed.state, QString("COMPLETED"));
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_run").toInt(), 1);
+        const auto results = store.loadResults(original.id);
+        QCOMPARE(results.size(), 2); QCOMPARE(results[0].sequence, quint64(1)); QCOMPARE(results[1].sequence, quint64(2));
+        bool resumedEvent = false;
+        for (const auto& event : store.loadEvents(original.id)) resumedEvent |= event.action == "RESUME";
+        QVERIFY(resumedEvent);
+    }
+    void pausedSampleRequiresExplicitReliableRetry()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        task->configureTask(PointType::YX, 0, 0); task->filter(PointType::YX, "", false);
+        task->start(); QTRY_VERIFY(task->running()); task->pause();
+        emit transport.yxReceived(500, true, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 1);
+        QCOMPARE(transport.writes, 0); QVERIFY(!task->canRetryPoint(0));
+        task->pause(); QTRY_VERIFY(task->canRetryPoint(0));
+        QCOMPARE(transport.writes, 0);
+        task->retryPoint(0);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 2);
+        QCOMPARE(transport.writes, 1);
+        task->stop(); QTRY_VERIFY(!task->busy());
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1);
+        const auto results = store.loadResults(run.id);
+        QCOMPARE(results[0].status, QString("PAUSED")); QCOMPARE(results[1].status, QString("UPDATED"));
+        QCOMPARE(results[1].retryOfSequence, results[0].sequence);
+        QCOMPARE(run.state, QString("COMPLETED"));
+        QSet<QString> actions;
+        for (const auto& event : store.loadEvents(run.id)) actions.insert(event.action);
+        QVERIFY(actions.contains("PAUSE")); QVERIFY(actions.contains("CONTINUE")); QVERIFY(actions.contains("RETRY"));
+    }
+    void engineeringChangeRejectsOriginalTaskResume()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        task->start(); QTRY_VERIFY(task->running());
+        task->stop(); QTRY_VERIFY(!task->busy());
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1); QCOMPARE(run.state, QString("INCOMPLETE"));
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE master_point SET name='新版本点名' WHERE point_type=1"));
+        task->reload(); QTRY_VERIFY(task->canResume());
+        task->resumeTask(run.id); QTRY_VERIFY(!task->busy());
+        QVERIFY(!task->persistenceFailed()); QCOMPARE(transport.writes, 0);
+        QVERIFY(task->message().contains(QStringLiteral("依据")));
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_run").toInt(), 1);
+        const auto report = PointMatchReportReader::read(fixture.directory.path(), run.id);
+        QVERIFY2(report.error.isEmpty(), qPrintable(report.error));
+        QCOMPARE(report.data.total, 2); QCOMPARE(report.data.unexecuted, 2);
+        QVERIFY(report.data.rows[0].name != QString("新版本点名"));
+    }
+    void completedGateTaskCanStartExplicitRecoveryTask()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        PointTableStore points; points.setDatabase(fixture.db);
+        QVERIFY(points.saveRcdPoint(1, 3, 55, PointType::YX, "IED1 A网中断", "", "",
+            "Gate.LD0.IED1.netAErr", 0, true, "") > 0);
+        QVERIFY(points.saveMasterPoint(1, 55, "IED1 A网中断", "", PointType::YX, 550, 1) > 0);
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        task->configureTask(PointType::YX, 550, 550);
+        task->start(); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(550, true, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 1);
+        QVERIFY(!transport.receiver); QVERIFY(task->running());
+        task->stop(); QTRY_VERIFY(!task->busy());
+        QCOMPARE(fixture.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("COMPLETED"));
+        task->configureTask(PointType::YC, 0, 0);
+        QVERIFY(!task->canStart());
+        task->configureTask(PointType::YX, 550, 550);
+        QTRY_VERIFY(task->canStart());
+        task->start(); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(550, false, 0, {});
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 2);
+        QVERIFY(transport.receiver); QVERIFY(!transport.gatewayDisabled);
+        task->stop(); QTRY_VERIFY(!task->busy());
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_run").toInt(), 2);
+    }
+    void taskDialogAppliesExplicitScope()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        WorkflowState workflow;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)},
+                                    {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        workflow.setCurrentPage(3);
+        auto* window = engine.rootObjects().first();
+        auto* dialog = window->findChild<QObject*>("dlg_master_station_tasks");
+        QVERIFY(dialog); QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto* type = window->findChild<QObject*>("cmb_master_station_task_type");
+        auto* first = window->findChild<QObject*>("spb_master_station_task_first");
+        auto* last = window->findChild<QObject*>("spb_master_station_task_last");
+        auto* apply = window->findChild<QObject*>("btn_master_station_task_apply");
+        QVERIFY(type && first && last && apply);
+        QVERIFY(type->setProperty("currentIndex", 1));
+        QVERIFY(first->setProperty("value", 500)); QVERIFY(last->setProperty("value", 500));
+        QVERIFY(QMetaObject::invokeMethod(apply, "clicked"));
+        QCOMPARE(task->taskType(), PointType::YX); QCOMPARE(task->firstIoa(), 500); QCOMPARE(task->lastIoa(), 500);
+        QCOMPARE(warnings.size(), 0);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    }
+    void retryIdentitySurvivesLiveFilterRowRemoval()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; transport.accept = false;
+        ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto* task = state(imports); QTRY_VERIFY(task->canStart());
+        task->filter(0, "", true); task->start(); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(500, true, 0, {});
+        emit transport.ycReceived(0x4000 + 501, 8.5f, 0, {});
+        QTRY_COMPARE(task->table()->rowCount(), 2);
+        const int selected = task->masterPointIdAtRow(0);
+        QTRY_VERIFY(task->canRetryMasterPoint(selected));
+        transport.accept = true;
+        emit transport.yxReceived(500, false, 0, {});
+        QTRY_COMPARE(task->table()->rowCount(), 1);
+        const int remaining = task->masterPointIdAtRow(0);
+        QVERIFY(remaining != selected);
+        QTRY_VERIFY(task->canRetryMasterPoint(remaining));
+        QVERIFY(!task->canRetryMasterPoint(selected));
+        task->retryMasterPoint(selected);
+        QCOMPARE(transport.writes, 3);
+        task->retryMasterPoint(remaining);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 4);
+        QCOMPARE(transport.writes, 4);
+        task->stop(); QTRY_VERIFY(!task->busy());
+    }
+};
+
+QTEST_MAIN(QmlMasterStationTaskTest)
+#include "qmlmasterstationtasktest.moc"

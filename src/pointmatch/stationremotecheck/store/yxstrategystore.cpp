@@ -5,11 +5,22 @@
 #include <QJsonObject>
 #include <QSqlQuery>
 #include <QSqlError>
+#include "store/metadata/storeschema.h"
 
-bool YxStrategyStore::createTables()
+namespace {
+const QMap<QString,QString>& protectionTriggers()
+{
+    static const QMap<QString,QString> definitions{
+        {"station_yx_strategy_no_update","CREATE TRIGGER station_yx_strategy_no_update BEFORE UPDATE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END"},
+        {"station_yx_strategy_no_delete","CREATE TRIGGER station_yx_strategy_no_delete BEFORE DELETE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END"}};return definitions;
+}
+}
+bool YxStrategyStore::validateProtection(const QSqlDatabase &db,QString *error)
+{return StoreSchema::validateTriggers(db,protectionTriggers(),error);}
+bool YxStrategyStore::createTables(QString *error)
 {
     QSqlQuery q(m_db);
-    return q.exec(R"SQL(CREATE TABLE IF NOT EXISTS station_yx_strategy (
+    const bool created=q.exec(R"SQL(CREATE TABLE IF NOT EXISTS station_yx_strategy (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK(revision>0),
@@ -19,11 +30,14 @@ bool YxStrategyStore::createTables()
 ))SQL")
         && q.exec("CREATE TRIGGER IF NOT EXISTS station_yx_strategy_no_update BEFORE UPDATE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END")
         && q.exec("CREATE TRIGGER IF NOT EXISTS station_yx_strategy_no_delete BEFORE DELETE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END");
+    if(!created){if(error)*error=q.lastError().text();return false;}
+    return validateProtection(m_db,error);
 }
 QVariantMap YxStrategyStore::latest(const QString& directory,int mappingId,QString* error)
 {
     if(error) error->clear();
     ProjectDatabase conn(directory,true); if(!conn.error().isEmpty()){if(error)*error=conn.error();return {};}
+    if(!validateProtection(conn.database(),error))return {};
     QSqlQuery q(conn.database());q.prepare("SELECT snapshot_json FROM station_yx_strategy WHERE mapping_id=? ORDER BY id DESC LIMIT 1");q.addBindValue(mappingId);
     if(!q.exec()){if(error)*error=q.lastError().text();return {};}
     if(!q.next()) return {};
@@ -98,6 +112,7 @@ QString YxStrategyStore::save(const QString& directory,const QVariantMap& snapsh
 }
 QString YxStrategyStore::saveInTransaction(QSqlDatabase db,const QVariantMap& snapshot)
 {
+    QString protectionError;if(!validateProtection(db,&protectionError))return protectionError;
     const auto basis=snapshot.value("basis").toMap();
     const auto bytes=QJsonDocument(QJsonObject::fromVariantMap(snapshot)).toJson(QJsonDocument::Compact);
     QSqlQuery q(db);

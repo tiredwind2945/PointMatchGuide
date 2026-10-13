@@ -18,6 +18,7 @@
 #include "ui/qml/states/importpagestate.h"
 #include "projectdata/import/rcdpointtablepreview.h"
 #include "ui/qml/states/simulationpagestate.h"
+#include "ui/qml/states/backendverificationstate.h"
 #include "ui/qml/states/workflowstate.h"
 #include "ui/qml/states/qmlpointmatchtransport.h"
 #include "ui/qml/states/networkpagestate.h"
@@ -263,6 +264,34 @@ private slots:
     }
     void sequencePageStoreAndReport_data() {
         QTest::addColumn<QString>("kind");QTest::newRow("communication")<<QString("COMM");QTest::newRow("measurement")<<QString("YC");
+    }
+    void sequenceSoeCapturesSpontaneousAcrossAllChannels(){
+        ProjectFixture f;QVERIFY(configure(f));auto source=StationRemoteCheckRepository::read(f.directory.path());
+        PointMappingRecord target;for(const auto &p:source.rows)if(source.ordinaryYxMappingIds.contains(p.id)){target=p;break;}QVERIFY(target.id>0);
+        QSqlQuery q(f.db);QVERIFY(q.exec(QString("INSERT INTO master_point(project_id,master_point_no,name,point_type,ioa) VALUES(1,1,'断路器1',1,%1)").arg(target.rcdPointNo)));
+        q.prepare("UPDATE point_mapping SET master_point_id=(SELECT id FROM master_point LIMIT 1) WHERE id=?");q.addBindValue(target.id);QVERIFY(q.exec());
+        FakeTransport transport;transport.channels=fourChannels();ImportPageState imports;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        SimulationPageState page(&imports,nullptr,&transport);page.reload();QTRY_VERIFY(page.ready());QVERIFY(selectOnlyPoint(page,1,target.rcdPointName));
+        page.startSequence("YX",10,2000,0,0);QVERIFY2(page.running(),qPrintable(page.message()));
+        auto *backend=qobject_cast<BackendVerificationState*>(page.backend());QVERIFY(backend->strictSoe());QVERIFY(backend->capturing());
+        const quint32 ioa=StationRemoteCheckPolicy::protocolIoa(target);
+        for(int stage=0;stage<4;++stage){
+            QTRY_COMPARE(transport.gi.size(),4);const auto gi=transport.gi;
+            for(auto it=gi.cbegin();it!=gi.cend();++it){
+                PointMatchSoeSample raw;raw.channel=it.key();raw.ioa=ioa;raw.value=stage==1;raw.typeId=30;raw.cause=20;
+                raw.hasFullTimestamp=true;raw.sourceTime=QDateTime::currentDateTime();raw.receivedTime=raw.sourceTime;
+                emit transport.soeSampleReceived(raw);
+                if(stage==1 || stage==2){raw.cause=3;emit transport.soeSampleReceived(raw);}
+                emit transport.interrogationYxReceived(it.key(),it.value(),ioa,stage==1,0,{});
+                emit transport.interrogationFinished(it.key(),it.value(),true,{});
+            }
+        }
+        QTRY_VERIFY(!page.running());QVERIFY(!backend->capturing());QVERIFY(!backend->persistenceFailed());
+        QString error;const auto batch=YxBatchStore::read(f.directory.path(),{},&error);QVERIFY(error.isEmpty());QCOMPARE(batch.value("state").toString(),QString("COMPLETED"));
+        const auto capture=BackendVerificationRepository::readSoe(f.directory.path(),"STATION_SEQUENCE",batch.value("runId").toString());
+        QVERIFY2(capture.error.isEmpty(),qPrintable(capture.error));QCOMPARE(capture.state,QString("CAPTURED"));QCOMPARE(capture.master.size(),8);
+        QSet<int> channels;for(const auto &event:capture.master){channels.insert(event.channel);QCOMPARE(event.cause,3);QVERIFY(event.hasFullTimestamp);QVERIFY(event.captureStartedAt.isValid());}
+        QCOMPARE(channels.size(),4);
     }
     void sequencePageStoreAndReport() {
         QFETCH(QString,kind);ProjectFixture f;QVERIFY(configure(f));QSqlQuery q(f.db);

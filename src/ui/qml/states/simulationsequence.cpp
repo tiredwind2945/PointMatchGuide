@@ -1,6 +1,7 @@
 #include "simulationpagestate.h"
 #include "importpagestate.h"
 #include "reportpagestate.h"
+#include "backendverificationstate.h"
 #include "pointmatch/stationremotecheck/store/yxbatchstore.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 #include <QDir>
@@ -26,7 +27,7 @@ void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeo
         if((kind=="COMM" && !m_snapshot.communicationMappingIds.contains(id))
             || (kind=="YX" && (!m_snapshot.ordinaryYxMappingIds.contains(id) || !StationRemoteCheckPolicy::hasRcdScdMapping(point)))
             || (kind=="YC" && (!StationRemoteCheckPolicy::hasRcdScdMapping(point) || point.rcdPointType!=2))){m_message=QStringLiteral("点集包含与策略不匹配的点。遥测请仅勾选已映射遥测；通讯策略使用工程全部可执行正极性网络告警点。");emit changed();return;}
-        QVariantMap basis{{"mappingId",point.id},{"type",point.rcdPointType},{"ioa",StationRemoteCheckPolicy::protocolIoa(point)},
+        QVariantMap basis{{"mappingId",point.id},{"bayId",point.bayId},{"bayName",point.bayName},{"baySource",point.baySource},{"type",point.rcdPointType},{"ioa",StationRemoteCheckPolicy::protocolIoa(point)},
             {"pointNo",point.rcdPointNo},{"reference",kind=="COMM"?point.rcdReference.trimmed():point.scdReference},
             {"name",point.rcdPointName},{"ied",point.iedName},{"rcdId",point.rcdPointId},{"scdId",point.scdPointId},
             {"rcdReference",point.rcdReference},{"files",m_snapshot.files},{"ratio",point.masterRatio>0?point.masterRatio:1.0}};
@@ -45,15 +46,20 @@ void SimulationPageState::startSequence(const QString& kind,int holdMs,int timeo
         if(previous.isEmpty() || !m_message.isEmpty()){m_lock.reset();emit changed();return;}
     }
     const auto path=m_snapshot.directory;
-    m_sequence=std::make_unique<StationSequence>(m_transport,[path](const QVariantMap& snapshot){return YxBatchStore::save(path,snapshot,{});});
+    m_sequence=std::make_unique<StationSequence>(m_transport,[this,path](const QVariantMap& snapshot){
+        const auto error=YxBatchStore::save(path,snapshot,{});
+        if(!error.isEmpty() || snapshot.value("sequence").toMap().value("kind")=="YC")return error;
+        return captureSoeCheckpoint(QStringLiteral("STATION_SEQUENCE"),snapshot);
+    });
     connect(m_sequence.get(),&StationSequence::changed,this,[this]{m_message=m_sequence->message();m_progress=m_message;emit changed();});
     connect(m_sequence.get(),&StationSequence::finished,this,[this]{
         const auto snapshot=m_sequence->snapshot();const bool pass=snapshot.value("state")=="COMPLETED";
+        if(snapshot.value("sequence").toMap().value("kind")!="YC")m_backend->finishSoeCapture(pass,m_sequence->message());
         for(const auto& v:snapshot.value("points").toList()){
             const auto p=v.toMap();PtmResult result;result.mappingId=p.value("mappingId").toInt();result.name=p.value("name").toString();result.status=pass?"PASS":"FAIL";
             result.sent=snapshot.value("sequence").toMap().value("kind")=="COMM"?QStringLiteral("通讯中断"):snapshot.value("sequence").toMap().value("kind")=="YX"?QStringLiteral("全点遥信"):QStringLiteral("遥测自动");result.reason=m_sequence->message();m_model.apply(result);
         }
-        m_pass=pass?m_roundTotal:0;m_fail=pass?0:m_roundTotal;m_model.endSession();m_lock.reset();m_strategyBatches=YxBatchStore::list(m_snapshot.directory);event(m_sequence->message());emit changed();
+        m_pass=pass?m_roundTotal:0;m_fail=pass?0:m_roundTotal;m_model.endSession();if(!m_backend->executing())m_lock.reset();m_strategyBatches=YxBatchStore::list(m_snapshot.directory);event(m_sequence->message());emit changed();
         if(m_stopServicesWanted)stopServices();
     });
     m_pass=m_fail=0;m_roundTotal=ids.size();m_model.beginSession(ids);

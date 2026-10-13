@@ -12,12 +12,14 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     const bool pre=d.mode==QStringLiteral("master_station_simulation");
     const bool master=d.mode==QStringLiteral("master_station_point_match");
     row(1,{d.title},true);int n=3;
-    for(const auto &pair:QVector<QStringList>{{"工程",d.projectName},{"厂站",d.station},{"生成时间",d.generatedTime},{"统计范围",pre?QStringLiteral("本次厂站侧人工预验收，非外部调度主站正式验收"):master?QStringLiteral("最近一次主厂站运行的本地 P6 处理记录，非外部验收结论"):QStringLiteral("当前工程可测试点的最近已保存结果，非单轮任务")},{"报告编号",d.reportId},{"签署人",d.signedBy},{"签署时间",d.signedAt},{"可测试点",QString::number(d.total)},{"已执行",QString::number(d.executed)},{pre?"人工确认通过":master?"本地更新成功":"通过",QString::number(d.pass)},{"异常",QString::number(d.fail)},{"未执行",QString::number(d.unexecuted)},{pre?"人工通过率（已确认）":master?"本地成功率（已处理）":"通过率（已执行）",QString::number(d.rate,'f',1)+"%"}})row(n++,pair);
+    for(const auto &pair:QVector<QStringList>{{"工程",d.projectName},{"厂站",d.station},{"生成时间",d.generatedTime},{"统计范围",pre?QStringLiteral("本次厂站侧人工预验收，非外部调度主站正式验收"):master?QStringLiteral("所选厂站任务冻结点集，每点按最后记录计一次；主站验收结论未提供"):QStringLiteral("当前工程可测试点的最近已保存结果，非单轮任务")},{"报告编号",d.reportId},{"签署人",d.signedBy},{"签署时间",d.signedAt},{master?"任务点数":"可测试点",QString::number(d.total)},{"已执行",QString::number(d.executed)},{pre?"人工确认通过":master?"本地更新成功":"通过",QString::number(d.pass)},{"异常",QString::number(d.fail)},{"未执行",QString::number(d.unexecuted)},{pre?"人工通过率（已确认）":master?"本地成功率（已处理）":"通过率（已执行）",QString::number(d.rate,'f',1)+"%"}})row(n++,pair);
     for(const auto &note:d.contextNotes)row(++n,{note});
-    row(++n,{"类型","可测试","已执行","通过","异常","未执行"},true);
+    row(++n,{"类型",master?"任务点数":"可测试","已执行",master?"本地更新成功":"通过","异常","未执行"},true);
     for(const auto&s:d.typeStats)row(++n,{s.type,QString::number(s.total),QString::number(s.executed),QString::number(s.pass),QString::number(s.fail),QString::number(s.unexecuted)});
     book.setColumnWidth(1,6,26);book.setColumnWidth(2,2,65);
     if(master) {
+        row(++n,{"任务执行覆盖率",QString::number(d.total?100.0*d.executed/d.total:0.0,'f',1)+"%"});
+        row(++n,{"任务编号",d.taskId});row(++n,{"运行ID",QString::number(d.runId)});row(++n,{"任务创建人",d.operatorName});
         row(++n,{"运行状态",d.runState});row(++n,{"开始时间",d.runStartTime});row(++n,{"结束时间",d.runFinishTime});
         book.addSheet(QStringLiteral("主厂站执行明细"));
         row(1,{"状态","主站点名","IOA","类型","接收值","转换值","104品质","IED","Reference","原因","时间"},true);
@@ -43,7 +45,58 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     n=2;for(const auto&r:d.backendResults)row(n++,{r.name,QString::number(r.ioa),r.backendObject,r.backendAction,r.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz"),r.status,r.note});
     book.setColumnWidth(1,7,32);
     }
-    if(!d.auditHeaders.isEmpty()){book.addSheet(QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
+    if(d.backendLog.runId>0) {
+        const auto &log=d.backendLog;book.addSheet(QStringLiteral("普通日志核对来源"));n=1;
+        for(const auto &pair:QVector<QStringList>{{"轮次",QString::number(log.runId)},{"状态",log.runState},{"后台日志",log.sourceFile},
+            {"日志SHA-256",log.sourceSha256},{"日志修订ID",QString::number(log.historyRevisionId)},{"核对修订ID",QString::number(log.checkRevisionId)},
+            {"核对人",log.checkedBy},{"核对时间",log.checkedAt},{"当时源事件数",QString::number(log.sourceEventCount)},
+            {"核对方式",log.checkKind},{"名称阈值",QString::number(log.nameThreshold,'g',17)},{"候选窗(s)",QString::number(log.windowSeconds)},
+            {"范围说明",log.reason}})row(n++,pair);
+        book.setColumnWidth(1,2,60);
+        const auto evidenceSheet=[&](const QString &name,const QStringList &headers,const QVector<QStringList> &rows){
+            book.addSheet(name);row(1,headers,true);int index=2;for(const auto &values:rows)row(index++,values);book.setColumnWidth(1,qMax(1,int(headers.size())),26);
+        };
+        evidenceSheet(QStringLiteral("普通日志完整结果"),log.resultHeaders,log.resultRows);
+        evidenceSheet(QStringLiteral("普通日志实收事件"),log.masterHeaders,log.masterRows);
+        evidenceSheet(QStringLiteral("普通后台原始日志"),log.historyHeaders,log.historyRows);
+        evidenceSheet(QStringLiteral("普通日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
+        evidenceSheet(QStringLiteral("普通核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
+        evidenceSheet(QStringLiteral("普通日志全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
+        evidenceSheet(QStringLiteral("普通历史日志原文"),log.historicalLogHeaders,log.historicalLogRows);
+        evidenceSheet(QStringLiteral("普通历史核对结果"),log.historicalResultHeaders,log.historicalResultRows);
+        evidenceSheet(QStringLiteral("普通全程源事件"),log.masterHeaders,log.allMasterRows);
+    }
+    if(!d.auditHeaders.isEmpty()){book.addSheet(master?QStringLiteral("104接收与重试记录"):QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
+    if(!d.lifecycleHeaders.isEmpty()){book.addSheet(QStringLiteral("任务生命周期"));row(1,d.lifecycleHeaders,true);n=2;for(const auto &r:d.lifecycleRows)row(n++,r);book.setColumnWidth(1,d.lifecycleHeaders.size(),32);}
+    if(d.mode=="station_remote_check" || master) {
+        const auto &soe=d.soe;
+        book.addSheet(QStringLiteral("SOE专项核对"));n=1;
+        for(const auto &pair:QVector<QStringList>{{"专项结论",soe.status},{"来源类型",soe.sourceKind},{"来源批次",soe.sourceRunId},
+            {"核对轮次",QString::number(soe.runId)},{"轮次状态",soe.runState},{"操作员",soe.operatorName},{"后台日志",soe.sourceFile},
+            {"核对方式",soe.checkKind},{"源时标容差(ms)",QString::number(soe.toleranceMs)},
+            {"名称阈值",QString::number(soe.nameThreshold,'g',17)},{"候选窗(s)",QString::number(soe.windowSeconds)},{"原因",soe.reason},
+            {"日志SHA-256",soe.sourceSha256},{"日志修订ID",QString::number(soe.historyRevisionId)},{"核对修订ID",QString::number(soe.checkRevisionId)},
+            {"核对人",soe.checkedBy},{"核对时间",soe.checkedAt},{"当时源事件数",QString::number(soe.sourceEventCount)},
+            {"范围说明",QStringLiteral("本来源批次实收变位与后台核对；本地执行、全动作/复归覆盖及外部主站正式验收分别判断。")}})row(n++,pair);
+        book.setColumnWidth(1,2,60);
+        const auto evidenceSheet=[&](const QString &name,const QStringList &headers,const QVector<QStringList> &rows){
+            book.addSheet(name);row(1,headers,true);int index=2;for(const auto &values:rows)row(index++,values);book.setColumnWidth(1,qMax(1,int(headers.size())),26);
+        };
+        evidenceSheet(QStringLiteral("SOE事件级结果"),soe.resultHeaders,soe.resultRows);
+        evidenceSheet(QStringLiteral("SOE实收原始事件"),soe.masterHeaders,soe.masterRows);
+        evidenceSheet(QStringLiteral("SOE后台原始日志"),soe.historyHeaders,soe.historyRows);
+        evidenceSheet(QStringLiteral("SOE日志修订台账"),soe.historyRevisionHeaders,soe.historyRevisionRows);
+        evidenceSheet(QStringLiteral("SOE核对修订台账"),soe.checkRevisionHeaders,soe.checkRevisionRows);
+        evidenceSheet(QStringLiteral("SOE全过程审计"),soe.lifecycleHeaders,soe.lifecycleRows);
+        evidenceSheet(QStringLiteral("SOE历史日志原文"),soe.historicalLogHeaders,soe.historicalLogRows);
+        evidenceSheet(QStringLiteral("SOE历史核对结果"),soe.historicalResultHeaders,soe.historicalResultRows);
+        evidenceSheet(QStringLiteral("SOE全程源事件"),soe.masterHeaders,soe.allMasterRows);
+        book.addSheet(QStringLiteral("SOE冻结依据"));n=1;for(const auto &line:soe.basis.split('\n'))row(n++,{line});book.setColumnWidth(1,1,120);
+    }
+    if(!d.taskBasis.isEmpty()) {
+        book.addSheet(QStringLiteral("任务依据快照"));row(1,{"任务编号",d.taskId},true);row(2,{"创建人",d.operatorName});
+        n=4;for(const auto &line:d.taskBasis.split('\n'))row(n++,{line});book.setColumnWidth(1,1,120);
+    }
     bool hasStrategy=false;for(const auto& r:d.rows)hasStrategy |= (r.sent==QStringLiteral("0→1→0") || r.sent==QStringLiteral("延时自动复归") || r.sent==QStringLiteral("合成逻辑") || r.sent==QStringLiteral("通讯中断") || r.sent==QStringLiteral("遥测自动") || r.sent==QStringLiteral("全点遥信"));
     if(hasStrategy) {
         book.addSheet(QStringLiteral("自动策略过程"));row(1,{"点名","IOA","过程证据"},true);n=2;

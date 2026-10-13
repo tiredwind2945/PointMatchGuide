@@ -400,7 +400,10 @@ private slots:
                           "WHERE point_type=2").toString(), received);
         report->setActive(true);
         QTRY_VERIFY(!report->busy());
-        QCOMPARE(report->summary().value("pass").toInt(), 2);
+        QCOMPARE(report->summary().value("total").toInt(), 2);
+        QCOMPARE(report->summary().value("pass").toInt(), 1);
+        QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
+        QCOMPARE(PointMatchReportReader::read(f.directory.path()).data.auditRows.size(), 3);
         report->exportReport(QUrl::fromLocalFile(f.directory.filePath("master.xlsx")));
         QTRY_VERIFY(!report->exporting());
         QVERIFY2(QFileInfo::exists(f.directory.filePath("master.xlsx")), qPrintable(report->message()));
@@ -795,7 +798,7 @@ private slots:
         QVERIFY(!state->persistenceFailed());
         state->stop();
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("STOPPED"));
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("INCOMPLETE"));
     }
     void masterOverflowWriteFailurePreservesEveryRecord()
     {
@@ -1737,9 +1740,10 @@ private slots:
         report->setActive(true);
         QTRY_VERIFY(!report->busy());
         QCOMPARE(report->summary().value("total").toInt(), 4);
-        QCOMPARE(report->summary().value("pass").toInt(), 1);
-        QCOMPARE(report->summary().value("fail").toInt(), 2);
-        QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
+        QCOMPARE(report->summary().value("pass").toInt(), 0);
+        QCOMPARE(report->summary().value("fail").toInt(), 1);
+        QCOMPARE(report->summary().value("unexecuted").toInt(), 3);
+        QCOMPARE(PointMatchReportReader::read(f.directory.path()).data.auditRows.size(), 4);
     }
     void preAcceptanceExceptionsFilterDisplayOnly()
     {
@@ -3144,7 +3148,7 @@ private slots:
         QVERIFY(clickButton(window, findVisualItem(window->contentItem(), "btn_master_station_stop")));
         QTRY_VERIFY(!state->busy());
         QTRY_VERIFY(report->hasData() && !report->busy());
-        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("STOPPED"));
+        QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("INCOMPLETE"));
         QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("UPDATED"));
         QTRY_VERIFY(workflow.navigationHint().isEmpty());
         QVERIFY(reportButton->isVisible());
@@ -3222,6 +3226,20 @@ QtObject {
         property string counts: live.counts
         readonly property bool canStart: live.canStart
         readonly property string startHint: live.startHint
+        readonly property bool canResume: live.canResume
+        readonly property var resumableRuns: live.resumableRuns
+        readonly property string taskSummary: live.taskSummary
+        readonly property int taskType: live.taskType
+        readonly property int firstIoa: live.firstIoa
+        readonly property int lastIoa: live.lastIoa
+        function canRetryPoint(row) { return live.canRetryPoint(row) }
+        function masterPointIdAtRow(row) { return live.masterPointIdAtRow(row) }
+        function canRetryMasterPoint(id) { return live.canRetryMasterPoint(id) }
+        function retryMasterPoint(id) { live.retryMasterPoint(id) }
+        function canResumeTask(runId) { return live.canResumeTask(runId) }
+        function configureTask(type, first, last) { live.configureTask(type, first, last) }
+        function resumeTask(runId) { live.resumeTask(runId) }
+        function retryPoint(row) { live.retryPoint(row) }
         readonly property bool paused: live.paused
         readonly property bool running: live.running
         readonly property bool stopping: live.stopping
@@ -3232,6 +3250,9 @@ QtObject {
         readonly property string message: live.message
         readonly property int exceptionCount: live.exceptionCount
         readonly property bool failuresOnly: live.failuresOnly
+        readonly property var bayOptions: live.bayOptions
+        readonly property int selectedBay: live.selectedBay
+        function setBayFilter(id) { live.setBayFilter(id) }
         function filter(type, search, failures) { live.filter(type, search, failures) }
         function start() { live.start() }
         function pause() { live.pause() }

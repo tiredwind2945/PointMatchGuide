@@ -8,6 +8,8 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QSet>
+#include <QJsonArray>
+#include <algorithm>
 
 #include <cmath>
 #include <cstdio>
@@ -243,6 +245,66 @@ void testBackendVerifier()
           "缺少主站关联时返回明确诊断");
 }
 
+void testStrictSoe()
+{
+    const auto t=QDateTime::fromString("2026-10-13T10:00:00.100",Qt::ISODateWithMs);
+    auto point=testedMapping(1,QStringLiteral("1号断路器"),QStringLiteral("合"),QStringLiteral("2026-10-13 10:00:00"));
+    BackendVerificationContext context;context.mappings={point};context.channels={0};context.expectedIoas={101};
+    context.basis={{"points",QJsonArray{QJsonObject{{"ioa",101},{"inverted",false}}}}};
+    MasterStationYxEvent action{101,true,0,t,t.addMSecs(10),0,30,3,true,QStringLiteral("动作")};
+    auto reset=action;reset.value=false;reset.sourceTime=t.addMSecs(100);reset.receivedTime=reset.sourceTime.addMSecs(10);
+    HistoryEvent first;first.object=point.masterPointName;first.action=QStringLiteral("SOE 合");first.time=t.addMSecs(5);
+    auto second=first;second.action=QStringLiteral("SOE 分");second.time=reset.sourceTime.addMSecs(5);
+    const auto normal=BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,5);
+    CHECK(normal.size()==2 && normal[0].status=="PASS" && normal[1].status=="PASS","完整动作复归、毫秒差等于容差通过");
+    CHECK(normal[0].hasDelta && normal[0].deltaMs==5,"保存后台减源端有符号毫秒差");
+    auto spaced=first;spaced.object=QStringLiteral("  ")+point.masterPointName+QStringLiteral("  ");
+    const auto exact=BackendVerifier::verifySoe({action,reset},{spaced,second},context,1.0,60,5);
+    CHECK(exact.size()==2 && exact[0].status=="PASS" && exact[1].status=="PASS","严格阈值1.0允许完整相同名称及两端空白");
+    auto different=first;different.object=QStringLiteral("另一号断路器");
+    auto differentReset=second;differentReset.object=different.object;
+    const auto unequal=BackendVerifier::verifySoe({action,reset},{different,differentReset},context,1.0,60,5);
+    CHECK(unequal[0].status=="NOT_FOUND","严格阈值1.0不允许不同名称凭相似度通过");
+    const auto over=BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,4);
+    CHECK(over.size()==2 && over[0].status=="SUSPECT","SOE毫秒超差不被宽候选窗掩盖");
+    auto noTime=action;noTime.hasFullTimestamp=false;
+    const auto invalid=BackendVerifier::verifySoe({noTime,reset},{first,second},context,.5,60,100);
+    CHECK(invalid[0].status=="SUSPECT" && !invalid[0].hasDelta,"完整时标缺失不得用接收时间通过SOE");
+    context.basis["sourceTimeAllowanceMs"]=10;
+    auto stale=action;stale.captureStartedAt=t.addMSecs(11);
+    const auto staleResult=BackendVerifier::verifySoe({stale,reset},{first,second},context,.5,60,100);
+    CHECK(staleResult[0].status=="SUSPECT" && staleResult[0].note.contains(QStringLiteral("会话窗口")),"迟到旧SOE不能冒充当前采集证据");
+    stale.captureStartedAt=t.addMSecs(10);
+    CHECK(BackendVerifier::verifySoe({stale,reset},{first,second},context,.5,60,100)[0].status=="PASS","采集源时标允许偏差的等值边界通过");
+    auto future=action;future.captureStartedAt=t.addMSecs(-10);future.receivedTime=t.addMSecs(-11);
+    CHECK(BackendVerifier::verifySoe({future,reset},{first,second},context,.5,60,100)[0].status=="SUSPECT","超过接收时刻允许偏差的未来源时标失败");
+    auto bad=action;bad.quality=0x80;
+    CHECK(BackendVerifier::verifySoe({bad,reset},{first,second},context,.5,60,100)[0].status=="SUSPECT","坏品质SOE不得通过");
+    auto gi=action;gi.cause=20;
+    CHECK(BackendVerifier::verifySoe({gi,reset},{first,second},context,.5,60,100)[0].status=="SUSPECT","总召不是SOE变位证据");
+    const auto order=BackendVerifier::verifySoe({action,reset},{second,first},context,.5,60,100);
+    CHECK(order.size()==2 && order[1].status=="SUSPECT" && order[1].note.contains(QStringLiteral("顺序")),"后台行逆序被明确核对");
+    const auto incomplete=BackendVerifier::verifySoe({action},{first},context,.5,60,100);
+    CHECK(incomplete.size()==2 && incomplete[1].status=="NOT_FOUND","只有动作不能证明复归完整性");
+    const auto empty=BackendVerifier::verifySoe({}, {},context,.5,60,100);
+    CHECK(!empty.isEmpty() && empty[0].status=="NOT_FOUND","空轮次包含冻结任务漏收结论");
+    const auto extra=BackendVerifier::verifySoe({action,reset},{first,second,first},context,.5,60,100);
+    CHECK(extra.size()==3 && extra.last().status=="EXTRA","后台同任务多报不会被静默丢弃");
+    context.channels={0,1};auto actionB=action,resetB=reset;actionB.channel=1;resetB.channel=1;
+    const auto channels=BackendVerifier::verifySoe({action,reset,actionB,resetB},{first,second},context,.5,60,100);
+    CHECK(channels.size()==4 && channels[2].status=="PASS" && channels[3].status=="PASS","各远动通道独立一对一核对同份后台SOE");
+    const auto missingChannel=BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,100);
+    CHECK(std::any_of(missingChannel.cbegin(),missingChannel.cend(),[](const auto&r){return r.channel==1&&r.status=="NOT_FOUND";}),"缺参与通道不能专项通过");
+    const auto ambiguous=BackendVerifier::verifySoe({action,reset},{first,second,first},context,.5,60,100);
+    CHECK(ambiguous[0].status=="SUSPECT" && ambiguous[0].note.contains(QStringLiteral("无法唯一")),"同名等时日志歧义不能任意配对通过");
+    context.channels={0};auto sameName=point;sameName.id=2;sameName.rcdPointNo=102;
+    context.mappings.append(sameName);context.expectedIoas.append(102);
+    const auto identities=BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,100);
+    CHECK(identities[0].status=="SUSPECT" && identities[0].note.contains(QStringLiteral("多个同名点")),"冻结同名不同IOA不能猜测点身份");
+    context.mappings={point};context.expectedIoas={101};context.channels={0};context.mappings[0].masterPointId=0;
+    CHECK(BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,100)[0].status=="UNMAPPED","冻结缺主站映射时保持未核对诊断");
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -251,6 +313,7 @@ int main(int argc, char *argv[])
     testPtmVerifier();
     testRefMatcher();
     testBackendVerifier();
+    testStrictSoe();
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);
     return g_failures == 0 ? 0 : 1;

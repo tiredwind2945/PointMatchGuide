@@ -42,7 +42,14 @@ QString ReportPageState::configPath()const{return QDir(QStandardPaths::writableL
 bool ReportPageState::canExport()const{return m_imports->accounts()->canOperate()&&!busy()&&!m_imports->busy()&&!m_imports->pointMatchBusy()&&m_snapshot.error.isEmpty()&&!m_snapshot.data.rows.isEmpty();}
 QVariantMap ReportPageState::summary()const{
     const auto&d=m_snapshot.data;
-    return {{"mode",d.mode},{"runId",d.mode=="master_station_simulation"?m_snapshot.preAcceptanceRun.id:m_snapshot.sequenceRun.id},{"runState",d.runState},{"project",d.projectName},{"title",d.title},{"generated",d.generatedTime},{"total",d.total},{"executed",d.executed},{"pass",d.pass},{"fail",d.fail},{"unexecuted",d.unexecuted},{"rate",d.executed?QString::number(d.rate,'f',1)+"%":QStringLiteral("—")},{"backendPass",d.backendPass},{"backendSuspect",d.backendSuspect},{"backendMissing",d.backendNotFound},{"visible",m_model.rowCount()},{"count",d.rows.size()}};
+    return {{"mode",d.mode},{"runId",d.mode=="master_station_simulation"?m_snapshot.preAcceptanceRun.id:d.mode=="master_station_point_match"?m_snapshot.masterStationRun.id:m_snapshot.sequenceRun.id},{"runState",d.runState},{"project",d.projectName},{"title",d.title},{"generated",d.generatedTime},{"total",d.total},{"executed",d.executed},{"pass",d.pass},{"fail",d.fail},{"unexecuted",d.unexecuted},{"rate",d.executed?QString::number(d.rate,'f',1)+"%":QStringLiteral("—")},{"backendPass",d.backendPass},{"backendSuspect",d.backendSuspect},{"backendMissing",d.backendNotFound},{"visible",m_model.rowCount()},{"count",d.rows.size()},
+        {"soeStatus",d.soe.status},{"soeSourceKind",d.soe.sourceKind},{"soeSourceRunId",d.soe.sourceRunId},{"soeRunId",d.soe.runId},
+        {"soeState",d.soe.runState},{"soeReason",d.soe.reason},{"soeToleranceMs",d.soe.toleranceMs},
+        {"soeCheckRevisionId",d.soe.checkRevisionId},{"soeHistoryRevisionId",d.soe.historyRevisionId},{"soeSourceSha256",d.soe.sourceSha256},
+        {"soePass",d.soe.pass},{"soeSuspect",d.soe.suspect},{"soeMissing",d.soe.missing},
+        {"backendLogRunId",d.backendLog.runId},{"backendLogState",d.backendLog.runState},
+        {"backendLogSourceFile",d.backendLog.sourceFile},
+        {"soeMasterCount",d.soe.masterRows.size()},{"soeHistoryCount",d.soe.historyRows.size()},{"soeResultCount",d.soe.resultRows.size()}};
 }
 void ReportPageState::publish(){m_model.setReport(m_snapshot.data);emit changed();}
 void ReportPageState::invalidate(){m_imports->accounts()->invalidate(this);++m_generation;m_snapshot={};m_detail.clear();m_exportedPath.clear();m_message.clear();publish();}
@@ -73,12 +80,35 @@ void ReportPageState::verifyReport(const QUrl &path){
 }
 void ReportPageState::filter(int status,const QString&type,const QString&search){m_model.filter(status,type,search);emit changed();}
 void ReportPageState::showDetails(int row){m_detail=m_model.details(row);emit changed();}
+void ReportPageState::showSoeDetails(){
+    const auto &soe=m_snapshot.data.soe;
+    QStringList lines{QStringLiteral("SOE 专项结论：")+soe.status,QStringLiteral("来源：")+soe.sourceKind+" / "+soe.sourceRunId,
+        QStringLiteral("核对轮次：")+QString::number(soe.runId)+" / "+soe.runState,QStringLiteral("操作员：")+soe.operatorName,
+        QStringLiteral("后台日志：")+soe.sourceFile,QStringLiteral("规则：")+soe.checkKind+QStringLiteral("，源时标误差 ±%1 ms，名称阈值 %2，候选窗 %3 s").arg(soe.toleranceMs).arg(soe.nameThreshold).arg(soe.windowSeconds),soe.reason};
+    lines<<QStringLiteral("文件SHA-256：")+soe.sourceSha256<<QStringLiteral("日志修订ID：")+QString::number(soe.historyRevisionId)
+        <<QStringLiteral("核对修订ID：")+QString::number(soe.checkRevisionId)<<QStringLiteral("核对人：")+soe.checkedBy<<QStringLiteral("核对时间：")+soe.checkedAt
+        <<QStringLiteral("当时源事件数：")+QString::number(soe.sourceEventCount);
+    const auto append=[&lines](const QString &title,const QStringList &headers,const QVector<QStringList> &rows){
+        lines.append(title);
+        for(const auto &row:rows){QStringList cells;for(int i=0;i<headers.size();++i)cells.append(headers[i]+QStringLiteral("：")+row.value(i));lines.append(cells.join(QStringLiteral("；")));}
+    };
+    append(QStringLiteral("事件级核对"),soe.resultHeaders,soe.resultRows);
+    append(QStringLiteral("104 实收 SOE 原始事件"),soe.masterHeaders,soe.masterRows);
+    append(QStringLiteral("后台原始日志"),soe.historyHeaders,soe.historyRows);
+    append(QStringLiteral("日志修订台账"),soe.historyRevisionHeaders,soe.historyRevisionRows);
+    append(QStringLiteral("核对修订台账"),soe.checkRevisionHeaders,soe.checkRevisionRows);
+    append(QStringLiteral("采集与继验全过程审计"),soe.lifecycleHeaders,soe.lifecycleRows);
+    append(QStringLiteral("全部历史日志原文"),soe.historicalLogHeaders,soe.historicalLogRows);
+    append(QStringLiteral("全部历史核对结果"),soe.historicalResultHeaders,soe.historicalResultRows);
+    append(QStringLiteral("全过程原始源事件"),soe.masterHeaders,soe.allMasterRows);
+    lines.append(QStringLiteral("冻结依据："));lines.append(soe.basis);m_detail=lines.join('\n');emit changed();
+}
 
 QVariantList ReportPageState::runs()const {
-    QVariantList out;for(const auto &r:m_snapshot.preAcceptanceRuns)out.append(QVariantMap{{"id",r.id},{"title",QStringLiteral("预验收批次 %1 · %2 · %3").arg(r.id).arg(r.startedAt.toString("yyyy-MM-dd HH:mm:ss"),r.state)}});for(const auto &r:m_snapshot.runs)out.append(QVariantMap{{"id",r.id},{"title",QStringLiteral("批次 %1 · %2 · %3").arg(r.id).arg(r.startedAt.toString("yyyy-MM-dd HH:mm:ss"),r.state)}});return out;
+    QVariantList out;for(const auto &r:m_snapshot.masterStationRuns)out.append(QVariantMap{{"id",r.id},{"title",QStringLiteral("主厂站任务 %1 · %2 · %3").arg(r.id).arg(r.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"),r.state)}});for(const auto &r:m_snapshot.preAcceptanceRuns)out.append(QVariantMap{{"id",r.id},{"title",QStringLiteral("预验收批次 %1 · %2 · %3").arg(r.id).arg(r.startedAt.toString("yyyy-MM-dd HH:mm:ss"),r.state)}});for(const auto &r:m_snapshot.runs)out.append(QVariantMap{{"id",r.id},{"title",QStringLiteral("批次 %1 · %2 · %3").arg(r.id).arg(r.startedAt.toString("yyyy-MM-dd HH:mm:ss"),r.state)}});return out;
 }
 void ReportPageState::selectRun(int id){
     if(id<=0 || m_working || m_imports->accounts()->locked() || id==m_selectedRun)return;
-    bool found=false;for(const auto &r:m_snapshot.preAcceptanceRuns)if(r.id==id)found=true;for(const auto &r:m_snapshot.runs)if(r.id==id)found=true;
+    bool found=false;for(const auto &r:m_snapshot.masterStationRuns)if(r.id==id)found=true;for(const auto &r:m_snapshot.preAcceptanceRuns)if(r.id==id)found=true;for(const auto &r:m_snapshot.runs)if(r.id==id)found=true;
     if(!found)return;m_selectedRun=id;++m_generation;refresh();
 }

@@ -21,6 +21,10 @@ QString statusText(const QString& status)
         return QStringLiteral("模型已更新");
     if (status == "PAUSED")
         return QStringLiteral("暂停未转发");
+    if (status == "OUT_OF_SCOPE")
+        return QStringLiteral("任务范围外");
+    if (status == "CANCELLED")
+        return QStringLiteral("取消未转发");
     return status;
 }
 QString qualityText(int pointType, quint8 quality)
@@ -74,6 +78,10 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
         [this]
         {
+            if (!m_transport->is104Connected() || !m_transport->is61850ServerRunning()
+                || (!m_transport->hasRequiredReportReceivers()
+                    && !m_engine.canStartWithoutReceivers()))
+                m_imports->accounts()->invalidate(this);
             if (m_ready && !busy())
             {
                 const auto previous = m_model.rows();
@@ -95,10 +103,14 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 return;
             }
             m_snapshot = m_reader.result();
+            const bool resuming = m_resumeRequested > 0;
+            m_resumeRequested = 0;
             m_ready = m_snapshot.error.isEmpty();
             m_message = m_snapshot.error;
             if (!m_ready) {
+                m_lock.reset();
                 m_snapshot = {};
+                activateTask({});
                 m_rowsByAddress.clear();
                 m_sourceRowByMasterId.clear();
                 m_model.load(headers, {});
@@ -116,10 +128,19 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_protocol->setPoints(targets);
             }
             m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
+            activateTask(m_snapshot.latestRun);
+            if (m_task.isValid())
+                m_engine.setTaskScope(m_taskPointIds);
+            else
+                m_engine.clearTaskScope();
             populate();
+            m_received = 0;
+            m_receivedPointIds.clear();
             for (const auto& r : m_snapshot.results)
                 if (apply(r))
                     countResult(r);
+            if (resuming)
+                beginTaskWrite(true);
             emit changed();
         });
     connect(&m_bindingWriter, &QFutureWatcher<QString>::finished, this,
@@ -142,28 +163,35 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             const auto r = m_writer.result();
             if (!r.error.isEmpty())
             {
-                m_persistenceFailed = true;
+                m_persistenceFailed = !r.rejected;
                 m_starting = false;
                 m_stopping = true;
                 m_finishState = "PERSISTENCE_FAILED";
                 // The write transaction rolled back. Retain its records and lock until retry succeeds.
                 m_pending = m_request.results + m_pending;
+                m_pendingEvents = m_request.events + m_pendingEvents;
                 m_engine.stop();
                 if (!m_runId)
                 {
+                    activateTask(m_taskBeforeStart);
                     m_model.load(headers, std::move(m_rowsBeforeStart));
                     m_received = m_receivedBeforeStart;
                     m_receivedPointIds = m_receivedPointIdsBeforeStart;
                     m_stopping = false;
                     m_lock.reset();
                 }
-                m_message = r.error + (m_runId
+                m_message = r.error + (r.rejected ? QStringLiteral(" 原任务未执行，请核对依据或建立新任务。") : m_runId
                     ? QStringLiteral(" 已停止派发；请修复数据库后重试保存。")
                     : QStringLiteral(" 尚未开始派发；请修复数据库后重新开始。"));
             }
             else if (m_starting)
             {
                 m_runId = r.runId;
+                if (m_request.begin)
+                    m_snapshot.results.clear();
+                activateTask(r.run);
+                updateTaskRun(r.run);
+                m_engine.setTaskScope(m_taskPointIds);
                 m_starting = false;
                 m_rowsBeforeStart.clear();
                 if (m_stopping)
@@ -171,29 +199,39 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 else
                 {
                     QString error;
-                    if (!m_engine.start(&error))
+                    if (!m_engine.start(&error, r.run.lastSequence))
                     {
                         m_message = error;
                         m_stopping = true;
-                        m_finishState = "STOPPED";
+                        m_finishState = "INTERRUPTED";
                         flush();
                     }
                 }
             }
-            else if (m_stopping && !running() && m_pending.isEmpty() && m_finishState.isEmpty()
+            else if (m_stopping && !running() && m_pending.isEmpty() && m_pendingEvents.isEmpty() && m_finishState.isEmpty()
                 && !m_request.finishState.isEmpty())
             {
+                updateTaskRun(r.run);
                 m_runId = 0;
                 m_stopping = false;
                 m_persistenceFailed = false;
                 m_lock.reset();
                 m_message = m_request.finishState == "PERSISTENCE_FAILED"
                     ? QStringLiteral("记录已重试保存，批次因持久化故障停止。")
-                    : QStringLiteral("转发已结束，记录已保存。");
+                    : r.run.state == "COMPLETED"
+                        ? QStringLiteral("任务全部点本地更新完成，记录已保存；主站验收结论仍需外部核对。")
+                        : QStringLiteral("任务已结束，尚有未完成点；可确认现场状态后按原任务继验。");
                 emit resultsSaved();
             }
-            else
+            else {
+                updateTaskRun(r.run);
+                for (const auto& result : m_request.results) {
+                    m_snapshot.results.append(result);
+                    if (m_taskPointIds.contains(result.masterPointId) && result.status != "OUT_OF_SCOPE")
+                        m_savedTaskResults[result.masterPointId] = result;
+                }
                 flush();
+            }
             if (m_stopServices && !busy())
             {
                 m_stopServices = false;
@@ -208,6 +246,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
         {
             apply(r);
             countResult(r);
+            if (m_taskPointIds.contains(r.masterPointId) && r.status != "OUT_OF_SCOPE")
+                m_latestTaskResults[r.masterPointId] = r;
             m_pending.append(r);
             if (m_pending.size() > 4096 && !m_stopping && !m_persistenceFailed)
             {
@@ -232,7 +272,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
             m_stopping = true;
             if (m_finishState != "PERSISTENCE_FAILED")
                 m_finishState = reason == MasterStationPointMatchEngine::FinishReason::UserStopped
-                    ? "STOPPED" : "INTERRUPTED";
+                    ? taskFinishState() : "INTERRUPTED";
             flush();
             emit changed();
         });
@@ -263,12 +303,16 @@ MasterStationPointMatchState::~MasterStationPointMatchState()
             m_runId = out.runId;
         if (m_writing && !out.error.isEmpty())
             m_pending = m_request.results + m_pending;
+        if (m_writing && !out.error.isEmpty())
+            m_pendingEvents = m_request.events + m_pendingEvents;
     }
     if (m_runId)
     {
         MasterStationWrite r;
         r.runId = m_runId;
         r.results = m_pending;
+        r.events = m_pendingEvents;
+        r.operatorName = taskOperator();
         r.finishState = "INTERRUPTED";
         MasterStationRepository::write(m_imports->projectDirectory(), r);
     }
@@ -281,7 +325,7 @@ bool MasterStationPointMatchState::canStart() const
 {
     return startBlockReason().isEmpty();
 }
-QString MasterStationPointMatchState::startBlockReason() const
+QString MasterStationPointMatchState::startBlockReason(bool forResume) const
 {
     if (m_loading) return QStringLiteral("正在加载点表…");
     if (!supported() || !m_ready) return QStringLiteral("请先打开有效的主厂站自动对点工程。");
@@ -289,12 +333,22 @@ QString MasterStationPointMatchState::startBlockReason() const
     if (busy() || m_imports->busy()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
         return QStringLiteral("请先结束当前任务并完成记录保存。");
+    if (!forResume) {
+        const auto points = selectedTaskPoints();
+        bool executable = false;
+        for (const auto& point : points)
+            executable |= point.diagnostic.isEmpty();
+        if (points.isEmpty() || !executable)
+            return QStringLiteral("任务范围没有可转发点，请调整任务类型或 IOA 区间。 ");
+    }
     if (m_engine.validMappingCount() == 0)
         return QStringLiteral("没有可转发的点位，请检查 SCD、RCD、主站点表及映射。");
     QStringList missing;
     if (!m_transport->is104Connected()) missing.append(QStringLiteral("104 通道未连接"));
     if (!m_transport->is61850ServerRunning()) missing.append(QStringLiteral("61850 服务未启动"));
-    else if (!m_transport->hasRequiredReportReceivers()) missing.append(QStringLiteral("等待 61850 接收方接入"));
+    else if (!m_transport->hasRequiredReportReceivers()
+        && !canStartWithDisabledCommunication(forResume))
+        missing.append(QStringLiteral("等待 61850 接收方接入"));
     return missing.isEmpty() ? QString() : missing.join(QStringLiteral(" · ")) + QStringLiteral("；请前往通道配置。");
 }
 QString MasterStationPointMatchState::startHint() const
@@ -306,7 +360,7 @@ QString MasterStationPointMatchState::counts() const
 {
     return QStringLiteral("已收到点数 %1/%2 · 点值接收 %3 次")
         .arg(m_receivedPointIds.size())
-        .arg(m_snapshot.master.size())
+        .arg(m_task.isValid() ? m_taskPointIds.size() : m_snapshot.master.size())
         .arg(m_received);
 }
 int MasterStationPointMatchState::exceptionCount() const
@@ -329,6 +383,8 @@ void MasterStationPointMatchState::reload()
     if (m_loading)
         return;
     m_snapshot = { };
+    m_filter.setBay(0);
+    activateTask({});
     m_model.load(headers, { });
     if (!supported())
     {
@@ -419,7 +475,7 @@ void MasterStationPointMatchState::populate()
                 ? QStringLiteral("请选择该 RCD 的子信号以建立转发映射")
                 : displayRcd.id ? QStringLiteral("仅按点号找到 RCD；未建立转发映射")
                                    : QStringLiteral("未找到同点号 RCD，也未绑定子信号");
-        else if (!m.scdPointId)
+        else if (!m.scdPointId && !route.communicationControl)
             reason = route.isChild() ? QStringLiteral("子信号 Reference 未唯一匹配 SCD 点")
                                      : QStringLiteral("缺少 SCD 关联");
         else if (route.isChild() && m.scdPointType != p.pointType)
@@ -430,6 +486,7 @@ void MasterStationPointMatchState::populate()
         else if (!executable)
             reason = QStringLiteral("类型、公共地址或映射状态无效");
         PointMatchTableRow row;
+        row.bayId = p.bayId; row.bayName = p.bayName;
         row.key = QString::number(p.id);
         m_rowsByAddress[address].append(row.key);
         row.type = p.pointType;
@@ -499,8 +556,10 @@ bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
 }
 void MasterStationPointMatchState::countResult(const MasterStationPointMatchResult& r)
 {
-    ++m_received;
-    if (m_sourceRowByMasterId.contains(r.masterPointId))
+    if (!r.retryOfSequence)
+        ++m_received;
+    if (r.status != "OUT_OF_SCOPE" && m_sourceRowByMasterId.contains(r.masterPointId)
+        && (!m_task.isValid() || m_taskPointIds.contains(r.masterPointId)))
         m_receivedPointIds.insert(r.masterPointId);
 }
 void MasterStationPointMatchState::start()
@@ -519,24 +578,7 @@ void MasterStationPointMatchState::start()
         emit changed();
         return;
     }
-    m_rowsBeforeStart = m_model.rows();
-    m_receivedBeforeStart = m_received;
-    m_receivedPointIdsBeforeStart = m_receivedPointIds;
-    populate();
-    m_received = 0;
-    m_receivedPointIds.clear();
-    m_stopping = false;
-    m_persistenceFailed = false;
-    m_finishState.clear();
-    m_pending.clear();
-    m_starting = true;
-    m_writing = true;
-    MasterStationWrite r;
-    r.begin = true;
-    m_request = r;
-    const auto path = m_imports->projectDirectory();
-    m_writer.setFuture(QtConcurrent::run([path, r] { return MasterStationRepository::write(path, r); }));
-    emit changed();
+    beginTaskWrite(false);
 }
 void MasterStationPointMatchState::flush()
 {
@@ -544,10 +586,13 @@ void MasterStationPointMatchState::flush()
         return;
     if (m_persistenceFailed)
         return;
-    if (m_pending.isEmpty() && (m_finishState.isEmpty() || running()))
+    if (m_pending.isEmpty() && m_pendingEvents.isEmpty() && (m_finishState.isEmpty() || running()))
         return;
     MasterStationWrite r;
     r.runId = m_runId;
+    r.operatorName = taskOperator();
+    r.events = std::move(m_pendingEvents);
+    m_pendingEvents.clear();
     r.results = std::move(m_pending);
     m_pending.clear();
     if (m_stopping && !running())
@@ -564,10 +609,15 @@ void MasterStationPointMatchState::pause()
 {
     if (stopping() || !m_imports->accounts()->check())
         return;
-    if (paused())
+    if (!running())
+        return;
+    if (paused()) {
         m_engine.resume();
-    else
+        recordTaskEvent("CONTINUE", QStringLiteral("恢复接收新样本，历史暂停样本需显式单点重发。"));
+    } else {
         m_engine.pause();
+        recordTaskEvent("PAUSE");
+    }
 }
 void MasterStationPointMatchState::stop()
 {
@@ -577,7 +627,7 @@ void MasterStationPointMatchState::stop()
     m_persistenceFailed = false;
     m_stopping = true;
     if (m_finishState.isEmpty())
-        m_finishState = "STOPPED";
+        m_finishState = taskFinishState();
     m_engine.stop(m_stopServices ? MasterStationPointMatchEngine::FinishReason::ChannelInterrupted
                                 : MasterStationPointMatchEngine::FinishReason::UserStopped);
     flush();
@@ -612,6 +662,12 @@ void MasterStationPointMatchState::filter(int type, const QString& s, bool f)
     m_filter.filter(type, s, f);
     if (changedFilter)
         emit changed();
+}
+void MasterStationPointMatchState::setBayFilter(int id)
+{
+    if(m_imports->accounts()->locked())return;
+    bool valid=false;for(const auto &option:bayOptions())valid|=option.toMap().value("id").toInt()==id;
+    if(!valid)return;m_filter.setBay(id);emit changed();
 }
 int MasterStationPointMatchState::visibleRowForPoint(int masterPointId) const
 {

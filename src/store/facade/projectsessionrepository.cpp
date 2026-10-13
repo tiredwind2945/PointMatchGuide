@@ -43,16 +43,25 @@ QString initialize(const QString &path,const NewProjectRequest &request)
                 if (createCurrentTables<IedStore>(db, &error)
                     && createCurrentTables<PointTableStore>(db, &error)
                     && createCurrentTables<MappingStore>(db, &error)
-                    && createCurrentTables<ChannelConfigStore>(db, &error)) {
-                    createTables<PreAcceptanceStore>(db);createTables<YxStrategyStore>(db);createTables<YxBatchStore>(db);createTables<MasterStationPointMatchStore>(db);
-                    createTables<BackendVerificationStore>(db);createTables<SequenceForwardingStore>(db);
+                    && createCurrentTables<ChannelConfigStore>(db, &error)
+                    && createCurrentTables<MasterStationPointMatchStore>(db, &error)
+                    && createCurrentTables<PreAcceptanceStore>(db, &error)
+                    && createCurrentTables<YxStrategyStore>(db, &error)
+                    && createCurrentTables<YxBatchStore>(db, &error)
+                    && createCurrentTables<BackendVerificationStore>(db, &error)
+                    && createCurrentTables<SequenceForwardingStore>(db, &error)) {
                     createTables<PointMatchConfigStore>(db);createTables<PointTableImportConfigStore>(db);
                 }
                 // Store builders predate error-returning APIs. Refuse an incomplete database.
-                const QStringList required={"reacceptance_task","rcd_logic_expression","station_yx_strategy","station_yx_batch","master_simulation_run","master_simulation_event","master_simulation_confirmation","project","project_file","ied","scd_point","rcd_point","rcd_merged_member","master_point","point_table_import_config","cime_records","point_mapping","point_acceptance_record","backend_verify_run","backend_master_yx_event","backend_history_event","backend_verify_result","iec104_config","protocol_61850_config","point_match_config","master_station_child_binding","master_station_point_match_run","master_station_point_match_result","sequence_forwarding_config","sequence_forwarding_run","sequence_forwarding_result","sequence_forwarding_attempt"};
-                const auto tables=db.tables();if(error.isEmpty())for(const auto &table:required)if(!tables.contains(table)){error=QStringLiteral("工程表初始化失败：%1").arg(table);break;}
-                QSqlQuery triggers(db);
-                if(error.isEmpty()&&(!triggers.exec("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('point_acceptance_no_update','point_acceptance_no_delete','master_simulation_basis_immutable','master_simulation_event_no_update','master_simulation_event_no_delete','master_simulation_confirmation_no_update','master_simulation_confirmation_no_delete','station_yx_batch_no_update','station_yx_batch_no_delete')")||!triggers.next()||triggers.value(0).toInt()!=9))error=QStringLiteral("验收记录保护初始化失败。");
+                const QStringList required={"reacceptance_task","rcd_logic_expression","station_yx_strategy","station_yx_batch","master_simulation_run","master_simulation_event","master_simulation_confirmation","project","project_file","ied","scd_point","rcd_point","rcd_merged_member","master_point","point_table_import_config","cime_records","point_mapping","point_acceptance_record","backend_verify_run","backend_master_yx_event","backend_history_event","backend_verify_result","iec104_config","protocol_61850_config","point_match_config","master_station_child_binding","master_station_point_match_run","master_station_point_match_result","master_station_task_point","master_station_task_event","sequence_forwarding_config","sequence_forwarding_run","sequence_forwarding_result","sequence_forwarding_attempt"};
+                const auto tables=db.tables();if(error.isEmpty())for(const auto &table:required + QStringList{"project_bay","point_bay_binding","backend_history_revision","backend_check_revision","backend_lifecycle_event"})if(!tables.contains(table)){error=QStringLiteral("工程表初始化失败：%1").arg(table);break;}
+                if(error.isEmpty())MappingStore::validateProtection(db,&error);
+                if(error.isEmpty())PreAcceptanceStore::validateProtection(db,&error);
+                if(error.isEmpty())YxStrategyStore::validateProtection(db,&error);
+                if(error.isEmpty())YxBatchStore::validateProtection(db,&error);
+                if(error.isEmpty())BackendVerificationStore::validateSchema(db,&error);
+                if(error.isEmpty())SequenceForwardingStore::validateSchema(db,&error);
+                if(error.isEmpty())MasterStationPointMatchStore::validateSchema(db,&error);
                 ProjectStore project;project.setDatabase(db);
                 if(error.isEmpty()&&project.ensureProject(request.name,request.station,request.mode)!=1)error=QStringLiteral("工程信息保存失败。");
                 if(error.isEmpty()){if(!db.commit())error=db.lastError().text();}else db.rollback();

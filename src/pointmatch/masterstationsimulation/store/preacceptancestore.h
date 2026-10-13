@@ -5,7 +5,8 @@ class PreAcceptanceStore final
 {
 public:
     void setDatabase(const QSqlDatabase& db) { m_db = db; }
-    bool createTables();
+    bool createTables(QString *error = nullptr);
+    static bool validateProtection(const QSqlDatabase &db,QString *error = nullptr);
     bool recoverInterrupted();
     int lastSequence(int runId, QString* error) const;
     bool resume(int runId, const QString& operatorName);

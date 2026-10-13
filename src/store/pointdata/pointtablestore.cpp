@@ -1,4 +1,5 @@
 #include "store/metadata/storeschema.h"
+#include "store/pointdata/baystore.h"
 #include "projectdata/pointtypes.h"
 #include "store/pointdata/pointtablestore.h"
 
@@ -199,7 +200,8 @@ bool PointTableStore::createTables(QString *error)
         "  file_md5        VARCHAR(32) NOT NULL,"
         "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
         ")", error)) return false;
-    return true;
+    BayStore bays; bays.setDatabase(m_db);
+    return bays.createTables(error);
 }
 
 int PointTableStore::saveRcdPoint(int projectId,
@@ -269,6 +271,8 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
         while (query.next())
             result.append(readRcdPoint(query));
     hydrateMergedMembers(m_db, result);
+    BayStore bays; bays.setDatabase(m_db);
+    if (!bays.hydrate(result)) return {};
     return result;
 }
 
@@ -288,6 +292,8 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints(QString *error)
         result.append(readRcdPoint(query));
     hydrateMergedMembers(m_db, result, error);
     if (query.lastError().isValid() && error) *error = query.lastError().text();
+    BayStore bays; bays.setDatabase(m_db);
+    if ((!error || error->isEmpty()) && !bays.hydrate(result, error)) return {};
     return result;
 }
 
@@ -310,6 +316,8 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
         return r;
     QVector<RcdPointRecord> points{r};
     hydrateMergedMembers(m_db, points);
+    BayStore bays; bays.setDatabase(m_db);
+    if (!bays.hydrate(points)) return {};
     return points.constFirst();
 }
 
@@ -502,6 +510,8 @@ QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints(QString *error)
         r.remark        = query.value(9).toString();
         result.append(r);
     }
+    BayStore bays; bays.setDatabase(m_db);
+    if (!bays.hydrate(result, error)) return {};
     return result;
 }
 

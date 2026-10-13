@@ -2,9 +2,12 @@
 #include "masterstationmappingpolicy.h"
 
 #include <QtMath>
+#include <QTimer>
+#include <limits>
 
 namespace {
 constexpr int maximumPendingPoints = 4096;
+constexpr quint64 maximumSequence = static_cast<quint64>(std::numeric_limits<qint64>::max());
 
 QString readinessReason(PointMatchReadiness readiness)
 {
@@ -22,8 +25,10 @@ QString readinessReason(PointMatchReadiness readiness)
 }
 
 MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport *transport,
-                                                           QObject *parent)
-    : QObject(parent), m_transport(transport)
+                                                           QObject *parent,
+                                                           int communicationRecoveryTimeoutMs)
+    : QObject(parent), m_transport(transport),
+      m_communicationRecoveryTimeoutMs(qMax(1, communicationRecoveryTimeoutMs))
 {
     Q_ASSERT(m_transport);
     connect(m_transport, &PointMatchTransport::yxReceived, this,
@@ -38,12 +43,8 @@ MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport
             this, &MasterStationPointMatchEngine::processYX);
     connect(m_transport, &PointMatchTransport::masterStationYcReceived,
             this, &MasterStationPointMatchEngine::processYC);
-    connect(m_transport, &PointMatchTransport::channelStateChanged, this, [this]() {
-        if (m_running && (!m_transport->is104Connected()
-                          || !m_transport->is61850ServerRunning()
-                          || !m_transport->hasRequiredReportReceivers()))
-            stop(FinishReason::ChannelInterrupted);
-    });
+    connect(m_transport, &PointMatchTransport::channelStateChanged,
+            this, &MasterStationPointMatchEngine::checkChannels);
     connect(m_transport, &PointMatchTransport::updateFinished,
             this, &MasterStationPointMatchEngine::onUpdateFinished);
     connect(m_transport, &PointMatchTransport::updateDelayed, this, [this](quint64 id) {
@@ -121,7 +122,55 @@ void MasterStationPointMatchEngine::setRoutes(const QVector<MasterStationRoute> 
             ++m_validMappingCount;
 }
 
-bool MasterStationPointMatchEngine::start(QString *error)
+void MasterStationPointMatchEngine::setTaskScope(const QSet<int> &masterPointIds)
+{
+    if (m_running || m_finishing)
+        return;
+    m_hasTaskScope = true;
+    m_taskScope = masterPointIds;
+}
+
+void MasterStationPointMatchEngine::clearTaskScope()
+{
+    if (m_running || m_finishing)
+        return;
+    m_hasTaskScope = false;
+    m_taskScope.clear();
+}
+
+bool MasterStationPointMatchEngine::inTaskScope(int masterPointId) const
+{
+    return !m_hasTaskScope || m_taskScope.contains(masterPointId);
+}
+
+bool MasterStationPointMatchEngine::canStartWithoutReceivers() const
+{
+    return hasConfirmedDisabledCommunication(m_hasTaskScope ? &m_taskScope : nullptr);
+}
+
+bool MasterStationPointMatchEngine::canStartWithoutReceivers(const QSet<int> &masterPointIds) const
+{
+    return hasConfirmedDisabledCommunication(&masterPointIds);
+}
+
+bool MasterStationPointMatchEngine::hasConfirmedDisabledCommunication(const QSet<int> *masterPointIds) const
+{
+    if (!m_transport->is104Connected() || !m_transport->is61850ServerRunning())
+        return false;
+    for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it) {
+        if (it.value().size() != 1 || m_routeCandidates.value(it.key()).size() != 1
+            || m_conflictingSources.contains(it.key()) || !m_masterIndex.contains(it.key()))
+            continue;
+        const auto &route = it.value().first();
+        bool disabled = false;
+        if (route.communicationControl && (!masterPointIds || masterPointIds->contains(route.mapping.masterPointId))
+            && m_transport->readYXValue(route.mapping.scdReference, disabled) && disabled)
+            return true;
+    }
+    return false;
+}
+
+bool MasterStationPointMatchEngine::start(QString *error, quint64 lastSequence)
 {
     const auto fail = [error](const QString &message) {
         if (error) *error = message;
@@ -131,15 +180,44 @@ bool MasterStationPointMatchEngine::start(QString *error)
         return fail(QStringLiteral("当前运行尚未结束"));
     if (m_validMappingCount <= 0)
         return fail(QStringLiteral("当前工程没有可执行的主站点路由"));
+    if (lastSequence >= maximumSequence)
+        return fail(QStringLiteral("任务记录序号已达到上限"));
+    bool scopedExecutable = false;
+    for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it)
+        if (it.value().size() == 1 && m_routeCandidates.value(it.key()).size() == 1
+            && !m_conflictingSources.contains(it.key()) && m_masterIndex.contains(it.key())
+            && inTaskScope(it.value().first().mapping.masterPointId))
+            scopedExecutable = true;
+    if (!scopedExecutable)
+        return fail(QStringLiteral("任务范围内没有可执行的主站点路由"));
     if (!m_transport->is104Connected())
         return fail(QStringLiteral("104 接收通道未连接"));
     if (!m_transport->is61850ServerRunning())
         return fail(QStringLiteral("61850 服务未启动"));
-    if (!m_transport->hasRequiredReportReceivers())
+    m_disabledCommunication.clear();
+    m_recoveringIeds.clear();
+    m_observedIedReferences.clear();
+    for (const auto &routes : m_mappingIndex) {
+        for (const auto &route : routes) {
+            if (!inTaskScope(route.mapping.masterPointId))
+                continue;
+            const auto &mapping = route.mapping;
+            if (route.communicationControl) {
+                bool disabled = false;
+                if (m_transport->readYXValue(mapping.scdReference, disabled) && disabled)
+                    m_disabledCommunication.insert(mapping.scdReference);
+            }
+            if (m_transport->is61850PointChannelReady(mapping.scdReference, mapping.masterPointType))
+                m_observedIedReferences.insert(mapping.iedName,
+                    {mapping.scdReference, mapping.masterPointType});
+        }
+    }
+    if (!m_transport->hasRequiredReportReceivers() && !canStartWithoutReceivers())
         return fail(QStringLiteral("远动机/网关机未接入 61850 服务（尚无已连接的 Client）"));
 
     ++m_runGeneration;
-    m_sequence = 0;
+    m_sequence = lastSequence;
+    m_latestAcceptedSequence.clear();
     m_pendingPoints.clear();
     m_pendingRequest = 0;
     m_dispatchQueued = false;
@@ -148,6 +226,64 @@ bool MasterStationPointMatchEngine::start(QString *error)
     m_stopping = false;
     m_finishReason = FinishReason::UserStopped;
     emit stateChanged(QStringLiteral("运行中"));
+    return true;
+}
+
+bool MasterStationPointMatchEngine::retryResult(const MasterStationPointMatchResult &previous,
+                                               QString *error)
+{
+    const auto fail = [error](const QString &message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (!m_running || m_stopping || m_paused)
+        return fail(QStringLiteral("请在任务运行且未暂停时显式重发"));
+    if (!previous.sequence || previous.sequence > m_sequence
+        || (previous.status != QLatin1String("PAUSED") && previous.status != QLatin1String("CANCELLED")
+            && previous.status != QLatin1String("SEND_FAILED") && previous.status != QLatin1String("TIMEOUT")))
+        return fail(QStringLiteral("该记录不是可重发的未执行或失败样本"));
+    if (m_sequence >= maximumSequence)
+        return fail(QStringLiteral("任务记录序号已达到上限"));
+    if (!inTaskScope(previous.masterPointId))
+        return fail(QStringLiteral("该记录不在当前任务范围内"));
+    if (m_latestAcceptedSequence.contains(previous.masterPointId)
+        && m_latestAcceptedSequence.value(previous.masterPointId) != previous.sequence)
+        return fail(QStringLiteral("该点已收到更新的样本，请等待可靠保存后重发最新记录"));
+    const auto source = mappingKey(previous.ioa, previous.pointType);
+    const auto routes = findRoutes(previous.ioa, previous.pointType);
+    if (routes.size() != 1 || m_routeCandidates.value(source).size() != 1
+        || m_conflictingSources.contains(source) || !m_masterIndex.contains(source))
+        return fail(QStringLiteral("该记录没有唯一可执行路由"));
+    const auto &route = routes.first();
+    if (previous.masterPointId != route.mapping.masterPointId
+        || previous.mappingId != route.mapping.id || previous.childMemberId != route.childMemberId
+        || previous.reference != route.mapping.scdReference || previous.iedName != route.mapping.iedName
+        || !previous.timestamp.isValid())
+        return fail(QStringLiteral("样本身份、引用或时标与当前任务不一致"));
+    if (route.communicationControl && (previous.quality & 0xF0) != 0)
+        return fail(QStringLiteral("通信控制样本品质异常，不能重发网络操作"));
+    QVariant value;
+    if (previous.pointType == PointType::YX) {
+        if (previous.receivedValue != QLatin1String("0") && previous.receivedValue != QLatin1String("1"))
+            return fail(QStringLiteral("遥信重发值必须为 0 或 1"));
+        const bool received = previous.receivedValue == QLatin1String("1");
+        value = route.isChild() ? received : received != (route.mapping.rcdNegative == 1);
+    } else if (previous.pointType == PointType::YC) {
+        bool valid = false;
+        const float received = previous.receivedValue.toFloat(&valid);
+        if (!valid || !qIsFinite(received))
+            return fail(QStringLiteral("遥测重发值必须为有限 FLOAT32 数值"));
+        value = static_cast<double>(received);
+    } else {
+        return fail(QStringLiteral("当前任务不支持重发该点类型"));
+    }
+    auto point = prepare(previous.ioa, previous.pointType, previous.receivedValue,
+                         previous.quality, previous.timestamp, previous.timestamp);
+    point.result.retryOfSequence = previous.sequence;
+    point.value = value;
+    point.result.convertedValue = previous.pointType == PointType::YX
+        ? value.toBool() ? QStringLiteral("1") : QStringLiteral("0") : previous.receivedValue;
+    enqueue(std::move(point));
     return true;
 }
 
@@ -234,7 +370,10 @@ MasterStationPointMatchEngine::PendingPoint MasterStationPointMatchEngine::prepa
         result.masterPointId = master.id;
         result.pointName = master.name;
     }
-    if (m_paused) {
+    if (result.masterPointId > 0 && !inTaskScope(result.masterPointId)) {
+        result.status = QStringLiteral("OUT_OF_SCOPE");
+        result.reason = QStringLiteral("不在冻结任务范围内，未转发");
+    } else if (m_paused) {
         result.status = QStringLiteral("PAUSED");
         result.reason = QStringLiteral("暂停期间收到，未转发");
     } else if (m_conflictingSources.contains(mappingKey(ioa, pointType))) {
@@ -257,8 +396,14 @@ MasterStationPointMatchEngine::PendingPoint MasterStationPointMatchEngine::prepa
         result.reason = QStringLiteral("同一 IOA 存在多个可执行映射");
     } else {
         point.dispatchable = true;
+        point.communicationControl = routes.first().communicationControl;
         const quint8 invalidQuality = pointType == PointType::YC ? 0xF1 : 0xF0;
         point.targetQuality = (quality & invalidQuality) != 0 ? 0x20 : 0;
+        if (point.communicationControl && point.targetQuality != 0) {
+            point.dispatchable = false;
+            result.status = QStringLiteral("INVALID_VALUE");
+            result.reason = QStringLiteral("通信控制样本品质异常，未改变 IED 网络状态");
+        }
     }
     return point;
 }
@@ -269,6 +414,10 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
 {
     if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YX)))
         return;
+    if (m_sequence >= maximumSequence) {
+        stop(FinishReason::QueueOverflow);
+        return;
+    }
     auto point = prepare(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
                          quality, timestamp, receivedAt);
     if (point.dispatchable) {
@@ -286,9 +435,14 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
 {
     if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YC)))
         return;
-    auto point = prepare(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
+    if (m_sequence >= maximumSequence) {
+        stop(FinishReason::QueueOverflow);
+        return;
+    }
+    auto point = prepare(ioa, PointType::YC,
+                         QString::number(value, 'g', std::numeric_limits<float>::max_digits10), quality,
                          timestamp, receivedAt);
-    if (!m_paused && !qIsFinite(value)) {
+    if (!m_paused && point.result.status != QLatin1String("OUT_OF_SCOPE") && !qIsFinite(value)) {
         point.dispatchable = false;
         point.result.status = QStringLiteral("INVALID_VALUE");
         point.result.reason = QStringLiteral("遥测值不是有限数");
@@ -302,10 +456,13 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
 void MasterStationPointMatchEngine::enqueue(PendingPoint point)
 {
     const int masterPointId = point.result.masterPointId;
+    const quint64 sequence = point.result.sequence;
     const bool overflow = m_pendingPoints.size() >= maximumPendingPoints;
     m_pendingPoints.enqueue(std::move(point));
-    if (masterPointId > 0)
+    if (masterPointId > 0 && inTaskScope(masterPointId)) {
+        m_latestAcceptedSequence.insert(masterPointId, sequence);
         emit pointReceived(masterPointId);
+    }
     if (overflow)
         stop(FinishReason::QueueOverflow);
     else
@@ -336,6 +493,7 @@ void MasterStationPointMatchEngine::dispatchNext()
         auto readiness = m_transport->asyncPointReadiness(m_currentPoint.result.reference,
                                                         m_currentPoint.result.pointType);
         if (readiness == PointMatchReadiness::Ready
+            && !m_currentPoint.communicationControl
             && !m_transport->is61850PointChannelReady(m_currentPoint.result.reference,
                                                      m_currentPoint.result.pointType))
             readiness = PointMatchReadiness::IedDisconnected;
@@ -350,15 +508,20 @@ void MasterStationPointMatchEngine::dispatchNext()
                 m_currentPoint.result.timestamp, m_currentPoint.targetQuality);
             m_dispatching = false;
             if (m_pendingRequest) {
+                if (m_currentPoint.communicationControl && m_currentPoint.value.toBool())
+                    m_recoveringIeds.remove(gatewayNetworkTarget(m_currentPoint.result.reference).iedName);
                 if (m_stopping)
                     m_transport->cancelUpdate(m_pendingRequest);
                 return;
             }
             m_currentPoint.result.status = QStringLiteral("SEND_FAILED");
             m_currentPoint.result.reason = QStringLiteral("61850 模型更新请求未受理");
+            m_currentPoint.communicationControl = false;
         }
     }
     publish(m_currentPoint.result);
+    m_currentPoint.communicationControl = false;
+    checkChannels();
     if (m_stopping)
         settleStoppedPoints();
     else
@@ -376,7 +539,20 @@ void MasterStationPointMatchEngine::onUpdateFinished(
     switch (outcome) {
     case PointMatchTransport::UpdateResult::Updated:
         result.status = QStringLiteral("UPDATED");
-        result.reason = QStringLiteral("P6 模型已更新并提交 Report 处理（客户端需启用 RptEna）");
+        if (m_currentPoint.communicationControl) {
+            const auto target = gatewayNetworkTarget(result.reference);
+            if (m_currentPoint.value.toBool()) {
+                m_disabledCommunication.insert(result.reference);
+                m_recoveringIeds.remove(target.iedName);
+            } else {
+                m_disabledCommunication.remove(result.reference);
+                expectCommunicationRecovery(target.iedName);
+            }
+            result.reason = QStringLiteral("IED %1 网通信已%2").arg(target.networkLeg,
+                m_currentPoint.value.toBool() ? QStringLiteral("禁用") : QStringLiteral("恢复"));
+        } else {
+            result.reason = QStringLiteral("P6 模型已更新并提交 Report 处理（客户端需启用 RptEna）");
+        }
         break;
     case PointMatchTransport::UpdateResult::Cancelled:
         result.status = QStringLiteral("CANCELLED");
@@ -393,7 +569,9 @@ void MasterStationPointMatchEngine::onUpdateFinished(
         break;
     }
     emit pointProcessed(result);
+    m_currentPoint.communicationControl = false;
     m_completing = false;
+    checkChannels();
     if (m_stopping)
         settleStoppedPoints();
     else
@@ -430,6 +608,89 @@ void MasterStationPointMatchEngine::finishRun()
         : QStringLiteral("已停止（接收记录积压）"));
     emit finished(m_finishReason);
     m_finishing = false;
+}
+
+bool MasterStationPointMatchEngine::communicationInterruptionExpected(const QString &iedName) const
+{
+    for (const auto &reference : m_disabledCommunication)
+        if (gatewayNetworkTarget(reference).iedName == iedName)
+            return true;
+    if (m_recoveringIeds.contains(iedName))
+        return true;
+    return m_currentPoint.communicationControl && m_currentPoint.value.toBool()
+        && (m_pendingRequest || m_dispatching || m_completing)
+        && gatewayNetworkTarget(m_currentPoint.result.reference).iedName == iedName;
+}
+
+void MasterStationPointMatchEngine::checkChannels()
+{
+    if (!m_running || m_stopping)
+        return;
+    if (!m_transport->is104Connected() || !m_transport->is61850ServerRunning()) {
+        stop(FinishReason::ChannelInterrupted);
+        return;
+    }
+    // Only the IED being intentionally disconnected is exempt. Observe successful
+    // associations so that an unrelated IED disappearing still interrupts the task.
+    for (const auto &routes : m_mappingIndex) {
+        for (const auto &route : routes) {
+            const auto &mapping = route.mapping;
+            if (inTaskScope(mapping.masterPointId)
+                && m_transport->is61850PointChannelReady(mapping.scdReference, mapping.masterPointType)) {
+                m_observedIedReferences.insert(mapping.iedName,
+                    {mapping.scdReference, mapping.masterPointType});
+                m_recoveringIeds.remove(mapping.iedName);
+            }
+        }
+    }
+    for (auto it = m_observedIedReferences.cbegin(); it != m_observedIedReferences.cend(); ++it) {
+        if (!m_transport->is61850PointChannelReady(it.value().first, it.value().second)
+            && !communicationInterruptionExpected(it.key())) {
+            stop(FinishReason::ChannelInterrupted);
+            return;
+        }
+    }
+    const bool disabling = m_currentPoint.communicationControl && m_currentPoint.value.toBool()
+        && (m_pendingRequest || m_dispatching || m_completing);
+    if (!m_transport->hasRequiredReportReceivers() && m_disabledCommunication.isEmpty()
+        && m_recoveringIeds.isEmpty() && !disabling)
+        stop(FinishReason::ChannelInterrupted);
+}
+
+void MasterStationPointMatchEngine::expectCommunicationRecovery(const QString &iedName)
+{
+    for (const auto &reference : m_disabledCommunication)
+        if (gatewayNetworkTarget(reference).iedName == iedName)
+            return;
+    QString reference;
+    for (const auto &routes : m_mappingIndex)
+        for (const auto &route : routes)
+            if (route.communicationControl && route.mapping.iedName == iedName
+                && inTaskScope(route.mapping.masterPointId))
+                reference = route.mapping.scdReference;
+    if (reference.isEmpty())
+        return;
+    m_observedIedReferences.insert(iedName, {reference, PointType::YX});
+    if (m_transport->is61850PointChannelReady(reference, PointType::YX)) {
+        m_recoveringIeds.remove(iedName);
+        return;
+    }
+    const auto recovery = ++m_recoverySequence;
+    const auto generation = m_runGeneration;
+    m_recoveringIeds.insert(iedName, recovery);
+    // A successful network-enable receipt precedes MMS reassociation. Give that
+    // connection a bounded grace period without permanently ignoring disconnects.
+    QTimer::singleShot(m_communicationRecoveryTimeoutMs, this,
+        [this, generation, iedName, recovery, reference] {
+        if (!m_running || m_stopping || generation != m_runGeneration
+            || m_recoveringIeds.value(iedName) != recovery)
+            return;
+        m_recoveringIeds.remove(iedName);
+        if (!m_transport->is61850PointChannelReady(reference, PointType::YX))
+            stop(FinishReason::ChannelInterrupted);
+        else
+            checkChannels();
+    });
 }
 
 QVector<MasterStationRoute> MasterStationPointMatchEngine::findRoutes(quint32 ioa,

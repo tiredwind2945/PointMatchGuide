@@ -422,8 +422,8 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             if (!points.createTables()) fail(QStringLiteral("点表建表失败"));
             if (!mapping.createTables()) fail(QStringLiteral("映射建表失败"));
             masterStation.createTables();
-            backend.createTables();
-            sequence.createTables();
+            if(!backend.createTables())fail(QStringLiteral("后台过程归档建表失败"));
+            if(!sequence.createTables())fail(QStringLiteral("顺序转发保护建表失败"));
             if (!preAcceptance.createTables()) fail(QStringLiteral("主站预验收建表失败"));
             if (!channel.createTables()) fail(QStringLiteral("通道建表失败"));
             pointMatchConfig.createTables();
@@ -546,6 +546,50 @@ void verifyNonMigratingCreation(const QString& directory, const QString& schemaP
     QSqlDatabase::removeDatabase(connection);
 }
 
+void verifyProtectionDefinitions(const QString &schemaPath)
+{
+    const QString connection=QStringLiteral("schema_protection_definitions");
+    {
+        auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(":memory:");
+        if(!db.open() || !executeSchemaFile(db,schemaPath)){fail(QStringLiteral("保护定义测试初始化失败"));return;}
+        // 无事件时外键不足以保护主键；禁用外键以单独验证身份冻结触发器。
+        QSqlQuery identity(db);
+        if(!identity.exec("PRAGMA foreign_keys=OFF") || !identity.exec("INSERT INTO project(id,name) VALUES(1,'identity-test')")
+            || !identity.exec("INSERT INTO master_station_point_match_run(id,project_id,task_id,operator_name,basis_json) VALUES(99,1,'empty-task','operator','{}')")
+            || !identity.exec("INSERT INTO master_simulation_run(id,project_id,state,started_at,operator_name,channel,endpoint,points_json,files_json,validation_json,channels_json,comparison_window_ms,yc_tolerance_pct) VALUES(99,1,'RUNNING','2026-10-13T10:00:00Z','operator',0,'endpoint','[]','[]','[]','[]',1000,0)"))
+            fail(QStringLiteral("空批次身份测试初始化失败"));
+        if(identity.exec("UPDATE master_station_point_match_run SET id=100 WHERE id=99")
+            ||identity.exec("UPDATE master_simulation_run SET id=100 WHERE id=99")
+            ||identity.exec("UPDATE master_simulation_run SET project_id=2 WHERE id=99"))
+            fail(QStringLiteral("没有事件的空批次身份未冻结"));
+        identity.exec("PRAGMA foreign_keys=ON");
+        using Check=std::function<bool(const QSqlDatabase&,QString*)>;
+        struct Guard{QString name,table,operation;Check validate,create;};
+        QVector<Guard> guards;
+        for(const auto &operation:{QString("update"),QString("delete")}){
+            guards.append({"point_acceptance_no_"+operation,"point_acceptance_record",operation,MappingStore::validateProtection,createTables<MappingStore>});
+            guards.append({"station_yx_batch_no_"+operation,"station_yx_batch",operation,YxBatchStore::validateProtection,createTables<YxBatchStore>});
+            guards.append({"station_yx_strategy_no_"+operation,"station_yx_strategy",operation,YxStrategyStore::validateProtection,createTables<YxStrategyStore>});
+            guards.append({"master_simulation_event_no_"+operation,"master_simulation_event",operation,PreAcceptanceStore::validateProtection,createTables<PreAcceptanceStore>});
+            guards.append({"master_simulation_confirmation_no_"+operation,"master_simulation_confirmation",operation,PreAcceptanceStore::validateProtection,createTables<PreAcceptanceStore>});
+            guards.append({"sequence_forwarding_attempt_no_"+operation,"sequence_forwarding_attempt",operation,SequenceForwardingStore::validateSchema,createTables<SequenceForwardingStore>});
+        }
+        guards.append({"master_simulation_basis_immutable","master_simulation_run","update",PreAcceptanceStore::validateProtection,createTables<PreAcceptanceStore>});
+        guards.append({"sequence_forwarding_run_basis_immutable","sequence_forwarding_run","update",SequenceForwardingStore::validateSchema,createTables<SequenceForwardingStore>});
+        guards.append({"sequence_forwarding_run_audit_no_delete","sequence_forwarding_run","delete",SequenceForwardingStore::validateSchema,createTables<SequenceForwardingStore>});
+        for(const auto &guard:guards){
+            QString error;if(!guard.validate(db,&error)){fail(guard.name+" 正常保护定义被拒绝："+error);continue;}
+            QSqlQuery query(db);query.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?");query.addBindValue(guard.name);
+            if(!query.exec() || !query.next()){fail(guard.name+" 原定义读取失败");continue;}const QString original=query.value(0).toString();query.finish();
+            if(!query.exec("DROP TRIGGER "+guard.name) || !query.exec("CREATE TRIGGER "+guard.name+" BEFORE "+guard.operation+" ON "+guard.table+" BEGIN SELECT 1; END")){fail(guard.name+" 篡改测试初始化失败");continue;}
+            if(guard.validate(db,&error) || error.isEmpty() || guard.create(db,&error) || error.isEmpty())fail(guard.name+" 同名空触发器未拒绝");
+            if(!query.exec("DROP TRIGGER "+guard.name) || !query.exec(original))fail(guard.name+" 原定义恢复失败");
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(connection);
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -582,6 +626,7 @@ int main(int argc, char *argv[])
     compareSchemas(QStringLiteral("project.db"), expectedProject, actualProject);
 
     verifyNonMigratingCreation(directory.path(), databaseDirectory + QStringLiteral("/projectschema.sql"));
+    verifyProtectionDefinitions(databaseDirectory + QStringLiteral("/projectschema.sql"));
 
     std::printf("schema contract: %d failures\n", g_failures);
     return g_failures == 0 ? 0 : 1;

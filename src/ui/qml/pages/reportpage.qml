@@ -106,6 +106,27 @@ ColumnLayout {
         }
     }
     Rectangle {
+        objectName: "grp_report_soe"
+        visible: page.station || page.report.summary.mode === "master_station_point_match"
+        Layout.fillWidth: true
+        implicitHeight: soeContent.implicitHeight + 24
+        radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        ColumnLayout {
+            id: soeContent
+            anchors.fill: parent; anchors.margins: 12; spacing: 5
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "SOE 专项核对"; font.bold: true; color: page.colors.ink; Layout.fillWidth: true }
+                Label { objectName: "lbl_report_soe_status"; text: page.report.summary.soeStatus === "PASS" ? "通过" : page.report.summary.soeStatus === "FAILED" ? "未通过" : "未核对"; color: page.report.summary.soeStatus === "PASS" ? "#248360" : page.colors.accent }
+                Action { objectName: "btn_report_soe_details"; text: "完整专项证据"; enabled: !page.report.busy; onClicked: {page.report.showSoeDetails();details.open()} }
+            }
+            Label { objectName: "lbl_report_soe_source"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "来源批次  " + (page.report.summary.soeSourceKind || "—") + " / " + (page.report.summary.soeSourceRunId || "—") + "    核对轮次  " + (page.report.summary.soeRunId || "—"); color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "实收 SOE " + (page.report.summary.soeMasterCount || 0) + " 条 · 后台日志 " + (page.report.summary.soeHistoryCount || 0) + " 条 · 核对结果 " + (page.report.summary.soeResultCount || 0) + " 条 · 源时标容差 ±" + (page.report.summary.soeToleranceMs || 0) + " ms。"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.report.summary.soeReason || "核对本批次实收变位与后台日志；本地执行、全动作/复归覆盖及外部主站正式验收分别判断。"; color: page.colors.muted }
+            Label { objectName: "lbl_report_backend_log"; visible: page.station && page.report.summary.backendLogRunId > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "普通日志核对 · 轮次 " + page.report.summary.backendLogRunId + " / " + page.report.summary.backendLogState + "：一致 " + page.report.summary.backendPass + "，可疑 " + page.report.summary.backendSuspect + "，未找到/未映射 " + page.report.summary.backendMissing + "。未关联验收批次，完整记录随报告导出，不作严格 SOE 结论。"; color: page.colors.muted }
+        }
+    }
+    Rectangle {
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 260; radius: 8; color: page.colors.surface; border.color: page.colors.edge
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 14; spacing: 8

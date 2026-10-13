@@ -19,4 +19,8 @@ public:
     /// 消费同一工程快照；metadata 仅提供模式和工程信息，统计沿用原有规则。
     static ReportData buildSnapshot(ReportData metadata, const QVector<PointMappingRecord> &mappings,
                                     const QVector<BackendVerifyResult> &backendResults = {});
+    /// 独立专项不改变本地执行结论；只有确切来源批次才允许附到逐点行。
+    static void appendSoeEvidence(ReportData &data, const BackendVerificationSnapshot &snapshot,
+                                  bool attachPointRows = false);
+    static void appendBackendLogEvidence(ReportData &data, const BackendVerificationSnapshot &snapshot);
 };

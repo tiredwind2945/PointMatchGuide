@@ -15,7 +15,7 @@ public:
 
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
 
-    /// 创建 rcd_point / master_point / cime_records 表（含索引）
+    /// 创建 RCD/主站/CIME 点表及工程间隔归属表（含索引）
     // 只创建缺失的当前表；已有表缺字段或 SQL 失败时返回错误，不迁移历史库。
     bool createTables(QString *error = nullptr);
 

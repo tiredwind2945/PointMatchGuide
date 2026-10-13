@@ -7,8 +7,18 @@
 #include <QUrl>
 #include <QUuid>
 #include <functional>
+#include <QSet>
+#include <QFile>
+#include <QCryptographicHash>
 
 namespace {
+QString fileHash(const QString &path,QString *error)
+{
+    QFile file(path);if(!file.open(QIODevice::ReadOnly)){if(error)*error=QStringLiteral("后台日志副本无法读取：%1").arg(file.errorString());return {};}
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    while(!file.atEnd()){const auto block=file.read(65536);if(block.isEmpty() && file.error()!=QFileDevice::NoError){if(error)*error=file.errorString();return {};}hash.addData(block);}
+    return QString::fromLatin1(hash.result().toHex());
+}
 QString withDatabase(const QString &directory, bool readOnly, const std::function<QString(QSqlDatabase&)> &operation)
 {
     if (!QFileInfo(QDir(directory).filePath("project.db")).isFile()) return QStringLiteral("工程数据库不存在。");
@@ -18,6 +28,7 @@ QString withDatabase(const QString &directory, bool readOnly, const std::functio
         auto url=QUrl::fromLocalFile(QDir(directory).filePath("project.db")); url.setQuery(readOnly?"mode=ro":"mode=rw");
         db.setDatabaseName(url.toString(QUrl::FullyEncoded)); db.setConnectOptions("QSQLITE_OPEN_URI;QSQLITE_BUSY_TIMEOUT=1000");
         if (!db.open()) error=db.lastError().text();
+        else if(!BackendVerificationStore::validateSchema(db,&error)){}
         else error=operation(db);
     }
     QSqlDatabase::removeDatabase(name);return error;
@@ -32,24 +43,21 @@ BackendVerificationSnapshot BackendVerificationRepository::read(const QString &d
         BackendVerificationStore store;store.setDatabase(db);
         if(error.isEmpty())s.runId=runId>0?runId:store.latestRunId(1,&error);
         if(error.isEmpty() && s.runId>0){
-            s.state=store.runState(s.runId,&error);
-            if(error.isEmpty())s.sourceFile=store.sourceFile(s.runId,&error);
-            if(error.isEmpty())s.master=store.loadMasterEvents(s.runId,&error);
-            if(error.isEmpty())s.history=store.loadHistoryEvents(s.runId,&error);
-            if(error.isEmpty())s.results=store.loadResults(s.runId,&error);
-            MappingStore mapping;mapping.setDatabase(db);
-            if(error.isEmpty())s.mappings=mapping.loadPointMappings(1,&error);
+            const int selected=s.runId;s=store.loadSnapshot(selected,&error);s.directory=directory;
         }
         db.rollback();return error;
     });return s;
 }
-QString BackendVerificationRepository::capture(const QString &directory,int &runId,const MasterStationYxEvent &event)
+QString BackendVerificationRepository::capture(const QString &directory,int &runId,const MasterStationYxEvent &event,const QString &operatorName)
 {
     int savedId=runId;
     const auto error=withDatabase(directory,false,[&](QSqlDatabase &db){
         if(!db.transaction())return db.lastError().text();
         BackendVerificationStore store;store.setDatabase(db);
-        if(savedId<=0)savedId=store.beginRun(1);
+        if(savedId<=0){BackendVerificationContext context;context.operatorName=operatorName;
+            MappingStore mappings;mappings.setDatabase(db);QString error;context.mappings=mappings.loadPointMappings(1,&error);
+            if(!error.isEmpty()){db.rollback();return error;}savedId=store.beginRun(1,context);
+        }
         if(savedId<=0 || !store.appendMasterEvent(savedId,event)) {db.rollback();return QStringLiteral("任务遥信持久化失败，本轮不能进行后台比对。");}
         if(!db.commit())return db.lastError().text();return QString();
     });if(error.isEmpty())runId=savedId;return error;
@@ -58,15 +66,90 @@ QString BackendVerificationRepository::finish(const QString &directory,int runId
 {
     return withDatabase(directory,false,[&](QSqlDatabase &db){BackendVerificationStore store;store.setDatabase(db);return store.finishRun(runId)?QString():QStringLiteral("后台验证轮次结束状态保存失败。");});
 }
-QString BackendVerificationRepository::replaceHistory(const QString &directory,int runId,const QVector<BackendHistoryEventRecord>&events,const QString &source)
+QString BackendVerificationRepository::replaceHistory(const QString &directory,int runId,const QVector<BackendHistoryEventRecord>&events,const QString &source,const QString &sha256,const QString &operatorName)
 {
     return withDatabase(directory,false,[&](QSqlDatabase &db){BackendVerificationStore store;store.setDatabase(db);QString error;const auto state=store.runState(runId,&error);
         if(!error.isEmpty())return error;if(state!="CAPTURED" && state!="VERIFIED")return QStringLiteral("该轮次未完整采集，不能替换日志。");
-        return store.replaceHistoryEvents(runId,events,source,true)?QString():QStringLiteral("后台日志保存失败，旧日志和结果已保留。");});
+        QString digestError;const auto digest=fileHash(source,&digestError);if(!digestError.isEmpty())return digestError;
+        if(!sha256.isEmpty() && digest!=sha256)return QStringLiteral("后台日志副本在登记前发生变化，旧修订已保留。");
+        return store.replaceHistoryEvents(runId,events,source,true,digest,operatorName)?QString():QStringLiteral("后台日志保存失败，旧日志和结果已保留。");});
 }
-QString BackendVerificationRepository::replaceResults(const QString &directory,int runId,const QVector<BackendVerifyResult>&results)
+QString BackendVerificationRepository::replaceResults(const QString &directory,int runId,const QVector<BackendVerifyResult>&results,
+    const QString &checkKind,double threshold,int windowSeconds,int toleranceMs,const QString &operatorName)
 {
     return withDatabase(directory,false,[&](QSqlDatabase &db){BackendVerificationStore store;store.setDatabase(db);QString error;const auto state=store.runState(runId,&error);
         if(!error.isEmpty())return error;if(state!="CAPTURED" && state!="VERIFIED")return QStringLiteral("该轮次未完整采集，不能保存比对结果。");
-        return store.replaceResults(runId,results)?QString():QStringLiteral("比对结果保存失败，未覆盖原有记录。");});
+        const auto snapshot=store.loadMetadata(runId,&error);if(!error.isEmpty())return error;
+        const auto digest=fileHash(snapshot.sourceFile,&error);if(!error.isEmpty())return error;
+        if(snapshot.sourceSha256.isEmpty() || digest!=snapshot.sourceSha256)return QStringLiteral("后台日志副本 SHA-256 不符，拒绝追加核对结论。");
+        return store.replaceResults(runId,results,checkKind,threshold,windowSeconds,toleranceMs,operatorName)?QString():QStringLiteral("比对结果保存失败，未覆盖原有记录。");});
+}
+
+BackendVerificationSnapshot BackendVerificationRepository::readSoe(const QString &directory,const QString &kind,const QString &id)
+{
+    BackendVerificationSnapshot s;s.directory=directory;
+    s.error=withDatabase(directory,true,[&](QSqlDatabase &db){
+        if(!db.transaction())return db.lastError().text();
+        BackendVerificationStore store;store.setDatabase(db);QString error;
+        const int run=store.relatedRunId(1,kind,id,&error);
+        if(error.isEmpty() && run>0){s=store.loadSnapshot(run,&error);s.directory=directory;}
+        db.rollback();return error;
+    });return s;
+}
+QString BackendVerificationRepository::beginCapture(const QString &directory,const BackendVerificationContext &context,int &runId)
+{
+    if(context.sourceKind.trimmed().isEmpty() || context.sourceRunId.trimmed().isEmpty()
+        || context.operatorName.trimmed().isEmpty() || context.channels.isEmpty() || context.expectedIoas.isEmpty())
+        return QStringLiteral("SOE 来源批次、操作员、参与通道及冻结点集不能为空。");
+    QSet<int> channels;QSet<quint32> ioas;
+    for(int id:context.channels){if(id<0 || id>3 || channels.contains(id))return QStringLiteral("SOE 参与通道无效或重复。");channels.insert(id);}
+    for(quint32 ioa:context.expectedIoas){if(!ioa || ioa>0xffffff || ioas.contains(ioa))return QStringLiteral("SOE 冻结点地址无效或重复。");ioas.insert(ioa);}
+    int selected=-1;
+    const auto error=withDatabase(directory,false,[&](QSqlDatabase &db){
+        if(!db.transaction())return db.lastError().text();
+        BackendVerificationStore store;store.setDatabase(db);QString detail;
+        selected=store.relatedRunId(1,context.sourceKind,context.sourceRunId,&detail);
+        if(!detail.isEmpty()){db.rollback();return detail;}
+        if(selected>0){
+            if(!store.matchesContext(selected,context)){db.rollback();return QStringLiteral("SOE 冻结依据、映射或通道已变化，不能续采原批次。");}
+            if(!store.resumeSoeRun(selected,context.operatorName)){db.rollback();return QStringLiteral("SOE 续采状态保存失败，旧记录已保留。");}
+        }else selected=store.beginSoeRun(1,context);
+        if(selected<=0){db.rollback();return QStringLiteral("SOE 空轮次创建失败，不能使用此前结论。");}
+        if(!db.commit())return db.lastError().text();return QString();
+    });if(error.isEmpty())runId=selected;return error;
+}
+QString BackendVerificationRepository::captureSoe(const QString &directory,int runId,const MasterStationYxEvent &event)
+{
+    return withDatabase(directory,false,[&](QSqlDatabase &db){
+        if(!db.transaction())return db.lastError().text();
+        BackendVerificationStore store;store.setDatabase(db);QString error;const auto snapshot=store.loadMetadata(runId,&error);
+        if(!error.isEmpty()){db.rollback();return error;}
+        if(snapshot.checkKind!="SOE" || snapshot.state!="RUNNING"){db.rollback();return QStringLiteral("SOE 轮次未在采集中。");}
+        if(!snapshot.context.channels.contains(event.channel) || !snapshot.context.expectedIoas.contains(event.ioa)
+            || !event.receivedTime.isValid()){db.rollback();return QStringLiteral("SOE 样本不属于冻结任务或缺少接收时刻。");}
+        if(!store.appendMasterEvent(runId,event)){db.rollback();return QStringLiteral("SOE 样本保存失败，请停止验收并处理保存故障。");}
+        if(!db.commit())return db.lastError().text();return QString();
+    });
+}
+QString BackendVerificationRepository::finishCapture(const QString &directory,int runId,bool completed,const QString &reason,const QString &operatorName)
+{
+    return withDatabase(directory,false,[&](QSqlDatabase &db){BackendVerificationStore store;store.setDatabase(db);
+        return store.finishCapture(runId,completed,reason,operatorName)?QString():QStringLiteral("SOE/后台采集终态保存失败。");});
+}
+
+BackendVerificationSnapshot BackendVerificationRepository::readRevision(const QString &directory,int runId,int revisionId)
+{
+    BackendVerificationSnapshot s;s.directory=directory;
+    s.error=withDatabase(directory,true,[&](QSqlDatabase &db){
+        if(!db.transaction())return db.lastError().text();BackendVerificationStore store;store.setDatabase(db);QString error;
+        s=store.loadRevision(runId,revisionId,&error);s.directory=directory;db.rollback();return error;
+    });return s;
+}
+BackendVerificationSnapshot BackendVerificationRepository::readHistoryRevision(const QString &directory,int runId,int revisionId)
+{
+    BackendVerificationSnapshot s;s.directory=directory;
+    s.error=withDatabase(directory,true,[&](QSqlDatabase &db){
+        if(!db.transaction())return db.lastError().text();BackendVerificationStore store;store.setDatabase(db);QString error;
+        s=store.loadHistoryRevision(runId,revisionId,&error);s.directory=directory;db.rollback();return error;
+    });return s;
 }

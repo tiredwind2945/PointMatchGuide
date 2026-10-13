@@ -1,6 +1,7 @@
 #include "store/metadata/storeschema.h"
 #include "store/metadata/reacceptancestore.h"
 #include "store/pointdata/mappingstore.h"
+#include "store/pointdata/baystore.h"
 
 #include "projectdata/pointtypes.h"
 
@@ -97,7 +98,14 @@ bool MappingStore::createTables(QString *error)
                "BEFORE DELETE ON point_acceptance_record "
                "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END", error)) return false;
 
-    return true;
+    return validateProtection(m_db,error);
+}
+
+bool MappingStore::validateProtection(const QSqlDatabase &db,QString *error)
+{
+    return StoreSchema::validateTriggers(db,{
+        {"point_acceptance_no_update","CREATE TRIGGER point_acceptance_no_update BEFORE UPDATE ON point_acceptance_record BEGIN SELECT RAISE(ABORT,'acceptance record is append-only'); END"},
+        {"point_acceptance_no_delete","CREATE TRIGGER point_acceptance_no_delete BEFORE DELETE ON point_acceptance_record BEGIN SELECT RAISE(ABORT,'acceptance record is append-only'); END"}},error);
 }
 
 bool MappingStore::setMappingManualConfirmed(int mappingId, bool confirmed,
@@ -242,6 +250,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QStri
             result.append(r);
         }
     if (query.lastError().isValid() && error) *error = query.lastError().text();
+    BayStore bays; bays.setDatabase(m_db);
+    if ((!error || error->isEmpty()) && !bays.hydrate(result, error)) return {};
     return result;
 }
 
@@ -302,6 +312,8 @@ QVector<MasterStationPointRecord> MappingStore::loadMasterStationPointTable(int 
         record.iedName = query.value(18).toString();
         result.append(record);
     }
+    BayStore bays; bays.setDatabase(m_db);
+    if (!bays.hydrate(result, projectId)) return {};
     return result;
 }
 
@@ -391,6 +403,7 @@ bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
                                            double error, const QString &reason,
                                            const PointAcceptanceMetadata &metadata, bool ownTransaction)
 {
+    if(!validateProtection(m_db))return false;
     if (ownTransaction && !m_db.transaction()) {
         qWarning() << "Start mapping result transaction failed:" << m_db.lastError().text();
         return false;

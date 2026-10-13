@@ -51,6 +51,9 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
                 auto row = byRcd.value(p.id);
                 row.rcdPointId = p.id; row.rcdPointNo = p.pointNo; row.rcdPointType = p.pointType;
                 row.rcdPointName = p.description.isEmpty() ? p.name : p.description; row.rcdReference = p.reference;
+                if (p.bayId > 0) {
+                    row.bayId = p.bayId; row.bayName = p.bayName; row.baySource = "RCD_EXPLICIT";
+                }
                 s.rows.append(row);
                 if(row.id>0 && p.pointType==1 && p.negative==0 && p.mergedReferences.isEmpty() && p.mergedErrors.isEmpty() && gatewayNetworkTarget(p.reference).isValid())
                     s.communicationMappingIds.insert(row.id);

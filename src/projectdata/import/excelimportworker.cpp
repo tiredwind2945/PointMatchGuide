@@ -7,6 +7,7 @@
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "store/pointdata/pointtablestore.h"
+#include "store/pointdata/baystore.h"
 #include "projectdata/import/projectmanager.h"
 #include "projectdata/pointtypes.h"
 #include "store/configuration/configurationtypes.h"
@@ -134,6 +135,15 @@ void ExcelImportWorker::process()
                 }
                 const auto retest = m_fileRegistration.needsRegistration ? ReacceptanceStore::capture(conn, &error) : QVariantList{};
                 bool writeOk = error.isEmpty();
+                BayStore bays; bays.setDatabase(conn);
+                if (writeOk) writeOk = bays.validateSchema(&error);
+                const auto saveBay = [&](int pointId, const QString &sourceName) {
+                    if (pointId <= 0) return false;
+                    const auto name = sourceName.trimmed();
+                    if (name.isEmpty()) return true;
+                    const int bayId = bays.saveBay(m_projectId, name, &error);
+                    return bayId > 0 && bays.assign(m_projectId, BayPointSource::Master, {pointId}, bayId, &error);
+                };
                 QSqlQuery clearMaster(conn);
                 clearMaster.prepare(QStringLiteral("DELETE FROM master_point WHERE project_id=?"));
                 clearMaster.addBindValue(m_projectId);
@@ -149,8 +159,8 @@ void ExcelImportWorker::process()
                         writeOk = false;
                         break;
                     }
-                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
-                                                PointType::YX, pointNo, 0) <= 0)
+                    if (!saveBay(ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YX, pointNo, 0), p.bayName))
                         writeOk = false;
                 }
                 for (const auto &p : ycList) {
@@ -163,8 +173,8 @@ void ExcelImportWorker::process()
                         writeOk = false;
                         break;
                     }
-                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
-                                                PointType::YC, ioa, 0, p.ratio) <= 0)
+                    if (!saveBay(ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YC, ioa, 0, p.ratio), p.bayName))
                         writeOk = false;
                 }
                 for (const auto &p : ykList) {
@@ -180,8 +190,8 @@ void ExcelImportWorker::process()
                         writeOk = false;
                         break;
                     }
-                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
-                                                PointType::YK, ioa, 0) <= 0)
+                    if (!saveBay(ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YK, ioa, 0), p.bayName))
                         writeOk = false;
                 }
 

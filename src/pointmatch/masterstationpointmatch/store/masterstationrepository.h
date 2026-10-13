@@ -12,24 +12,37 @@ struct MasterStationSnapshot
     QVector<PointMappingRecord> mappings;
     QVector<MasterStationRoute> routes;
     QVector<MasterStationPointMatchResult> results;
+    QJsonObject basis;
+    QVector<MasterStationTaskPoint> taskPoints;
+    MasterStationPointMatchRunRecord latestRun;
+    QVector<MasterStationPointMatchRunRecord> runs;
+    QVector<MasterStationTaskEvent> events;
     QString error;
 };
 struct MasterStationWrite
 {
     bool begin = false;
+    bool resume = false;
     int runId = 0;
     QVector<MasterStationPointMatchResult> results;
     QString finishState;
+    QJsonObject basis;
+    QString operatorName;
+    QVector<MasterStationTaskPoint> taskPoints;
+    QVector<MasterStationTaskEvent> events;
 };
 struct MasterStationWriteResult
 {
     int runId = 0;
+    bool rejected = false;
     QString error;
+    MasterStationPointMatchRunRecord run;
+    QVector<MasterStationTaskEvent> events;
 };
 class MasterStationRepository final
 {
 public:
-    static MasterStationSnapshot read(const QString& directory);
+    static MasterStationSnapshot read(const QString& directory, int runId = 0);
     static MasterStationWriteResult write(const QString& directory, const MasterStationWrite& request);
     static QString selectChild(const QString& directory, int masterPointId, int memberId);
 };

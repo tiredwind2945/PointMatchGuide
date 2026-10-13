@@ -6,11 +6,22 @@
 #include <QJsonObject>
 #include <QSqlQuery>
 #include <QSqlError>
+#include "store/metadata/storeschema.h"
 
-bool YxBatchStore::createTables()
+namespace {
+const QMap<QString,QString>& protectionTriggers()
+{
+    static const QMap<QString,QString> definitions{
+        {"station_yx_batch_no_update","CREATE TRIGGER station_yx_batch_no_update BEFORE UPDATE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END"},
+        {"station_yx_batch_no_delete","CREATE TRIGGER station_yx_batch_no_delete BEFORE DELETE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END"}};return definitions;
+}
+}
+bool YxBatchStore::validateProtection(const QSqlDatabase &db,QString *error)
+{return StoreSchema::validateTriggers(db,protectionTriggers(),error);}
+bool YxBatchStore::createTables(QString *error)
 {
     QSqlQuery q(m_db);
-    return q.exec(R"SQL(CREATE TABLE IF NOT EXISTS station_yx_batch (
+    const bool created=q.exec(R"SQL(CREATE TABLE IF NOT EXISTS station_yx_batch (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK(revision>0),
@@ -19,11 +30,14 @@ bool YxBatchStore::createTables()
 ))SQL")
         && q.exec("CREATE TRIGGER IF NOT EXISTS station_yx_batch_no_update BEFORE UPDATE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END")
         && q.exec("CREATE TRIGGER IF NOT EXISTS station_yx_batch_no_delete BEFORE DELETE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END");
+    if(!created){if(error)*error=q.lastError().text();return false;}
+    return validateProtection(m_db,error);
 }
 QVariantList YxBatchStore::list(const QString& directory,QString* error)
 {
     if(error)error->clear();
     ProjectDatabase conn(directory,true);if(!conn.error().isEmpty()){if(error)*error=conn.error();return {};}
+    if(!validateProtection(conn.database(),error))return {};
     QSqlQuery q(conn.database());
     if(!q.exec("SELECT snapshot_json FROM station_yx_batch WHERE id IN (SELECT MAX(id) FROM station_yx_batch GROUP BY run_id) ORDER BY id DESC")) {if(error)*error=q.lastError().text();return {};}
     QVariantList rows;
@@ -50,6 +64,7 @@ QVariantMap YxBatchStore::read(const QString& directory,const QString& runId,QSt
 {
     if(error)error->clear();
     ProjectDatabase conn(directory,true);if(!conn.error().isEmpty()){if(error)*error=conn.error();return {};}
+    if(!validateProtection(conn.database(),error))return {};
     QSqlQuery q(conn.database());
     q.prepare(runId.isEmpty()?"SELECT snapshot_json FROM station_yx_batch ORDER BY id DESC LIMIT 1"
         :"SELECT snapshot_json FROM station_yx_batch WHERE run_id=? ORDER BY revision DESC LIMIT 1");
@@ -63,6 +78,7 @@ QVariantMap YxBatchStore::read(const QString& directory,const QString& runId,QSt
 QString YxBatchStore::save(const QString& directory,const QVariantMap& batch,const QVariantMap& point)
 {
     ProjectDatabase conn(directory,false);if(!conn.error().isEmpty())return conn.error();
+    QString protectionError;if(!validateProtection(conn.database(),&protectionError))return protectionError;
     auto db=conn.database();if(!db.transaction())return db.lastError().text();
     const auto json=QJsonObject::fromVariantMap(batch);
     const auto bytes=QJsonDocument(json).toJson(QJsonDocument::Compact);

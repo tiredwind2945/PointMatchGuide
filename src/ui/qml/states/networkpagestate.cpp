@@ -158,7 +158,10 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                     });
                     connect(client, &Client104::pointSampleReceived, this, [this, i](const PowerComm::Iec104::PointSample &sample) {
                         const auto receivedAt = QDateTime::currentDateTime();
-                        if (m_clients[i]->isConnected()) emit channelSample(i,sample);
+                        if (m_clients[i]->isConnected()) {
+                            emit channelSampleWithReceipt(i, sample, receivedAt);
+                            emit channelSample(i,sample);
+                        }
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) {
                             emit currentSampleWithReceipt(sample, receivedAt);
                             emit currentSample(sample);

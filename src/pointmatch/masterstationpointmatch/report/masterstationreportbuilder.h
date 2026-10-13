@@ -14,6 +14,7 @@ namespace PointMatchReport {
 /// 纯逻辑构建主厂站报告。
 ReportData buildMasterStation(const ReportData &base,
                               const MasterStationPointMatchRunRecord &run,
-                              const QVector<MasterStationPointMatchResult> &results);
+                              const QVector<MasterStationPointMatchResult> &results,
+                              const QVector<MasterStationTaskEvent> &events = {});
 
 }  // namespace PointMatchReport

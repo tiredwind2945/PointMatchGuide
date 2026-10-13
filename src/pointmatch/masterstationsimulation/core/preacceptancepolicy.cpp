@@ -94,7 +94,8 @@ QString PreAcceptancePolicy::validateResume(const PreAcceptanceRun& frozen, cons
         const auto q = points.value(p.id);
         if (!points.contains(p.id) || p.pointType != q.pointType || p.ioa != q.ioa
             || p.masterPointNo != q.masterPointNo || p.name != q.name || p.ratio != q.ratio
-            || p.description != q.description || p.asdu != q.asdu || p.remark != q.remark)
+            || p.description != q.description || p.asdu != q.asdu || p.remark != q.remark
+            || p.bayId != q.bayId || p.bayName != q.bayName)
             return QStringLiteral("工程点表已变化，请新建批次。");
     }
     if (frozen.channel != current.channel || channels(frozen) != channels(current)

@@ -19,7 +19,7 @@ int main(int argc, char *argv[])
 
     BackendVerificationStore store;
     store.setDatabase(db);
-    store.createTables();
+    QString schemaError;if(!store.createTables(&schemaError)){std::printf("schema: %s\n",qPrintable(schemaError));return 1;}
     const int runId = store.beginRun(1);
     if (runId <= 0) return 2;
 
@@ -53,11 +53,83 @@ int main(int argc, char *argv[])
     const auto masters = store.loadMasterEvents(runId);
     const auto histories = store.loadHistoryEvents(runId);
     const auto results = store.loadResults(runId);
-    const bool ok = masters.size() == 1 && histories.size() == 1 && results.size() == 2
+    bool ok = masters.size() == 1 && histories.size() == 1 && results.size() == 2
         && store.sourceFile(runId) == QStringLiteral("history.csv")
         && masters.first().sourceTime == master.sourceTime
         && results.at(0).status == QStringLiteral("PASS")
         && results.at(1).status == QStringLiteral("NOT_FOUND");
+    BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="batch-1";
+    context.operatorName=QStringLiteral("验收人");context.channels={0,1};context.expectedIoas={101};
+    PointMappingRecord point;point.id=10;point.masterPointId=11;point.rcdPointId=12;point.rcdPointNo=101;point.rcdPointType=1;
+    point.masterPointName=QStringLiteral("冻结主站名");point.bayId=3;point.bayName="间隔3";point.baySource="RCD";point.masterBayId=4;point.masterBayName="主站间隔4";context.mappings={point};context.basis={{"version",QStringLiteral("frozen")}};
+    const int soe=store.beginSoeRun(1,context);ok=ok && soe>0;
+    master.channel=1;master.typeId=30;master.cause=3;master.hasFullTimestamp=true;master.stage="动作";master.captureStartedAt=master.sourceTime.addMSecs(-10);
+    ok=ok && store.appendMasterEvent(soe,master) && store.finishCapture(soe,true,QStringLiteral("完整结束"));
+    first.channel=1;first.deltaMs=-5;first.hasDelta=true;first.timeQuality="CP56";first.stage="动作";
+    ok=ok && store.replaceHistoryEvents(soe,{history},"soe.csv") && store.replaceResults(soe,{first},"SOE",.8,30,5);
+    QString error;const auto frozen=store.loadSnapshot(soe,&error);
+    ok=ok && error.isEmpty() && frozen.checkKind=="SOE" && frozen.context.sourceRunId=="batch-1"
+        && frozen.context.mappings.first().masterPointName==point.masterPointName
+        && frozen.context.mappings.first().bayId==3 && frozen.context.mappings.first().masterBayName=="主站间隔4" && frozen.context.channels==context.channels
+        && frozen.context.expectedIoas==context.expectedIoas && frozen.toleranceMs==5 && frozen.windowSeconds==30
+        && frozen.master.first().channel==1 && frozen.master.first().hasFullTimestamp && frozen.master.first().typeId==30 && frozen.master.first().captureStartedAt==master.captureStartedAt
+        && frozen.results.first().hasDelta && frozen.results.first().deltaMs==-5 && frozen.results.first().stage=="动作"
+        && store.relatedRunId(1,"STATION_SEQUENCE","batch-1")==soe && store.latestSoeRunId(1)==soe && store.latestLogRunId(1)==runId;
+    const int firstCheck=frozen.checkRevisionId,firstHistory=frozen.historyRevisionId;
+    auto failing=first;failing.status="SUSPECT";failing.note="新规则核对";
+    ok=ok && store.replaceResults(soe,{failing},"SOE",1.0,20,0,QStringLiteral("第二验收人"));
+    const auto rechecked=store.loadSnapshot(soe,&error);
+    ok=ok && error.isEmpty() && rechecked.checkRevisions.size()==2 && rechecked.checkRevisionId!=firstCheck
+        && rechecked.checkRevisions.first().results.first().status=="PASS"
+        && rechecked.checkRevisions.last().operatorName==QStringLiteral("第二验收人")
+        && rechecked.checkRevisions.last().toleranceMs==0;
+    auto newHistory=history;newHistory.action="SOE 分";
+    ok=ok && store.replaceHistoryEvents(soe,{newHistory},"new-soe.csv",true,"hash-2",QStringLiteral("日志导入人"));
+    const auto newLog=store.loadSnapshot(soe,&error);
+    ok=ok && error.isEmpty() && newLog.historyRevisions.size()==2 && newLog.checkRevisions.size()==2
+        && newLog.historyRevisionId!=firstHistory && newLog.checkRevisionId==0 && newLog.results.isEmpty()
+        && newLog.historyRevisions.first().events.first().action==history.action
+        && newLog.sourceSha256=="hash-2";
+    const auto historical=store.loadRevision(soe,firstCheck,&error);
+    ok=ok && error.isEmpty() && historical.historyRevisionId==firstHistory && historical.results.first().status=="PASS"
+        && historical.history.first().action==history.action && historical.checkRevisionId==firstCheck
+        && historical.checkRevisions.size()==2 && historical.historyRevisions.size()==2;
+    const auto logRevision=store.loadHistoryRevision(soe,firstHistory,&error);
+    ok=ok && error.isEmpty() && logRevision.history.first().action==history.action && logRevision.results.isEmpty();
+    store.loadRevision(runId,firstCheck,&error);ok=ok && !error.isEmpty();
+    for(const auto &table:{"backend_master_yx_event","backend_history_revision","backend_history_event",
+        "backend_check_revision","backend_verify_result","backend_lifecycle_event"}) {
+        ok=ok && !query.exec(QString("UPDATE %1 SET id=id").arg(table));
+        ok=ok && !query.exec(QString("DELETE FROM %1").arg(table));
+    }
+    ok=ok && !query.exec("UPDATE backend_verify_run SET context_json='{}' WHERE id="+QString::number(soe))
+        && !query.exec("DELETE FROM backend_verify_run WHERE id="+QString::number(soe));
+    // 新修订、明细与当前指针必须在同事务内收口；注入末端失败不能留下半个修订。
+    ok=ok && query.exec("CREATE TRIGGER injected_backend_lifecycle BEFORE INSERT ON backend_lifecycle_event BEGIN SELECT RAISE(ABORT,'injected'); END");
+    ok=ok && !store.replaceHistoryEvents(soe,{history},"bad.csv",true,"bad-hash","故障操作人");
+    const auto rollback=store.loadSnapshot(soe,&error);
+    ok=ok && error.isEmpty() && rollback.historyRevisionId==newLog.historyRevisionId
+        && rollback.historyRevisions.size()==2 && rollback.checkRevisionId==0;
+    ok=ok && query.exec("DROP TRIGGER injected_backend_lifecycle");
+    auto renamed=context;renamed.mappings[0].masterPointName="changed";ok=ok && !store.matchesContext(soe,renamed);
+    ok=ok && db.transaction() && store.resumeSoeRun(soe) && db.commit();
+    ok=ok && store.appendMasterEvent(soe,master);
+    const auto resumed=store.loadSnapshot(soe,&error);ok=ok && error.isEmpty() && resumed.state=="RUNNING"
+        && resumed.master.size()==2 && resumed.results.isEmpty() && resumed.checkRevisions.size()==2
+        && resumed.lifecycle.last().action=="RESUME";
+    const auto oldPrefix=store.loadRevision(soe,firstCheck,&error);
+    ok=ok && error.isEmpty() && oldPrefix.master.size()==1 && oldPrefix.allMaster.size()==2;
+    ok=ok && store.finishCapture(soe,false,"interrupted") && !store.finishCapture(soe,true,"")
+        && store.runState(soe)=="INTERRUPTED";
+    QString protection;
+    ok=ok && query.exec("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='backend_master_yx_event_no_update'") && query.next();
+    protection=query.value(0).toString();
+    ok=ok && query.exec("DROP TRIGGER backend_master_yx_event_no_update")
+        && query.exec("CREATE TRIGGER backend_master_yx_event_no_update BEFORE UPDATE ON backend_master_yx_event BEGIN SELECT 1; END")
+        && !BackendVerificationStore::validateSchema(db,&error) && error.contains("backend_master_yx_event_no_update")
+        && !store.createTables(&error) && store.beginRun(1)<0;
+    ok=ok && query.exec("DROP TRIGGER backend_master_yx_event_no_update") && query.exec(protection)
+        && BackendVerificationStore::validateSchema(db,&error);
     std::printf("%s\n", ok ? "ALL PASS" : "FAIL");
     return ok ? 0 : 7;
 }

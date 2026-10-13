@@ -139,6 +139,8 @@ signals:
     void currentEvent(const QString &event);
     void channelDiagnosticsChanged();
     void channelSample(int channel, const PowerComm::Iec104::PointSample &sample);
+    void channelSampleWithReceipt(int channel, const PowerComm::Iec104::PointSample &sample,
+                                  const QDateTime &receivedAt);
     void channelInterrogationFinished(int channel, quint64 requestId, bool success, const QString &reason);
     void channelYx(int channel, quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void channelYc(int channel, quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);

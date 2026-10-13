@@ -9,6 +9,27 @@ QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObjec
     : PointMatchTransport(parent), m_network(network)
 {
     connect(network, &NetworkPageState::currentInitializationComplete, this, &PointMatchTransport::initializationComplete);
+    connect(network, &NetworkPageState::channelSampleWithReceipt, this,
+        [this](int channel, const PowerComm::Iec104::PointSample &sample, const QDateTime &receivedAt) {
+            // 主厂站的 104 输入是下发值，不能当作远动返回 SOE。
+            if (m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)) return;
+            const bool single = sample.typeId == 1 || sample.typeId == 2 || sample.typeId == 30;
+            const bool dual = sample.typeId == 3 || sample.typeId == 4 || sample.typeId == 31;
+            if (!single && !dual) return;
+            PointMatchSoeSample event;
+            event.channel = channel; event.ioa = sample.ioa;
+            event.value = single ? sample.singlePoint : sample.doublePoint == 2;
+            event.quality = sample.quality;
+            if (!sample.qualityPresent || sample.test || sample.negative
+                || (dual && sample.doublePoint != 1 && sample.doublePoint != 2)) event.quality |= 0x80;
+            event.typeId = sample.typeId; event.cause = sample.causeOfTransmission;
+            const auto &timestamp = sample.timestamp;
+            event.hasFullTimestamp = timestamp.kind == PowerComm::Iec104::TimestampKind::Cp56Time2a
+                && !timestamp.invalid && timestamp.date.isValid() && timestamp.time.isValid();
+            if (event.hasFullTimestamp) event.sourceTime = QDateTime(timestamp.date, timestamp.time);
+            event.receivedTime = receivedAt;
+            emit soeSampleReceived(event);
+        });
     connect(network, &NetworkPageState::currentYx, this,
         [this](quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp) {
             if (m_network->projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch))
@@ -127,8 +148,11 @@ int QmlPointMatchTransport::clientCount() const { return m_sessions.size(); }
 bool QmlPointMatchTransport::hasRequiredReportReceivers() const { return is61850ServerRunning() && !m_sessions.isEmpty(); }
 bool QmlPointMatchTransport::is61850PointChannelReady(const QString &ref, int) const
 {
-    if (!hasRequiredReportReceivers() || !m_points.contains(ref)) return false;
-    for (const auto &a : m_sessions) if (a.iedName == m_points.value(ref).iedName) return true;
+    if (!hasRequiredReportReceivers()) return false;
+    const auto gate = gatewayNetworkTarget(ref);
+    if (!gate.isValid() && !m_points.contains(ref)) return false;
+    const auto iedName = gate.isValid() ? gate.iedName : m_points.value(ref).iedName;
+    for (const auto &a : m_sessions) if (a.iedName == iedName) return true;
     return false;
 }
 bool QmlPointMatchTransport::is61850PointReady(const QString &ref, int type) const

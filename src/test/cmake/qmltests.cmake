@@ -223,9 +223,24 @@ add_test(NAME qmlpointmatchmodes COMMAND pmg_qmlpointmatchmodes_test)
 set_tests_properties(qmlpointmatchmodes PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
+add_executable(pmg_qmlmasterstationtask_test ${PMG_SOURCE_ROOT}/test/ui/qmlmasterstationtasktest.cpp)
+pmg_add_qml_workflow(pmg_qmlmasterstationtask_test)
+target_link_libraries(pmg_qmlmasterstationtask_test PRIVATE Qt6::Test)
+add_test(NAME qmlmasterstationtask COMMAND pmg_qmlmasterstationtask_test)
+set_tests_properties(qmlmasterstationtask PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+add_executable(pmg_qmlbayassignment_test ${PMG_SOURCE_ROOT}/test/ui/qmlbayassignmenttest.cpp)
+pmg_add_qml_workflow(pmg_qmlbayassignment_test)
+target_link_libraries(pmg_qmlbayassignment_test PRIVATE Qt6::Test)
+add_test(NAME qmlbayassignment COMMAND pmg_qmlbayassignment_test)
+set_tests_properties(qmlbayassignment PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
 add_executable(pmg_qt6masterstationengine_test
     ${PMG_SOURCE_ROOT}/test/pointmatch/masterstationpointmatchenginetest.cpp
     ${PMG_SOURCE_ROOT}/pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    ${PMG_SOURCE_ROOT}/projectdata/matching/gatewaynetworkpolicy.cpp
     ${PMG_SOURCE_ROOT}/pointmatch/common/core/pointmatchtransport.h)
 target_include_directories(pmg_qt6masterstationengine_test PRIVATE ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
 target_link_libraries(pmg_qt6masterstationengine_test PRIVATE Qt6::Core)

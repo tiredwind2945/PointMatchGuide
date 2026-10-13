@@ -29,6 +29,8 @@ class PreAcceptanceState final : public QObject
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
     Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
+    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY changed)
+    Q_PROPERTY(int selectedBay READ selectedBay NOTIFY changed)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
 public:
@@ -47,6 +49,9 @@ public:
     QString counts() const;
     int exceptionCount() const;
     bool failuresOnly() const { return m_failuresOnly; }
+    QVariantList bayOptions() const { return m_filter.bayOptions(); }
+    int selectedBay() const { return m_filter.bay(); }
+    Q_INVOKABLE void setBayFilter(int bayId);
     QString channelSummary() const;
     QString alert() const { return m_alert; }
     int comparisonWindowMs() const { return m_windowMs; }

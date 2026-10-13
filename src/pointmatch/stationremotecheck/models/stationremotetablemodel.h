@@ -51,6 +51,8 @@ public:
     QString scope() const { return m_scope; }
     QString search() const { return m_search; }
     bool failuresOnly() const { return m_failed; }
+    void setBay(int bayId);
+    int bay() const { return m_bayId; }
     bool acceptsExecutionRow(int sourceRow) const;
 protected:
     bool filterAcceptsRow(int, const QModelIndex &) const override;
@@ -59,4 +61,5 @@ private:
     QString m_scope, m_search;
     bool m_failed = false;
     QHash<int, QString> m_columnFilters;
+    int m_bayId=0;
 };

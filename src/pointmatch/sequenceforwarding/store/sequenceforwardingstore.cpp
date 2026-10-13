@@ -6,6 +6,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
+#include "store/metadata/storeschema.h"
 
 namespace {
 
@@ -46,59 +47,42 @@ QString pendingManualSentValue(const SequenceForwardingItem &item,
     return ok ? SequenceForwardingPolicy::formatYcValue(value) : QString();
 }
 
+
+const QMap<QString,QString>& sequenceTables()
+{
+    static const QMap<QString,QString> tables{{"sequence_forwarding_config",R"SQL(CREATE TABLE IF NOT EXISTS sequence_forwarding_config ( project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE, send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms>=0), yc_value_offset REAL NOT NULL DEFAULT 0.1, retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count>=0), transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK(transfer_mode IN ('MANUAL','AUTOMATIC')), updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP))SQL"},
+{"sequence_forwarding_run",R"SQL(CREATE TABLE IF NOT EXISTS sequence_forwarding_run ( id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE, point_type INTEGER NOT NULL, state VARCHAR(32) NOT NULL DEFAULT 'RUNNING', total_count INTEGER NOT NULL, processed_count INTEGER NOT NULL DEFAULT 0, succeeded_count INTEGER NOT NULL DEFAULT 0, failed_count INTEGER NOT NULL DEFAULT 0, send_interval_ms INTEGER NOT NULL, yc_value_offset REAL NOT NULL, retry_count INTEGER NOT NULL DEFAULT 0, transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK(transfer_mode IN ('MANUAL','AUTOMATIC')), operator_name TEXT, started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at DATETIME))SQL"},
+{"sequence_forwarding_result",R"SQL(CREATE TABLE IF NOT EXISTS sequence_forwarding_result ( id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE, project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE, queue_index INTEGER NOT NULL, mapping_id INTEGER, rcd_point_id INTEGER NOT NULL, scd_point_id INTEGER NOT NULL, order_index INTEGER NOT NULL, point_no INTEGER, point_type INTEGER NOT NULL, point_name TEXT, rcd_reference TEXT, scd_reference TEXT, ied_name TEXT, status VARCHAR(32) NOT NULL, sent_value TEXT, reason TEXT, finished_at DATETIME, UNIQUE(run_id, queue_index)))SQL"},
+{"sequence_forwarding_attempt",R"SQL(CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt ( id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE, queue_index INTEGER NOT NULL, rcd_point_id INTEGER NOT NULL, attempt_no INTEGER NOT NULL, action VARCHAR(16) NOT NULL, value TEXT, success INTEGER NOT NULL DEFAULT 0, reason TEXT, started_at DATETIME, finished_at DATETIME NOT NULL))SQL"}};return tables;
+}
+const QMap<QString,QString>& sequenceTriggers()
+{
+    static const QMap<QString,QString> triggers{{"sequence_forwarding_attempt_no_update",R"SQL(CREATE TRIGGER sequence_forwarding_attempt_no_update BEFORE UPDATE ON sequence_forwarding_attempt BEGIN SELECT RAISE(ABORT,'sequence attempts are append-only'); END)SQL"},
+{"sequence_forwarding_attempt_no_delete",R"SQL(CREATE TRIGGER sequence_forwarding_attempt_no_delete BEFORE DELETE ON sequence_forwarding_attempt BEGIN SELECT RAISE(ABORT,'sequence attempts are append-only'); END)SQL"},
+{"sequence_forwarding_run_basis_immutable",R"SQL(CREATE TRIGGER sequence_forwarding_run_basis_immutable BEFORE UPDATE OF id,project_id,point_type,total_count,send_interval_ms,yc_value_offset,retry_count,transfer_mode,operator_name,started_at ON sequence_forwarding_run BEGIN SELECT RAISE(ABORT,'sequence run basis is immutable'); END)SQL"},
+{"sequence_forwarding_run_audit_no_delete",R"SQL(CREATE TRIGGER sequence_forwarding_run_audit_no_delete BEFORE DELETE ON sequence_forwarding_run WHEN EXISTS(SELECT 1 FROM sequence_forwarding_attempt WHERE run_id=OLD.id) BEGIN SELECT RAISE(ABORT,'sequence runs with attempts cannot be deleted'); END)SQL"}};return triggers;
+}
 }  // namespace
 
-void SequenceForwardingStore::createTables()
+bool SequenceForwardingStore::validateSchema(const QSqlDatabase &db,QString *error)
 {
+    return StoreSchema::validateTables(db,sequenceTables(),false,error)
+        && StoreSchema::validateTriggers(db,sequenceTriggers(),error);
+}
+bool SequenceForwardingStore::createTables(QString *error)
+{
+    if(!StoreSchema::validateTables(m_db,sequenceTables(),true,error))return false;
     QSqlQuery query(m_db);
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS sequence_forwarding_config ("
-        " project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,"
-        " send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms>=0),"
-        " yc_value_offset REAL NOT NULL DEFAULT 0.1,"
-        " retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count>=0),"
-        " transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' "
-        "CHECK(transfer_mode IN ('MANUAL','AUTOMATIC')),"
-        " updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS sequence_forwarding_run ("
-        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
-        " point_type INTEGER NOT NULL, state VARCHAR(32) NOT NULL DEFAULT 'RUNNING',"
-        " total_count INTEGER NOT NULL, processed_count INTEGER NOT NULL DEFAULT 0,"
-        " succeeded_count INTEGER NOT NULL DEFAULT 0, failed_count INTEGER NOT NULL DEFAULT 0,"
-        " send_interval_ms INTEGER NOT NULL, yc_value_offset REAL NOT NULL,"
-        " retry_count INTEGER NOT NULL DEFAULT 0,"
-        " transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' "
-        "CHECK(transfer_mode IN ('MANUAL','AUTOMATIC')),"
-        " operator_name TEXT,"
-        " started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at DATETIME)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_run_project "
-               "ON sequence_forwarding_run(project_id, id)");
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS sequence_forwarding_result ("
-        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " run_id INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE,"
-        " project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
-        " queue_index INTEGER NOT NULL, mapping_id INTEGER, rcd_point_id INTEGER NOT NULL,"
-        " scd_point_id INTEGER NOT NULL, order_index INTEGER NOT NULL, point_no INTEGER,"
-        " point_type INTEGER NOT NULL, point_name TEXT, rcd_reference TEXT, scd_reference TEXT,"
-        " ied_name TEXT, status VARCHAR(32) NOT NULL, sent_value TEXT, reason TEXT,"
-        " finished_at DATETIME, UNIQUE(run_id, queue_index))");
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt ("
-        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " run_id INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE,"
-        " queue_index INTEGER NOT NULL, rcd_point_id INTEGER NOT NULL,"
-        " attempt_no INTEGER NOT NULL, action VARCHAR(16) NOT NULL, value TEXT,"
-        " success INTEGER NOT NULL DEFAULT 0, reason TEXT,"
-        " started_at DATETIME, finished_at DATETIME NOT NULL)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run "
-               "ON sequence_forwarding_attempt(run_id, queue_index, attempt_no)");
+    for(const auto &statement:sequenceTables())if(!StoreSchema::execute(query,statement,error))return false;
+    if(!StoreSchema::execute(query,R"SQL(CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_run_project ON sequence_forwarding_run(project_id, id))SQL",error))return false;
+    if(!StoreSchema::execute(query,R"SQL(CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run ON sequence_forwarding_attempt(run_id, queue_index, attempt_no))SQL",error))return false;
+    for(auto statement:sequenceTriggers()){statement.replace("CREATE TRIGGER ","CREATE TRIGGER IF NOT EXISTS ");if(!StoreSchema::execute(query,statement,error))return false;}
+    return validateSchema(m_db,error);
 }
 
 SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId, QString *error) const
 {
+    if(!validateSchema(m_db,error))return {};
     SequenceForwardingConfig config;
     if (projectId <= 0)
         return config;
@@ -118,6 +102,7 @@ SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId, QStr
 
 bool SequenceForwardingStore::saveConfig(int projectId, const SequenceForwardingConfig &config)
 {
+    if(!validateSchema(m_db))return false;
     if (projectId <= 0 || config.sendIntervalMs < 0 || config.retryCount < 0)
         return false;
     QSqlQuery query(m_db);
@@ -143,6 +128,7 @@ int SequenceForwardingStore::beginRun(int projectId, int pointType, int totalCou
                                       const SequenceForwardingConfig &config,
                                       const QString &operatorName)
 {
+    if(!validateSchema(m_db))return false;
     const bool supportedType = pointType == PointType::YX || pointType == PointType::YC
         || (pointType == PointType::Unknown
             && config.transferMode == SequenceForwardingTransferMode::Manual);
@@ -212,6 +198,7 @@ int SequenceForwardingStore::beginRunWithSnapshot(
 
 bool SequenceForwardingStore::markPointStarted(int runId, int queueIndex)
 {
+    if(!validateSchema(m_db))return false;
     QSqlQuery query(m_db);
     query.prepare("UPDATE sequence_forwarding_result SET status='IN_PROGRESS',sent_value=NULL,"
                   "reason=NULL,finished_at=NULL WHERE run_id=? AND queue_index=? AND ("
@@ -227,6 +214,7 @@ bool SequenceForwardingStore::markPointStarted(int runId, int queueIndex)
 bool SequenceForwardingStore::finishRun(int runId, const QString &state, int processedCount,
                                         int succeededCount, int failedCount)
 {
+    if(!validateSchema(m_db))return false;
     Q_UNUSED(processedCount)
     Q_UNUSED(succeededCount)
     Q_UNUSED(failedCount)
@@ -259,6 +247,7 @@ bool SequenceForwardingStore::finishRun(int runId, const QString &state, int pro
 
 bool SequenceForwardingStore::discardEmptyRun(int runId)
 {
+    if(!validateSchema(m_db))return false;
     if (runId <= 0 || !m_db.transaction())
         return false;
     // 测试库或外部调用方可能尚未启用 SQLite foreign_keys，不能依赖级联删除。
@@ -290,6 +279,7 @@ bool SequenceForwardingStore::discardEmptyRun(int runId)
 
 bool SequenceForwardingStore::saveResult(const SequenceForwardingResultRecord &result)
 {
+    if(!validateSchema(m_db))return false;
     if (result.runId <= 0 || result.projectId <= 0 || result.queueIndex <= 0)
         return false;
     QSqlQuery query(m_db);
@@ -329,6 +319,7 @@ bool SequenceForwardingStore::saveResult(const SequenceForwardingResultRecord &r
 
 SequenceForwardingRunRecord SequenceForwardingStore::loadLatestRun(int projectId) const
 {
+    if(!validateSchema(m_db))return {};
     SequenceForwardingRunRecord run;
     if (projectId <= 0)
         return run;
@@ -347,6 +338,7 @@ SequenceForwardingRunRecord SequenceForwardingStore::loadLatestRun(int projectId
 
 QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int projectId, int limit, QString *error) const
 {
+    if(!validateSchema(m_db,error))return {};
     QVector<SequenceForwardingRunRecord> runs;
     if (projectId <= 0 || limit <= 0)
         return runs;
@@ -371,6 +363,7 @@ QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int proje
 
 bool SequenceForwardingStore::recoverInterruptedRuns(int projectId)
 {
+    if(!validateSchema(m_db))return false;
     if (projectId <= 0)
         return false;
     QSqlQuery query(m_db);
@@ -391,6 +384,7 @@ bool SequenceForwardingStore::recoverInterruptedRuns(int projectId)
 
 QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int runId, QString *error) const
 {
+    if(!validateSchema(m_db,error))return {};
     QVector<SequenceForwardingResultRecord> results;
     if (runId <= 0)
         return results;
@@ -429,6 +423,7 @@ QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int
 
 bool SequenceForwardingStore::saveAttempt(const SequenceForwardingAttemptRecord &attempt)
 {
+    if(!validateSchema(m_db))return false;
     if (attempt.runId <= 0 || attempt.queueIndex <= 0 || attempt.attemptNo <= 0)
         return false;
     QSqlQuery query(m_db);
@@ -453,6 +448,7 @@ bool SequenceForwardingStore::saveAttempt(const SequenceForwardingAttemptRecord 
 
 QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(int runId, QString *error) const
 {
+    if(!validateSchema(m_db,error))return {};
     QVector<SequenceForwardingAttemptRecord> attempts;
     if (runId <= 0)
         return attempts;
@@ -485,6 +481,7 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
 QHash<int, SequenceForwardingAcceptanceProgress>
 SequenceForwardingStore::loadAcceptanceProgress(int projectId, QString *error) const
 {
+    if(!validateSchema(m_db,error))return {};
     QHash<int, SequenceForwardingAcceptanceProgress> progressByPoint;
     if (projectId <= 0)
         return progressByPoint;

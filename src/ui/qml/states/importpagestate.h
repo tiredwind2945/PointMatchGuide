@@ -20,6 +20,7 @@ class ProjectManagementState;
 class MasterStationMonitor;
 class FileContentState;
 class MappingPageState;
+class BayAssignmentState;
 class PreAcceptanceState;
 class FileComparisonState;
 class FileTransferState;
@@ -41,6 +42,7 @@ class ImportPageState final : public QObject
     Q_OBJECT
     Q_PROPERTY(QObject* preAcceptance READ preAcceptance CONSTANT)
     Q_PROPERTY(QObject* mappings READ mappings CONSTANT)
+    Q_PROPERTY(QObject* bays READ bays CONSTANT)
     Q_PROPERTY(QObject* fileTransfer READ fileTransfer CONSTANT)
     Q_PROPERTY(QObject* fileComparison READ fileComparison CONSTANT)
     Q_PROPERTY(QObject* fileContent READ fileContent CONSTANT)
@@ -82,6 +84,7 @@ public:
     AccountState *accounts() const { return m_accounts; }
     QObject *preAcceptance() const;
     QObject *mappings() const;
+    QObject *bays() const;
     QObject *fileTransfer() const;
     QObject *fileComparison() const;
     QObject *fileContent() const;
@@ -137,6 +140,7 @@ signals:
     void workflowNavigationChanged();
 private:
     MappingPageState *m_mappings=nullptr;
+    BayAssignmentState *m_bays=nullptr;
     FileComparisonState *m_fileComparison=nullptr;
     FileTransferState *m_fileTransfer=nullptr;
     FileContentState *m_fileContent;

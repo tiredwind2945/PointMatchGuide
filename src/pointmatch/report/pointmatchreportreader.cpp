@@ -47,10 +47,28 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                 data.generatedTime=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
                 if(data.mode==QLatin1String(ProjectMode::kMasterStationPointMatch)) {
                     MasterStationPointMatchStore store;store.setDatabase(db);
-                    const auto run=store.loadLatestRun(1,&out.error);
-                    const auto records=out.error.isEmpty()?store.loadLatestResults(1,&out.error):QVector<MasterStationPointMatchResult>{};
-                    data.title=QStringLiteral("主厂站自动对点执行报告");
-                    if(out.error.isEmpty())out.data=PointMatchReport::buildMasterStation(data,run,records);
+                    out.masterStationRuns=store.loadRuns(1,&out.error);
+                    if(out.error.isEmpty()) {
+                        if(runId>0)out.masterStationRun=store.loadRun(runId,&out.error);
+                        else if(!out.masterStationRuns.isEmpty())out.masterStationRun=out.masterStationRuns.first();
+                        if(runId>0 && (!out.masterStationRun.isValid() || out.masterStationRun.projectId!=1))
+                            out.error=QStringLiteral("所选主厂站任务不存在。");
+                    }
+                    if(out.error.isEmpty() && out.masterStationRun.isValid())
+                        out.masterStationResults=store.loadResults(out.masterStationRun.id,&out.error);
+                    if(out.error.isEmpty() && out.masterStationRun.isValid())
+                        out.masterStationEvents=store.loadEvents(out.masterStationRun.id,&out.error);
+                    data.title=QStringLiteral("主厂站自动对点厂站侧任务报告");
+                    if(out.error.isEmpty()) {
+                        out.data=PointMatchReport::buildMasterStation(data,out.masterStationRun,out.masterStationResults,out.masterStationEvents);
+                        BackendVerificationStore backend;backend.setDatabase(db);
+                        out.soe.context.sourceKind=QStringLiteral("MASTER_STATION_TASK");
+                        out.soe.context.sourceRunId=out.masterStationRun.taskId;
+                        const int related=out.masterStationRun.isValid()
+                            ? backend.relatedRunId(1,out.soe.context.sourceKind,out.soe.context.sourceRunId,&out.error) : -1;
+                        if(out.error.isEmpty() && related>0)out.soe=backend.loadSnapshot(related,&out.error);
+                        if(out.error.isEmpty())PointMatchReportBuilder::appendSoeEvidence(out.data,out.soe);
+                    }
                 } else if(data.mode==QLatin1String(ProjectMode::kSequenceForwarding)) {
                     SequenceForwardingStore store;store.setDatabase(db);
                     out.runs=store.loadRuns(1,100,&out.error);
@@ -74,21 +92,27 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                         if(out.error.isEmpty())out.data=PreAcceptanceReportBuilder::build(data.projectName,selected,events,confirmations);
                     }else out.data=data;
                 } else out.error=QStringLiteral("工程模式不支持执行报告。");
-                if(out.error.isEmpty())out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
+                // 主厂站任务的工程依据和范围已冻结，当前重验台账不能改写历史报告。
+                if(out.error.isEmpty() && data.mode!=QLatin1String(ProjectMode::kMasterStationPointMatch))
+                    out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
                 db.rollback();
                 return out;
             }
             MappingStore mappings;mappings.setDatabase(db);
             const auto points=out.error.isEmpty()?mappings.loadPointMappings(1,&out.error):QVector<PointMappingRecord>{};
             BackendVerificationStore backend;backend.setDatabase(db);
-            const int run=out.error.isEmpty()?backend.latestRunId(1,&out.error):-1;
-            QVector<BackendVerifyResult> results;
-            if(out.error.isEmpty()&&run>0){const auto state=backend.runState(run,&out.error);if(out.error.isEmpty()&&state=="VERIFIED")results=backend.loadResults(run,&out.error);}
+            const int log=out.error.isEmpty()?backend.latestLogRunId(1,&out.error):-1;
+            if(out.error.isEmpty() && log>0)out.backendLog=backend.loadSnapshot(log,&out.error);
+            // 最近点结果属于不同批次，专项只作为有明确来源的独立审计段，不附到点行。
+            const int run=out.error.isEmpty()?backend.latestSoeRunId(1,&out.error):-1;
+            if(out.error.isEmpty()&&run>0)out.soe=backend.loadSnapshot(run,&out.error);
             if(out.error.isEmpty()){
                 QSettings info(QDir(directory).filePath("project_info.ini"),QSettings::IniFormat);
                 data.station=info.value("Info/stationName").toString();data.manufacturer=info.value("Info/manufacturer").toString();data.createTime=info.value("Info/createTime").toString();
                 data.title=QStringLiteral("站内远动校核验收报告");data.generatedTime=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
-                out.data=PointMatchReportBuilder::buildSnapshot(data,points,results);
+                out.data=PointMatchReportBuilder::buildSnapshot(data,points,out.backendLog.state=="VERIFIED"?out.backendLog.results:QVector<BackendVerifyResult>{});
+                PointMatchReportBuilder::appendBackendLogEvidence(out.data,out.backendLog);
+                PointMatchReportBuilder::appendSoeEvidence(out.data,out.soe);
                 out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
             }
             db.rollback();

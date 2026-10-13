@@ -28,12 +28,15 @@ public:
     };
     bool connected104 = true, running61850 = true, receivers = true, acceptRequests = true;
     bool autoReply = true;
+    bool disconnectOnRejectedRequest = false;
     PointMatchReadiness readiness = PointMatchReadiness::Ready;
     QVector<Request> requests;
     QHash<quint64, Request> pending;
     QVector<Request> writes;
     int cancelCount = 0;
     quint64 nextId = 1;
+    QSet<QString> disconnectedIeds;
+    QHash<QString, bool> gatewayValues;
 
     bool is104Connected() const override { return connected104; }
     int commonAddress() const override { return 1; }
@@ -41,13 +44,25 @@ public:
     int clientCount() const override { return receivers ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receivers; }
     bool is61850PointReady(const QString &, int) const override { return readiness == PointMatchReadiness::Ready; }
-    PointMatchReadiness asyncPointReadiness(const QString &, int) const override
+    bool is61850PointChannelReady(const QString &reference, int) const override
+    {
+        const auto gate = gatewayNetworkTarget(reference);
+        const auto ied = gate.isValid() ? gate.iedName : reference.section('/', 0, 0);
+        return receivers && !disconnectedIeds.contains(ied);
+    }
+    PointMatchReadiness asyncPointReadiness(const QString &reference, int) const override
     {
         if (!running61850) return PointMatchReadiness::ServerStopped;
+        if (gatewayNetworkTarget(reference).isValid()) return PointMatchReadiness::Ready;
         if (!receivers) return PointMatchReadiness::ClientDisconnected;
         return readiness;
     }
-    bool readYXValue(const QString &, bool &) const override { return false; }
+    bool readYXValue(const QString &reference, bool &value) const override
+    {
+        if (!running61850 || !gatewayNetworkTarget(reference).isValid()) return false;
+        value = gatewayValues.value(reference, false);
+        return true;
+    }
     bool simulateYX(const QString &, bool, quint8, const QDateTime &) override { return false; }
     bool simulateYC(const QString &, double, quint8, const QDateTime &) override { return false; }
     bool sendRemoteControl(int, bool) override { return false; }
@@ -55,7 +70,10 @@ public:
     quint64 requestUpdate(const QString &reference, int type, const QVariant &value,
                           const QDateTime &timestamp, quint8 quality = 0) override
     {
-        if (!acceptRequests) return 0;
+        if (!acceptRequests) {
+            if (disconnectOnRejectedRequest) connected104 = false;
+            return 0;
+        }
         Request request{nextId++, reference, type, value, timestamp, quality, false};
         requests.append(request);
         pending.insert(request.id, request);
@@ -73,7 +91,11 @@ public:
     {
         if (!pending.contains(id)) return;
         const auto request = pending.take(id);
-        if (outcome == Outcome::Updated) writes.append(request);
+        if (outcome == Outcome::Updated) {
+            writes.append(request);
+            if (gatewayNetworkTarget(request.reference).isValid())
+                gatewayValues.insert(request.reference, request.value.toBool());
+        }
         emit updateFinished(id, outcome);
     }
     void receiveYX(quint32 ioa, bool value, quint8 quality = 0, const QDateTime &timestamp = {})
@@ -117,12 +139,13 @@ PointMappingRecord mapping(int id, int number, int type = PointType::YX)
 struct Fixture
 {
     FakeTransport transport;
-    MasterStationPointMatchEngine engine{&transport};
+    MasterStationPointMatchEngine engine;
     QVector<MasterStationPointMatchResult> results;
     QVector<FinishReason> finished;
     QStringList events;
 
-    Fixture()
+    explicit Fixture(int communicationRecoveryTimeoutMs = 30000)
+        : engine(&transport, nullptr, communicationRecoveryTimeoutMs)
     {
         QObject::connect(&engine, &MasterStationPointMatchEngine::pointProcessed,
                          [&] (const auto &result) { results.append(result); events.append("point"); });
@@ -180,6 +203,335 @@ bool initializationValuesForwarded()
     ok &= require(waitFor([&] { return f.transport.requests.size() == 4; }),
                   "可选完成标志不应改变转发状态");
     f.transport.complete(f.transport.requests[3].id, Outcome::Updated);
+    return ok;
+}
+
+bool taskScopeAndContinuedSequence()
+{
+    Fixture f;
+    const QVector<PointMappingRecord> points{mapping(1, 7), mapping(2, 8, PointType::YC), mapping(3, 9)};
+    f.engine.setMappings(points);
+    f.engine.setTaskScope({1, 2});
+    QString error;
+    bool ok = require(f.engine.start(&error, 41), "应从已保存序号继续任务");
+    QVector<int> accepted;
+    QObject::connect(&f.engine, &MasterStationPointMatchEngine::pointReceived,
+                     [&accepted](int id) { accepted.append(id); });
+    f.engine.setTaskScope({3});
+    f.transport.receiveYX(9, true);
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYC(0x4008, 20);
+    ok &= require(waitFor([&] { return f.results.size() == 3; }), "任务过程结果缺失");
+    ok &= require(f.results[0].sequence == 42 && f.results[0].status == "OUT_OF_SCOPE"
+                  && f.results[0].convertedValue.isEmpty() && f.results[0].masterPointId == 3
+                  && f.results[2].sequence == 44 && f.transport.writes.size() == 2
+                  && accepted == QVector<int>({1, 2}),
+                  "范围应冻结，范围外样本保留审计但不转发或通知范围覆盖");
+    f.engine.stop();
+    ok &= require(f.engine.start(&error, 44), "同任务继验应保持范围与序号");
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return f.results.size() == 4; }) && f.results.last().sequence == 45,
+                  "继验过程序号不得重置或覆盖历史");
+    f.engine.stop();
+    f.engine.setTaskScope({});
+    ok &= require(!f.engine.start(&error), "显式空范围不能按全表启动");
+    f.engine.clearTaskScope();
+    ok &= require(f.engine.start(&error), "未指定范围应保留全表旧行为");
+    f.engine.stop();
+    ok &= require(!f.engine.start(&error, std::numeric_limits<quint64>::max()), "序号上限须拒绝启动");
+    const quint64 sqliteMaximum = static_cast<quint64>(std::numeric_limits<qint64>::max());
+    ok &= require(!f.engine.start(&error, sqliteMaximum), "SQLite 有符号序号上限不得启动新记录");
+    ok &= require(f.engine.start(&error, sqliteMaximum - 1), "最后一个合法 SQLite 序号仍可记录");
+    f.engine.pause();
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.results.size() == 5; })
+                  && f.results.last().sequence == sqliteMaximum,
+                  "最终合法序号不得溢出 SQLite signed64");
+    f.engine.resume();
+    ok &= require(!f.engine.retryResult(f.results.last(), &error), "序号耗尽时重发不得生成 SQLite 溢出记录");
+    f.transport.receiveYX(7, false);
+    ok &= require(!f.engine.isRunning() && f.results.size() == 5, "序号耗尽时新样本应终止，不能回绕或溢出");
+    return ok;
+}
+
+bool explicitRetryPreservesSample()
+{
+    Fixture f;
+    auto inverted = mapping(1, 7);
+    inverted.rcdNegative = 1;
+    bool ok = require(f.start({inverted, mapping(2, 8, PointType::YC), mapping(3, 9)}), "重发测试启动失败");
+    const auto timestamp = QDateTime::currentDateTime().addSecs(-30);
+    f.engine.pause();
+    f.transport.receiveYX(7, true, 0x80, timestamp);
+    f.transport.receiveYC(0x4008, 12.5f, 0, timestamp);
+    ok &= require(waitFor([&] { return f.results.size() == 2; }), "暂停样本必须保存过程记录");
+    const auto yx = f.results[0];
+    const auto yc = f.results[1];
+    QString error;
+    ok &= require(!f.engine.retryResult(yx, &error), "暂停状态不能显式重发");
+    f.engine.resume();
+    ok &= require(f.transport.requests.isEmpty(), "继续不能自动回放旧样本");
+    ok &= require(f.engine.retryResult(yx, &error) && f.engine.retryResult(yc, &error), "有效失败样本应可显式重发");
+    ok &= require(waitFor([&] { return f.results.size() == 4; }), "重发终态缺失");
+    ok &= require(f.results[2].sequence == 3 && f.results[2].retryOfSequence == 1
+                  && f.results[3].sequence == 4 && f.results[3].retryOfSequence == 2
+                  && f.transport.writes.size() == 2 && !f.transport.writes[0].value.toBool()
+                  && f.transport.writes[0].quality == 0x20 && f.transport.writes[0].timestamp == timestamp
+                  && f.transport.writes[1].value.toDouble() == 12.5
+                  && f.results[3].timestamp == timestamp,
+                  "重发须保留源时标和原值，重新转换并生成新序号与真实回执");
+    ok &= require(!f.engine.retryResult(f.results[2], &error), "已更新样本不能重发");
+    auto invalid = yx;
+    invalid.receivedValue = "true";
+    ok &= require(!f.engine.retryResult(invalid, &error), "非法遥信值不得重发");
+    invalid = yc;
+    invalid.receivedValue = "inf";
+    ok &= require(!f.engine.retryResult(invalid, &error), "非有限遥测不得重发");
+    invalid = yx;
+    invalid.masterPointId = 3;
+    ok &= require(!f.engine.retryResult(invalid, &error), "身份与路由不符不得重发");
+    invalid = yx;
+    invalid.reference = "IED1/Stale";
+    ok &= require(!f.engine.retryResult(invalid, &error), "陈旧引用不得重发");
+    invalid = yx;
+    invalid.timestamp = {};
+    ok &= require(!f.engine.retryResult(invalid, &error), "无原始时标不得重发");
+    invalid = yx;
+    invalid.sequence = 99;
+    ok &= require(!f.engine.retryResult(invalid, &error), "未来序号不得重发");
+    f.engine.stop();
+    f.engine.setTaskScope({2});
+    ok &= require(f.engine.start(&error, 4), "范围测试继验失败");
+    ok &= require(!f.engine.retryResult(yx, &error), "范围外旧样本不得重发");
+    f.transport.acceptRequests = false;
+    ok &= require(f.engine.retryResult(yc, &error), "受理前失败应保存新尝试");
+    ok &= require(waitFor([&] { return f.results.size() == 5; })
+                  && f.results.last().status == "SEND_FAILED" && f.results.last().retryOfSequence == 2,
+                  "显式重发仍须按真实失败回执记录");
+    f.transport.acceptRequests = true;
+    const float precise = 1.00325365e-36f;
+    f.engine.pause();
+    f.transport.receiveYC(0x4008, precise, 0, timestamp);
+    ok &= require(waitFor([&] { return f.results.size() == 6; }), "精确浮点样本保存失败");
+    f.engine.resume();
+    ok &= require(f.engine.retryResult(f.results.last(), &error), "精确浮点样本重发失败");
+    ok &= require(waitFor([&] { return f.results.size() == 7; })
+                  && f.transport.writes.last().value.toDouble() == static_cast<double>(precise),
+                  "持久样本文本须支持完整 FLOAT32 往返，重发不得改变原值");
+    return ok;
+}
+
+bool retryRejectsSupersededInFlightSample()
+{
+    Fixture f;
+    bool ok = require(f.start({mapping(1, 7)}), "新样本重发互斥测试启动失败");
+    f.engine.pause();
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.results.size() == 1; }), "暂停记录缺失");
+    const auto saved = f.results.first();
+    f.engine.resume();
+    f.transport.autoReply = false;
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "新样本尚未进入在途状态");
+    QString error;
+    ok &= require(!f.engine.retryResult(saved, &error) && f.results.size() == 1,
+                  "较新值即使尚未保存或完成回执，也不得被旧样本显式重发覆盖");
+    f.transport.complete(1, Outcome::Updated);
+    return ok;
+}
+
+MasterStationRoute communicationRoute(int id, int number, const QString &iedName = "IED1")
+{
+    MasterStationRoute route{mapping(id, number), 0, true};
+    route.mapping.scdPointId = 0;
+    route.mapping.iedName = iedName;
+    route.mapping.rcdReference = route.mapping.scdReference = QStringLiteral("Gate.LD0.%1.netAErr").arg(iedName);
+    return route;
+}
+
+bool communicationRouteAdmission()
+{
+    Fixture f;
+    QString error;
+    const auto valid = communicationRoute(1, 7);
+    bool ok = true;
+    for (int kind = 0; kind < 8; ++kind) {
+        auto invalid = valid;
+        switch (kind) {
+        case 0: invalid.mapping.iedName = "IED2"; break;
+        case 1: invalid.mapping.scdReference += ' '; break;
+        case 2: invalid.mapping.rcdNegative = 1; break;
+        case 3: invalid.mapping.masterPointType = PointType::YC; break;
+        case 4: invalid.mapping.rcdComposite = true; break;
+        case 5: invalid.mapping.mappingStatus = "UNMAPPED"; break;
+        case 6: invalid.mapping.masterAsdu = 2; break;
+        case 7: invalid.mapping.scdReference = invalid.mapping.rcdReference = "Gate.LD0.IED1.netCErr"; break;
+        }
+        f.engine.setRoutes({invalid});
+        ok &= require(!f.engine.start(&error), "无效通信控制路由不得启动");
+    }
+    f.engine.setRoutes({valid});
+    ok &= require(f.engine.start(&error), "正极性遥信 Gate 路由无需伪造 SCD 点应可启动");
+    f.transport.receiveYX(7, true, 0x80);
+    ok &= require(waitFor([&] { return f.results.size() == 1; })
+                  && f.results[0].status == "INVALID_VALUE" && f.transport.requests.isEmpty(),
+                  "通信控制坏品质样本不能改变实际网络");
+    return ok;
+}
+
+bool plannedCommunicationLossAndRecovery()
+{
+    Fixture f;
+    const auto gate = communicationRoute(1, 7);
+    f.engine.setRoutes({gate});
+    QString error;
+    bool ok = require(f.engine.start(&error), "通信控制测试启动失败");
+    f.transport.autoReply = false;
+    f.transport.receiveYX(7, true);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "断网请求未提交");
+    f.transport.receivers = false;
+    emit f.transport.channelStateChanged();
+    ok &= require(f.engine.isRunning() && !f.engine.isStopping(), "在途计划断网不能误判意外断线");
+    f.transport.complete(1, Outcome::Updated);
+    ok &= require(f.results.size() == 1 && f.results[0].status == "UPDATED" && f.engine.isRunning(),
+                  "已确认断网后应继续接收恢复指令");
+    ok &= require(f.engine.canStartWithoutReceivers(), "纯启动检查须识别已确认禁用的 Gate");
+    f.engine.stop();
+    ok &= require(f.engine.start(&error, 1), "同协议会话继验应读取已确认的实际禁用状态");
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return f.transport.requests.size() == 2; }), "无 association 时仍须允许恢复网络");
+    f.transport.complete(2, Outcome::Updated);
+    emit f.transport.channelStateChanged();
+    ok &= require(f.engine.isRunning() && !f.engine.isStopping(), "恢复回执后必须等待 MMS 重新接入");
+    ok &= require(!f.engine.canStartWithoutReceivers(), "已恢复网络不能以历史禁用记录豁免启动准入");
+    f.transport.receivers = true;
+    emit f.transport.channelStateChanged();
+    ok &= require(f.engine.isRunning(), "真实重新接入应结束恢复等待");
+    f.transport.receivers = false;
+    emit f.transport.channelStateChanged();
+    ok &= require(!f.engine.isRunning() && f.finished.last() == FinishReason::ChannelInterrupted,
+                  "恢复后意外断线不得沿用断网豁免");
+    return ok;
+}
+
+bool communicationFailuresStayBounded()
+{
+    const auto gate = communicationRoute(1, 7);
+    QString error;
+    bool ok = true;
+    {
+        Fixture f(5);
+        f.engine.setRoutes({gate});
+        ok &= require(f.engine.start(&error), "恢复超时测试启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == 1; }), "断网回执缺失");
+        f.transport.receivers = false;
+        emit f.transport.channelStateChanged();
+        f.transport.receiveYX(7, false);
+        ok &= require(waitFor([&] { return f.results.size() == 2; }), "恢复回执缺失");
+        ok &= require(waitFor([&] { return !f.engine.isRunning(); })
+                      && f.finished.last() == FinishReason::ChannelInterrupted,
+                      "恢复等待逾期应中断，不能永久豁免断线");
+    }
+    {
+        Fixture f;
+        auto ordinary = mapping(2, 8);
+        ordinary.iedName = "IED2";
+        ordinary.scdReference = "IED2/Point2";
+        f.engine.setRoutes({gate, {ordinary, 0}});
+        ok &= require(f.engine.start(&error), "多 IED 测试启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == 1; }), "断网回执缺失");
+        f.transport.disconnectedIeds.insert("IED1");
+        emit f.transport.channelStateChanged();
+        ok &= require(f.engine.isRunning(), "只应豁免计划断开的 IED");
+        f.transport.disconnectedIeds.insert("IED2");
+        emit f.transport.channelStateChanged();
+        ok &= require(!f.engine.isRunning(), "其他普通 IED 意外断线仍须中断");
+    }
+    {
+        Fixture f;
+        f.engine.setRoutes({gate});
+        ok &= require(f.engine.start(&error), "断网失败测试启动失败");
+        f.transport.autoReply = false;
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "断网请求未提交");
+        f.transport.receivers = false;
+        emit f.transport.channelStateChanged();
+        f.transport.complete(1, Outcome::Rejected);
+        ok &= require(!f.engine.isRunning() && f.results[0].status == "SEND_FAILED",
+                      "失败断网请求不能留下计划断线豁免");
+    }
+    {
+        Fixture f;
+        f.engine.setRoutes({gate});
+        ok &= require(f.engine.start(&error), "104 断线测试启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == 1; }), "断网回执缺失");
+        f.transport.connected104 = false;
+        emit f.transport.channelStateChanged();
+        ok &= require(!f.engine.isRunning(), "计划 MMS 断网不得豁免 104 断线");
+    }
+    {
+        Fixture f(5);
+        f.engine.setRoutes({gate});
+        ok &= require(f.engine.start(&error), "再次计划断网测试启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == 1; }), "首个断网回执缺失");
+        f.transport.receivers = false;
+        emit f.transport.channelStateChanged();
+        f.transport.receiveYX(7, false);
+        ok &= require(waitFor([&] { return f.results.size() == 2; }), "恢复回执缺失");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.results.size() == 3; }), "再次断网回执缺失");
+        QElapsedTimer elapsed;
+        elapsed.start();
+        waitFor([&] { return elapsed.elapsed() >= 10; });
+        ok &= require(f.engine.isRunning(), "再次计划断网应取消先前的重连等待，旧超时不能误中断");
+    }
+    return ok;
+}
+
+bool communicationStartReadinessUsesRequestedScope()
+{
+    Fixture f;
+    const auto gate = communicationRoute(1, 7);
+    const auto ordinary = mapping(2, 8);
+    f.engine.setRoutes({gate, {ordinary, 0}});
+    f.engine.setTaskScope({2});
+    f.transport.receivers = false;
+    f.transport.gatewayValues.insert(gate.mapping.scdReference, true);
+    bool ok = require(!f.engine.canStartWithoutReceivers(), "当前普通点范围不能借用范围外 Gate 豁免");
+    ok &= require(f.engine.canStartWithoutReceivers({1}) && f.engine.canStartWithoutReceivers({1, 2}),
+                  "所选新任务或历史 Gate 范围应依据已确认禁用状态准入");
+    ok &= require(!f.engine.canStartWithoutReceivers({2}) && !f.engine.canStartWithoutReceivers({})
+                  && !f.engine.canStartWithoutReceivers({99}), "范围外或空范围 Gate 不得豁免 receiver 准入");
+    ok &= require(!f.engine.canStartWithoutReceivers(), "纯检查不能改变当前冻结范围");
+    f.transport.gatewayValues[gate.mapping.scdReference] = false;
+    ok &= require(!f.engine.canStartWithoutReceivers({1}), "未禁用或已恢复 Gate 不得豁免");
+    f.transport.gatewayValues[gate.mapping.scdReference] = true;
+    f.transport.connected104 = false;
+    ok &= require(!f.engine.canStartWithoutReceivers({1}), "范围内计划禁用不得豁免 104 断开");
+    f.transport.connected104 = true;
+    f.transport.running61850 = false;
+    ok &= require(!f.engine.canStartWithoutReceivers({1}), "范围内计划禁用不得豁免模拟服务停止");
+    return ok;
+}
+
+bool rejectedRequestSettlesCurrentResultBeforeFinish()
+{
+    Fixture f;
+    bool ok = require(f.start({mapping(1, 7)}), "未受理请求收口测试启动失败");
+    f.transport.acceptRequests = false;
+    f.transport.disconnectOnRejectedRequest = true;
+    f.transport.receiveYX(7, true);
+    f.transport.receiveYX(7, false);
+    ok &= require(waitFor([&] { return !f.engine.isRunning(); }), "拒绝请求并丢失链路后应结束");
+    ok &= require(f.results.size() == 2 && f.results[0].sequence == 1
+                  && f.results[0].status == "SEND_FAILED" && f.results[1].sequence == 2
+                  && f.results[1].status == "CANCELLED"
+                  && f.events == QStringList({"point", "point", "finished"}),
+                  "无回执受理失败必须先发布当前点，再收口后续队列及运行终态");
     return ok;
 }
 
@@ -579,6 +931,14 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     bool ok = true;
     ok &= initializationValuesForwarded();
+    ok &= taskScopeAndContinuedSequence();
+    ok &= explicitRetryPreservesSample();
+    ok &= retryRejectsSupersededInFlightSample();
+    ok &= communicationRouteAdmission();
+    ok &= plannedCommunicationLossAndRecovery();
+    ok &= communicationFailuresStayBounded();
+    ok &= communicationStartReadinessUsesRequestedScope();
+    ok &= rejectedRequestSettlesCurrentResultBeforeFinish();
     ok &= pauseWithoutInitializationGate();
     ok &= valuesQualityAndFifo();
     ok &= masterIoaAndCompositeChild();

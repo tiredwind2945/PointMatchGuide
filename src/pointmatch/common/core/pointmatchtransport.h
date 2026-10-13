@@ -16,6 +16,21 @@ enum class PointMatchReadiness
     TypeMismatch
 };
 
+/// 协议原始遥信证据。完整源时标与本机接收时间分别保存，供 SOE 专项核对。
+struct PointMatchSoeSample
+{
+    int channel = 0;
+    quint32 ioa = 0;
+    bool value = false;
+    quint8 quality = 0;
+    QDateTime sourceTime;
+    QDateTime receivedTime;
+    int typeId = 0;
+    int cause = 0;
+    bool hasFullTimestamp = false;
+};
+Q_DECLARE_METATYPE(PointMatchSoeSample)
+
 /// 自动对点所需的通信端口。
 ///
 /// 业务引擎只依赖该抽象，不依赖任何界面控制器；界面层负责提供协议适配器。
@@ -79,6 +94,7 @@ public:
     virtual bool sendSetpoint(int ioa, double value) = 0;
 
 signals:
+    void soeSampleReceived(const PointMatchSoeSample &sample);
     void updateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
     void updateDelayed(quint64 requestId);
     void interrogationYxReceived(int channel, quint64 requestId, quint32 ioa, bool value,

@@ -9,6 +9,8 @@
 #include <QRect>
 #include <QStringList>
 #include <QVector>
+#include <QTextLayout>
+#include <QtMath>
 
 // 报告模式字符串与 pointmatch/common/core/projectmode.h 中的模式常量保持一致，
 // 由对点模块在填充 ReportData::mode 时写入。report 通用输出层不反向依赖点匹配模块。
@@ -45,12 +47,15 @@ QVector<int> calcWidths(const QVector<qreal> &fracs, int usable)
 
 QString masterStationStatusText(const QString &status)
 {
-    if (status == QLatin1String("UPDATED")) return QStringLiteral("P6更新成功");
+    if (status == QLatin1String("UPDATED")) return QStringLiteral("本地更新成功");
     if (status == QLatin1String("SEND_FAILED")) return QStringLiteral("发送失败");
     if (status == QLatin1String("UNMAPPED")) return QStringLiteral("未映射");
     if (status == QLatin1String("AMBIGUOUS")) return QStringLiteral("映射歧义");
     if (status == QLatin1String("INVALID_VALUE")) return QStringLiteral("数据无效");
     if (status == QLatin1String("PAUSED")) return QStringLiteral("暂停期间收到");
+    if (status == QLatin1String("CANCELLED")) return QStringLiteral("取消未转发");
+    if (status == QLatin1String("NOT_RECEIVED")) return QStringLiteral("未收到");
+    if (status == QLatin1String("PENDING")) return QStringLiteral("待处理");
     return status;
 }
 
@@ -127,6 +132,33 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         }
         y += h;
     };
+    // 完整任务证据不使用紧凑表格的省略显示；逐行分页保留长引用和审计说明。
+    auto evidenceParagraph = [&](const QString &text) {
+        painter.setFont(smallFont);
+        for (const auto &paragraph : text.split('\n')) {
+            QTextLayout layout(paragraph, smallFont);
+            QTextOption option;
+            option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            layout.setTextOption(option);
+            layout.beginLayout();
+            QVector<QTextLine> lines;
+            while (true) {
+                auto line = layout.createLine();
+                if (!line.isValid()) break;
+                line.setLineWidth(usable);
+                lines.append(line);
+            }
+            layout.endLayout();
+            if (lines.isEmpty()) { ensureSpace(12); y += 12; }
+            for (const auto &line : lines) {
+                const int height = qCeil(line.height()) + 3;
+                ensureSpace(height);
+                line.draw(&painter, QPointF(kMargin, y));
+                y += height;
+            }
+        }
+        y += 4;
+    };
 
     // ================= 标题 =================
     painter.setFont(titleFont);
@@ -168,6 +200,10 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         y += height + 4;
     }
     if (data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch) || data.mode == QLatin1String(ReportModeText::kMasterStationSimulation)) {
+        if (data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch)) {
+            kvRow(QStringLiteral("任务编号"), data.taskId, kMargin, usable - 8); y += 19;
+            kvRow(QStringLiteral("任务创建人"), data.operatorName, kMargin, usable - 8); y += 19;
+        }
         kvRow(QStringLiteral("运行开始"), data.runStartTime, kMargin, usable / 2 - 8);
         kvRow(QStringLiteral("运行结束"), data.runFinishTime,
               kMargin + usable / 2, usable / 2 - 8);
@@ -182,17 +218,17 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     const bool station = data.mode == QLatin1String(ReportModeText::kStationRemoteCheck);
     const bool masterStation = data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch);
     const bool masterSim = data.mode == QLatin1String(ReportModeText::kMasterStationSimulation);
-    const QString totalLabel = masterStation ? QStringLiteral("处理点数")
+    const QString totalLabel = masterStation ? QStringLiteral("任务点数")
                                       : (masterSim ? QStringLiteral("已验点数")
                                                    : QStringLiteral("总点数"));
-    const QString passLabel = masterStation ? QStringLiteral("P6更新成功")
+    const QString passLabel = masterStation ? QStringLiteral("本地更新成功")
                                      : (masterSim ? QStringLiteral("确认通过")
                                                   : QStringLiteral("一致"));
     const QString failLabel = masterStation ? QStringLiteral("处理失败")
                                      : (masterSim ? QStringLiteral("异常/未通过")
                                                   : QStringLiteral("不一致"));
     const QVector<int> statW = calcWidths(masterStation
-        ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
+        ? QVector<qreal>{0.14, 0.13, 0.18, 0.13, 0.13, 0.15, 0.14}
         : masterSim
         ? QVector<qreal>{0.16,0.17,0.17,0.16,0.17,0.17}
         : station
@@ -205,8 +241,11 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                            (masterStation ? data.executed > 0 : data.total > 0)
                                ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
     if (masterStation) {
-        statHeaders << QStringLiteral("暂停期间收到");
-        statValues << QString::number(data.paused);
+        statHeaders = {"任务点数", "已执行", "本地更新成功", "处理失败", "未执行", "执行覆盖率", "本地成功率"};
+        statValues = {QString::number(data.total), QString::number(data.executed), QString::number(data.pass),
+                      QString::number(data.fail), QString::number(data.unexecuted),
+                      data.total > 0 ? QString("%1%").arg(100.0*data.executed/data.total,0,'f',1) : QStringLiteral("—"),
+                      data.executed > 0 ? QString("%1%").arg(data.rate,0,'f',1) : QStringLiteral("—")};
     }
     if (masterSim) {
         statHeaders = {"基准点数","已确认","人工通过","人工失败","未测","人工通过率"};
@@ -230,14 +269,14 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         y += 4;
         painter.setFont(smallFont);
         painter.drawText(QRect(kMargin, y, usable, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                         QStringLiteral("说明：P6模型更新成功不代表远动装置已收到，客户端仍需启用RptEna。"));
+                         QStringLiteral("说明：本地更新成功不代表远动装置实收或正式验收通过；主站验收结论未提供。"));
         y += 20;
     }
     y += 6;
 
     // ================= 后台验证统计 =================
     if (station) {
-        sectionTitle("三、后台验证统计");
+        sectionTitle("三、普通日志核对统计（未关联验收批次）");
         const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
         tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
         tableRow({QString::number(data.backendPass),
@@ -249,11 +288,11 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 类型统计 =================
     sectionTitle(station ? "四、类型统计" : "三、类型统计");
-    const QVector<int> typeW = calcWidths(station || masterSim
+    const QVector<int> typeW = calcWidths(station || masterSim || masterStation
         ? QVector<qreal>{0.16, 0.17, 0.17, 0.16, 0.17, 0.17}
         : QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}, usable);
     tableRow(masterStation
-        ? QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"}
+        ? QStringList{"类型", "任务点数", "已执行", "本地更新成功", "处理失败", "未执行"}
         : masterSim
         ? QStringList{"类型", "基准点数", "已确认", "人工通过", "人工失败", "未测"}
         : station
@@ -261,7 +300,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         : QStringList{"类型", "总点数", "一致", "不一致", "通过率"},
         typeW, tableFont, true);
     for (const auto &s : data.typeStats) {
-        tableRow(station || masterSim
+        tableRow(station || masterSim || masterStation
             ? QStringList{s.type, QString::number(s.total), QString::number(s.executed),
                           QString::number(s.pass), QString::number(s.fail),
                           QString::number(s.unexecuted)}
@@ -274,7 +313,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 后台验证明细 =================
     if (station) {
-        sectionTitle("五、后台验证明细");
+        sectionTitle("五、普通日志核对明细");
         const QVector<int> backendW = calcWidths({0.12, 0.18, 0.08, 0.2, 0.16, 0.26}, usable);
         tableRow({"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"},
                  backendW, smallFont, true);
@@ -291,6 +330,55 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             tableRow({"（未导入告警记录或未执行后台验证）", "", "", "", "", ""},
                      backendW, smallFont, false);
         y += 6;
+    }
+
+    if (data.backendLog.runId>0) {
+        const auto &log=data.backendLog;
+        sectionTitle(QStringLiteral("普通日志核对来源与完整证据"));
+        evidenceParagraph(QStringLiteral("轮次：")+QString::number(log.runId)+" / "+log.runState+QStringLiteral("；后台日志：")+log.sourceFile);
+        evidenceParagraph(QStringLiteral("核对方式：")+log.checkKind+QStringLiteral("；名称阈值 %1；候选窗 %2 s。").arg(log.nameThreshold,0,'g',17).arg(log.windowSeconds));
+        evidenceParagraph(log.reason);
+        evidenceParagraph(QStringLiteral("所选日志修订：%1；核对修订：%2；核对人：%3；核对时间：%4；当时源事件：%5；文件 SHA-256：%6。")
+            .arg(log.historyRevisionId).arg(log.checkRevisionId).arg(log.checkedBy,log.checkedAt).arg(log.sourceEventCount).arg(log.sourceSha256));
+        const auto rows=[&](const QString &title,const QStringList &headers,const QVector<QStringList> &values){
+            sectionTitle(title);for(const auto &row:values){QStringList cells;for(int i=0;i<headers.size();++i)cells.append(headers[i]+QStringLiteral("：")+row.value(i));evidenceParagraph(cells.join(QStringLiteral("；")));}
+        };
+        rows(QStringLiteral("普通日志事件级结果"),log.resultHeaders,log.resultRows);
+        rows(QStringLiteral("普通日志核对实收原始事件"),log.masterHeaders,log.masterRows);
+        rows(QStringLiteral("普通后台原始日志"),log.historyHeaders,log.historyRows);
+        rows(QStringLiteral("普通日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
+        rows(QStringLiteral("普通核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
+        rows(QStringLiteral("普通采集与继验全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
+        rows(QStringLiteral("普通历史日志完整原文"),log.historicalLogHeaders,log.historicalLogRows);
+        rows(QStringLiteral("普通历史核对完整结果"),log.historicalResultHeaders,log.historicalResultRows);
+        rows(QStringLiteral("普通全过程原始源事件"),log.masterHeaders,log.allMasterRows);
+    }
+    if (station || masterStation) {
+        const auto &soe=data.soe;
+        sectionTitle(QStringLiteral("SOE 专项核对（独立来源批次）"));
+        evidenceParagraph(QStringLiteral("专项结论：")+soe.status+QStringLiteral("；来源：")+soe.sourceKind+" / "+soe.sourceRunId
+            +QStringLiteral("；核对轮次：")+QString::number(soe.runId)+" / "+soe.runState);
+        evidenceParagraph(QStringLiteral("操作员：")+soe.operatorName+QStringLiteral("；后台日志：")+soe.sourceFile);
+        evidenceParagraph(QStringLiteral("所选日志修订：%1；核对修订：%2；核对人：%3；核对时间：%4；当时源事件：%5；文件 SHA-256：%6。")
+            .arg(soe.historyRevisionId).arg(soe.checkRevisionId).arg(soe.checkedBy,soe.checkedAt).arg(soe.sourceEventCount).arg(soe.sourceSha256));
+        evidenceParagraph(QStringLiteral("规则：")+soe.checkKind+QStringLiteral("；源时标容差 ±%1 ms；名称阈值 %2；候选窗 %3 s。").arg(soe.toleranceMs).arg(soe.nameThreshold,0,'g',17).arg(soe.windowSeconds));
+        evidenceParagraph(soe.reason);
+        evidenceParagraph(QStringLiteral("核对本来源批次实收变位与后台日志，总召不作为 SOE；本地执行、全动作/复归覆盖及外部主站正式验收分别判断。"));
+        const auto evidenceRows=[&](const QString &title,const QStringList &headers,const QVector<QStringList> &rows){
+            sectionTitle(title);
+            if(rows.isEmpty())evidenceParagraph(QStringLiteral("尚无本来源批次的记录。"));
+            for(const auto &row:rows){QStringList fields;for(int i=0;i<headers.size();++i)fields.append(headers[i]+QStringLiteral("：")+row.value(i));evidenceParagraph(fields.join(QStringLiteral("；")));}
+        };
+        evidenceRows(QStringLiteral("SOE 事件级完整核对证据"),soe.resultHeaders,soe.resultRows);
+        evidenceRows(QStringLiteral("104 实收 SOE 原始事件"),soe.masterHeaders,soe.masterRows);
+        evidenceRows(QStringLiteral("SOE 后台原始日志"),soe.historyHeaders,soe.historyRows);
+        evidenceRows(QStringLiteral("SOE 日志修订台账"),soe.historyRevisionHeaders,soe.historyRevisionRows);
+        evidenceRows(QStringLiteral("SOE 核对修订台账"),soe.checkRevisionHeaders,soe.checkRevisionRows);
+        evidenceRows(QStringLiteral("SOE 采集与继验全过程审计"),soe.lifecycleHeaders,soe.lifecycleRows);
+        evidenceRows(QStringLiteral("SOE 历史日志完整原文"),soe.historicalLogHeaders,soe.historicalLogRows);
+        evidenceRows(QStringLiteral("SOE 历史核对完整结果"),soe.historicalResultHeaders,soe.historicalResultRows);
+        evidenceRows(QStringLiteral("SOE 全过程原始源事件"),soe.masterHeaders,soe.allMasterRows);
+        sectionTitle(QStringLiteral("SOE 冻结依据"));evidenceParagraph(soe.basis);
     }
 
     // ================= 对点明细（含后台验证结果） =================
@@ -373,6 +461,41 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
             : QStringList{"（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
+
+    if (masterStation) {
+        sectionTitle("任务点完整执行证据");
+        for (const auto &r : data.rows) {
+            evidenceParagraph(r.type + QStringLiteral(" · IOA ") + QString::number(r.ioa) + QStringLiteral(" · ") + r.name);
+            evidenceParagraph(QStringLiteral("状态：") + masterStationStatusText(r.status)
+                + QStringLiteral("；接收值：") + r.recv + QStringLiteral("；转换值：") + r.converted
+                + QStringLiteral("；104 品质：") + r.quality + QStringLiteral("；时标：") + r.testTime);
+            evidenceParagraph(QStringLiteral("IED：") + r.ied + QStringLiteral("；Reference：") + r.ref);
+            evidenceParagraph(QStringLiteral("说明：") + r.reason);
+        }
+        if (!data.taskBasis.isEmpty()) {
+            sectionTitle("任务冻结依据");
+            evidenceParagraph(QStringLiteral("任务编号：") + data.taskId + QStringLiteral("；创建人：") + data.operatorName);
+            evidenceParagraph(data.taskBasis);
+        }
+        if (!data.lifecycleHeaders.isEmpty()) {
+            sectionTitle("任务生命周期审计");
+            for (const auto &row : data.lifecycleRows) {
+                QStringList cells;
+                for (int i = 0; i < data.lifecycleHeaders.size(); ++i)
+                    cells.append(data.lifecycleHeaders[i] + QStringLiteral("：") + row.value(i));
+                evidenceParagraph(cells.join(QStringLiteral("；")));
+            }
+        }
+        if (!data.auditHeaders.isEmpty()) {
+            sectionTitle("104 接收与重试事件明细");
+            for (const auto &row : data.auditRows) {
+                QStringList cells;
+                for (int i = 0; i < data.auditHeaders.size(); ++i)
+                    cells.append(data.auditHeaders[i] + QStringLiteral("：") + row.value(i));
+                evidenceParagraph(cells.join(QStringLiteral("；")));
+            }
+        }
+    }
 
     if (station) {
         y += 8;

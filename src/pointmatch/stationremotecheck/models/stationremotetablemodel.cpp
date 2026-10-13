@@ -123,6 +123,8 @@ StationRemoteFilter::StationRemoteFilter(QObject *parent) : QSortFilterProxyMode
 }
 void StationRemoteFilter::filter(int type, const QString &scope, const QString &search, bool failed)
 { m_type=type; m_scope=scope; m_search=search.trimmed(); m_failed=failed; invalidateFilter(); }
+void StationRemoteFilter::setBay(int bayId)
+{ if(bayId < -1 || m_bayId==bayId)return;m_bayId=bayId;invalidateFilter(); }
 void StationRemoteFilter::setColumnFilter(int column, const QString &text)
 {
     if (!sourceModel() || column <= 0 || column >= sourceModel()->columnCount())
@@ -161,6 +163,7 @@ bool StationRemoteFilter::filterAcceptsRow(int i, const QModelIndex &) const
     const auto *model = qobject_cast<const StationRemoteTableModel*>(sourceModel());
     const auto &m = model->row(i);
     if (m_failed && m.checkStatus != "FAIL" && m.checkStatus != "TIMEOUT") return false;
+    if(m_bayId!=0 && (m_bayId==-1?m.bayId!=0:m.bayId!=m_bayId))return false;
     // Column filters use displayed values; execution scope remains independent.
     for (auto it = m_columnFilters.cbegin(); it != m_columnFilters.cend(); ++it) {
         if (!model->data(model->index(i, it.key()), Qt::DisplayRole).toString().contains(it.value(), Qt::CaseInsensitive))

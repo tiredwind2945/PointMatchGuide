@@ -50,7 +50,10 @@ pmg_add_shared_module(pmg_point_name_rules
 pmg_add_shared_module(pmg_scd_validation
     projectdata/validate/scdvalidator.cpp)
 pmg_add_shared_module(pmg_point_table_store
-    store/pointdata/pointtablestore.cpp)
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/baystore.cpp
+    store/pointdata/baystore.h
+    store/pointdata/bayrecords.h)
 pmg_add_shared_module(pmg_store_schema
     store/metadata/storeschema.h
     store/metadata/storeschema.cpp)
@@ -70,6 +73,8 @@ target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
 
 function(pmg_configure_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/bayrepository.h
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/bayrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/filecontentmodel.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/filecontentmodel.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/loglistmodel.h
@@ -104,6 +109,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/report/staticreportexport.cpp
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.h
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/bayassignmentstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/bayassignmentstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/mappingpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/mappingpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/filecomparisonstate.h
@@ -116,6 +123,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationpointmatchstate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationpointmatchstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/masterstationtaskstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/core/masterstationtask.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/sequencemanualstate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/sequencemanualstate.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectdatabase.h
@@ -215,6 +224,7 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/simulationsequence.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/simulationsoecapture.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxbatchstore.h

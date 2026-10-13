@@ -370,6 +370,20 @@ ColumnLayout {
                     spacing: 8
                     Item { Layout.fillWidth: true }
                     Action { objectName: "btn_simulation_settings"; implicitHeight: type.implicitHeight; topPadding: 6; bottomPadding: 6; text: "校核设置"; checkable: true; checked: page.settingsExpanded; onClicked: page.settingsExpanded = !page.settingsExpanded; Accessible.description: checked ? "校核设置已展开" : "校核设置已折叠" }
+                    Ui.Combo {
+                        objectName: "cmb_simulation_bay"; colors: page.colors
+                        Layout.preferredWidth: 160; Layout.minimumWidth: 120
+                        model: page.simulation.bayOptions; textRole: "name"; valueRole: "id"
+                        currentIndex: {
+                            for (let i=0; i<model.length; ++i) if (model[i].id === page.simulation.selectedBay) return i
+                            return 0
+                        }
+                        onActivated: page.simulation.setBayFilter(currentValue)
+                        ToolTip.visible: hovered; ToolTip.text: "按完整间隔归属筛选显示，执行范围和勾选保留。"
+                    }
+                    Ui.Button { colors: page.colors; objectName: "btn_simulation_bays"; text: "间隔归属"; onClicked: bayDialog.open() }
+                    Ui.Button { colors: page.colors; objectName: "btn_simulation_clear_selection"; text: "清除勾选"; enabled: !page.simulation.busy; onClicked: page.simulation.clearSelection() }
+                    Ui.Button { colors: page.colors; objectName: "btn_simulation_select_visible"; text: "勾选可见"; enabled: !page.simulation.busy; onClicked: page.simulation.selectVisible(true) }
                     Field {
                         id: search; objectName: "le_simulation_search"; implicitHeight: type.implicitHeight; topPadding: 7; bottomPadding: 7
                         Layout.fillWidth: true; Layout.minimumWidth: 100
@@ -573,6 +587,21 @@ ColumnLayout {
         Component.onCompleted: setSource("qrc:/qml/backendverificationpage.qml", {"backend": page.simulation.backend, "colors": page.colors})
     }
     Ui.ThemedDialog { id: details; colors: page.colors; objectName: "dlg_simulation_details"; title: "点位与映射详情"; anchors.centerIn: parent; width: Math.min(800,page.width-30); modal: true; standardButtons: Dialog.Close; contentItem: ColumnLayout { TextArea { id: detailText; Layout.fillWidth: true; text: page.simulation.details; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } Action { text: "复制详情"; onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() } } } }
+    Ui.ThemedDialog {
+        id: bayDialog; objectName: "dlg_simulation_bays"; colors: page.colors
+        parent: Overlay.overlay; anchors.centerIn: parent
+        title: "间隔归属管理"; modal: true; standardButtons: Dialog.Close
+        width: Math.min(1080, parent ? parent.width - 40 : 1080)
+        height: Math.min(760, parent ? parent.height - 40 : 760)
+        contentItem: Loader {
+            active: bayDialog.visible
+            onActiveChanged: {
+                if (active) setSource("qrc:/qml/BayAssignmentPanel.qml", {"imports": page.imports, "colors": page.colors})
+                else source = ""
+            }
+        }
+    }
+
 }
 
 }

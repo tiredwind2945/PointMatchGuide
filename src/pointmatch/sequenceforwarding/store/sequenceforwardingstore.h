@@ -13,7 +13,8 @@ class SequenceForwardingStore
 {
 public:
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
-    void createTables();
+    bool createTables(QString *error = nullptr);
+    static bool validateSchema(const QSqlDatabase &db,QString *error = nullptr);
 
     SequenceForwardingConfig loadConfig(int projectId, QString *error = nullptr) const;
     bool saveConfig(int projectId, const SequenceForwardingConfig &config);

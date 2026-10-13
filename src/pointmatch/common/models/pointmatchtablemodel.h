@@ -2,6 +2,7 @@
 #include <QAbstractTableModel>
 #include <QSortFilterProxyModel>
 #include <QHash>
+#include <QMap>
 #include <QVariantList>
 
 struct PointMatchTableRow
@@ -13,6 +14,8 @@ struct PointMatchTableRow
     QVariantList choices;
     int choice = -1;
     bool choiceEnabled = false;
+    int bayId = 0;
+    QString bayName;
 };
 /// Shared presentation values only; no database or communication access.
 class PointMatchTableModel final : public QAbstractTableModel
@@ -44,6 +47,11 @@ public:
     void setSearchColumns(const QVector<int>& columns);
     static bool isException(const PointMatchTableRow& row);
     QString keyAt(int row) const;
+    void setBay(int bayId);
+    int bay() const { return m_bayId; }
+    QVariantList bayOptions() const;
+    static QVariantList bayOptions(const QMap<int,QString> &bays);
+    static bool matchesBay(int selectedBayId,int pointBayId);
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
@@ -53,4 +61,5 @@ private:
     QString m_search;
     bool m_failuresOnly = false;
     QVector<int> m_searchColumns;
+    int m_bayId = 0;
 };

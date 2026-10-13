@@ -171,6 +171,37 @@ CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no);
 CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa);
 
 --------------------------------------------------------
+-- 工程间隔身份及显式点归属（BayStore）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS project_bay (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 255 AND name=trim(name)),
+    UNIQUE(project_id,name),
+    UNIQUE(project_id,id)
+);
+CREATE TABLE IF NOT EXISTS point_bay_binding (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    bay_id INTEGER NOT NULL,
+    rcd_point_id INTEGER REFERENCES rcd_point(id) ON DELETE CASCADE,
+    master_point_id INTEGER REFERENCES master_point(id) ON DELETE CASCADE,
+    CHECK((rcd_point_id IS NOT NULL AND master_point_id IS NULL) OR
+          (rcd_point_id IS NULL AND master_point_id IS NOT NULL)),
+    FOREIGN KEY(project_id,bay_id) REFERENCES project_bay(project_id,id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_point_bay_rcd ON point_bay_binding(project_id,rcd_point_id) WHERE rcd_point_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_point_bay_master ON point_bay_binding(project_id,master_point_id) WHERE master_point_id IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS point_bay_project_insert BEFORE INSERT ON point_bay_binding
+    WHEN (NEW.rcd_point_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rcd_point WHERE id=NEW.rcd_point_id AND project_id=NEW.project_id))
+      OR (NEW.master_point_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM master_point WHERE id=NEW.master_point_id AND project_id=NEW.project_id))
+    BEGIN SELECT RAISE(ABORT,'bay point belongs to another project'); END;
+CREATE TRIGGER IF NOT EXISTS point_bay_project_update BEFORE UPDATE ON point_bay_binding
+    WHEN (NEW.rcd_point_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rcd_point WHERE id=NEW.rcd_point_id AND project_id=NEW.project_id))
+      OR (NEW.master_point_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM master_point WHERE id=NEW.master_point_id AND project_id=NEW.project_id))
+    BEGIN SELECT RAISE(ABORT,'bay point belongs to another project'); END;
+
+--------------------------------------------------------
 -- 点表导入偏移参数（按工程和文件类型区分，2 RCD / 4 主站点表）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS point_table_import_config
@@ -284,69 +315,84 @@ BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END;
 --------------------------------------------------------
 -- 站内后台验证（模拟主站实收、后台日志和事件级结果）
 --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS backend_verify_run
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    state       TEXT NOT NULL DEFAULT 'RUNNING',
-    source_file TEXT,
-    started_at  TEXT NOT NULL,
-    finished_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_backend_run_project ON backend_verify_run(project_id, id);
+CREATE TABLE IF NOT EXISTS backend_verify_run (
+id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+state TEXT NOT NULL DEFAULT 'RUNNING', source_file TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+source_kind TEXT NOT NULL DEFAULT '', source_run_id TEXT NOT NULL DEFAULT '', context_json TEXT NOT NULL DEFAULT '{}',
+check_kind TEXT NOT NULL DEFAULT 'LOG', name_threshold REAL NOT NULL DEFAULT 0.5, window_seconds INTEGER NOT NULL DEFAULT 60,
+tolerance_ms INTEGER NOT NULL DEFAULT 0, finish_reason TEXT NOT NULL DEFAULT '',
+current_history_id INTEGER REFERENCES backend_history_revision(id), current_check_id INTEGER REFERENCES backend_check_revision(id));
 
-CREATE TABLE IF NOT EXISTS backend_master_yx_event
-(
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id        INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
-    event_index   INTEGER NOT NULL,
-    ioa           INTEGER NOT NULL,
-    value         INTEGER NOT NULL,
-    quality       INTEGER NOT NULL,
-    source_time   TEXT,
-    received_time TEXT NOT NULL,
-    UNIQUE(run_id, event_index)
-);
+CREATE INDEX IF NOT EXISTS idx_backend_run_project ON backend_verify_run(project_id,id);
 
-CREATE TABLE IF NOT EXISTS backend_history_event
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id      INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
-    event_index INTEGER NOT NULL,
-    seq         INTEGER,
-    level       TEXT,
-    event_time  TEXT NOT NULL,
-    station     TEXT,
-    bay         TEXT,
-    device      TEXT,
-    object      TEXT NOT NULL,
-    action      TEXT,
-    UNIQUE(run_id, event_index)
-);
+CREATE TABLE IF NOT EXISTS backend_master_yx_event (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+event_index INTEGER NOT NULL, ioa INTEGER NOT NULL, value INTEGER NOT NULL, quality INTEGER NOT NULL,
+source_time TEXT, received_time TEXT NOT NULL, channel INTEGER NOT NULL DEFAULT 0, type_id INTEGER NOT NULL DEFAULT 0,
+cause INTEGER NOT NULL DEFAULT 0, has_full_timestamp INTEGER NOT NULL DEFAULT 0, stage TEXT NOT NULL DEFAULT '',
+capture_started_at TEXT, UNIQUE(run_id,event_index));
 
-CREATE TABLE IF NOT EXISTS backend_verify_result
-(
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id              INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
-    result_index        INTEGER NOT NULL,
-    mapping_id          INTEGER,
-    master_event_index  INTEGER,
-    backend_event_index INTEGER,
-    master_name         TEXT,
-    ioa                 INTEGER,
-    master_value        TEXT,
-    source_time         TEXT,
-    received_time       TEXT,
-    backend_time        TEXT,
-    backend_station     TEXT,
-    backend_bay         TEXT,
-    backend_device      TEXT,
-    backend_object      TEXT,
-    backend_action      TEXT,
-    status              TEXT NOT NULL,
-    note                TEXT,
-    UNIQUE(run_id, result_index)
-);
+CREATE TABLE IF NOT EXISTS backend_history_revision (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+revision INTEGER NOT NULL CHECK(revision>0), created_at TEXT NOT NULL, operator_name TEXT NOT NULL,
+source_file TEXT NOT NULL, sha256 TEXT NOT NULL, UNIQUE(run_id,revision));
+
+CREATE TABLE IF NOT EXISTS backend_history_event (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+revision_id INTEGER NOT NULL REFERENCES backend_history_revision(id), event_index INTEGER NOT NULL,
+seq INTEGER, level TEXT, event_time TEXT NOT NULL, station TEXT, bay TEXT, device TEXT, object TEXT NOT NULL, action TEXT,
+UNIQUE(run_id,revision_id,event_index));
+
+CREATE TABLE IF NOT EXISTS backend_check_revision (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+revision INTEGER NOT NULL CHECK(revision>0), history_revision_id INTEGER NOT NULL REFERENCES backend_history_revision(id),
+source_event_count INTEGER NOT NULL CHECK(source_event_count>=0), created_at TEXT NOT NULL, operator_name TEXT NOT NULL,
+check_kind TEXT NOT NULL, name_threshold REAL NOT NULL, window_seconds INTEGER NOT NULL, tolerance_ms INTEGER NOT NULL,
+UNIQUE(run_id,revision));
+
+CREATE TABLE IF NOT EXISTS backend_verify_result (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+revision_id INTEGER NOT NULL REFERENCES backend_check_revision(id), result_index INTEGER NOT NULL,
+mapping_id INTEGER, master_event_index INTEGER, backend_event_index INTEGER, master_name TEXT, ioa INTEGER, master_value TEXT,
+source_time TEXT, received_time TEXT, backend_time TEXT, backend_station TEXT, backend_bay TEXT, backend_device TEXT,
+backend_object TEXT, backend_action TEXT, status TEXT NOT NULL, note TEXT, channel INTEGER NOT NULL DEFAULT 0,
+delta_ms INTEGER NOT NULL DEFAULT 0, has_delta INTEGER NOT NULL DEFAULT 0, time_quality TEXT NOT NULL DEFAULT '',
+stage TEXT NOT NULL DEFAULT '', UNIQUE(run_id,revision_id,result_index));
+
+CREATE TABLE IF NOT EXISTS backend_lifecycle_event (
+id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+action TEXT NOT NULL, state TEXT NOT NULL, operator_name TEXT NOT NULL, event_timestamp TEXT NOT NULL,
+source_event_count INTEGER NOT NULL CHECK(source_event_count>=0), reason TEXT NOT NULL);
+
+CREATE INDEX IF NOT EXISTS idx_backend_lifecycle_run ON backend_lifecycle_event(run_id,id);
+
+CREATE TRIGGER IF NOT EXISTS backend_run_context_immutable BEFORE UPDATE OF id,project_id,started_at,source_kind,source_run_id,context_json,check_kind ON backend_verify_run BEGIN SELECT RAISE(ABORT,'backend capture context is immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_run_no_delete BEFORE DELETE ON backend_verify_run BEGIN SELECT RAISE(ABORT,'backend runs cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_master_yx_event_no_update BEFORE UPDATE ON backend_master_yx_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_master_yx_event_no_delete BEFORE DELETE ON backend_master_yx_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_history_revision_no_update BEFORE UPDATE ON backend_history_revision BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_history_revision_no_delete BEFORE DELETE ON backend_history_revision BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_history_event_no_update BEFORE UPDATE ON backend_history_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_history_event_no_delete BEFORE DELETE ON backend_history_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_check_revision_no_update BEFORE UPDATE ON backend_check_revision BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_check_revision_no_delete BEFORE DELETE ON backend_check_revision BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_verify_result_no_update BEFORE UPDATE ON backend_verify_result BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_verify_result_no_delete BEFORE DELETE ON backend_verify_result BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_lifecycle_event_no_update BEFORE UPDATE ON backend_lifecycle_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS backend_lifecycle_event_no_delete BEFORE DELETE ON backend_lifecycle_event BEGIN SELECT RAISE(ABORT,'backend process evidence is append-only'); END;
 
 --------------------------------------------------------
 -- IEC104 客户端配置（每工程一组）
@@ -426,52 +472,72 @@ CREATE TABLE IF NOT EXISTS point_match_config
 -- 主厂站自动对点运行与点级处理记录
 --------------------------------------------------------
 -- 每条主站子信号独立绑定一个 RCD 合成点叶子，不改变共享点映射的一 RCD 一记录约束。
-CREATE TABLE IF NOT EXISTS master_station_child_binding
-(
-    master_point_id      INTEGER PRIMARY KEY REFERENCES master_point(id) ON DELETE CASCADE,
-    project_id           INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    rcd_merged_member_id INTEGER NOT NULL REFERENCES rcd_merged_member(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_master_station_child_binding_project
-ON master_station_child_binding(project_id);
+CREATE TABLE IF NOT EXISTS master_station_child_binding (
+master_point_id INTEGER PRIMARY KEY REFERENCES master_point(id) ON DELETE CASCADE,
+project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+rcd_merged_member_id INTEGER NOT NULL REFERENCES rcd_merged_member(id) ON DELETE CASCADE);
 
-CREATE TABLE IF NOT EXISTS master_station_point_match_run
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    started_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    finished_at DATETIME,
-    state       VARCHAR(32) NOT NULL DEFAULT 'RUNNING'
-);
+CREATE INDEX IF NOT EXISTS idx_master_station_child_binding_project ON master_station_child_binding(project_id);
 
-CREATE INDEX IF NOT EXISTS idx_master_station_run_project
-ON master_station_point_match_run(project_id, started_at);
+CREATE TABLE IF NOT EXISTS master_station_point_match_run (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+finished_at DATETIME, state VARCHAR(32) NOT NULL DEFAULT 'RUNNING',
+task_id TEXT NOT NULL, operator_name TEXT NOT NULL, basis_json TEXT NOT NULL);
 
-CREATE TABLE IF NOT EXISTS master_station_point_match_result
-(
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id          INTEGER NOT NULL REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,
-    project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    sequence        INTEGER NOT NULL,
-    mapping_id      INTEGER,
-    master_point_id INTEGER,
-    child_member_id INTEGER,
-    ioa             INTEGER NOT NULL,
-    point_type      INTEGER NOT NULL,
-    point_name      TEXT,
-    ied_name        TEXT,
-    reference       TEXT,
-    received_value  TEXT,
-    converted_value TEXT,
-    quality         INTEGER NOT NULL DEFAULT 0,
-    point_timestamp DATETIME,
-    status          VARCHAR(32) NOT NULL,
-    reason          TEXT,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+CREATE INDEX IF NOT EXISTS idx_master_station_run_project ON master_station_point_match_run(project_id, started_at);
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_result_sequence
-ON master_station_point_match_result(run_id, sequence);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_task_id ON master_station_point_match_run(task_id);
+
+CREATE TABLE IF NOT EXISTS master_station_task_point (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+run_id INTEGER NOT NULL REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,
+position INTEGER NOT NULL, master_point_id INTEGER NOT NULL, ioa INTEGER NOT NULL,
+point_type INTEGER NOT NULL, point_name TEXT, ied_name TEXT, reference TEXT,
+mapping_id INTEGER, child_member_id INTEGER, diagnostic TEXT);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_task_point_position ON master_station_task_point(run_id, position);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_task_point_identity ON master_station_task_point(run_id, master_point_id);
+
+CREATE TABLE IF NOT EXISTS master_station_task_event (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+run_id INTEGER NOT NULL REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,
+action TEXT NOT NULL, operator_name TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence >= 0),
+event_timestamp DATETIME NOT NULL, reason TEXT);
+
+CREATE INDEX IF NOT EXISTS idx_master_station_task_event_run ON master_station_task_event(run_id, id);
+
+CREATE TABLE IF NOT EXISTS master_station_point_match_result (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+run_id INTEGER NOT NULL REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,
+project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+sequence INTEGER NOT NULL CHECK(sequence > 0),
+retry_of_sequence INTEGER NOT NULL DEFAULT 0 CHECK(retry_of_sequence >= 0 AND retry_of_sequence < sequence),
+mapping_id INTEGER, master_point_id INTEGER, child_member_id INTEGER,
+ioa INTEGER NOT NULL, point_type INTEGER NOT NULL, point_name TEXT,
+ied_name TEXT, reference TEXT, received_value TEXT, converted_value TEXT,
+quality INTEGER NOT NULL DEFAULT 0, point_timestamp DATETIME,
+status VARCHAR(32) NOT NULL, reason TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_result_sequence ON master_station_point_match_result(run_id, sequence);
+
+CREATE TRIGGER IF NOT EXISTS master_station_run_basis_immutable BEFORE UPDATE OF id,project_id,started_at,task_id,operator_name,basis_json ON master_station_point_match_run BEGIN SELECT RAISE(ABORT,'station task basis is immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_run_no_delete BEFORE DELETE ON master_station_point_match_run BEGIN SELECT RAISE(ABORT,'station tasks cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_task_point_no_update BEFORE UPDATE ON master_station_task_point BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_task_point_no_delete BEFORE DELETE ON master_station_task_point BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_task_event_no_update BEFORE UPDATE ON master_station_task_event BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_task_event_no_delete BEFORE DELETE ON master_station_task_event BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_point_match_result_no_update BEFORE UPDATE ON master_station_point_match_result BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_station_point_match_result_no_delete BEFORE DELETE ON master_station_point_match_result BEGIN SELECT RAISE(ABORT,'station task records are append-only'); END;
 
 --------------------------------------------------------
 -- 顺序转发参数、运行与点级结果
@@ -558,6 +624,12 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt
 CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run
 ON sequence_forwarding_attempt(run_id, queue_index, attempt_no);
 
+-- 尝试为原始过程，只追加；运行身份/参数冻结。无尝试的空运行可按原流程丢弃。
+CREATE TRIGGER IF NOT EXISTS sequence_forwarding_attempt_no_update BEFORE UPDATE ON sequence_forwarding_attempt BEGIN SELECT RAISE(ABORT,'sequence attempts are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS sequence_forwarding_attempt_no_delete BEFORE DELETE ON sequence_forwarding_attempt BEGIN SELECT RAISE(ABORT,'sequence attempts are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS sequence_forwarding_run_basis_immutable BEFORE UPDATE OF id,project_id,point_type,total_count,send_interval_ms,yc_value_offset,retry_count,transfer_mode,operator_name,started_at ON sequence_forwarding_run BEGIN SELECT RAISE(ABORT,'sequence run basis is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS sequence_forwarding_run_audit_no_delete BEFORE DELETE ON sequence_forwarding_run WHEN EXISTS(SELECT 1 FROM sequence_forwarding_attempt WHERE run_id=OLD.id) BEGIN SELECT RAISE(ABORT,'sequence runs with attempts cannot be deleted'); END;
+
 
 -- 模拟主站预验收：冻结主站点表及文件基准，接收/命令事件和人工确认只追加。
 CREATE TABLE IF NOT EXISTS master_simulation_run (
@@ -610,7 +682,7 @@ CREATE TABLE IF NOT EXISTS master_simulation_confirmation (
 
 CREATE INDEX IF NOT EXISTS idx_master_simulation_confirmation ON master_simulation_confirmation(run_id,point_type,ioa,id);
 
-CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF id,project_id,points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END;
 
 CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_update BEFORE UPDATE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
 

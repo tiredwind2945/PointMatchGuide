@@ -19,6 +19,7 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
     Q_PROPERTY(bool stopping READ stopping NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
     Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
@@ -26,17 +27,25 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
     Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
+    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY changed)
+    Q_PROPERTY(int selectedBay READ selectedBay NOTIFY changed)
+    Q_PROPERTY(QVariantList resumableRuns READ resumableRuns NOTIFY changed)
+    Q_PROPERTY(QString taskSummary READ taskSummary NOTIFY changed)
+    Q_PROPERTY(int taskType READ taskType NOTIFY changed)
+    Q_PROPERTY(int firstIoa READ firstIoa NOTIFY changed)
+    Q_PROPERTY(int lastIoa READ lastIoa NOTIFY changed)
 public:
     explicit MasterStationPointMatchState(ImportPageState* imports, PointMatchTransport* transport = nullptr);
     ~MasterStationPointMatchState() override;
     QAbstractItemModel* table() { return &m_filter; }
     bool ready() const { return m_ready; }
     bool busy() const { return m_loading || m_writing || m_bindingWriting || m_runId > 0 || running(); }
-    bool executing() const { return m_writing || m_runId > 0 || running(); }
+    bool executing() const { return m_writing || m_resumeRequested > 0 || m_runId > 0 || running(); }
     bool running() const { return m_engine.isRunning(); }
     bool paused() const { return m_engine.isPaused(); }
     bool stopping() const { return m_stopping || m_engine.isStopping(); }
     bool canStart() const;
+    bool canResume() const { return startBlockReason(true).isEmpty(); }
     QString startHint() const;
     bool canStop() const { return (m_runId > 0 && m_persistenceFailed && !m_writing)
         || (!stopping() && (running() || (m_runId > 0 && !m_writing))); }
@@ -45,6 +54,9 @@ public:
     QString counts() const;
     int exceptionCount() const;
     bool failuresOnly() const { return m_failuresOnly; }
+    QVariantList bayOptions() const { return m_filter.bayOptions(); }
+    int selectedBay() const { return m_filter.bay(); }
+    Q_INVOKABLE void setBayFilter(int bayId);
     Q_INVOKABLE void reload();
     Q_INVOKABLE void start();
     Q_INVOKABLE void pause();
@@ -54,18 +66,40 @@ public:
     Q_INVOKABLE void filter(int type, const QString& search, bool failuresOnly);
     Q_INVOKABLE int visibleRowForPoint(int masterPointId) const;
     Q_INVOKABLE void selectChild(int row, int choice);
+    Q_INVOKABLE void configureTask(int type, int firstIoa, int lastIoa);
+    Q_INVOKABLE void resumeTask(int runId);
+    Q_INVOKABLE void retryPoint(int row);
+    Q_INVOKABLE bool canRetryPoint(int row) const;
+    Q_INVOKABLE int masterPointIdAtRow(int row) const;
+    Q_INVOKABLE bool canRetryMasterPoint(int masterPointId) const;
+    Q_INVOKABLE void retryMasterPoint(int masterPointId);
+    Q_INVOKABLE bool canResumeTask(int runId) const;
+    QVariantList resumableRuns() const;
+    QString taskSummary() const;
+    int taskType() const { return m_taskType; }
+    int firstIoa() const { return m_firstIoa; }
+    int lastIoa() const { return m_lastIoa; }
 signals:
     void changed();
     void pointReceived(int masterPointId);
     void resultsSaved();
 
 private:
-    QString startBlockReason() const;
+    QString startBlockReason(bool forResume = false) const;
     void populate();
     bool apply(const MasterStationPointMatchResult& result);
     void countResult(const MasterStationPointMatchResult& result);
     void flush();
     bool supported() const;
+    QVector<MasterStationTaskPoint> selectedTaskPoints() const;
+    void beginTaskWrite(bool resume);
+    void activateTask(const MasterStationPointMatchRunRecord& run);
+    void recordTaskEvent(const QString& action, const QString& reason = {});
+    QString taskFinishState() const;
+    QString taskOperator() const;
+    void updateTaskRun(const MasterStationPointMatchRunRecord& run);
+    void retrySavedPoint(int masterPointId, quint64 sequence);
+    bool canStartWithDisabledCommunication(bool forResume) const;
     ImportPageState* m_imports;
     PointMatchTransport* m_transport;
     QmlPointMatchTransport* m_protocol;
@@ -81,11 +115,18 @@ private:
     QFutureWatcher<MasterStationWriteResult> m_writer;
     QFutureWatcher<QString> m_bindingWriter;
     QVector<MasterStationPointMatchResult> m_pending;
+    QVector<MasterStationTaskEvent> m_pendingEvents;
+    MasterStationPointMatchRunRecord m_task;
+    MasterStationPointMatchRunRecord m_taskBeforeStart;
+    QHash<int, MasterStationPointMatchResult> m_latestTaskResults;
+    QHash<int, MasterStationPointMatchResult> m_savedTaskResults;
+    QSet<int> m_taskPointIds;
     std::unique_ptr<QLockFile> m_lock;
     QSet<int> m_receivedPointIds;
     QSet<int> m_receivedPointIdsBeforeStart;
     int m_runId = 0, m_received = 0;
     int m_receivedBeforeStart = 0;
+    int m_taskType = 0, m_firstIoa = 0, m_lastIoa = 0, m_resumeRequested = 0;
     int m_filterType = PointType::YX;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,

@@ -9,13 +9,120 @@
 #include <QHash>
 #include <QSqlError>
 #include <QStringList>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QCryptographicHash>
+#include <QFile>
+#include <QMap>
+#include <algorithm>
+#include "store/configuration/channelconfigstore.h"
+#include "projectdata/matching/gatewaynetworkpolicy.h"
 namespace {
 QString canonicalMemberReference(const QString &reference)
 {
     return RefMatcher::canonicalReference(RefMatcher::normalizeRcdRef(reference));
 }
+QJsonObject taskPointJson(const MasterStationTaskPoint &p)
+{
+    return {{"masterPointId",p.masterPointId},{"ioa",double(p.ioa)},{"pointType",p.pointType},
+        {"pointName",p.pointName},{"iedName",p.iedName},{"reference",p.reference},
+        {"mappingId",p.mappingId},{"childMemberId",p.childMemberId},{"diagnostic",p.diagnostic}};
 }
-MasterStationSnapshot MasterStationRepository::read(const QString& directory)
+void buildTaskBasis(MasterStationSnapshot &out, const QVariantMap &metadata, const QVector<QVariantMap> &files,
+    const QVector<QVariantMap> &ieds, const Iec104Config &config104,
+    const Protocol61850Config &config61850)
+{
+    QJsonArray fileRows, masterRows, rcdRows, scdRows, mappingRows, memberRows, routeRows, iedRows;
+    QMap<int,QVariantMap> sortedFiles;
+    for (const auto &file : files)
+        if (file.value("is_current").toBool() && (file.value("file_type").toInt()==1
+            || file.value("file_type").toInt()==2 || file.value("file_type").toInt()==4)) sortedFiles[file.value("id").toInt()]=file;
+    for (const auto &file : sortedFiles) {
+        QString sha256, actualMd5;
+        QFile source(file.value("file_path").toString());
+        if (source.open(QIODevice::ReadOnly)) {
+            QCryptographicHash shaHash(QCryptographicHash::Sha256), md5Hash(QCryptographicHash::Md5);
+            while (!source.atEnd()) {
+                const auto bytes=source.read(64 * 1024);
+                if(bytes.isEmpty())break;
+                shaHash.addData(bytes);md5Hash.addData(bytes);
+            }
+            if(source.error()==QFileDevice::NoError) {
+                sha256=QString::fromLatin1(shaHash.result().toHex());
+                actualMd5=QString::fromLatin1(md5Hash.result().toHex());
+            }
+        }
+        const auto registeredMd5=file.value("md5").toString().trimmed();
+        fileRows.append(QJsonObject{{"id",file.value("id").toInt()},{"type",file.value("file_type").toInt()},
+            {"version",file.value("version").toString()},{"name",file.value("file_name").toString()},
+            {"md5",registeredMd5},{"actualMd5",actualMd5},{"sha256",sha256},{"readable",!sha256.isEmpty()},
+            {"md5Matches",registeredMd5.isEmpty() || (!actualMd5.isEmpty() && actualMd5.compare(registeredMd5,Qt::CaseInsensitive)==0)}});
+    }
+    QMap<int,MasterPointRecord> sortedMaster;
+    for (const auto &p : out.master) sortedMaster[p.id]=p;
+    QHash<quint64,int> sources;
+    const auto sourceKey=[](int type,int ioa){return (quint64(quint32(type))<<32)|quint32(normalize104Ioa(type,ioa));};
+    for (const auto &p : out.master) ++sources[sourceKey(p.pointType,p.ioa)];
+    for (const auto &p : sortedMaster) {
+        masterRows.append(QJsonObject{{"id",p.id},{"number",p.masterPointNo},{"name",p.name},
+            {"bayId",p.bayId},{"bayName",p.bayName},{"description",p.description},{"type",p.pointType},{"ioa",p.ioa},{"asdu",p.asdu},{"ratio",p.ratio},{"remark",p.remark}});
+        MasterStationTaskPoint point;
+        point.masterPointId=p.id; point.ioa=quint32(normalize104Ioa(p.pointType,p.ioa));
+        point.pointType=p.pointType; point.pointName=p.name;
+        QVector<MasterStationRoute> routes;
+        for (const auto &route : out.routes) if (route.mapping.masterPointId==p.id) routes.append(route);
+        if (routes.size()==1) {
+            const auto &route=routes.first(); const auto &m=route.mapping;
+            point.mappingId=m.id; point.childMemberId=route.childMemberId; point.iedName=m.iedName; point.reference=m.scdReference;
+            if (!isMasterStationRouteExecutable(route,config104.asdu)) point.diagnostic=QStringLiteral("映射或所选子信号不满足转发条件。");
+        } else point.diagnostic=routes.isEmpty()?QStringLiteral("未建立可执行路由。"):QStringLiteral("主站点关联存在歧义。");
+        if (sources.value(sourceKey(p.pointType,p.ioa))>1) point.diagnostic=QStringLiteral("同类型主站 IOA 重复，不能唯一定位。");
+        if (p.pointType!=PointType::YX && p.pointType!=PointType::YC) point.diagnostic=QStringLiteral("当前厂站任务仅转发遥信、遥测。");
+        out.taskPoints.append(point);
+    }
+    QMap<int,RcdPointRecord> sortedRcd; for(const auto &p:out.rcd)sortedRcd[p.id]=p;
+    for(const auto &p:sortedRcd)rcdRows.append(QJsonObject{{"id",p.id},{"number",p.pointNo},{"type",p.pointType},{"name",p.name},
+        {"bayId",p.bayId},{"bayName",p.bayName},{"reference",p.reference},{"negative",p.negative},{"order",p.orderIndex},
+        {"members",QJsonArray::fromStringList(p.mergedReferences)},{"errors",QJsonArray::fromStringList(p.mergedErrors)}});
+    QMap<int,ScdPointRecord> sortedScd; for(const auto &p:out.scd)sortedScd[p.id]=p;
+    for(const auto &p:sortedScd)scdRows.append(QJsonObject{{"id",p.id},{"iedId",p.iedId},{"ied",p.iedName},{"reference",p.reference},{"type",p.pointType},{"fc",p.fc}});
+    QMap<int,PointMappingRecord> sortedMappings; for(const auto &p:out.mappings)sortedMappings[p.id]=p;
+    for(const auto &p:sortedMappings)mappingRows.append(QJsonObject{{"id",p.id},{"masterId",p.masterPointId},{"rcdId",p.rcdPointId},
+        {"bayId",p.bayId},{"bayName",p.bayName},{"baySource",p.baySource},{"masterBayId",p.masterBayId},{"masterBayName",p.masterBayName},{"scdId",p.scdPointId},{"status",p.mappingStatus},{"manual",p.manualConfirmed},{"negative",p.rcdNegative}});
+    QMap<int,RcdMergedMemberRecord> sortedMembers; for(const auto &p:out.members)sortedMembers[p.id]=p;
+    for(const auto &p:sortedMembers)memberRows.append(QJsonObject{{"id",p.id},{"parentId",p.rcdPointId},{"order",p.sequenceNo},{"reference",p.reference},{"alias",p.alias}});
+    QMap<int,QVariantMap> sortedIeds;for(const auto &ied:ieds)sortedIeds[ied.value("id").toInt()]=ied;
+    for(const auto &ied:sortedIeds)iedRows.append(QJsonObject::fromVariantMap(ied));
+    auto routes=out.routes;
+    std::sort(routes.begin(),routes.end(),[](const auto &a,const auto &b){
+        if(a.mapping.masterPointId!=b.mapping.masterPointId)return a.mapping.masterPointId<b.mapping.masterPointId;
+        if(a.mapping.id!=b.mapping.id)return a.mapping.id<b.mapping.id;
+        return a.childMemberId<b.childMemberId;
+    });
+    for(const auto &route:routes){const auto &m=route.mapping;
+        routeRows.append(QJsonObject{{"masterId",m.masterPointId},{"mappingId",m.id},{"rcdId",m.rcdPointId},
+            {"scdId",m.scdPointId},{"childId",route.childMemberId},{"reference",m.scdReference},
+            {"ied",m.iedName},{"communicationControl",route.communicationControl}});
+    }
+    QJsonArray bindings;QMap<int,int> sortedBindings;for(auto it=out.childBindings.cbegin();it!=out.childBindings.cend();++it)sortedBindings[it.key()]=it.value();
+    for(auto it=sortedBindings.cbegin();it!=sortedBindings.cend();++it)bindings.append(QJsonObject{{"masterId",it.key()},{"memberId",it.value()}});
+    QJsonArray channelRows;for(const auto &channel:config104.channels)channelRows.append(QJsonObject{{"ip",channel.remoteIp},{"enabled",channel.enabled}});
+    auto selected=config61850.selectedIeds;selected.sort();
+    out.basis={{"schema",1},{"project",QJsonObject::fromVariantMap(metadata)},{"files",fileRows},{"master",masterRows},{"rcd",rcdRows},{"scd",scdRows},
+        {"mappings",mappingRows},{"members",memberRows},{"childBindings",bindings},{"routes",routeRows},{"ieds",iedRows},
+        {"104",QJsonObject{{"remoteIp",config104.remoteIp},{"port",config104.remotePort},{"asdu",config104.asdu},
+            {"activeChannel",config104.activeChannel},{"channels",channelRows},{"interface",config104.netcard},
+            {"localIp",config104.ip},{"mask",config104.mask},{"gateway",config104.gateway},{"timeout",config104.timeout},{"scoFormat",config104.scoFormat}}},
+        {"61850",QJsonObject{{"selectedIeds",QJsonArray::fromStringList(selected)},{"version",config61850.version},{"port",config61850.mmsPort},
+            {"dualNetwork",config61850.dualNetworkEnabled},{"netType",config61850.netType},{"interfaceA",config61850.netcard},
+            {"ipA",config61850.localIp},{"maskA",config61850.localMask},{"gatewayA",config61850.localGateway},
+            {"interfaceB",config61850.netcardB},{"ipB",config61850.localIpB},{"maskB",config61850.localMaskB},{"gatewayB",config61850.localGatewayB},
+            {"remoteClient",config61850.remoteDeviceClientIp},{"backendClient",config61850.monitoringBackendClientIp},
+            {"remoteInterface",config61850.remoteDeviceInterface},{"backendInterface",config61850.monitoringBackendInterface},
+            {"receiverNetwork",config61850.receiverNetworkJson}}}};
+}
+}
+MasterStationSnapshot MasterStationRepository::read(const QString& directory, int runId)
 {
     MasterStationSnapshot out;
     ProjectDatabase connection(directory, true);
@@ -34,19 +141,8 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
     if (out.error.isEmpty()
         && metadata.value("mode").toString() != QLatin1String(ProjectMode::kMasterStationPointMatch))
         out.error = QStringLiteral("工程不是主厂站对点模式。");
-    if (out.error.isEmpty()) {
-        const auto tables = db.tables();
-        QStringList missing;
-        for (const auto& table : {QStringLiteral("master_station_child_binding"),
-                                  QStringLiteral("master_station_point_match_run"),
-                                  QStringLiteral("master_station_point_match_result")}) {
-            if (!tables.contains(table))
-                missing.append(table);
-        }
-        if (!missing.isEmpty())
-            out.error = QStringLiteral("工程数据库缺少主厂站对点数据表：%1。请使用当前版本新建工程并重新导入点表。")
-                .arg(missing.join(QStringLiteral("、")));
-    }
+    if (out.error.isEmpty())
+        MasterStationPointMatchStore::validateSchema(db, &out.error);
     PointTableStore points;
     points.setDatabase(db);
     MappingStore mappings;
@@ -74,7 +170,35 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
             mapping.rcdPointName = pointNames.value(mapping.rcdPointId);
     if (out.error.isEmpty())
         out.childBindings = results.loadChildBindings(1, &out.error);
+    QVector<QVariantMap> iedRecords;
+    ChannelConfigStore channels;
+    channels.setDatabase(db);
+    Iec104Config config104;
+    Protocol61850Config config61850;
+    if (out.error.isEmpty()) iedRecords = ieds.loadIeds(&out.error);
+    if (out.error.isEmpty()) config104 = channels.loadIec104Config(1, &out.error);
+    if (out.error.isEmpty()) config61850 = channels.loadProtocol61850Config(1, &out.error);
     if (out.error.isEmpty()) {
+        QHash<QString,int> iedNames;
+        for (const auto &ied : iedRecords) ++iedNames[ied.value("name").toString()];
+        const auto gateRoute = [&](const MasterPointRecord &master, const RcdPointRecord &rcd,
+                                   PointMappingRecord mapping = {}) {
+            MasterStationRoute route;
+            const auto target = gatewayNetworkTarget(rcd.reference);
+            if (master.pointType != PointType::YX || rcd.pointType != PointType::YX || rcd.negative != 0
+                || !target.isValid() || iedNames.value(target.iedName) != 1
+                || (!config61850.selectedIeds.isEmpty() && !config61850.selectedIeds.contains(target.iedName))) return route;
+            route.communicationControl = true;
+            route.mapping = mapping;
+            auto &m = route.mapping;
+            m.masterPointId=master.id; m.masterPointNo=master.masterPointNo; m.masterPointName=master.name;
+            m.masterPointType=master.pointType; m.masterIoa=master.ioa; m.masterAsdu=master.asdu;
+            m.rcdPointId=rcd.id; m.rcdPointNo=rcd.pointNo; m.rcdPointName=rcd.name;
+            m.rcdPointType=rcd.pointType; m.rcdNegative=rcd.negative; m.rcdReference=rcd.reference;
+            m.scdReference=rcd.reference; m.scdPointId=0; m.scdPointType=PointType::YX; m.iedName=target.iedName;
+            if (m.mappingStatus.isEmpty()) m.mappingStatus="AUTO";
+            return route;
+        };
         QHash<int, QVector<PointMappingRecord>> byMaster;
         QHash<int, RcdPointRecord> rcdById;
         QHash<int, RcdMergedMemberRecord> membersById;
@@ -149,6 +273,10 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
         for (const auto &master : out.master) {
             const auto ordinary = byMaster.value(master.id);
             if (!ordinary.isEmpty()) {
+                if (ordinary.size() == 1) {
+                    const auto gate = gateRoute(master, rcdById.value(ordinary.first().rcdPointId), ordinary.first());
+                    if (gate.communicationControl) { out.routes.append(gate); continue; }
+                }
                 if (ordinary.size() == 1 && ordinary.first().rcdComposite) {
                     const auto parent = rcdById.value(ordinary.first().rcdPointId);
                     const auto member = selectedMember(master.id, parent.id);
@@ -160,6 +288,18 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
                 for (const auto &mapping : ordinary)
                     out.routes.append({mapping, 0});
                 continue;
+            }
+            QVector<RcdPointRecord> gateCandidates;
+            for (const auto &rcd : out.rcd)
+                if (rcd.pointType == master.pointType && rcd.pointNo == master.masterPointNo)
+                    gateCandidates.append(rcd);
+            int matchingSources = 0;
+            for (const auto &sourcePoint : out.master)
+                if (sourcePoint.pointType == master.pointType
+                    && normalize104Ioa(sourcePoint.pointType, sourcePoint.ioa) == normalize104Ioa(master.pointType, master.ioa)) ++matchingSources;
+            if (gateCandidates.size() == 1 && matchingSources == 1) {
+                const auto gate = gateRoute(master, gateCandidates.first());
+                if (gate.communicationControl) { out.routes.append(gate); continue; }
             }
             const auto source = (static_cast<quint64>(static_cast<quint32>(master.pointType)) << 32)
                 | static_cast<quint32>(normalize104Ioa(master.pointType, master.ioa));
@@ -188,8 +328,15 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory)
             }
         }
     }
-    if (out.error.isEmpty())
-        out.results = results.loadLatestResults(1, &out.error);
+    if (out.error.isEmpty()) {
+        const auto files = project.getProjectFiles(0, &out.error);
+        if (out.error.isEmpty()) buildTaskBasis(out, metadata, files, iedRecords, config104, config61850);
+    }
+    if (out.error.isEmpty()) out.runs = results.loadRuns(1, &out.error);
+    if (out.error.isEmpty()) out.latestRun = runId > 0 ? results.loadRun(runId, &out.error) : results.loadLatestRun(1, &out.error);
+    if (out.error.isEmpty() && runId > 0 && !out.latestRun.isValid()) out.error=QStringLiteral("未找到指定主厂站任务。");
+    if (out.error.isEmpty() && out.latestRun.isValid()) out.results=results.loadResults(out.latestRun.id,&out.error);
+    if (out.error.isEmpty() && out.latestRun.isValid()) out.events=results.loadEvents(out.latestRun.id,&out.error);
     db.rollback();
     return out;
 }
@@ -215,36 +362,77 @@ MasterStationWriteResult MasterStationRepository::write(
 {
     MasterStationWriteResult out;
     out.runId = request.runId;
+    if (request.begin && request.resume) {
+        out.error=QStringLiteral("不能同时新建和继验任务。"); out.rejected=true; return out;
+    }
+    if (request.begin || request.resume) {
+        const auto current=read(directory,request.resume?request.runId:0);
+        if (!current.error.isEmpty()) {out.error=current.error;out.rejected=out.error==QStringLiteral("未找到指定主厂站任务。");return out;}
+        for (const auto &value : current.basis.value("files").toArray()) {
+            const auto file=value.toObject();
+            if (!file.value("readable").toBool() || file.value("sha256").toString().isEmpty()) {
+                out.error=QStringLiteral("任务依据文件无法读取或计算摘要：%1。请恢复文件或重新导入后再开始、继验。").arg(file.value("name").toString());
+                out.rejected=true;return out;
+            }
+            if (!file.value("md5Matches").toBool()) {
+                out.error=QStringLiteral("任务依据文件与登记摘要不一致：%1。请重新导入后再开始、继验，不能沿用旧点表数据。").arg(file.value("name").toString());
+                out.rejected=true;return out;
+            }
+        }
+        if (request.basis.isEmpty() || request.basis!=current.basis) {
+            out.error=QStringLiteral("工程文件、映射、子信号、IED 或通道依据已变化，请刷新后重试。");out.rejected=true;return out;
+        }
+        if (request.resume && (current.latestRun.basis!=current.basis || current.latestRun.points.isEmpty()
+            || !QStringList{"RUNNING","INTERRUPTED","STOPPED","INCOMPLETE","PERSISTENCE_FAILED"}.contains(current.latestRun.state))) {
+            out.error=QStringLiteral("任务已完成、缺少冻结点集或工程验收依据已变化，不能继验；请新建任务。");
+            out.rejected=true;return out;
+        }
+        if (request.begin) {
+            if(request.taskPoints.isEmpty()){out.error=QStringLiteral("请选择任务点集。");out.rejected=true;return out;}
+            QHash<int,MasterStationTaskPoint> available;
+            for(const auto &p:current.taskPoints)available[p.masterPointId]=p;
+            QSet<int> selected;
+            for(const auto &p:request.taskPoints) {
+                if(selected.contains(p.masterPointId) || !available.contains(p.masterPointId)
+                    || taskPointJson(p)!=taskPointJson(available.value(p.masterPointId))) {
+                    out.error=QStringLiteral("任务点集与当前点表或路由不一致，请刷新后重试。");out.rejected=true;return out;
+                }
+                selected.insert(p.masterPointId);
+            }
+        }
+    }
     ProjectDatabase connection(directory, false);
     out.error = connection.error();
-    if (!out.error.isEmpty())
-        return out;
+    if (!out.error.isEmpty()) return out;
     auto db = connection.database();
-    if (!db.transaction())
-    {
-        out.error = db.lastError().text();
-        return out;
-    }
+    if (!MasterStationPointMatchStore::validateSchema(db,&out.error)) return out;
+    if (!db.transaction()) {out.error=db.lastError().text();return out;}
     MasterStationPointMatchStore store;
     store.setDatabase(db);
     bool ok = true;
-    if (request.begin)
-    {
-        // A previous process may have exited before writing a terminal state.
-        ok = store.recoverInterruptedRuns(1);
-        if (ok)
-            out.runId = store.beginRun(1);
-        ok = ok && out.runId > 0;
+    if (request.begin) {
+        ok=store.recoverInterruptedRuns(1,request.operatorName);
+        if(ok)out.runId=store.beginRun(1,request.basis,request.taskPoints,request.operatorName);
+        ok=ok && out.runId>0;
+    } else if (request.resume) {
+        // Recovery is an explicit write action, never a side effect of reading a task list.
+        ok=store.recoverInterruptedRuns(1,request.operatorName);
+        if(ok)ok=store.resumeRun(out.runId,request.basis,request.operatorName,&out.error);
     }
-    for (const auto& r : request.results)
-        if (ok)
-            ok = store.saveResult(out.runId, 1, r);
-    if (ok && !request.finishState.isEmpty())
-        ok = store.finishRun(out.runId, request.finishState);
-    if (!ok || !db.commit())
-    {
+    for(const auto &result:request.results)if(ok)ok=store.saveResult(out.runId,1,result);
+    for(auto event:request.events)if(ok) {
+        if(event.operatorName.isEmpty())event.operatorName=request.operatorName.isEmpty()?QStringLiteral("本地操作员"):request.operatorName;
+        if(!event.timestamp.isValid())event.timestamp=QDateTime::currentDateTimeUtc();
+        if(!event.sequence)event.sequence=store.loadRun(out.runId).lastSequence;
+        ok=store.appendEvent(out.runId,event);
+    }
+    if(ok && !request.finishState.isEmpty())ok=store.finishRun(out.runId,request.finishState,request.operatorName);
+    if(ok)out.run=store.loadRun(out.runId,&out.error);
+    if(ok && out.error.isEmpty())out.events=store.loadEvents(out.runId,&out.error);
+    if(!ok || !out.error.isEmpty() || !db.commit()) {
         db.rollback();
-        out.error = QStringLiteral("主厂站运行记录保存失败，请检查工程数据库。");
+        if(out.error.isEmpty())out.error=QStringLiteral("主厂站任务记录保存失败，请检查工程数据库。");
+        out.run={}; out.events.clear();
     }
     return out;
 }

@@ -115,6 +115,9 @@ set_tests_properties(linuxreceivernetwork_smoke PROPERTIES
     TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "smoke;linux;opt-in;qt6")
 
 pmg_add_qt6_core_test(storeintegration store/storeintegrationtest.cpp)
+pmg_add_qt6_core_test(baystore store/baystoretest.cpp
+    ${PMG_SOURCE_ROOT}/store/pointdata/bayrepository.cpp
+    ${PMG_SOURCE_ROOT}/store/metadata/projectdatabase.cpp)
 pmg_add_qt6_core_test(channelconfigstoredualnetwork store/channelconfigstoredualnetworktest.cpp)
 pmg_add_qt6_rule_test(pointtype projectdata/pointtypetest.cpp)
 pmg_add_qt6_rule_test(mmsreferenceindex simulation/mmsreferenceindextest.cpp)
@@ -143,7 +146,9 @@ pmg_add_qt6_core_test(rcdimportoffset projectdata/rcdimportoffsettest.cpp)
 pmg_add_qt6_rule_test(projectmode pointmatch/projectmodetest.cpp)
 target_link_libraries(pmg_projectmode_test PRIVATE pmg_project_mode)
 pmg_add_qt6_core_test(corelogic pointmatch/corelogictest.cpp "${PMG_SOURCE_ROOT}/ui/qml/workflow.qrc")
-pmg_add_qt6_core_test(masterstationpointmatchstore pointmatch/masterstationpointmatchstoretest.cpp)
+pmg_add_qt6_core_test(masterstationpointmatchstore pointmatch/masterstationpointmatchstoretest.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.cpp
+    ${PMG_SOURCE_ROOT}/store/metadata/projectdatabase.cpp)
 pmg_add_qt6_core_test(masterstationreportbuilder pointmatch/masterstationreportbuildertest.cpp)
 pmg_add_qt6_core_test(pointmatchconfigstore pointmatch/pointmatchconfigstoretest.cpp)
 pmg_add_qt6_rule_test(pointmatchselection pointmatch/pointmatchselectiontest.cpp)

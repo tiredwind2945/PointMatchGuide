@@ -39,6 +39,7 @@ public:
     Q_INVOKABLE void verifyReport(const QUrl &path);
     Q_INVOKABLE void filter(int status,const QString &type,const QString &search);
     Q_INVOKABLE void showDetails(int row);
+    Q_INVOKABLE void showSoeDetails();
 private:
     void invalidate();
     void publish();

@@ -34,6 +34,8 @@ class SimulationPageState final : public QObject
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
     Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
+    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY changed)
+    Q_PROPERTY(int selectedBay READ selectedBay NOTIFY changed)
     Q_PROPERTY(int currentRow READ currentRow NOTIFY changed)
     Q_PROPERTY(QVariantMap columnFilters READ columnFilters NOTIFY changed)
     Q_PROPERTY(int visibleSelectionState READ visibleSelectionState NOTIFY changed)
@@ -66,6 +68,9 @@ public:
     QString counts() const;
     QVariantMap statistics() const { return m_model.statistics(m_filter.pointType()); }
     bool failuresOnly() const { return m_filter.failuresOnly(); }
+    QVariantList bayOptions() const;
+    int selectedBay() const { return m_filter.bay(); }
+    Q_INVOKABLE void setBayFilter(int bayId);
     int currentRow() const;
     int visibleSelectionState() const;
     QVariantMap columnFilters() const;
@@ -76,6 +81,8 @@ public:
     Q_INVOKABLE void setColumnFilter(int column, const QString &text);
     Q_INVOKABLE void clearColumnFilters();
     Q_INVOKABLE void selectRow(int row, bool selected);
+    Q_INVOKABLE void selectVisible(bool selected);
+    Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void toggleVisible();
     Q_INVOKABLE void showDetails(int row);
     Q_INVOKABLE void start(const QString &testValue, int intervalMs);
@@ -96,6 +103,7 @@ signals:
     void changed();
     void pointStarted(int mappingId);
 private:
+    QString captureSoeCheckpoint(const QString &sourceKind,const QVariantMap &batch);
     QVariantList buildCompositeOptions() const;
     void startStrategyImpl(int holdMs, int timeoutMs, bool resume, const QVariantMap& autoResetSettings, const QString& batchId = {}, int compositeId = 0);
     void event(const QString &text);

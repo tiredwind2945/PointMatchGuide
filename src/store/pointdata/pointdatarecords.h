@@ -42,6 +42,8 @@ struct RcdPointRecord
     QStringList mergedReferences;
     QStringList mergedErrors;
     QString selectedMergedReference;
+    int bayId = 0;
+    QString bayName;
 };
 
 /// 合成 RCD 信号的一个可选叶子子信号。
@@ -70,6 +72,8 @@ struct MasterPointRecord
     int asdu = 0;
     double ratio = 1.0;
     QString remark;
+    int bayId = 0;
+    QString bayName;
 };
 
 /// CIME 数据记录。
@@ -132,6 +136,11 @@ struct PointMappingRecord
     QString rcdReference;
     bool rcdComposite = false; // Point definition, independent of acceptance execution.
     QString iedName;
+    int bayId = 0;
+    QString bayName;
+    QString baySource;
+    int masterBayId = 0;
+    QString masterBayName;
 };
 
 /// 最近一次逐点验收的签署与时序元数据。
@@ -166,4 +175,6 @@ struct MasterStationPointRecord
     int scdPointType = 0;
     QString scdReference;
     QString iedName;
+    int bayId = 0;
+    QString bayName;
 };

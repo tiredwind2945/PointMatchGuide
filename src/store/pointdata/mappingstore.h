@@ -16,6 +16,7 @@ public:
     /// 创建 point_mapping 表（含索引）
     // 只创建缺失的当前表；已有表缺字段或 SQL 失败时返回错误，不迁移历史库。
     bool createTables(QString *error = nullptr);
+    static bool validateProtection(const QSqlDatabase &db,QString *error = nullptr);
 
     int savePointMapping(int projectId,
                          int scdPointId, int rcdPointId,

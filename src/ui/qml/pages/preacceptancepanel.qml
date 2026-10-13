@@ -89,6 +89,18 @@ ColumnLayout {
             onClicked: panel.settingsExpanded = !panel.settingsExpanded
             Accessible.description: "展开比对参数、继验批次、协议操作与工作台切换"
         }
+        Ui.Combo {
+            objectName: "cmb_preacceptance_bay"; colors: panel.colors
+            Layout.preferredWidth: 160; Layout.minimumWidth: 120
+            model: panel.state.bayOptions; textRole: "name"; valueRole: "id"
+            currentIndex: {
+                for (let i=0; i<model.length; ++i) if (model[i].id === panel.state.selectedBay) return i
+                return 0
+            }
+            onActivated: panel.state.setBayFilter(currentValue)
+            ToolTip.visible: hovered; ToolTip.text: "按完整间隔归属筛选显示，执行范围和勾选保留。"
+        }
+        Ui.Button { colors: panel.colors; objectName: "btn_preacceptance_bays"; text: "间隔归属"; onClicked: bayDialog.open() }
         Ui.Field {
             id: search
             colors: panel.colors
@@ -264,4 +276,19 @@ ColumnLayout {
         width: Math.min(520, panel.width)
         onAccepted: panel.state.finish()
     }
+    Ui.ThemedDialog {
+        id: bayDialog; objectName: "dlg_preacceptance_bays"; colors: panel.colors
+        parent: Overlay.overlay; anchors.centerIn: parent
+        title: "间隔归属管理"; modal: true; standardButtons: Dialog.Close
+        width: Math.min(1080, parent ? parent.width - 40 : 1080)
+        height: Math.min(760, parent ? parent.height - 40 : 760)
+        contentItem: Loader {
+            active: bayDialog.visible
+            onActiveChanged: {
+                if (active) setSource("qrc:/qml/BayAssignmentPanel.qml", {"imports": panel.imports, "colors": panel.colors})
+                else source = ""
+            }
+        }
+    }
+
 }

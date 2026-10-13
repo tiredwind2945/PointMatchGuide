@@ -17,6 +17,7 @@
 struct MasterStationPointMatchResult
 {
     quint64 sequence = 0;
+    quint64 retryOfSequence = 0;
     int mappingId = 0;
     int masterPointId = 0;
     int childMemberId = 0;
@@ -44,12 +45,19 @@ public:
     Q_ENUM(FinishReason)
 
     explicit MasterStationPointMatchEngine(PointMatchTransport *transport,
-                                    QObject *parent = nullptr);
+                                    QObject *parent = nullptr,
+                                    int communicationRecoveryTimeoutMs = 30000);
 
     void setMappings(const QVector<PointMappingRecord> &mappings);
     void setRoutes(const QVector<MasterStationRoute> &routes,
                    const QVector<MasterPointRecord> &masterPoints = {});
-    bool start(QString *error = nullptr);
+    void setTaskScope(const QSet<int> &masterPointIds);
+    void clearTaskScope();
+    bool start(QString *error = nullptr, quint64 lastSequence = 0);
+    /// A confirmed disabled Gate in the frozen scope permits receiving its recovery value.
+    bool canStartWithoutReceivers() const;
+    bool canStartWithoutReceivers(const QSet<int> &masterPointIds) const;
+    bool retryResult(const MasterStationPointMatchResult &result, QString *error = nullptr);
     void pause();
     void resume();
     /// Stop accepting samples; an accepted atomic update keeps the run active until its receipt.
@@ -75,6 +83,7 @@ private:
         QVariant value;
         quint8 targetQuality = 0;
         bool dispatchable = false;
+        bool communicationControl = false;
     };
     void processYX(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp,
                    const QDateTime &receivedAt);
@@ -89,6 +98,11 @@ private:
     void settleStoppedPoints();
     void publish(const MasterStationPointMatchResult &result);
     void finishRun();
+    bool inTaskScope(int masterPointId) const;
+    bool hasConfirmedDisabledCommunication(const QSet<int> *masterPointIds) const;
+    bool communicationInterruptionExpected(const QString &iedName) const;
+    void checkChannels();
+    void expectCommunicationRecovery(const QString &iedName);
     QVector<MasterStationRoute> findRoutes(quint32 ioa, int pointType) const;
     static quint64 mappingKey(quint32 ioa, int pointType);
 
@@ -111,4 +125,12 @@ private:
     quint64 m_runGeneration = 0;
     int m_validMappingCount = 0;
     quint64 m_sequence = 0;
+    bool m_hasTaskScope = false;
+    QSet<int> m_taskScope;
+    QHash<int, quint64> m_latestAcceptedSequence;
+    QSet<QString> m_disabledCommunication;
+    QHash<QString, QPair<QString, int>> m_observedIedReferences;
+    QHash<QString, quint64> m_recoveringIeds;
+    quint64 m_recoverySequence = 0;
+    int m_communicationRecoveryTimeoutMs = 30000;
 };

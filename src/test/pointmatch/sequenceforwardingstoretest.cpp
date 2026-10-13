@@ -228,6 +228,29 @@ int runStoreTests()
                       && acceptance.value(40).isAccepted(PointType::YC)
                       && !acceptance.value(50).isAccepted(PointType::YX),
                   "工程验收进度应跨运行恢复且只累计成功尝试");
+    const int originalAttempts=store.loadAttempts(runId).size();
+    ok &= require(!schema.exec(QString("UPDATE sequence_forwarding_attempt SET success=0 WHERE run_id=%1").arg(runId))
+                      && !schema.exec(QString("DELETE FROM sequence_forwarding_attempt WHERE run_id=%1").arg(runId)),
+                  "原始尝试记录必须拒绝改写及删除");
+    ok &= require(!schema.exec(QString("UPDATE sequence_forwarding_run SET operator_name='changed' WHERE id=%1").arg(runId))
+                      && !schema.exec(QString("UPDATE sequence_forwarding_run SET total_count=999 WHERE id=%1").arg(runId))
+                      && !schema.exec(QString("DELETE FROM sequence_forwarding_run WHERE id=%1").arg(runId)),
+                  "运行身份、冻结参数及已有原始尝试的运行不能篡改或删除");
+    ok &= require(store.loadAttempts(runId).size()==originalAttempts,"拒绝篡改必须保留全部原始记录");
+    // 与真实 Repository 相同的事务：结果失败不能留下孤立的追加尝试。
+    ok &= require(schema.exec("CREATE TEMP TRIGGER reject_atomic_result BEFORE INSERT ON sequence_forwarding_result BEGIN SELECT RAISE(ABORT,'injected'); END"),"应能注入结果保存失败");
+    ok &= require(db.transaction(),"应开始原子保存事务");
+    auto atomicAttempt=attempt2;atomicAttempt.attemptNo=3;
+    ok &= require(store.saveAttempt(atomicAttempt)&&!store.saveResult(result),"尝试先写入而结果失败应可观察");
+    db.rollback();schema.exec("DROP TRIGGER reject_atomic_result");
+    ok &= require(store.loadAttempts(runId).size()==originalAttempts,"事务失败不得追加半份原始过程");
+    ok &= require(schema.exec("DROP TRIGGER sequence_forwarding_attempt_no_update")
+                      &&schema.exec("CREATE TRIGGER sequence_forwarding_attempt_no_update BEFORE UPDATE ON sequence_forwarding_attempt BEGIN SELECT 1; END"),"应能模拟同名空保护触发器");
+    QString protectionError;
+    ok &= require(!SequenceForwardingStore::validateSchema(db,&protectionError)&&!protectionError.isEmpty()
+                      &&!store.saveAttempt(atomicAttempt)&&!store.createTables(&protectionError),
+                  "同名空触发器必须使校验、写入及建表拒绝，不能静默替换或假装保护存在");
+    ok &= require(schema.exec("DROP TRIGGER sequence_forwarding_attempt_no_update")&&store.createTables(&protectionError),"测试恢复原保护定义后应正常");
     db.close();
     return ok ? 0 : 1;
 }

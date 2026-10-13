@@ -256,6 +256,7 @@ void PreAcceptanceState::reload()
     ++m_generation;
     m_ready = false;
     m_basis = { };
+    m_filter.setBay(0);
     m_latest.clear();
     m_channelLatest.clear();
     m_deadlines.clear();
@@ -310,6 +311,7 @@ void PreAcceptanceState::populate(const QVector<MasterPointRecord>& points)
         const auto k = PreAcceptancePolicy::key(p.pointType, p.ioa);
         m_points[k] = p;
         PointMatchTableRow r;
+        r.bayId = p.bayId; r.bayName = p.bayName;
         r.key = QString::number(k);
         r.type = p.pointType;
         r.status = "PENDING";
@@ -594,6 +596,12 @@ void PreAcceptanceState::filter(int type, const QString& text, bool issues)
     m_filter.filter(type, text, issues);
     if (changedFilter)
         emit changed();
+}
+void PreAcceptanceState::setBayFilter(int id)
+{
+    if(m_imports->accounts()->locked())return;
+    bool valid=false;for(const auto &option:bayOptions())valid|=option.toMap().value("id").toInt()==id;
+    if(!valid)return;m_filter.setBay(id);m_selected=0;emit changed();
 }
 void PreAcceptanceState::select(int row)
 {

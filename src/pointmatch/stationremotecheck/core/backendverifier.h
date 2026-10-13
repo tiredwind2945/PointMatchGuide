@@ -17,4 +17,11 @@ public:
         const QVector<PointMappingRecord> &mappings,
         double nameThreshold = 0.5,
         int timeWindowSec = 60);
+
+    /// 严格 SOE 核对；完整源端时标不可由接收时刻替代。
+    static QVector<BackendVerifyResult> verifySoe(
+        const QVector<MasterStationYxEvent> &masterEvents,
+        const QVector<HistoryEvent> &backendEvents,
+        const BackendVerificationContext &context,
+        double nameThreshold, int timeWindowSec, int toleranceMs);
 };

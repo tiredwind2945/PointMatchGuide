@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include "store/metadata/storeschema.h"
 namespace
 {
 QString text(const QDateTime& time)
@@ -17,7 +18,8 @@ QString encode(const QVector<MasterPointRecord>& points)
     for (const auto& p : points)
         a.append(QJsonObject { { "id", p.id }, { "type", p.pointType }, { "ioa", p.ioa },
             { "number", p.masterPointNo }, { "name", p.name }, { "ratio", p.ratio },
-            { "description", p.description }, { "asdu", p.asdu }, { "remark", p.remark } });
+            { "description", p.description }, { "asdu", p.asdu }, { "remark", p.remark },
+            { "bayId", p.bayId }, { "bayName", p.bayName } });
     return QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
 }
 PreAcceptanceRun record(QSqlQuery& q)
@@ -41,6 +43,7 @@ PreAcceptanceRun record(QSqlQuery& q)
         p.name = o["name"].toString();
         p.ratio = o["ratio"].toDouble();
         p.description = o["description"].toString(); p.asdu = o["asdu"].toInt(); p.remark = o["remark"].toString();
+        p.bayId = o["bayId"].toInt(); p.bayName = o["bayName"].toString();
         r.points.append(p);
     }
     r.files = QJsonDocument::fromJson(q.value(8).toByteArray()).array().toVariantList();
@@ -51,10 +54,19 @@ PreAcceptanceRun record(QSqlQuery& q)
     r.ycTolerancePct = q.value(12).toDouble();
     return r;
 }
+
+const QMap<QString,QString>& protectionTriggers()
+{static const QMap<QString,QString> definitions{{"master_simulation_basis_immutable",R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF id,project_id,points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END)SQL"},
+{"master_simulation_event_no_update",R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_update BEFORE UPDATE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL"},
+{"master_simulation_event_no_delete",R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_delete BEFORE DELETE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL"},
+{"master_simulation_confirmation_no_update",R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_update BEFORE UPDATE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL"},
+{"master_simulation_confirmation_no_delete",R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_delete BEFORE DELETE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL"}};return definitions;}
 const char* columns
     = "id,state,started_at,finished_at,operator_name,channel,endpoint,points_json,files_json,validation_json,channels_json,comparison_window_ms,yc_tolerance_pct";
 }
-bool PreAcceptanceStore::createTables()
+bool PreAcceptanceStore::validateProtection(const QSqlDatabase &db,QString *error)
+{return StoreSchema::validateTriggers(db,protectionTriggers(),error);}
+bool PreAcceptanceStore::createTables(QString *error)
 {
     const QStringList statements = {
         R"SQL(CREATE TABLE IF NOT EXISTS master_simulation_run (
@@ -103,7 +115,7 @@ bool PreAcceptanceStore::createTables()
     FOREIGN KEY(run_id,sample_sequence) REFERENCES master_simulation_event(run_id,sequence)
 ))SQL",
         R"SQL(CREATE INDEX IF NOT EXISTS idx_master_simulation_confirmation ON master_simulation_confirmation(run_id,point_type,ioa,id))SQL",
-        R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END)SQL",
+        R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF id,project_id,points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END)SQL",
         R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_update BEFORE UPDATE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL",
         R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_delete BEFORE DELETE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL",
         R"SQL(CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_update BEFORE UPDATE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END)SQL",
@@ -112,11 +124,12 @@ bool PreAcceptanceStore::createTables()
     QSqlQuery q(m_db);
     for (const auto& s : statements)
         if (!q.exec(s))
-            return false;
-    return true;
+            {if(error)*error=q.lastError().text();return false;}
+    return validateProtection(m_db,error);
 }
 bool PreAcceptanceStore::recoverInterrupted()
 {
+    if(!validateProtection(m_db))return false;
     QString error;
     const auto all = runs(false, &error);
     if (!error.isEmpty()) return false;
@@ -129,6 +142,7 @@ bool PreAcceptanceStore::recoverInterrupted()
 }
 int PreAcceptanceStore::lastSequence(int id, QString* error) const
 {
+    if(!validateProtection(m_db,error))return {};
     QSqlQuery q(m_db);
     q.prepare("SELECT COALESCE(MAX(sequence),0) FROM master_simulation_event WHERE run_id=?");
     q.addBindValue(id);
@@ -140,6 +154,7 @@ int PreAcceptanceStore::lastSequence(int id, QString* error) const
 }
 bool PreAcceptanceStore::lifecycle(int id, const QString& action, const QString& operatorName)
 {
+    if(!validateProtection(m_db))return false;
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO master_simulation_event(run_id,sequence,point_type,ioa,kind,channel,value,quality,success,received_at,note) "
               "SELECT id,(SELECT COALESCE(MAX(sequence),0)+1 FROM master_simulation_event WHERE run_id=?),0,0,'LIFECYCLE',channel,?,0,1,?,? "
@@ -150,6 +165,7 @@ bool PreAcceptanceStore::lifecycle(int id, const QString& action, const QString&
 }
 bool PreAcceptanceStore::resume(int id, const QString& operatorName)
 {
+    if(!validateProtection(m_db))return false;
     QSqlQuery q(m_db);
     q.prepare("UPDATE master_simulation_run SET state='RUNNING',finished_at=NULL WHERE id=? AND state IN ('INTERRUPTED','INCOMPLETE')");
     q.addBindValue(id);
@@ -157,6 +173,7 @@ bool PreAcceptanceStore::resume(int id, const QString& operatorName)
 }
 int PreAcceptanceStore::begin(const PreAcceptanceRun& r)
 {
+    if(!validateProtection(m_db))return false;
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO "
               "master_simulation_run(project_id,state,started_at,operator_name,channel,endpoint,points_json,"
@@ -179,6 +196,7 @@ int PreAcceptanceStore::begin(const PreAcceptanceRun& r)
 }
 bool PreAcceptanceStore::saveEvent(int runId, const PreAcceptanceEvent& e)
 {
+    if(!validateProtection(m_db))return false;
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO "
               "master_simulation_event(run_id,sequence,point_type,ioa,kind,value,quality,success,protocol_"
@@ -192,6 +210,7 @@ bool PreAcceptanceStore::saveEvent(int runId, const PreAcceptanceEvent& e)
 }
 bool PreAcceptanceStore::confirm(int runId, const PreAcceptanceConfirmation& c)
 {
+    if(!validateProtection(m_db))return false;
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO "
               "master_simulation_confirmation(run_id,point_type,ioa,sample_sequence,status,note,operator_"
@@ -206,6 +225,7 @@ bool PreAcceptanceStore::confirm(int runId, const PreAcceptanceConfirmation& c)
 }
 bool PreAcceptanceStore::finish(int id, const QString& state, const QString& operatorName)
 {
+    if(!validateProtection(m_db))return false;
     if (state != "COMPLETED" && state != "INCOMPLETE" && state != "INTERRUPTED")
         return false;
     if (!lifecycle(id, state, operatorName)) return false;
@@ -218,6 +238,7 @@ bool PreAcceptanceStore::finish(int id, const QString& state, const QString& ope
 }
 QVector<PreAcceptanceRun> PreAcceptanceStore::runs(bool terminalOnly, QString* error) const
 {
+    if(!validateProtection(m_db,error))return {};
     QVector<PreAcceptanceRun> out;
     QSqlQuery q(m_db);
     if (!q.exec(QString("SELECT ") + columns + " FROM master_simulation_run"
@@ -233,6 +254,7 @@ QVector<PreAcceptanceRun> PreAcceptanceStore::runs(bool terminalOnly, QString* e
 }
 PreAcceptanceRun PreAcceptanceStore::run(int id, QString* error) const
 {
+    if(!validateProtection(m_db,error))return {};
     QSqlQuery q(m_db);
     q.prepare(QString("SELECT ") + columns + " FROM master_simulation_run WHERE id=?");
     q.addBindValue(id);
@@ -246,6 +268,7 @@ PreAcceptanceRun PreAcceptanceStore::run(int id, QString* error) const
 }
 QVector<PreAcceptanceEvent> PreAcceptanceStore::events(int id, QString* error) const
 {
+    if(!validateProtection(m_db,error))return {};
     QVector<PreAcceptanceEvent> out;
     QSqlQuery q(m_db);
     q.prepare("SELECT sequence,point_type,ioa,kind,value,quality,success,protocol_time,received_at,note,channel FROM "
@@ -277,6 +300,7 @@ QVector<PreAcceptanceEvent> PreAcceptanceStore::events(int id, QString* error) c
 }
 QVector<PreAcceptanceConfirmation> PreAcceptanceStore::confirmations(int id, QString* error) const
 {
+    if(!validateProtection(m_db,error))return {};
     QVector<PreAcceptanceConfirmation> out;
     QSqlQuery q(m_db);
     q.prepare("SELECT c.point_type,c.ioa,c.sample_sequence,c.status,c.note,c.operator_name,c.accepted_at "

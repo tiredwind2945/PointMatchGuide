@@ -5,4 +5,5 @@ class BackendVerificationExport
 {
 public:
     static QString write(const QString &path, const QVector<BackendVerifyResult> &results);
+    static QString write(const QString &path, const BackendVerificationSnapshot &snapshot);
 };

@@ -3,6 +3,8 @@
 #include "pointmatch/stationremotecheck/ui/backendverificationtask.h"
 #include <QFutureWatcher>
 #include <QUrl>
+#include <QVariantMap>
+#include "pointmatch/common/core/pointmatchtransport.h"
 class ImportPageState;
 class StationRemoteCheckEngine;
 class BackendVerificationState final : public QObject
@@ -14,36 +16,59 @@ class BackendVerificationState final : public QObject
     Q_PROPERTY(bool canImport READ canImport NOTIFY changed)
     Q_PROPERTY(bool canVerify READ canVerify NOTIFY changed)
     Q_PROPERTY(bool canExport READ canExport NOTIFY changed)
+    Q_PROPERTY(bool strictSoe READ strictSoe NOTIFY changed)
+    Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString summary READ summary NOTIFY changed)
     Q_PROPERTY(QString source READ source NOTIFY changed)
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
+    Q_PROPERTY(QVariantList revisions READ revisions NOTIFY changed)
+    Q_PROPERTY(int selectedRevision READ selectedRevision NOTIFY changed)
+    Q_PROPERTY(bool historical READ historical NOTIFY changed)
+    Q_PROPERTY(QVariantMap revisionSummary READ revisionSummary NOTIFY changed)
 public:
     explicit BackendVerificationState(ImportPageState *imports,QObject *parent);
     ~BackendVerificationState()override;
     QAbstractItemModel* table(){return &m_model;}
-    bool busy()const{return m_working;}
+    bool busy()const{return m_working||m_reading;}
+    bool executing()const{return m_working || m_capturing || m_captureFailed;}
+    bool strictSoe()const{return m_snapshot.context.sourceKind.size()>0;}
+    bool persistenceFailed()const{return m_captureFailed;}
     bool capturing()const{return m_capturing;}
     bool canImport()const;
-    bool canVerify()const{return canImport()&&!m_snapshot.history.isEmpty();}
-    bool canExport()const{return canImport()&&!m_snapshot.results.isEmpty();}
+    bool canVerify()const{return canImport()&&(strictSoe()?!m_snapshot.sourceFile.isEmpty():!m_snapshot.history.isEmpty());}
+    bool canExport()const;
     QString message()const{return m_message;}
     QString summary()const;
     QString source()const;
     QString detail()const{return m_detail;}
+    QVariantList revisions()const;
+    QVariantMap revisionSummary()const;
+    int selectedRevision()const{return m_selectedRevision;}
+    bool historical()const{return m_selectedRevision>0;}
     void attachEngine(StationRemoteCheckEngine *engine);
+    void attachTransport(PointMatchTransport *transport);
+    QString beginSoeCapture(const BackendVerificationContext &context);
+    void setCaptureStage(const QString &stage){m_stage=stage;}
+    void finishSoeCapture(bool completed,const QString &reason);
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void selectRevision(int id);
     Q_INVOKABLE void importLog(const QUrl &source);
     Q_INVOKABLE void verify(double threshold,int windowSeconds);
+    Q_INVOKABLE void verifySoe(double threshold,int windowSeconds,int toleranceMs);
+    Q_INVOKABLE void retryCaptureSave();
     Q_INVOKABLE void exportResults(const QUrl &destination);
     Q_INVOKABLE void filter(int view,const QString &search,bool problemsOnly);
     Q_INVOKABLE void showDetails(int row);
 signals:
     void changed();
+    void captureFailed();
 private:
     void beginCapture();
     void acceptEvent(quint32,bool,quint8,const QDateTime&,const QDateTime&);
-    void finishCapture();
+    void finishCapture(bool completed=true,const QString &reason={});
+    void acceptSoeSample(const PointMatchSoeSample &sample);
+    bool savePendingCapture();
     void publish();
     ImportPageState *m_imports;
     BackendVerificationModel m_model;
@@ -53,4 +78,9 @@ private:
     QString m_message,m_detail;
     quint64 m_generation=0,m_readGeneration=0;
     bool m_working=false,m_reading=false,m_reloadPending=false,m_capturing=false,m_captureFailed=false;
+    QString m_stage,m_finishReason;
+    QDateTime m_captureStartedAt;
+    QVector<MasterStationYxEvent> m_pendingEvents;
+    bool m_finishPending=false,m_finishCompleted=false;
+    int m_selectedRevision=0;
 };

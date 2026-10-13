@@ -1,4 +1,5 @@
 #include "pointmatchtablemodel.h"
+#include <algorithm>
 PointMatchTableModel::PointMatchTableModel(QObject* parent)
     : QAbstractTableModel(parent)
 {
@@ -91,6 +92,32 @@ QString PointMatchTableFilter::keyAt(int r) const
 {
     return data(index(r, 0), Qt::UserRole).toString();
 }
+bool PointMatchTableFilter::matchesBay(int selected,int point)
+{
+    return selected==0 || (selected==-1?point==0:selected==point);
+}
+void PointMatchTableFilter::setBay(int bayId)
+{
+    if(bayId < -1 || m_bayId==bayId)return;
+    m_bayId=bayId;invalidateFilter();
+}
+QVariantList PointMatchTableFilter::bayOptions(const QMap<int,QString> &bays)
+{
+    QVariantList result{QVariantMap{{"id",0},{"name",QStringLiteral("全部间隔")}},
+                        QVariantMap{{"id",-1},{"name",QStringLiteral("未归属间隔")}}};
+    QVector<QPair<int,QString>> entries;
+    for(auto it=bays.cbegin();it!=bays.cend();++it)if(it.key()>0)entries.append({it.key(),it.value()});
+    std::sort(entries.begin(),entries.end(),[](const auto &a,const auto &b){return a.second.localeAwareCompare(b.second)<0;});
+    for(const auto &entry:entries)result.append(QVariantMap{{"id",entry.first},{"name",entry.second}});
+    return result;
+}
+QVariantList PointMatchTableFilter::bayOptions() const
+{
+    QMap<int,QString> bays;
+    if(auto *model=qobject_cast<PointMatchTableModel*>(sourceModel()))
+        for(const auto &row:model->rows())if(row.bayId>0)bays[row.bayId]=row.bayName;
+    return bayOptions(bays);
+}
 void PointMatchTableFilter::setSearchColumns(const QVector<int>& columns)
 {
     m_searchColumns = columns;
@@ -100,7 +127,7 @@ bool PointMatchTableFilter::isException(const PointMatchTableRow& row)
 {
     return !(row.status.isEmpty() || row.status == "UPDATED" || row.status == "COMPLETED"
         || row.status == "PENDING" || row.status == "ACCEPTED" || row.status == "PASS"
-        || row.status == "PAUSED");
+        || row.status == "PAUSED" || row.status == "OUT_OF_SCOPE");
 }
 bool PointMatchTableFilter::filterAcceptsRow(int i, const QModelIndex&) const
 {
@@ -108,6 +135,7 @@ bool PointMatchTableFilter::filterAcceptsRow(int i, const QModelIndex&) const
     if (!model || i >= model->rows().size())
         return false;
     const auto& r = model->rows()[i];
+    if(!matchesBay(m_bayId,r.bayId))return false;
     if (m_type && r.type != m_type)
         return false;
     if (m_failuresOnly && !isException(r))
