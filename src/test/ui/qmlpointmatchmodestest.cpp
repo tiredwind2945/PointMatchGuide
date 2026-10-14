@@ -3189,7 +3189,9 @@ private slots:
         QCOMPARE(findVisualItem(page, "btn_master_station_pause")->property("text").toString(), QString("Ⅱ 暂停"));
         QCOMPARE(findVisualItem(page, "btn_master_station_stop")->property("text").toString(), QString("□ 结束"));
         QCOMPARE(findVisualItem(window->contentItem(), "grp_master_station_connections")->height(), qreal(32));
-        for (const QSize size : { QSize(1920, 1100), QSize(820, 600) })
+        const QStringList displayNames{ "le_master_station_search", "btn_master_station_clear",
+            "btn_master_station_filter" };
+        for (const QSize size : { QSize(1920, 1100), QSize(1423, 900), QSize(1280, 800), QSize(820, 600) })
         {
             window->resize(size);
             QTest::qWait(100);
@@ -3218,11 +3220,33 @@ private slots:
                 QVERIFY(badge->width() >= 105); QCOMPARE(badge->height(), qreal(28));
             }
             QVERIFY(qAbs(previousRight - actions->mapToScene(QPointF(actions->width(), 0)).x()) < 1);
+            const QRectF actionBounds(actions->mapToScene(QPointF()), QSizeF(actions->width(), actions->height()));
+            qreal displayCenterY = -1;
+            qreal displayPreviousRight = -1;
+            for (const auto& name : displayNames)
+            {
+                auto* control = findVisualItem(page, name);
+                QVERIFY2(control, qPrintable(name));
+                const QRectF bounds(control->mapToScene(QPointF()), QSizeF(control->width(), control->height()));
+                QVERIFY(viewportBounds.contains(bounds));
+                QVERIFY(!actionBounds.intersects(bounds));
+                QVERIFY(bounds.left() >= displayPreviousRight);
+                if (displayCenterY >= 0)
+                    QVERIFY(qAbs(displayCenterY - bounds.center().y()) < 1);
+                displayCenterY = bounds.center().y();
+                displayPreviousRight = bounds.right();
+            }
+            QCOMPARE(findVisualItem(page, "le_master_station_search")->width(), qreal(360));
+            if (size.width() == 820)
+                QVERIFY(displayCenterY > actionBounds.bottom());
+            else
+                QVERIFY(qAbs(displayCenterY - centerY) < 1);
             const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
             if (!capture.isEmpty())
                 QVERIFY(window->grabWindow().save(QDir(capture).filePath(
                     size.width() == 820 ? "master_station_point_match.actions.narrow.png"
-                                        : "master_station_point_match.actions.wide.png")));
+                    : size.width() == 1920 ? "master_station_point_match.actions.wide.png"
+                    : QString("master_station_point_match.actions.%1.png").arg(size.width()))));
         }
         auto* reportButton = findVisualItem(window->contentItem(), "btn_workflow_report");
         QVERIFY(reportButton);

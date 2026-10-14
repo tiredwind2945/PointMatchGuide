@@ -253,8 +253,8 @@ private slots:
         QCOMPARE(started.first().first().toInt(), fixture.scalar("SELECT id FROM point_mapping ORDER BY id LIMIT 1").toInt());
         state.stop(); QTRY_VERIFY(!state.busy());
     }
-    void dialogLoadsRequiredProperties_data() { modes(); }
-    void dialogLoadsRequiredProperties()
+    void bayControlsMatchMode_data() { modes(); }
+    void bayControlsMatchMode()
     {
         QFETCH(QString, mode); ProjectFixture fixture; QVERIFY(configure(fixture, mode));
         BayTransport transport; ImportPageState imports(nullptr, &transport, &transport, &transport);
@@ -265,9 +265,20 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         workflow.setCurrentPage(3);
+        auto *window = engine.rootObjects().first();
+        if (mode == "master_station_point_match") {
+            QTRY_VERIFY(window->findChild<QObject *>("page_master_station_point_match"));
+            QVERIFY(!window->findChild<QObject *>("cmb_master_station_bay"));
+            QVERIFY(!window->findChild<QObject *>("btn_master_station_bays"));
+            QVERIFY(!window->findChild<QObject *>("dlg_master_station_bays"));
+            QVERIFY(!window->findChild<QObject *>("btn_master_station_tasks"));
+            QVERIFY(!window->findChild<QObject *>("dlg_master_station_tasks"));
+            QVERIFY2(warnings.isEmpty(), "Master workbench emitted QML warnings; see QQmlEngine diagnostics.");
+            return;
+        }
         const QString name = mode == "station_remote_check" ? "dlg_simulation_bays"
-            : mode == "master_station_point_match" ? "dlg_master_station_bays" : "dlg_preacceptance_bays";
-        auto *window = engine.rootObjects().first(); auto *dialog = window->findChild<QObject *>(name); QVERIFY(dialog);
+            : "dlg_preacceptance_bays";
+        auto *dialog = window->findChild<QObject *>(name); QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog, "open")); QTRY_VERIFY(dialog->property("opened").toBool());
         QTRY_VERIFY(window->findChild<QObject *>("cmb_bay_source"));
         QVERIFY(window->findChild<QObject *>("tbv_bay_points"));

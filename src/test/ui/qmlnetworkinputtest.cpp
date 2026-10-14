@@ -120,6 +120,21 @@ struct NetworkInputPage
         return QTest::qWaitFor([&] { return input->hasActiveFocus(); });
     }
 
+    bool click(QQuickItem *control)
+    {
+        if (!control) return false;
+        QList<QQuickItem *> ancestors;
+        for (auto *item = control; item; item = item->parentItem()) ancestors.prepend(item);
+        // Search results can exist before the restored list has been laid out.
+        for (auto *item : ancestors) item->ensurePolished();
+        if (!control || !control->isEnabled() || !QTest::qWaitFor([&] { return reveal(control); })) return false;
+        QSignalSpy clicked(control, SIGNAL(clicked()));
+        if (!clicked.isValid()) return false;
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint());
+        return clicked.size() == 1;
+    }
+
     bool type(QQuickItem *input, const QString &text)
     {
         if (!focus(input)) return false;
@@ -458,15 +473,26 @@ private slots:
         const int selected = savedSubset ? 1 : iedCount;
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
         QCOMPARE(count->property("text").toString(), QString::number(selected) + " 台");
-        for (const auto &name : {"btn_network_ieds", "le_network_ied_search", "btn_network_ied_all", "chk_network_ied_0"})
-            QVERIFY(!page.item(name));
+        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(details->isEnabled());
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search); QVERIFY(!search->isVisible());
         const auto scope = page.network->ieds();
+        QVERIFY(page.click(details)); QTRY_VERIFY(details->property("expanded").toBool());
+        QTRY_VERIFY(search->isVisible()); QTRY_VERIFY(page.item("chk_network_ied_0"));
+        QCOMPARE(page.network->ieds(), scope);
+        QVERIFY(details->property("text").toString().contains("单网"));
+        for (int index = 0; index < qMin(2, iedCount); ++index) {
+            auto *ied = page.item(QString("chk_network_ied_%1").arg(index)); QVERIFY(ied);
+            QCOMPARE(ied->property("checked").toBool(), scope[index].toMap().value("selected").toBool());
+        }
         page.network->setField("dual", true);
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
         QCOMPARE(page.network->ieds(), scope);
         QCOMPARE(count->property("text").toString(), QString::number(selected) + " 台");
+        QVERIFY(details->property("text").toString().contains("双网"));
         page.network->setField("dual", false);
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), selected);
+        QCOMPARE(page.network->ieds(), scope);
+        QVERIFY(page.click(details)); QTRY_VERIFY(!search->isVisible());
         QCOMPARE(page.network->ieds(), scope);
         for (const auto &ied : scope) page.network->selectIed(ied.toMap().value("name").toString(), false);
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), 0);
@@ -478,6 +504,147 @@ private slots:
         QTRY_VERIFY(!restore->isVisible());
         QCOMPARE(count->property("text").toString(), QString::number(iedCount) + " 台");
         QVERIFY(page.capture(QString(".iedcount.%1x%2").arg(iedCount).arg(width))); QVERIFY(page.warnings.isEmpty());
+    }
+
+    void iedSearchAndSelection_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::newRow("wide") << 1800; QTest::newRow("narrow") << 820;
+    }
+
+    void iedSearchAndSelection()
+    {
+        QFETCH(int, width);
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", width, 1000));
+        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(page.click(details));
+        QTRY_VERIFY(page.item("chk_network_ied_0"));
+        const auto first = page.network->ieds().first().toMap();
+        const auto second = page.network->ieds().last().toMap();
+        auto *a = page.item("lbl_network_ied_a_0"); auto *b = page.item("lbl_network_ied_b_0");
+        QVERIFY(a); QVERIFY(b); QVERIFY(a->isVisible()); QVERIFY(!b->isVisible());
+        QCOMPARE(a->property("text").toString(), QString("A 网 ") + first.value("ip").toString());
+        QVERIFY(page.click(page.item("chk_network_ied_0")));
+        QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), 1);
+        QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
+        const auto selectedScope = page.network->ieds();
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search);
+        QVERIFY(page.type(search, " " + second.value("name").toString().toLower() + " "));
+        QTRY_VERIFY(page.item("chk_network_ied_1") && page.item("chk_network_ied_1")->isVisible());
+        QTRY_VERIFY(!page.item("chk_network_ied_0") || !page.item("chk_network_ied_0")->isVisible());
+        QCOMPARE(page.network->ieds(), selectedScope);
+        QVERIFY(page.type(search, first.value("ip").toString()));
+        QTRY_VERIFY(page.item("chk_network_ied_0") && page.item("chk_network_ied_0")->isVisible());
+        QVERIFY(!page.item("chk_network_ied_0")->property("checked").toBool());
+        page.network->setField("dual", true);
+        QTRY_VERIFY(page.item("lbl_network_ied_b_0") && page.item("lbl_network_ied_b_0")->isVisible());
+        QCOMPARE(page.item("lbl_network_ied_a_0")->property("text").toString(), first.value("ip").toString());
+        QCOMPARE(page.item("lbl_network_ied_b_0")->property("text").toString(),
+                 first.value("ipB").toString());
+        QVERIFY(page.type(search, first.value("ipB").toString()));
+        QTRY_VERIFY(page.item("chk_network_ied_0") && page.item("chk_network_ied_0")->isVisible());
+        QCOMPARE(page.network->ieds(), selectedScope);
+        page.network->setField("dual", false);
+        QTRY_VERIFY(page.item("lbl_network_ied_empty") && page.item("lbl_network_ied_empty")->isVisible());
+        QCOMPARE(page.network->ieds(), selectedScope);
+        QVERIFY(page.type(search, "does-not-match"));
+        QTRY_VERIFY(page.item("lbl_network_ied_empty")->isVisible());
+        auto *all = page.item("btn_network_ied_all"); QVERIFY(all); QVERIFY(all->isEnabled());
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::PartiallyChecked));
+        QVERIFY(page.click(all)); QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), 2);
+        for (const auto &ied : page.network->ieds()) QVERIFY(ied.toMap().value("selected").toBool());
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
+        QVERIFY(page.click(all)); QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), 0);
+        for (const auto &ied : page.network->ieds()) QVERIFY(!ied.toMap().value("selected").toBool());
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::Unchecked));
+        QVERIFY(page.type(search, ""));
+        QTRY_VERIFY(page.item("chk_network_ied_0") && page.item("chk_network_ied_1"));
+        QVERIFY(!page.item("lbl_network_ied_empty")->isVisible());
+        QVERIFY(!page.item("chk_network_ied_0")->property("checked").toBool());
+        QVERIFY(!page.item("chk_network_ied_1")->property("checked").toBool());
+        QVERIFY(page.click(page.item("chk_network_ied_1")));
+        QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), 1);
+        QVERIFY(page.network->ieds().last().toMap().value("selected").toBool());
+        QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
+        QVERIFY(page.capture(QString(".ieds.%1").arg(width))); QVERIFY(page.warnings.isEmpty());
+    }
+
+    void iedSearchFindsLastRow()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", 1800, 1000, {}, 50));
+        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(page.click(details));
+        const auto original = page.network->ieds(); QCOMPARE(original.size(), 50);
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search);
+        // Name sorting puts IED9 last; both the final delegate and IED50 must be searchable.
+        for (const auto &name : {original.last().toMap().value("name").toString(), QString("IED50")}) {
+            int index = -1;
+            for (int row = 0; row < original.size(); ++row)
+                if (original[row].toMap().value("name").toString() == name) index = row;
+            QVERIFY(index >= 0);
+            QVERIFY(page.type(search, name));
+            const auto objectName = QString("chk_network_ied_%1").arg(index);
+            QTRY_VERIFY(page.item(objectName) && page.item(objectName)->isVisible());
+            QVERIFY(page.reveal(page.item(objectName)));
+            QCOMPARE(page.network->ieds(), original);
+        }
+        const auto target = page.network->ieds();
+        int targetIndex = -1;
+        for (int index = 0; index < target.size(); ++index)
+            if (target[index].toMap().value("name").toString() == "IED50") targetIndex = index;
+        QVERIFY(targetIndex >= 0);
+        QVERIFY(page.click(page.item(QString("chk_network_ied_%1").arg(targetIndex))));
+        QTRY_COMPARE(page.network->fields().value("selectedCount").toInt(), 49);
+        QVERIFY(!page.network->ieds()[targetIndex].toMap().value("selected").toBool());
+        for (int index = 0; index < target.size(); ++index)
+            if (index != targetIndex) QVERIFY(page.network->ieds()[index].toMap().value("selected").toBool());
+        QVERIFY(page.warnings.isEmpty());
+    }
+
+    void iedInspectionWhileLocked_data()
+    {
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("network-preview") << true;
+        QTest::newRow("import-freeze") << false;
+    }
+
+    void iedInspectionWhileLocked()
+    {
+        QFETCH(bool, preview);
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        auto *details = page.item("btn_network_ieds"); QVERIFY(details); QVERIFY(page.click(details));
+        QTRY_VERIFY(page.item("chk_network_ied_0"));
+        const auto scope = page.network->ieds();
+        if (preview) {
+            page.network->setField("netcard", "eth0");
+            page.network->setReceiver(0, "ip", "192.0.2.21");
+            page.network->setReceiver(1, "ip", "203.0.113.30");
+            page.network->startServer(); QVERIFY(page.network->busy());
+            QVERIFY(!page.item("btn_network_ied_all")->isEnabled());
+            QVERIFY(!page.item("chk_network_ied_0")->isEnabled());
+            QVERIFY(page.item("le_network_ied_search")->isEnabled());
+            QTRY_VERIFY(!page.network->busy());
+            QVERIFY2(!page.network->preview().isEmpty(), qPrintable(page.network->serverMessage()));
+        } else {
+            page.imports.prepareImport(1, QUrl::fromLocalFile(page.fixture.scd()));
+            QVERIFY(page.network->parametersFrozen());
+        }
+        QVERIFY(details->isEnabled());
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search); QVERIFY(search->isEnabled());
+        QVERIFY(!page.item("btn_network_ied_all")->isEnabled());
+        QVERIFY(!page.item("chk_network_ied_0")->isEnabled());
+        // The preview is modal: inspect the underlying control state without dismissing its network plan.
+        QVERIFY(QMetaObject::invokeMethod(details, "clicked")); QVERIFY(!details->property("expanded").toBool());
+        QVERIFY(QMetaObject::invokeMethod(details, "clicked")); QVERIFY(details->property("expanded").toBool());
+        QVERIFY(search->setProperty("text", scope.last().toMap().value("name").toString()));
+        QTRY_VERIFY(page.item("chk_network_ied_1") && page.item("chk_network_ied_1")->isVisible());
+        QVERIFY(!page.item("chk_network_ied_1")->isEnabled());
+        QCOMPARE(page.network->ieds(), scope);
+        page.network->selectIed(scope.first().toMap().value("name").toString(), false);
+        page.network->toggleAllIeds(); QCOMPARE(page.network->ieds(), scope);
+        if (preview) page.network->confirmNetwork(false);
+        else { QTRY_VERIFY(page.imports.awaitingConfirmation()); page.imports.cancelImport(); }
+        QTRY_VERIFY(!page.network->parametersFrozen() && page.network->preview().isEmpty());
+        QTRY_VERIFY(page.item("btn_network_ied_all")->isEnabled());
+        QVERIFY(page.warnings.isEmpty());
     }
     void inactiveChannelReuse()
     {

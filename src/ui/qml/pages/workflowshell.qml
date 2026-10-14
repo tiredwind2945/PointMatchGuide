@@ -662,6 +662,7 @@ ApplicationWindow {
                     if (imports.accounts.enabled && imports.accounts.message.length > 0) return imports.accounts.message
                     if (!imports.hasProject) return "未打开工程"
                     if (imports.importing) return imports.awaitingConfirmation ? "等待导入确认" : "正在导入文件"
+                    if (window.workflow.currentPage === 0) return imports.status || imports.importGuidance
                     if (statusBar.simulationPage) return ""
                     return "就绪 · 已打开工程"
                 }

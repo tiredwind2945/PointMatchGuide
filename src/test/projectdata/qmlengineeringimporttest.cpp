@@ -159,8 +159,10 @@ private slots:
             QVERIFY(dialog->property("message").toString().contains(type == 4 ? "XLS / XLSX" : type == 3 ? "CIME 导入" : type == 2 ? "RCD 描述" : "SCD 描述"));
             QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         }
-        auto *status = findItem(findItem, window->contentItem(), QString("lbl_import_status")); QVERIFY(status);
-        QCOMPARE(status->property("text").toString(), state.importGuidance());
+        QVERIFY(!findItem(findItem, window->contentItem(), QString("lbl_import_status")));
+        auto *statusBar = findItem(findItem, window->contentItem(), QString("bar_workflow_status")); QVERIFY(statusBar);
+        auto *status = findItem(findItem, statusBar, QString("lbl_workflow_task_status")); QVERIFY(status);
+        QTRY_COMPARE(status->property("text").toString(), state.status().isEmpty() ? state.importGuidance() : state.status());
         const auto capture = qEnvironmentVariable("PMG_QML_FILE_GUIDANCE_CAPTURE");
         if (!capture.isEmpty() && mode == "master_station_simulation") {
             for (const auto &size : {QSize(1440, 900), QSize(820, 600)}) {

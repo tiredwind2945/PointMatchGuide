@@ -74,12 +74,10 @@ ColumnLayout {
     readonly property QtObject state: imports.masterPointMatch
     readonly property var channel104: imports.network.channels[0] || ({})
     property int receivedPointId: 0
-    property int retryPointId: 0
     readonly property real fixedContentHeight: filters.implicitHeight + spacing
     Component.onCompleted: page.applyFilter()
     function applyFilter(failuresOnly) {
         page.receivedPointId = 0
-        page.retryPointId = 0
         pointTable.selectedRow = -1
         followDelay.stop()
         page.state.filter(type.currentIndex + 1, search.text,
@@ -89,7 +87,7 @@ ColumnLayout {
         target: page.state
         ignoreUnknownSignals: true
         function onPointReceived(masterPointId) {
-            if (!followReceived.checked || taskDialog.visible) return
+            if (!followReceived.checked) return
             page.receivedPointId = masterPointId
             pointTable.selectedRow = page.state.visibleRowForPoint(masterPointId)
             if (!followDelay.running) followDelay.start()
@@ -97,7 +95,7 @@ ColumnLayout {
     }
     Connections {
         target: page.state.table
-        function onModelReset() { page.receivedPointId = 0; page.retryPointId = 0; pointTable.selectedRow = -1; followDelay.stop() }
+        function onModelReset() { page.receivedPointId = 0; pointTable.selectedRow = -1; followDelay.stop() }
     }
     Timer {
         id: followDelay
@@ -112,9 +110,10 @@ ColumnLayout {
         id: filters
         objectName: "grp_master_station_toolbar"
         Layout.fillWidth: true
-        columns: page.width >= 1450 ? 2 : 1
+        columns: page.width >= executionTools.implicitWidth + displayTools.implicitWidth + columnSpacing ? 2 : 1
         columnSpacing: 16; rowSpacing: 8
         RowLayout {
+            id: executionTools
             spacing: 16
             Layout.alignment: Qt.AlignLeft
             Ui.Segmented {
@@ -194,26 +193,10 @@ ColumnLayout {
             }
         }
         RowLayout {
+            id: displayTools
             Layout.fillWidth: true; Layout.alignment: Qt.AlignRight
             spacing: 12
             Item { Layout.fillWidth: true }
-            Ui.Button {
-                colors: page.colors; objectName: "btn_master_station_tasks"
-                implicitHeight: type.implicitHeight; text: "任务管理"
-                onClicked: taskDialog.open()
-            }
-            Ui.Combo {
-                objectName: "cmb_master_station_bay"; colors: page.colors
-                Layout.preferredWidth: 160; Layout.minimumWidth: 120
-                model: page.state.bayOptions; textRole: "name"; valueRole: "id"
-                currentIndex: {
-                    for (let i=0; i<model.length; ++i) if (model[i].id === page.state.selectedBay) return i
-                    return 0
-                }
-                onActivated: { page.state.setBayFilter(currentValue); page.applyFilter() }
-                ToolTip.visible: hovered; ToolTip.text: "按完整间隔归属筛选显示，执行范围和勾选保留。"
-            }
-            Ui.Button { colors: page.colors; objectName: "btn_master_station_bays"; text: "间隔归属"; onClicked: bayDialog.open() }
             Ui.Field { colors: page.colors; id: search; objectName: "le_master_station_search"; implicitHeight: type.implicitHeight; topPadding: 7; bottomPadding: 7; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名、子信号或 Reference"; Accessible.name: "搜索点名、子信号或 Reference"; onTextEdited: page.applyFilter() }
             Ui.Button {
                 colors: page.colors; id: clearDisplay; objectName: "btn_master_station_clear"
@@ -251,126 +234,7 @@ ColumnLayout {
         onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }
         onRowClicked: function(row, column) {
             pointTable.selectedRow = row
-            page.retryPointId = page.state.masterPointIdAtRow(row)
         }
-    }
-    Ui.ThemedDialog {
-        id: taskDialog
-        objectName: "dlg_master_station_tasks"
-        parent: Overlay.overlay
-        colors: page.colors
-        title: "主厂站任务管理"
-        subtitle: "104 逐点下发 · 任务范围与版本冻结 · 原批次继验"
-        modal: true
-        width: Math.min(680, viewport.width - 32)
-        height: Math.min(740, viewport.height - 24)
-        anchors.centerIn: parent
-        onOpened: followDelay.stop()
-        standardButtons: Dialog.Close
-        contentItem: ScrollView {
-            id: taskScroll
-            clip: true
-            contentWidth: availableWidth
-            contentHeight: taskContent.implicitHeight
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ColumnLayout {
-            id: taskContent
-            width: taskScroll.availableWidth
-            spacing: 12
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: page.state.taskSummary; color: page.colors.ink
-            }
-            Label { text: "新任务范围"; color: page.colors.ink; font.bold: true }
-            GridLayout {
-                Layout.fillWidth: true; columns: 2; columnSpacing: 12
-                Label { text: "点类型"; color: page.colors.muted }
-                Ui.Combo {
-                    id: taskType; objectName: "cmb_master_station_task_type"
-                    colors: page.colors; model: ["全部遥信 / 遥测", "遥信", "遥测"]
-                    currentIndex: page.state.taskType; enabled: !page.state.busy
-                }
-                Label { text: "起始 IOA"; color: page.colors.muted }
-                Ui.SpinBox {
-                    id: firstIoa; objectName: "spb_master_station_task_first"
-                    colors: page.colors; from: 0; to: 16777215; editable: true
-                    value: page.state.firstIoa; enabled: !page.state.busy
-                }
-                Label { text: "结束 IOA"; color: page.colors.muted }
-                Ui.SpinBox {
-                    id: lastIoa; objectName: "spb_master_station_task_last"
-                    colors: page.colors; from: 0; to: 16777215; editable: true
-                    value: page.state.lastIoa; enabled: !page.state.busy
-                }
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
-                text: "两个 IOA 均为 0 表示全范围。范围采用 104 地址；搜索和异常筛选不改变任务点集。点表内且在任务范围外的样本只留档，未知 IOA 忽略。"
-            }
-            Ui.Button {
-                colors: page.colors; objectName: "btn_master_station_task_apply"
-                text: "应用新任务范围"; enabled: !page.state.busy && page.imports.accounts.canOperate
-                onClicked: page.state.configureTask(taskType.currentIndex, firstIoa.value, lastIoa.value)
-            }
-            Label { text: "原任务继验"; color: page.colors.ink; font.bold: true }
-            Ui.Combo {
-                id: resumeRun; objectName: "cmb_master_station_resume"
-                Layout.fillWidth: true; colors: page.colors
-                model: page.state.resumableRuns; textRole: "title"; valueRole: "id"
-                enabled: !page.state.busy
-            }
-            Ui.Button {
-                colors: page.colors; objectName: "btn_master_station_resume"
-                text: "确认现场状态后继验"
-                enabled: page.state.canResume && resumeRun.currentIndex >= 0
-                    && page.state.canResumeTask(resumeRun.currentValue)
-                onClicked: { resumeConfirm.runId = resumeRun.currentValue; resumeConfirm.open() }
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
-                text: "继验保留原任务与历史证据，重新核对文件版本、映射和通道。请确认现场模型状态，再协调主站继续下发未完成点。"
-            }
-            Ui.Button {
-                colors: page.colors; objectName: "btn_master_station_retry_point"
-                text: "重发所选点的最后未执行样本"
-                enabled: page.state.running && !page.state.paused && !page.state.persistenceFailed
-                    && page.state.canRetryMasterPoint(page.retryPointId)
-                onClicked: page.state.retryMasterPoint(page.retryPointId)
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
-                text: "先在点表中选择一行。仅重发已保存的暂停、取消、失败或超时样本；保留原记录并新增执行证据。本地更新成功仍须由主站核对验收。"
-            }
-            }
-        }
-    }
-    Ui.PromptDialog {
-        id: resumeConfirm
-        objectName: "dlg_master_station_resume_confirm"
-        property int runId: 0
-        parent: Overlay.overlay; anchors.centerIn: parent
-        colors: page.colors; modal: true
-        width: Math.min(560, viewport.width - 32)
-        title: "确认现场状态"
-        message: "确认已检查现场设备、仿真模型和主站执行进度，继续原任务 " + runId + "？"
-        detail: "不会自动补发历史样本。原任务范围和验收依据保持不变；需要时可显式重发所选点的最后未执行样本。"
-        acceptText: "确认并继验"
-        onAccepted: { taskDialog.close(); page.state.resumeTask(runId) }
     }
 }
-    Ui.ThemedDialog {
-        id: bayDialog; objectName: "dlg_master_station_bays"; colors: page.colors
-        parent: Overlay.overlay; anchors.centerIn: parent
-        title: "间隔归属管理"; modal: true; standardButtons: Dialog.Close
-        width: Math.min(1080, parent ? parent.width - 40 : 1080)
-        height: Math.min(760, parent ? parent.height - 40 : 760)
-        contentItem: Loader {
-            active: bayDialog.visible
-            onActiveChanged: {
-                if (active) setSource("qrc:/qml/BayAssignmentPanel.qml", {"imports": page.imports, "colors": page.colors})
-                else source = ""
-            }
-        }
-    }
-
 }

@@ -264,17 +264,6 @@ ColumnLayout {
             }
         }
     }
-    Label {
-        objectName: "lbl_import_status"
-        Layout.fillWidth: true
-        visible: text.length > 0
-        text: page.imports.status || page.imports.importGuidance
-        color: page.colors.accent
-        wrapMode: Text.Wrap
-        ToolTip.visible: statusHover.hovered
-        ToolTip.text: page.imports.importGuidance
-        HoverHandler { id: statusHover }
-    }
     Ui.PromptDialog {
         id: fileHelp
         objectName: "dlg_import_file_help"

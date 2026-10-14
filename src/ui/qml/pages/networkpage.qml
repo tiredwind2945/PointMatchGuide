@@ -642,14 +642,19 @@ ColumnLayout {
                                     Divider {}
                                     RowLayout {
                                         Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 8
-                                        Label {
-                                            Layout.fillWidth: true; text: "模拟 IED"
-                                            color: page.colors.ink; font.pixelSize: 13; font.bold: true
+                                        SectionToggle {
+                                            id: details; objectName: "btn_network_ieds"
+                                            text: "模拟 IED · " + (page.f.dual ? "双网" : "单网")
+                                            implicitHeight: 34
                                         }
                                         Label {
                                             id: iedCount; objectName: "lbl_network_ied_count"
                                             text: page.f.selectedCount + " 台"
                                             color: page.colors.muted; font.pixelSize: 13
+                                            Accessible.description: "已选 " + page.f.selectedCount + " / " + page.network.ieds.length + " 台 IED"
+                                            ToolTip.visible: iedCountHover.hovered
+                                            ToolTip.text: Accessible.description
+                                            HoverHandler { id: iedCountHover }
                                         }
                                         Action {
                                             id: restoreIeds; objectName: "btn_network_restore_ieds"
@@ -657,6 +662,100 @@ ColumnLayout {
                                             visible: page.f.selectedCount === 0 && page.network.ieds.length > 0
                                             enabled: page.editServer
                                             onClicked: page.network.toggleAllIeds()
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        visible: details.expanded
+                                        Layout.fillWidth: true; spacing: 12
+                                        RowLayout {
+                                            NetInput {
+                                                id: iedSearch; objectName: "le_network_ied_search"
+                                                Layout.fillWidth: true; placeholderText: "搜索 IED 或 IP"
+                                            }
+                                            Ui.CheckBox {
+                                                objectName: "btn_network_ied_all"
+                                                colors: page.colors
+                                                Layout.preferredWidth: 42; Layout.preferredHeight: 42
+                                                implicitWidth: 42; implicitHeight: 42; padding: 11
+                                                enabled: page.editServer && page.network.ieds.length > 0
+                                                checkState: page.f.selectedCount === 0 ? Qt.Unchecked
+                                                    : page.f.selectedCount === page.network.ieds.length ? Qt.Checked : Qt.PartiallyChecked
+                                                nextCheckState: function() { return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked }
+                                                Accessible.name: checkState === Qt.Checked ? "取消全部 IED" : "全选 IED"
+                                                Accessible.description: "对全部已导入 IED 操作，不受搜索筛选影响"
+                                                ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
+                                                contentItem: Item {}
+                                                background: Rectangle {
+                                                    radius: 6
+                                                    color: parent.down || parent.hovered ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
+                                                }
+                                                onClicked: page.network.toggleAllIeds()
+                                            }
+                                        }
+                                        RowLayout {
+                                            visible: page.f.dual
+                                            Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 20
+                                            spacing: 8
+                                            Item { Layout.preferredWidth: 28 }
+                                            Label { Layout.preferredWidth: iedList.nameColumnWidth; text: "IED"; color: page.colors.muted; font.pixelSize: 13; font.bold: true }
+                                            Label { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0; text: "A 网地址"; color: page.colors.muted; font.pixelSize: 13; font.bold: true }
+                                            Label { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0; text: "B 网地址"; color: page.colors.muted; font.pixelSize: 13; font.bold: true }
+                                        }
+                                        ListView {
+                                            id: iedList; objectName: "lsv_network_ieds"
+                                            readonly property real nameColumnWidth: Math.min(page.f.dual ? 88 : 104,
+                                                Math.max(0, width - 16) * (page.f.dual ? 0.18 : 0.24))
+                                            Layout.fillWidth: true; Layout.preferredHeight: Math.min(240, contentHeight); clip: true
+                                            visible: count > 0
+                                            // Filter the model so matches outside the current viewport remain reachable.
+                                            model: {
+                                                const ieds = page.network.ieds
+                                                const search = iedSearch.text.trim().toLowerCase()
+                                                return ieds.map((ied, index) => index).filter(index => {
+                                                    const ied = ieds[index]
+                                                    return (ied.name + " " + (ied.ip || "") + (page.f.dual ? " " + (ied.ipB || "") : "")).toLowerCase().includes(search)
+                                                })
+                                            }
+                                            ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
+                                            delegate: Ui.CheckBox {
+                                                id: iedControl
+                                                colors: page.colors; required property int modelData
+                                                readonly property var ied: page.network.ieds[modelData]
+                                                objectName: "chk_network_ied_" + modelData
+                                                width: Math.max(0, ListView.view.width - 16)
+                                                enabled: page.editServer
+                                                text: ied.name + " A 网 " + (ied.ip || "—") + (page.f.dual ? " B 网 " + (ied.ipB || "—") : "")
+                                                checked: ied.selected
+                                                onClicked: page.network.selectIed(ied.name, checked)
+                                                contentItem: RowLayout {
+                                                    spacing: 8
+                                                    Item { Layout.preferredWidth: iedControl.indicator.width + iedControl.spacing }
+                                                    Label {
+                                                        Layout.preferredWidth: iedList.nameColumnWidth
+                                                        Layout.minimumWidth: 0
+                                                        text: iedControl.ied.name; textFormat: Text.PlainText
+                                                        color: page.colors.ink; font.pixelSize: 13; wrapMode: Text.WrapAnywhere
+                                                    }
+                                                    Label {
+                                                        objectName: "lbl_network_ied_a_" + iedControl.modelData
+                                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                                                        text: page.f.dual ? (iedControl.ied.ip || "—") : "A 网 " + (iedControl.ied.ip || "—")
+                                                        color: page.colors.muted; font.pixelSize: page.f.dual ? 13 : 12; wrapMode: Text.WrapAnywhere
+                                                    }
+                                                    Label {
+                                                        objectName: "lbl_network_ied_b_" + iedControl.modelData
+                                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                                                        visible: page.f.dual; text: iedControl.ied.ipB || "—"
+                                                        color: page.colors.muted; font.pixelSize: 13; wrapMode: Text.WrapAnywhere
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Label {
+                                            objectName: "lbl_network_ied_empty"
+                                            Layout.fillWidth: true; visible: iedList.count === 0
+                                            text: page.network.ieds.length === 0 ? "当前工程没有 IED，请先导入 SCD。" : "没有匹配的 IED，请调整搜索条件。"
+                                            color: page.colors.muted; wrapMode: Text.Wrap
                                         }
                                     }
                                 }

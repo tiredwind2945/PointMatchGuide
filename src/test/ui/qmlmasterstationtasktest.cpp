@@ -247,7 +247,7 @@ private slots:
         task->stop(); QTRY_VERIFY(!task->busy());
         QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_run").toInt(), 2);
     }
-    void taskDialogAppliesExplicitScope()
+    void workbenchStartsFullScopeWithoutTaskManagement()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));
         TaskTransport transport; ImportPageState imports(nullptr, &transport);
@@ -262,20 +262,28 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         workflow.setCurrentPage(3);
         auto* window = engine.rootObjects().first();
-        auto* dialog = window->findChild<QObject*>("dlg_master_station_tasks");
-        QVERIFY(dialog); QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
-        QTRY_VERIFY(dialog->property("opened").toBool());
-        auto* type = window->findChild<QObject*>("cmb_master_station_task_type");
-        auto* first = window->findChild<QObject*>("spb_master_station_task_first");
-        auto* last = window->findChild<QObject*>("spb_master_station_task_last");
-        auto* apply = window->findChild<QObject*>("btn_master_station_task_apply");
-        QVERIFY(type && first && last && apply);
-        QVERIFY(type->setProperty("currentIndex", 1));
-        QVERIFY(first->setProperty("value", 500)); QVERIFY(last->setProperty("value", 500));
-        QVERIFY(QMetaObject::invokeMethod(apply, "clicked"));
-        QCOMPARE(task->taskType(), PointType::YX); QCOMPARE(task->firstIoa(), 500); QCOMPARE(task->lastIoa(), 500);
+        QTRY_VERIFY(window->findChild<QObject*>("page_master_station_point_match"));
+        QVERIFY(!window->findChild<QObject*>("btn_master_station_tasks"));
+        QVERIFY(!window->findChild<QObject*>("dlg_master_station_tasks"));
+        QVERIFY(!window->findChild<QObject*>("dlg_master_station_resume_confirm"));
+        QCOMPARE(task->taskType(), 0); QCOMPARE(task->firstIoa(), 0); QCOMPARE(task->lastIoa(), 0);
+        QCOMPARE(task->table()->rowCount(), 1); // Only YX is displayed; both types remain in execution scope.
+        auto* start = window->findChild<QObject*>("btn_master_station_start");
+        auto* stop = window->findChild<QObject*>("btn_master_station_stop");
+        QVERIFY(start && stop); QVERIFY(start->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(start, "clicked")); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(500, true, 0, {});
+        emit transport.ycReceived(0x4000 + 501, 8.5f, 0, {});
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result").toInt(), 2);
+        QVERIFY(QMetaObject::invokeMethod(stop, "clicked")); QTRY_VERIFY(!task->busy());
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1);
+        QCOMPARE(run.points.size(), 2); QCOMPARE(run.state, QString("COMPLETED"));
+        const auto report = PointMatchReportReader::read(fixture.directory.path());
+        QVERIFY2(report.error.isEmpty(), qPrintable(report.error));
+        QCOMPARE(report.data.total, 2); QCOMPARE(report.data.pass, 2);
         QCOMPARE(warnings.size(), 0);
-        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     }
     void retryIdentitySurvivesLiveFilterRowRemoval()
     {

@@ -383,7 +383,8 @@ private slots:
         QFETCH(QString, mode); QFETCH(bool, client); QFETCH(bool, server);
         QFETCH(QString, remoteName); QFETCH(QString, headerTitle); QFETCH(QString, headerSubtitle); QFETCH(QString, portLabel);
         QFETCH(int, maxChannels);
-        ProjectFixture f; QVERIFY(f.init()); ChannelConfigStore store; store.setDatabase(f.db); store.createTables();
+        ProjectFixture f; QVERIFY(f.init()); if (server) QVERIFY(f.importScd());
+        ChannelConfigStore store; store.setDatabase(f.db); store.createTables();
         QSqlQuery query(f.db); query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode); QVERIFY(query.exec());
         ImportPageState imports;
         auto *n = network(imports); QVERIFY(!n->channel104Supported()); QVERIFY(!n->serverSupported());
@@ -453,8 +454,25 @@ private slots:
         }
         auto *iedCount = find(window->contentItem(), "lbl_network_ied_count"); QVERIFY(iedCount);
         QTRY_COMPARE(iedCount->isVisible(), server);
-        for (const auto &name : {"btn_network_ieds", "le_network_ied_search", "btn_network_ied_all", "chk_network_ied_0"})
-            QVERIFY(!find(window->contentItem(), name));
+        auto *iedDetails = find(window->contentItem(), "btn_network_ieds"); QVERIFY(iedDetails);
+        auto *iedSearch = find(window->contentItem(), "le_network_ied_search"); QVERIFY(iedSearch);
+        auto *iedAll = find(window->contentItem(), "btn_network_ied_all"); QVERIFY(iedAll);
+        QTRY_COMPARE(iedDetails->isVisible(), server);
+        QVERIFY(!iedSearch->isVisible()); QVERIFY(!iedAll->isVisible());
+        QVERIFY(iedDetails->setProperty("expanded", true));
+        QTRY_COMPARE(iedSearch->isVisible(), server); QTRY_COMPARE(iedAll->isVisible(), server);
+        if (server) {
+            QVERIFY(!n->ieds().isEmpty());
+            QTRY_VERIFY(find(window->contentItem(), "chk_network_ied_0"));
+            auto *ied = find(window->contentItem(), "chk_network_ied_0");
+            QVERIFY(ied->isVisible());
+            QCOMPARE(ied->property("checked").toBool(), n->ieds().first().toMap().value("selected").toBool());
+        } else {
+            auto *ied = find(window->contentItem(), "chk_network_ied_0");
+            QVERIFY(!ied || !ied->isVisible());
+        }
+        QVERIFY(iedDetails->setProperty("expanded", false));
+        QTRY_VERIFY(!iedSearch->isVisible()); QTRY_VERIFY(!iedAll->isVisible());
         auto *sessionDetails = find(window->contentItem(), "btn_network_sessions"); QVERIFY(sessionDetails);
         auto *sessionsDialog = window->findChild<QObject *>("dlg_network_sessions"); QVERIFY(sessionsDialog);
         QTRY_COMPARE(sessionDetails->isVisible(), server);
@@ -2104,6 +2122,8 @@ private slots:
             window->resize(1440,650); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".short.png"));
             window->resize(1920,1000);
             serverFlick->setProperty("contentY", 0);
+            auto *iedDetails = find(window->contentItem(), "btn_network_ieds"); QVERIFY(iedDetails);
+            QVERIFY(iedDetails->setProperty("expanded", true));
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".ieds.png"));
             QVERIFY(sntp->setProperty("expanded", true));
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".sntp.png"));
