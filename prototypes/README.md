@@ -2,6 +2,16 @@
 
 原型目录独立于 Qt 生产代码，不加入 CMake，也不操作真实设备、网络或数据库。
 
+## 新建工程模式选择评审
+
+打开 [新建工程原型](v1/projectcreation.html)：四种模式以 2×2 卡片同时展示，模式名称及四段说明沿用 `ProjectManagementState::modes()`，并前置开始工作前的必需资料。选择后可进入工程信息页，查看按模式变化的资料清单，体验示例 SCD、IED 勾选以及主站模拟无 SCD 创建。
+
+模式卡片使用淡色图标、现行模式说明和资料标签，底部操作栏独立悬浮。可点击整张卡片选择；通信示意单独展开，使用基于原 QML 轮播图修订的四张 SVG 架构图。新版明确协议、数据流向和本工具角色，区分后台日志导入、现场接线与人工逐点操作。设备素材为透明银灰 PNG，标注与连线为矢量，图表底色跟随标准、浅色、深色三套主题；本页和弹窗不提供主题开关，只沿用其他原型入口保存的主题偏好。图片、编辑提示词以及四个 Lucide 图标及授权位于 `v1/assets/projectcreation/`；可运行 `python3 prototypes/buildmodediagrams.py` 重建最终 SVG。
+
+在仓库根目录运行 `python3 -m http.server 8770 --bind 127.0.0.1`，访问 `http://127.0.0.1:8770/prototypes/v1/projectcreation.html`，也可直接打开 HTML。此入口直接复用仓库中的应用图标，因此服务器须以仓库根目录提供文件。入口文件为 `projectcreation.html`，样式与交互分别在同目录 `projectcreation.css`、`projectcreation.js`。Qt 生产界面已采用卡片与资料清单，通信图通过 `projectmodediagram.qml` 的原生图元和透明设备素材呈现，直接跟随应用全局主题，不使用网页主题开关或 CSS 媒体查询。
+
+原型仅演示浏览器内的选择和创建流程，不解析 SCD，不创建真实工程。必需资料依据 [工作流契约](../docs/development/workflow.md)；创建时只载入示例 SCD，RCD 和主站点表在后续导入，CIME 均为可选。
+
 ## 当前版本：v1
 
 先在项目根目录同步导入图标，再打开 [v1/index.html](v1/index.html) 即可体验。无须安装依赖或编译 Qt；也可启动本地服务器：

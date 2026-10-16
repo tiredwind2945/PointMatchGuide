@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="自动对点向导新建工程交互原型：比较四种模式与所需资料。">
+  <title>新建工程 · 自动对点向导</title>
+  <link rel="icon" href="../../src/resources/logo/appicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="projectcreation.css">
+  <script src="projectcreation.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-identity"><img src="../../src/resources/logo/appicon.svg" alt=""><strong>自动对点向导</strong><span class="header-divider"></span><span>工程管理</span></div>
+    <div class="header-actions"><span class="prototype-label">交互原型</span><button id="help" class="text-button">使用说明</button></div>
+  </header>
+  <main>
+    <div class="page-top"><span class="breadcrumb">工程管理 <span>/</span> 新建工程</span><ol class="steps" aria-label="新建工程步骤"><li id="step-mode" aria-current="step"><span>1</span>选择工作模式</li><li id="step-info"><span>2</span>确认工程信息</li></ol></div>
+    <section id="mode-screen" aria-labelledby="mode-heading">
+      <div class="section-heading"><div><h1 id="mode-heading" tabindex="-1">选择工作模式</h1><p>从现场任务出发，选择适合的发点与核对方式。</p></div></div>
+      <fieldset id="mode-grid" class="mode-grid"><legend class="sr-only">工作模式</legend></fieldset>
+      <div class="common-note"><img src="../../src/resources/import/info.svg" alt=""><p>资料可分步准备：创建时导入 SCD，其他必需资料在创建后补齐。主站模拟可无 SCD 创建，CIME 均为可选。</p></div>
+    </section>
+    <section id="info-screen" hidden aria-labelledby="info-heading">
+      <div class="section-heading"><div><h1 id="info-heading" tabindex="-1">确认工程信息</h1><p id="form-intro"></p></div><button id="change-mode" class="text-button">重新选择模式</button></div>
+      <form id="project-form" class="creation-layout">
+        <div class="project-fields">
+          <section class="scd-section" aria-labelledby="scd-heading"><div class="form-section-title"><h2 id="scd-heading">SCD 与 IED 资料</h2><span id="scd-requirement" class="requirement"></span></div><p id="scd-guidance" class="muted"></p><div class="file-input-row"><input id="scd-file" aria-label="SCD 文件" readonly><button id="load-scd" type="button">载入示例 SCD</button><button id="clear-scd" type="button" class="text-button" hidden>清除</button></div><div id="ied-selection" hidden><div class="ied-heading"><span id="ied-count"></span><button id="toggle-ieds" type="button" class="text-button">全不选</button></div><div id="ied-options" class="ied-options"></div></div></section>
+          <section class="metadata-section" aria-labelledby="metadata-heading"><h2 id="metadata-heading">工程信息</h2><fieldset id="metadata-fields"><legend class="sr-only">工程信息</legend><div class="form-grid"><label>工程名称 <span class="required">*</span><input id="project-name" required maxlength="120" placeholder="填写工程名称" autocomplete="off"></label><label>变电站 <span class="required">*</span><input id="project-station" required maxlength="200" placeholder="填写变电站名称" autocomplete="off"></label><label>电压等级 <span class="optional">可选</span><input id="project-voltage" maxlength="100" placeholder="例如：220 kV"></label><label>保存位置 <span class="required">*</span><input id="project-directory" required value="D:\对点工程" autocomplete="off"></label><label class="full-width">工程说明 <span class="optional">可选</span><textarea id="project-description" rows="2" maxlength="2000" placeholder="记录本次工作的用途或范围"></textarea></label></div></fieldset><p id="form-hint" class="form-hint" role="status"></p></section>
+        </div>
+        <aside class="preparation" aria-labelledby="preparation-heading"><span class="eyebrow">当前工作模式</span><h2 id="selected-mode-name"></h2><p id="selected-mode-purpose" class="muted"></p><div class="preparation-divider"></div><h3 id="preparation-heading">资料准备清单</h3><p class="muted">其余资料可在创建后的数据导入页补齐。</p><ul id="preparation-list"></ul><p id="preparation-note" class="preparation-note"></p></aside>
+      </form>
+    </section>
+  </main>
+  <footer class="action-bar"><div class="selection-summary" aria-live="polite"><strong id="selection-title"></strong><span id="selection-note"></span></div><div class="footer-actions"><button id="back" hidden>上一步</button><button id="next" class="primary">下一步 · 确认工程信息</button><button id="create" class="primary" form="project-form" hidden disabled>创建并打开</button></div></footer>
+  <dialog id="diagram-dialog" aria-labelledby="diagram-title"><header class="dialog-heading"><div><span class="eyebrow">通信示意</span><h2 id="diagram-title"></h2></div><button id="close-diagram">关闭</button></header><div class="diagram-body"><p id="diagram-description"></p><img id="diagram-image" alt=""></div></dialog>
+  <dialog id="help-dialog" aria-labelledby="help-heading"><header class="dialog-heading"><h2 id="help-heading">如何选择工作模式</h2><button id="close-help">关闭</button></header><div class="help-content"><p>先看现场由谁发出测试值，再看由谁核对结果。</p><dl><dt>本工具模拟装置，自动检查 104 回传</dt><dd>选择「站内远动校核」。</dd><dt>真实装置或继保仪发点，人员确认结果</dt><dd>选择「主站模拟预验收」。</dd><dt>外部主站程序发测试值，厂站侧配合执行</dt><dd>选择「主厂站自动对点」。</dd><dt>人员逐点触发，在接收系统现场核对</dt><dd>选择「顺序转发模式」。</dd></dl><p class="muted">本原型使用演示工程和示例 SCD，只用于评审选择、填写与资料提示的交互。</p></div></dialog>
+  <dialog id="complete-dialog" aria-labelledby="complete-heading"><header class="dialog-heading"><div><span class="eyebrow">流程预览</span><h2 id="complete-heading">工程创建流程演示完成</h2></div></header><div class="completion-body"><p id="completion-project"></p><p id="completion-mode" class="muted"></p><div class="next-import"><h3>接下来：补齐工程资料</h3><p id="completion-files"></p><span class="muted">导入资料并完成校验后，再配置通道、开始工作。</span></div><p class="muted">这是交互演示，本机未创建工程目录或数据库。</p></div><div class="dialog-actions"><button id="complete-back">返回工程信息</button><button id="complete-reset" class="primary">重新选择模式</button></div></dialog>
+</body>
+</html>

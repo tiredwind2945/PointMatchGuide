@@ -749,6 +749,117 @@ private slots:
         QVERIFY(overview.files.isEmpty());
         QCOMPARE(scalar(imports.projectDirectory() + "/project.db", "SELECT COUNT(*) FROM ied").toInt(), 0);
     }
+    void qmlModeCardsAndCommunication() {
+        ImportPageState imports;
+        WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects);
+        QQmlApplicationEngine engine;
+        QList<QQmlError> warnings;
+        connect(&engine, &QQmlApplicationEngine::warnings, this, [&warnings](const QList<QQmlError> &errors) { warnings += errors; });
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1440, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        std::function<QObject *(QObject *, const QString &)> find = [&](QObject *object, const QString &name) -> QObject * {
+            if (object->objectName() == name) return object;
+            for (auto *child : object->children()) if (auto *found = find(child, name)) return found;
+            if (auto *item = qobject_cast<QQuickItem *>(object))
+                for (auto *child : item->childItems()) if (auto *found = find(child, name)) return found;
+            return nullptr;
+        };
+        auto *manager = find(window, "dlg_project_manager");
+        QVERIFY(manager);
+        QTRY_VERIFY(!projects->busy() && !imports.busy());
+        QVERIFY(QMetaObject::invokeMethod(manager, "showNew"));
+        auto *picker = find(window, "grp_new_project_modes");
+        auto *communication = find(window, "dlg_project_mode_diagram");
+        auto *close = find(window, "btn_close_project_mode_diagram");
+        QVERIFY(picker); QVERIFY(communication); QVERIFY(close);
+        const auto capture = qEnvironmentVariable("PMG_QML_CREATION_CAPTURE_DIR");
+        if (!capture.isEmpty()) QVERIFY(QDir().mkpath(capture));
+        const QList<QStringList> required = {{"SCD", "RCD"}, {"主站点表"}, {"SCD", "RCD", "主站点表"}, {"SCD", "RCD", "主站点表"}};
+        for (int index = 0; index < 4; ++index) {
+            QSignalSpy rendered(window, &QQuickWindow::frameSwapped);
+            window->requestUpdate();
+            QVERIFY(rendered.wait(1000));
+            auto *card = qobject_cast<QQuickItem *>(find(window, "rdo_project_mode_" + QString::number(index)));
+            QVERIFY(card);
+            QTRY_VERIFY(card->width() > 0 && card->height() > 0);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, card->mapToScene(QPointF(32, 32)).toPoint());
+            QCOMPARE(picker->property("currentIndex").toInt(), index);
+            QCOMPARE(manager->property("creationStep").toInt(), 0);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, card->mapToScene(QPointF(32, 32)).toPoint());
+            QVERIFY(card->property("checked").toBool());
+            QCOMPARE(projects->modes()[index].toMap().value("requiredFiles").toStringList(), required[index]);
+            // Viewing another mode must not change the selected creation mode.
+            const int previewIndex = (index + 1) % 4;
+            auto *button = find(window, "btn_project_mode_diagram_" + QString::number(previewIndex));
+            QVERIFY(button);
+            QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+            QTRY_VERIFY(communication->property("visible").toBool());
+            QCOMPARE(picker->property("currentIndex").toInt(), index);
+            const auto expected = projects->modes()[previewIndex].toMap();
+            QCOMPARE(communication->property("title").toString(), expected.value("name").toString());
+            auto *preview = find(window, "grp_project_mode_preview");
+            QVERIFY(preview);
+            QTRY_VERIFY(preview->property("item").value<QObject *>());
+            auto *graphic = preview->property("item").value<QObject *>();
+            QVERIFY(graphic);
+            QCOMPARE(graphic->property("modeKey").toString(), expected.value("key").toString());
+            QColor previous;
+            for (int theme : {0, 1, 2}) {
+                workflow.setTheme(theme);
+                QTRY_VERIFY(graphic->property("color").value<QColor>() != previous);
+                previous = graphic->property("color").value<QColor>();
+                QList<QQuickItem *> pending{qobject_cast<QQuickItem *>(graphic)};
+                QList<QQuickItem *> images;
+                while (!pending.isEmpty()) {
+                    auto *item = pending.takeLast();
+                    if (item->objectName() == "img_project_mode_device") images.append(item);
+                    pending.append(item->childItems());
+                }
+                QCOMPARE(images.size(), QList<int>({3, 5, 3, 2})[previewIndex]);
+                for (auto *image : images) QTRY_COMPARE(image->property("status").toInt(), 1);
+                QCOMPARE(picker->property("currentIndex").toInt(), index);
+                if (!capture.isEmpty()) {
+                    QTest::qWait(50);
+                    QVERIFY(window->grabWindow().save(capture + "/diagram-" + QString::number(previewIndex) + "-" + QString::number(theme) + ".png"));
+                }
+            }
+            QVERIFY(QMetaObject::invokeMethod(close, "clicked"));
+            QTRY_VERIFY(!communication->property("visible").toBool());
+        }
+        auto *lastCard = qobject_cast<QQuickItem *>(find(window, "rdo_project_mode_3"));
+        QVERIFY(lastCard);
+        lastCard->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Left);
+        QCOMPARE(picker->property("currentIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Left);
+        QCOMPARE(picker->property("currentIndex").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(picker->property("currentIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(picker->property("currentIndex").toInt(), 3);
+        QCOMPARE(manager->property("creationStep").toInt(), 0);
+        if (!capture.isEmpty()) {
+            for (int theme : {0, 1, 2}) {
+                workflow.setTheme(theme);
+                QTest::qWait(50);
+                QVERIFY(window->grabWindow().save(capture + "/cards-" + QString::number(theme) + ".png"));
+            }
+            QVERIFY(QMetaObject::invokeMethod(find(window, "btn_confirm_project_mode"), "clicked"));
+            QVERIFY(find(window, "grp_new_project_materials")->property("visible").toBool());
+            QTest::qWait(50);
+            QVERIFY(window->grabWindow().save(capture + "/information.png"));
+        }
+        QStringList messages;
+        for (const auto &warning : warnings) messages.append(warning.toString());
+        QVERIFY2(warnings.isEmpty(), qPrintable(messages.join('\n')));
+    }
     void qmlMasterCreationWithoutScd() {
         ProjectFixture fixture;
         QTemporaryDir parent;
@@ -776,7 +887,7 @@ private slots:
         auto *dialog = find(window, "dlg_project_manager"); QVERIFY(dialog);
         QTRY_VERIFY(!projects->busy() && !imports.busy());
         QVERIFY(QMetaObject::invokeMethod(dialog, "showNew"));
-        auto *mode = find(window, "swp_new_project_mode"); QVERIFY(mode);
+        auto *mode = find(window, "grp_new_project_modes"); QVERIFY(mode);
         auto *name = find(window, "le_new_project_name"); QVERIFY(name);
         auto *station = find(window, "le_new_project_station"); QVERIFY(station);
         auto *create = find(window, "btn_create_project"); QVERIFY(create);
@@ -1104,10 +1215,10 @@ private slots:
             window->resize(820,600);workflow.setTheme(2);QTest::qWait(50);
             QVERIFY(window->grabWindow().save(screenshot+".compact.png"));
             window->resize(1440,900);workflow.setTheme(0);QTest::qWait(50);
-        }auto*nameField=find(window,"le_new_project_name");auto*mode=find(window,"swp_new_project_mode");auto*create=find(window,"btn_create_project");QVERIFY(nameField);QVERIFY(mode);QVERIFY(create);
+        }auto*nameField=find(window,"le_new_project_name");auto*mode=find(window,"grp_new_project_modes");auto*create=find(window,"btn_create_project");QVERIFY(nameField);QVERIFY(mode);QVERIFY(create);
         QVERIFY(!create->property("enabled").toBool());
         auto *confirmMode=find(window,"btn_confirm_project_mode");QVERIFY(confirmMode);
-        auto *nextMode=find(window,"btn_mode_next");QVERIFY(nextMode);
+        auto *nextMode=find(window,"rdo_project_mode_1");QVERIFY(nextMode);
         const int initialMode=mode->property("currentIndex").toInt();
         QVERIFY(QMetaObject::invokeMethod(nextMode,"clicked"));
         QTRY_COMPARE(mode->property("currentIndex").toInt(), (initialMode+1)%4);

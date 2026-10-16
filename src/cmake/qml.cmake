@@ -300,6 +300,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menubackground.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/filecheckpanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/coherencepanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/projectmodediagram.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/projectmodediagrams.js
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/validationpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/validationpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationtask.h
