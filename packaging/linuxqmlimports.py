@@ -46,8 +46,8 @@ def deploy(args):
         if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
             raise ValueError("QML import 扫描器返回无效 JSON")
         for record in records:
-            if record.get("type") == "directory":
-                continue  # Product directory imports are already compiled into workflow.qrc.
+            if record.get("type") in ("directory", "javascript"):
+                continue  # Product directory and script imports are compiled into workflow.qrc.
             if record.get("type") != "module" or not isinstance(record.get("name"), str):
                 raise ValueError("QML import 扫描器返回无效模块记录")
             name = record["name"]
