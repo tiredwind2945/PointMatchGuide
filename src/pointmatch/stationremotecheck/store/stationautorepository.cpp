@@ -1,0 +1,45 @@
+#include "stationautorepository.h"
+#include "backendverificationstore.h"
+#include "store/metadata/projectdatabase.h"
+#include <QJsonDocument>
+#include <QSqlError>
+#include <QSqlQuery>
+
+QString StationAutoRepository::begin(const QString &directory, const BackendVerificationContext &context, int &runId)
+{
+    ProjectDatabase connection(directory, false);
+    if (!connection.error().isEmpty()) return connection.error();
+    auto db = connection.database();
+    QSqlQuery begin(db);if(!begin.exec("BEGIN IMMEDIATE"))return begin.lastError().text();
+    BackendVerificationStore store; store.setDatabase(db);
+    QString error;
+    if (!BackendVerificationStore::validateSchema(db, &error)) { db.rollback(); return error; }
+    const int id = store.beginRun(1, context);
+    if (id <= 0) { db.rollback(); return QStringLiteral("自动校核任务创建失败，未发送数据。"); }
+    if (!db.commit()) return db.lastError().text();
+    runId = id; return {};
+}
+QString StationAutoRepository::resultJson(const StationAutoYxResult &result)
+{
+    return QString::fromUtf8(QJsonDocument(QJsonObject{{"masterId", result.masterId}, {"status", result.status},
+        {"sent", result.sent}, {"received", result.received}, {"reason", result.reason}}).toJson(QJsonDocument::Compact));
+}
+QString StationAutoRepository::saveResults(const QString &directory, int runId,
+    const QVector<StationAutoYxResult> &results, const QString &actor)
+{
+    ProjectDatabase connection(directory, false);
+    if (!connection.error().isEmpty()) return connection.error();
+    auto db = connection.database();
+    QSqlQuery begin(db);if(!begin.exec("BEGIN IMMEDIATE"))return begin.lastError().text();
+    BackendVerificationStore store; store.setDatabase(db);
+    QString error; const auto snapshot = store.loadMetadata(runId, &error);
+    if (!error.isEmpty() || snapshot.context.sourceKind != "STATION_AUTO_YX" || snapshot.state != "RUNNING") {
+        db.rollback(); return error.isEmpty() ? QStringLiteral("自动任务状态不允许追加点结果。"):error;
+    }
+    for (const auto &result : results)
+        if (!store.appendAutomaticResult(runId, resultJson(result), actor)) {
+            db.rollback(); return QStringLiteral("自动遥信点结果保存失败，待写结果已保留。");
+        }
+    if (!db.commit()) return db.lastError().text();
+    return {};
+}

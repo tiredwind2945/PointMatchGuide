@@ -1,0 +1,200 @@
+#include "stationremoteautostate.h"
+#include "backendverificationstate.h"
+#include "importpagestate.h"
+#include "networkpagestate.h"
+#include "reportpagestate.h"
+#include "pointmatch/stationremotecheck/store/stationautorepository.h"
+#include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
+#include "pointmatch/common/core/projectmode.h"
+#include <QtConcurrentRun>
+#include <QJsonArray>
+#include <QUuid>
+#include <QDir>
+#include <algorithm>
+
+StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendVerificationState *backend,
+    PointMatchTransport *transport,QObject *parent)
+    :QObject(parent),m_imports(imports),m_backend(backend),m_transport(transport),m_engine(transport)
+{
+    m_filter.setSourceModel(&m_model);
+    connect(imports,&ImportPageState::projectChanged,this,&StationRemoteAutoState::reload);
+    connect(imports,&ImportPageState::busyChanged,this,&StationRemoteAutoState::changed);
+    connect(transport,&PointMatchTransport::channelStateChanged,this,&StationRemoteAutoState::changed);
+    connect(backend,&BackendVerificationState::changed,this,[this]{
+        refreshRows();
+        if(!busy() && !m_backend->executing())m_lock.reset();
+        emit changed();
+    });
+    connect(&m_reader,&QFutureWatcher<StationRemoteCheckSnapshot>::finished,this,[this]{
+        m_loading=false;if(m_readGeneration!=m_generation){reload();return;}
+        m_snapshot=m_reader.result();m_message=m_snapshot.error;refreshRows();emit changed();
+    });
+    connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
+        m_preparing=false;const auto snapshot=m_starter.result();
+        if(!snapshot.error.isEmpty()){m_message=snapshot.error;m_lock.reset();emit changed();return;}
+        m_backend->beginAutomaticCapture(snapshot);
+        if(m_startCancelled){m_message=QStringLiteral("任务创建期间已停止，尚未发送。");m_backend->finishAutomaticCapture(false,m_message);emit changed();return;}
+        if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs)){
+            m_backend->finishAutomaticCapture(false,QStringLiteral("自动发送参数或点集无效。"));
+        }
+        emit changed();
+    });
+    connect(&m_saver,&QFutureWatcher<QString>::finished,this,&StationRemoteAutoState::completeSave);
+    connect(&m_engine,&StationAutoYx::changed,this,&StationRemoteAutoState::changed);
+    connect(&m_engine,&StationAutoYx::dispatched,this,[this](int id,bool,bool expected){m_backend->markAutomaticDispatch(id);m_dispatched[id]=expected;m_model.sending(id,expected);emit changed();});
+    connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
+    connect(&m_engine,&StationAutoYx::finished,this,[this](bool completed,const QString &reason){
+        m_finishPending=true;m_finishCompleted=completed;m_finishReason=reason;m_message=reason;flushResults();finishCapture();emit changed();
+    });
+}
+StationRemoteAutoState::~StationRemoteAutoState(){waitForWrites();m_reader.waitForFinished();}
+void StationRemoteAutoState::reload()
+{
+    if(busy())return;
+    ++m_generation;m_snapshot={};m_detail.clear();
+    if(m_loading)return;
+    if(!m_imports->hasProject() || m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck)){refreshRows();emit changed();return;}
+    m_loading=true;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
+    m_reader.setFuture(QtConcurrent::run([path]{return StationRemoteCheckRepository::read(path);}));emit changed();
+}
+bool StationRemoteAutoState::canStart()const
+{
+    return startHint().isEmpty();
+}
+QString StationRemoteAutoState::startHint()const
+{
+    if(m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck))return QStringLiteral("请打开站内远动校核工程。");
+    if(!m_imports->accounts()->canOperate() || m_imports->accounts()->locked())return QStringLiteral("当前账号没有操作权限或已锁定。");
+    if(m_loading)return QStringLiteral("正在读取主站遥信点表。");
+    if(!ready())return QStringLiteral("请导入 SCD、RCD 和含遥信的主站点表，检查关联。");
+    if(m_snapshot.masterRows.size()>10000)return QStringLiteral("单轮主站遥信最多 10000 点，请检查主站点表。");
+    if(busy() || m_backend->busy() || m_backend->executing() || m_imports->busy()
+        || qobject_cast<ReportPageState*>(m_imports->report())->exporting())return QStringLiteral("请等待当前任务及证据保存完成。");
+    if(m_backend->historical())return QStringLiteral("请返回当前核对修订后开始新任务。");
+    bool any=false;
+    for(const auto &value:m_transport->acceptanceChannels()){
+        const auto channel=value.toMap();any=true;
+        if(!channel.value("connected").toBool())return QStringLiteral("请连接全部启用的网关机 104 通道。");
+    }
+    if(!any || !m_transport->is104Connected() || !m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers())
+        return QStringLiteral("请建立网关机 104 和 61850 通道，等待接收方接入。");
+    bool mapped=false;
+    for(const auto &point:m_snapshot.masterRows)mapped|=StationRemoteCheckPolicy::hasRcdScdMapping(point);
+    if(!mapped)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
+    return {};
+}
+bool StationRemoteAutoState::completed()const
+{
+    return hasCurrentRun() && StationAutoSummary::completed(m_backend->snapshot());
+}
+QString StationRemoteAutoState::message()const
+{
+    if(hasCurrentRun() && !busy() && m_finishCompleted && m_message==m_finishReason)return phase();
+    return m_message;
+}
+bool StationRemoteAutoState::hasCurrentRun()const
+{
+    if(m_preparing)return false;
+    const auto &snapshot=m_backend->snapshot();QJsonArray files;
+    for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
+    return snapshot.directory==m_snapshot.directory && snapshot.context.basis.value("files").toArray()==files
+        && snapshot.context.sourceKind=="STATION_AUTO_YX";
+}
+QString StationRemoteAutoState::phase()const
+{
+    if(m_saveFailed)return QStringLiteral("结果保存失败 · 请重试保存");
+    if(m_preparing)return QStringLiteral("正在创建本轮任务");
+    if(running())return paused()?QStringLiteral("已暂停后续发送 · 仍记录在途反馈"):QStringLiteral("正在自动发送并接收遥信");
+    if(busy() || m_backend->executing())return QStringLiteral("正在保存本轮证据");
+    const auto &snapshot=m_backend->snapshot();
+    if(!hasCurrentRun())return QStringLiteral("待开始自动校核");
+    if(snapshot.state=="INTERRUPTED" || snapshot.state=="RUNNING")return QStringLiteral("本轮中断 · 请检查后开始新任务");
+    if(completed())return QStringLiteral("本轮流程已完成 · 请查看结论和报告");
+    return snapshot.sourceFile.isEmpty()?QStringLiteral("待导入本轮后台遥信日志"):QStringLiteral("待执行后台日志核对");
+}
+void StationRemoteAutoState::refreshRows()
+{
+    auto snapshot=m_backend->snapshot();
+    if(!hasCurrentRun()){
+        snapshot={};snapshot.context.mappings=m_snapshot.masterRows;
+    }
+    m_model.load(StationAutoSummary::rows(snapshot));
+    for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.sending(it.key(),it.value());
+}
+void StationRemoteAutoState::start(int interval)
+{
+    if(!canStart()){m_message=startHint();emit changed();return;}
+    if(interval<10 || interval>300000){m_message=QStringLiteral("发送间隔须为 10～300000 ms。");emit changed();return;}
+    if(!m_imports->accounts()->authorize(this,"START_STATION_AUTO_YX",
+        QStringLiteral("主站点表自动遥信校核：%1 点，每点一次变位，间隔 %2 ms。").arg(m_snapshot.masterRows.size()).arg(interval),
+        [this,interval]{start(interval);}))return;
+    m_prepared=StationAutoYx::prepare(m_snapshot.masterRows,m_transport);
+    bool executable=false;for(const auto &point:m_prepared)executable|=point.error.isEmpty();
+    if(!executable){m_message=QStringLiteral("本轮没有可自动变位的遥信，请检查关联、点号及目标 IED 接入。");emit changed();return;}
+    m_lock=std::make_unique<QLockFile>(QDir(m_snapshot.directory).filePath(".qmlimport.lock"));m_lock->setStaleLockTime(0);
+    if(!m_lock->tryLock(0)){m_lock.reset();m_message=QStringLiteral("工程正在执行其他任务。");emit changed();return;}
+    BackendVerificationContext context;context.sourceKind="STATION_AUTO_YX";
+    context.sourceRunId=QUuid::createUuid().toString(QUuid::WithoutBraces);context.operatorName=m_imports->accounts()->username();
+    context.mappings=m_snapshot.masterRows;
+    for(const auto &value:m_transport->acceptanceChannels())context.channels.append(value.toMap().value("channel").toInt());
+    QJsonArray points,files;QSet<quint32> ioas;
+    for(const auto &point:m_prepared){const auto &m=point.mapping;
+        points.append(QJsonObject{{"masterId",m.masterPointId},{"mappingId",m.id},{"ioa",m.masterIoa},
+            {"input",point.input},{"expected",point.expected},{"error",point.error}});
+        if(m.masterIoa>0 && m.masterIoa<=0xffffff)ioas.insert(quint32(m.masterIoa));
+    }
+    context.expectedIoas=ioas.values().toVector();std::sort(context.expectedIoas.begin(),context.expectedIoas.end());
+    for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
+    context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},{"singleTransition",true}};
+    context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
+    context.basis["commonAddress"]=m_transport->commonAddress();
+    context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());
+    m_interval=interval;m_preparing=true;m_startCancelled=false;m_pending.clear();m_writing.clear();m_dispatched.clear();m_message.clear();
+    refreshRows();
+    const auto path=m_snapshot.directory;
+    m_starter.setFuture(QtConcurrent::run([path,context]{int id=-1;BackendVerificationSnapshot snapshot;
+        snapshot.error=StationAutoRepository::begin(path,context,id);
+        return snapshot.error.isEmpty()?BackendVerificationRepository::read(path,id):snapshot;}));
+    emit changed();
+}
+void StationRemoteAutoState::flushResults()
+{
+    if(m_saving || m_saveFailed || m_pending.isEmpty())return;
+    m_writing=std::move(m_pending);m_pending.clear();m_saving=true;
+    const auto path=m_snapshot.directory;const int id=m_backend->snapshot().runId;
+    const auto results=m_writing;const auto actor=m_imports->accounts()->username();
+    m_saver.setFuture(QtConcurrent::run([path,id,results,actor]{return StationAutoRepository::saveResults(path,id,results,actor);}));emit changed();
+}
+void StationRemoteAutoState::completeSave()
+{
+    if(!m_saving)return;m_saving=false;const auto error=m_saver.result();
+    if(!error.isEmpty()){
+        m_pending=m_writing+m_pending;m_writing.clear();m_saveFailed=true;m_message=error;m_engine.stop();emit changed();return;
+    }
+    const auto results=std::move(m_writing);m_writing.clear();
+    for(const auto &result:results)m_dispatched.remove(result.masterId);
+    m_backend->applyAutomaticResults(results);
+    flushResults();finishCapture();emit changed();
+}
+void StationRemoteAutoState::finishCapture()
+{
+    if(!m_finishPending || m_saving || m_saveFailed || !m_pending.isEmpty())return;
+    m_finishPending=false;m_backend->finishAutomaticCapture(m_finishCompleted,m_finishReason);emit changed();
+}
+void StationRemoteAutoState::retrySave(){if(!m_imports->accounts()->check() || !m_saveFailed)return;m_saveFailed=false;flushResults();}
+void StationRemoteAutoState::resume(){if(m_imports->accounts()->check())m_engine.resume();}
+void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing)m_startCancelled=true;m_engine.stop();}
+void StationRemoteAutoState::showDetails(int row)
+{
+    const auto source=m_filter.mapToSource(m_filter.index(row,0));m_detail=m_model.row(source.row()).detail;emit changed();
+}
+void StationRemoteAutoState::waitForWrites()
+{
+    disconnect(&m_starter,nullptr,this,nullptr);disconnect(&m_saver,nullptr,this,nullptr);
+    if(m_preparing){m_starter.waitForFinished();const auto snapshot=m_starter.result();m_preparing=false;
+        if(snapshot.error.isEmpty()){m_backend->beginAutomaticCapture(snapshot);m_finishPending=true;m_finishCompleted=false;m_finishReason=QStringLiteral("任务创建期间退出，尚未发送。");}}
+    m_engine.prepareForTeardown();
+    while(m_saving){m_saver.waitForFinished();completeSave();}
+    finishCapture();
+    if(m_backend->snapshot().context.sourceKind=="STATION_AUTO_YX")m_backend->waitForCaptureWrites();
+}

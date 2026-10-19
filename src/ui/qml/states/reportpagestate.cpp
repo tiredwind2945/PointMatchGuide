@@ -39,7 +39,8 @@ ReportPageState::ReportPageState(ImportPageState *imports):QObject(imports),m_im
 }
 ReportPageState::~ReportPageState(){m_reader.waitForFinished();m_worker.waitForFinished();}
 QString ReportPageState::configPath()const{return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("config.db");}
-bool ReportPageState::canExport()const{return m_imports->accounts()->canOperate()&&!busy()&&!m_imports->busy()&&!m_imports->pointMatchBusy()&&m_snapshot.error.isEmpty()&&!m_snapshot.data.rows.isEmpty();}
+bool ReportPageState::canExport()const{return m_imports->accounts()->canOperate()&&!busy()&&!m_imports->busy()&&!m_imports->pointMatchBusy()&&m_snapshot.error.isEmpty()&&!m_snapshot.data.rows.isEmpty()
+    &&(m_snapshot.backendLog.context.sourceKind!="STATION_AUTO_YX" || (m_snapshot.backendLog.state=="VERIFIED" && m_snapshot.backendLog.checkRevisionId>0));}
 QVariantMap ReportPageState::summary()const{
     const auto&d=m_snapshot.data;
     return {{"mode",d.mode},{"runId",d.mode=="master_station_simulation"?m_snapshot.preAcceptanceRun.id:d.mode=="master_station_point_match"?m_snapshot.masterStationRun.id:m_snapshot.sequenceRun.id},{"runState",d.runState},{"project",d.projectName},{"title",d.title},{"generated",d.generatedTime},{"total",d.total},{"executed",d.executed},{"pass",d.pass},{"fail",d.fail},{"unexecuted",d.unexecuted},{"rate",d.executed?QString::number(d.rate,'f',1)+"%":QStringLiteral("—")},{"backendPass",d.backendPass},{"backendSuspect",d.backendSuspect},{"backendMissing",d.backendNotFound},{"visible",m_model.rowCount()},{"count",d.rows.size()},
@@ -48,6 +49,7 @@ QVariantMap ReportPageState::summary()const{
         {"soeCheckRevisionId",d.soe.checkRevisionId},{"soeHistoryRevisionId",d.soe.historyRevisionId},{"soeSourceSha256",d.soe.sourceSha256},
         {"soePass",d.soe.pass},{"soeSuspect",d.soe.suspect},{"soeMissing",d.soe.missing},
         {"backendLogRunId",d.backendLog.runId},{"backendLogState",d.backendLog.runState},
+        {"stationAutomatic",m_snapshot.backendLog.context.sourceKind=="STATION_AUTO_YX"},
         {"backendLogSourceFile",d.backendLog.sourceFile},
         {"soeMasterCount",d.soe.masterRows.size()},{"soeHistoryCount",d.soe.historyRows.size()},{"soeResultCount",d.soe.resultRows.size()}};
 }

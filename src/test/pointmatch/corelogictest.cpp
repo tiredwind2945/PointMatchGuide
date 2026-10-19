@@ -194,7 +194,7 @@ void testBackendVerifier()
         event(QStringLiteral("3号断路器"), QStringLiteral("SOE 合"),
               QStringLiteral("2026-08-18 08:04:00"))};
 
-    // 精确字符串的编辑距离得分为 0.8；测试不依赖资源词典是否已加载。
+    // 使用完整相同点名，测试不依赖资源词典是否已加载。
     const auto results = BackendVerifier::verify(masterEvents, events, mappings, 0.8, 60);
     CHECK(results.size() == 3, "每条模拟主站实收遥信生成一条核对结果");
     CHECK(results.size() > 0 && results[0].status == QStringLiteral("PASS"),
@@ -305,6 +305,46 @@ void testStrictSoe()
     CHECK(BackendVerifier::verifySoe({action,reset},{first,second},context,.5,60,100)[0].status=="UNMAPPED","冻结缺主站映射时保持未核对诊断");
 }
 
+void testBackendYxEvidence()
+{
+    auto point=testedMapping(1,QStringLiteral("停用重合闸软压板"),QStringLiteral("分"),QStringLiteral("2026-10-19 10:00:00"));
+    auto master=masterEvent(101,false,QStringLiteral("2026-10-19 10:00:00"));
+    auto off=event(point.masterPointName,QStringLiteral("停用重合闸软压板 复归"),QStringLiteral("2026-10-19 10:00:00"));
+    CHECK(BackendVerifier::verify({master},{off},{point},1.0,60).first().status=="PASS","点名中的重合闸不覆盖尾部复归状态，普通核对允许精确阈值1");
+    off.action=QStringLiteral("停用重合闸软压板 分");
+    CHECK(BackendVerifier::verify({master},{off},{point},1.0,60).first().status=="PASS","点名中的合闸不误判最终分状态");
+    off.action=QStringLiteral("重合闸");master.value=true;
+    CHECK(BackendVerifier::verify({master},{off},{point},1.0,60).first().status=="SUSPECT","孤立重合闸点名不是合闸动作");
+    off.action=QStringLiteral("遥控：停用重合闸软压板 控分 拒动");
+    CHECK(BackendVerifier::verify({master},{off},{point},1.0,60).first().status=="NOT_FOUND","遥控操作不得进入遥信比对候选");
+    master.value=false;off.action=QStringLiteral("分");
+    auto duplicate=off;
+    CHECK(BackendVerifier::verify({master},{off,duplicate},{point},1.0,60).first().status=="SUSPECT","普通日志同名等时候选不得任意通过");
+    auto other=point;other.id=2;other.rcdPointNo=102;
+    CHECK(BackendVerifier::verify({master},{off},{point,other},1.0,60).first().status=="SUSPECT","普通核对同名不同IOA不得猜测点身份");
+    master.sourceTime={};master.receivedTime={};
+    CHECK(BackendVerifier::verify({master},{off},{point},1.0,60).first().status=="SUSPECT","无源端及接收时间不得使用当前核对时间补造证据");
+
+    const auto t=off.time;master={101,false,0,t,t.addMSecs(10),0,30,3,true,"reset"};
+    auto action=master;action.value=true;action.sourceTime=t.addMSecs(-100);action.receivedTime=action.sourceTime.addMSecs(10);
+    off.evidence={{"format","DONGFANG"},{"stream","SOE"},{"state",0},{"timeSource","SOURCE"},{"objectGroup","g"},{"objectId","one"}};
+    auto on=off;on.time=action.sourceTime;on.action=QStringLiteral("动作");on.evidence["state"]=1;
+    BackendVerificationContext context;context.mappings={point};context.channels={0};context.expectedIoas={101};
+    context.basis={{"points",QJsonArray{QJsonObject{{"ioa",101},{"inverted",false}}}}};
+    auto status=off;status.evidence["stream"]="STATUS";status.time=t.addMSecs(1);
+    auto old=off;old.time=t.addDays(-1);
+    const auto strict=BackendVerifier::verifySoe({action,master},{off,status,on,old},context,1,60,0);
+    CHECK(strict.size()==2 && strict[0].status=="PASS" && strict[1].status=="PASS","东方电子按源时标核对缓冲乱序SOE，普通变位及任务时间窗外记录不计多报");
+    CHECK(BackendVerifier::verify({master},{off,status},{point},1,60).first().backendEventIndex==1,"普通日志优先普通变位，不混合RTUSOE镜像记录");
+    auto missing=off;missing.evidence["timeSource"]="RECORDED";
+    const auto noSource=BackendVerifier::verifySoe({action,master},{on,missing},context,1,60,0);
+    CHECK(noSource[1].status=="SUSPECT" && noSource[1].timeQuality=="BACKEND_RECORDED" && !noSource[1].hasDelta,"后台记录时刻不能充当SOE源时标或生成源时差");
+    auto id=off;id.evidence["objectId"]="two";id.time=t.addMSecs(2);
+    CHECK(BackendVerifier::verifySoe({action,master},{on,off,id},context,1,60,5)[0].status=="SUSPECT","同名不同后台编码即使时差不同也不能猜测身份");
+    off.evidence["test"]=true;
+    CHECK(BackendVerifier::verify({master},{off},{point},1,60).first().status=="SUSPECT","后台实验标志不得作为正常遥信验收通过");
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -314,6 +354,7 @@ int main(int argc, char *argv[])
     testRefMatcher();
     testBackendVerifier();
     testStrictSoe();
+    testBackendYxEvidence();
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);
     return g_failures == 0 ? 0 : 1;

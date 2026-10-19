@@ -216,6 +216,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     // ================= 对点统计 =================
     sectionTitle("二、对点统计");
     const bool station = data.mode == QLatin1String(ReportModeText::kStationRemoteCheck);
+    const bool automatic = data.backendLog.sourceKind == QLatin1String("STATION_AUTO_YX");
     const bool masterStation = data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch);
     const bool masterSim = data.mode == QLatin1String(ReportModeText::kMasterStationSimulation);
     const QString totalLabel = masterStation ? QStringLiteral("任务点数")
@@ -254,7 +255,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     if (station) {
         statHeaders = QStringList{QStringLiteral("可测试"), QStringLiteral("已执行"),
                                   QStringLiteral("一致"), QStringLiteral("不一致"),
-                                  QStringLiteral("未执行"), QStringLiteral("已执行通过率"),
+                                  QStringLiteral("未执行"), automatic ? QStringLiteral("本批通过率") : QStringLiteral("已执行通过率"),
                                   QStringLiteral("后台一致")};
         statValues = QStringList{QString::number(data.total), QString::number(data.executed),
                                  QString::number(data.pass), QString::number(data.fail),
@@ -276,7 +277,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 后台验证统计 =================
     if (station) {
-        sectionTitle("三、普通日志核对统计（未关联验收批次）");
+        sectionTitle(automatic?QStringLiteral("三、本轮必需后台日志核对统计"):QStringLiteral("三、普通日志核对统计（未关联验收批次）"));
         const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
         tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
         tableRow({QString::number(data.backendPass),
@@ -353,7 +354,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         rows(QStringLiteral("普通历史核对完整结果"),log.historicalResultHeaders,log.historicalResultRows);
         rows(QStringLiteral("普通全过程原始源事件"),log.masterHeaders,log.allMasterRows);
     }
-    if (station || masterStation) {
+    if ((station || masterStation) && !automatic) {
         const auto &soe=data.soe;
         sectionTitle(QStringLiteral("SOE 专项核对（独立来源批次）"));
         evidenceParagraph(QStringLiteral("专项结论：")+soe.status+QStringLiteral("；来源：")+soe.sourceKind+" / "+soe.sourceRunId

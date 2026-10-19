@@ -167,7 +167,7 @@ ApplicationWindow {
         if (workflow.currentPage === 1)
             return {topic: "manual", section: "4. 静态校验、版本比较与映射"}
         const modeTargets = {
-            station_remote_check: {topic: "station", sections: ["3. 通道配置与开工核对", "5. 开始：遥信和遥测测试", "13. 看结果与导出报告"]},
+            station_remote_check: {topic: "station", sections: ["3. 通道配置与开工核对", "4. 自动遥信校核", "6. 同表结果与报告"]},
             master_station_simulation: {topic: "mastersimulation", sections: ["4. 配置并连接 104 通道", "5. 设置参数并开始预验收", "11. 查看和导出报告"]},
             master_station_point_match: {topic: "masterpointmatch", sections: ["4. 建立两侧通信", "5. 开始转发", "9. 查看报告和历史记录"]},
             sequence_forwarding: {topic: "sequence", sections: ["4. 建立 61850 通信", "5. 开始一个手动批次", "10. 结束批次与查看报告"]}
@@ -715,7 +715,7 @@ ApplicationWindow {
                 colors: window; objectName: "btn_simulation_backend"
                 flat: true; implicitHeight: 32; font.pixelSize: 12
                 leftPadding: 8; rightPadding: 8
-                visible: window.imports.projectModeId === "station_remote_check" && window.workflow.currentPage === 3
+                visible: false
                 text: visible && simulationLoader.item && simulationLoader.item.backendView ? "返回远动校核" : "后台验证"
                 enabled: !!simulationLoader.item && !window.imports.simulation.running && !window.imports.accounts.busy && !window.imports.accounts.pending
                 onClicked: simulationLoader.item.backendView = !simulationLoader.item.backendView

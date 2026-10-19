@@ -10,6 +10,7 @@
 class ImportPageState;
 class QmlPointMatchTransport;
 class BackendVerificationState;
+class StationRemoteAutoState;
 class SimulationPageState final : public QObject
 {
     Q_OBJECT
@@ -18,6 +19,7 @@ class SimulationPageState final : public QObject
     Q_PROPERTY(bool strategyActive READ strategyActive NOTIFY changed)
     Q_PROPERTY(bool strategySaveFailed READ strategySaveFailed NOTIFY changed)
     Q_PROPERTY(QObject* backend READ backend CONSTANT)
+    Q_PROPERTY(QObject* automatic READ automatic CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
@@ -49,13 +51,15 @@ public:
     void waitForSequenceWrites();
     QAbstractItemModel *table() { return &m_filter; }
     QObject *backend() const;
+    QObject *automatic() const;
+    StationRemoteAutoState *automaticState() const {return m_automatic;}
     bool busy() const;
     bool loading() const { return m_loading; }
     QVariantList compositePoints() const { return m_compositePointOptions; }
     QVariantList strategyBatches() const { return m_strategyBatches; }
     bool strategyActive() const { return (m_strategy && m_strategy->active()) || (m_sequence && m_sequence->active()); }
     bool strategySaveFailed() const { return (m_strategy && m_strategy->failedSave()) || (m_sequence && m_sequence->failedSave()); }
-    bool running() const { return strategyActive() || (m_engine && m_engine->isRunning()); }
+    bool running() const;
     bool paused() const { return m_engine && m_engine->isRunning() && m_engine->isPaused(); }
     bool ready() const { return m_ready; }
     bool supported() const;
@@ -112,6 +116,7 @@ private:
     void event(const QString &text);
     QVector<int> selectedMappingIds() const;
     BackendVerificationState *m_backend;
+    StationRemoteAutoState *m_automatic=nullptr;
     ImportPageState *m_imports;
     PointMatchTransport *m_transport;
     QmlPointMatchTransport *m_protocol = nullptr;

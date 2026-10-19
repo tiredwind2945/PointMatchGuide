@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QHash>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <limits>
 
 namespace {
@@ -15,31 +16,108 @@ namespace {
 /// 将现场常见 SOE 文本归一化为变位后的最终状态，避免“由合到分”同时命中合和分。
 QString finalYxState(QString action)
 {
-    action.remove(QLatin1Char(' '));
-    if (action.contains(QStringLiteral("由分到合"))
-        || action.contains(QStringLiteral("分到合"))
-        || action.contains(QStringLiteral("合闸")))
-        return QStringLiteral("合");
-    if (action.contains(QStringLiteral("由合到分"))
-        || action.contains(QStringLiteral("合到分"))
-        || action.contains(QStringLiteral("分闸")))
-        return QStringLiteral("分");
-    if (action.endsWith(QStringLiteral("合")))
-        return QStringLiteral("合");
-    if (action.endsWith(QStringLiteral("分")))
-        return QStringLiteral("分");
-    return {};
+    action = action.trimmed();
+    if (action.startsWith(QStringLiteral("SOE"))) action = action.mid(3).trimmed();
+    static const QRegularExpression terminal(QStringLiteral("(?:^|\\s)(由分到合|分到合|由合到分|合到分|合闸|分闸|动作|复归|复位|合|分)$"));
+    const auto match = terminal.match(action);
+    if (!match.hasMatch()) return {};
+    const auto state = match.captured(1);
+    return state == QStringLiteral("合") || state == QStringLiteral("合闸") || state == QStringLiteral("动作")
+        || state == QStringLiteral("由分到合") || state == QStringLiteral("分到合")
+        ? QStringLiteral("合") : QStringLiteral("分");
+}
+
+QString preferredStream(const QVector<HistoryEvent> &events, bool strict)
+{
+    if (strict) return QStringLiteral("SOE");
+    for (const auto &e : events) if (e.evidence.value("stream").toString() == "STATUS") return QStringLiteral("STATUS");
+    return QStringLiteral("SOE");
+}
+
+bool eligible(const HistoryEvent &event, const QString &stream)
+{
+    if (event.evidence.value("format").toString() == "DONGFANG")
+        return event.evidence.value("stream").toString() == stream;
+    const auto action = event.action.trimmed();
+    return event.level != QStringLiteral("遥控") && event.level != QStringLiteral("操作")
+        && !action.startsWith(QStringLiteral("遥控：")) && !action.startsWith(QStringLiteral("遥控:"))
+        && !action.startsWith(QStringLiteral("停闪")) && !action.startsWith(QStringLiteral("人工置入"))
+        && !action.startsWith(QStringLiteral("撤消置入")) && !action.startsWith(QStringLiteral("撤销置入"));
+}
+
+QString backendState(const HistoryEvent &event)
+{
+    if (event.evidence.value("format").toString() == "DONGFANG") {
+        const auto state = event.evidence.value("state");
+        if (!state.isDouble() || (state.toInt(-1) != 0 && state.toInt(-1) != 1)) return {};
+        return state.toInt() ? QStringLiteral("合") : QStringLiteral("分");
+    }
+    return finalYxState(event.action);
+}
+
+double nameScore(const QString &expected, const QString &actual)
+{
+    const auto left = expected.trimmed(), right = actual.trimmed();
+    if (left.isEmpty() || right.isEmpty()) return -1;
+    return left == right ? 1.0 : qMin(0.999999, PowerPointEnginePro::match(left, right));
+}
+
+bool duplicateName(const PointMappingRecord &point, const QVector<PointMappingRecord> &mappings,
+                   const QVector<quint32> &scope = {}, bool masterBaseline = false)
+{
+    for (const auto &other : mappings) {
+        const auto ioa = masterBaseline ? other.masterIoa : StationRemoteCheckPolicy::protocolIoa(other);
+        if ((masterBaseline ? other.masterPointType : other.rcdPointType) == PointType::YX && other.masterPointId > 0
+            && (masterBaseline ? other.masterPointId != point.masterPointId : ioa != StationRemoteCheckPolicy::protocolIoa(point)) && (scope.isEmpty() || scope.contains(quint32(ioa)))
+            && other.masterPointName.trimmed() == point.masterPointName.trimmed()) return true;
+    }
+    return false;
+}
+
+struct BackendCandidate { int index = -1; bool ambiguous = false; };
+
+BackendCandidate candidate(const PointMappingRecord &point, const QDateTime &time,
+    const QVector<HistoryEvent> &events, const QSet<int> &used, const QString &stream,
+    double threshold, int windowSeconds)
+{
+    BackendCandidate result;
+    double best = -1;
+    qint64 nearest = std::numeric_limits<qint64>::max();
+    QSet<QString> identities;
+    bool equalTime = false;
+    if (!time.isValid()) return result;
+    for (int i = 0; i < events.size(); ++i) {
+        const auto &e = events[i];
+        if (used.contains(i) || !eligible(e, stream) || !e.time.isValid()) continue;
+        if (!point.masterBayName.trimmed().isEmpty() && !e.bay.trimmed().isEmpty()
+            && point.masterBayName.trimmed() != e.bay.trimmed()) continue;
+        const qint64 delta = qAbs(time.msecsTo(e.time));
+        if (delta > qint64(qMax(1, windowSeconds)) * 1000) continue;
+        const double score = nameScore(point.masterPointName, e.object);
+        if (score < threshold || (score < best && !qFuzzyCompare(score, best))) continue;
+        if (score > best && !qFuzzyCompare(score, best)) {
+            best = score; nearest = std::numeric_limits<qint64>::max(); identities.clear(); equalTime = false;
+        }
+        const auto id = e.evidence.value("objectId").toString();
+        identities.insert(id.isEmpty() ? e.station.trimmed() + QChar(0) + e.bay.trimmed() + QChar(0)
+            + e.device.trimmed() + QChar(0) + e.object.trimmed()
+            : e.evidence.value("objectGroup").toString() + QChar(0) + id);
+        if (delta < nearest) { result.index = i; nearest = delta; equalTime = false; }
+        else if (delta == nearest) equalTime = true;
+    }
+    result.ambiguous = identities.size() > 1 || equalTime;
+    return result;
 }
 
 const PointMappingRecord *mappingForEvent(
     const MasterStationYxEvent &event,
     const QVector<PointMappingRecord> &mappings,
-    QString *reason)
+    QString *reason, bool masterBaseline = false)
 {
     const PointMappingRecord *found = nullptr;
     for (const auto &mapping : mappings) {
-        if (mapping.rcdPointType != PointType::YX
-            || StationRemoteCheckPolicy::protocolIoa(mapping) != static_cast<int>(event.ioa))
+        if ((masterBaseline ? mapping.masterPointType : mapping.rcdPointType) != PointType::YX
+            || (masterBaseline ? mapping.masterIoa : StationRemoteCheckPolicy::protocolIoa(mapping)) != static_cast<int>(event.ioa))
             continue;
         // 同一 RCD 遥信地址若关联不唯一，不猜测主站点名称。
         if (found) {
@@ -48,9 +126,11 @@ const PointMappingRecord *mappingForEvent(
         }
         found = &mapping;
     }
-    if (!found && reason)
-        *reason = QStringLiteral("104遥信地址在RCD点位中不存在");
-    else if (found->masterPointId <= 0 && reason)
+    if (!found) {
+        if (reason) *reason = QStringLiteral("104遥信地址在RCD点位中不存在");
+        return nullptr;
+    }
+    if (found->masterPointId <= 0 && reason)
         *reason = QStringLiteral("RCD点位尚未关联主站点表");
     else if (found->masterPointName.trimmed().isEmpty() && reason)
         *reason = QStringLiteral("关联的主站点表名称为空");
@@ -63,12 +143,13 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
     const QVector<MasterStationYxEvent> &masterEvents,
     const QVector<HistoryEvent> &backendEvents,
     const QVector<PointMappingRecord> &mappings,
-    double nameThreshold, int timeWindowSec)
+    double nameThreshold, int timeWindowSec, bool masterBaseline)
 {
     PowerDictManager::instance().loadFromResources();
 
     QVector<BackendVerifyResult> results;
     QSet<int> usedBackendRows;
+    const auto stream = preferredStream(backendEvents, false);
     for (int masterIndex = 0; masterIndex < masterEvents.size(); ++masterIndex) {
         const auto &master = masterEvents.at(masterIndex);
         BackendVerifyResult result;
@@ -76,13 +157,12 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.ioa = static_cast<int>(master.ioa);
         result.sent = master.value ? QStringLiteral("合") : QStringLiteral("分");
         result.sourceTime = master.sourceTime;
-        result.receivedTime = master.receivedTime.isValid()
-            ? master.receivedTime : QDateTime::currentDateTime();
+        result.receivedTime = master.receivedTime;
         const QDateTime compareTime = result.sourceTime.isValid()
             ? result.sourceTime : result.receivedTime;
 
         QString mappingReason;
-        const PointMappingRecord *mapping = mappingForEvent(master, mappings, &mappingReason);
+        const PointMappingRecord *mapping = mappingForEvent(master, mappings, &mappingReason, masterBaseline);
         if (!mapping || mapping->masterPointId <= 0
             || mapping->masterPointName.trimmed().isEmpty()) {
             result.status = QStringLiteral("UNMAPPED");
@@ -93,31 +173,12 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.mappingId = mapping->id;
         result.name = mapping->masterPointName.trimmed();
 
-        int bestAnyState = -1;
-        double bestAnyScore = -1.0;
-        qint64 bestAnyDelta = std::numeric_limits<qint64>::max();
-
-        for (int index = 0; index < backendEvents.size(); ++index) {
-            if (usedBackendRows.contains(index))
-                continue;
-            const HistoryEvent &event = backendEvents.at(index);
-            const qint64 delta = qAbs(compareTime.msecsTo(event.time));
-            if (!event.time.isValid() || delta > qMax(1, timeWindowSec) * 1000LL)
-                continue;
-            const double score = PowerPointEnginePro::match(result.name, event.object);
-            if (score < nameThreshold)
-                continue;
-
-            if (score > bestAnyScore || (qFuzzyCompare(score, bestAnyScore) && delta < bestAnyDelta)) {
-                bestAnyState = index;
-                bestAnyScore = score;
-                bestAnyDelta = delta;
-            }
+        if (!compareTime.isValid()) {
+            result.status = QStringLiteral("SUSPECT"); result.note = QStringLiteral("源端及接收时间均无效，不能以核对时刻补造证据");
+            results.append(result); continue;
         }
-
-        // 主站点表名称是首要依据；同名候选再选时间最近者，不能为了得到 PASS
-        // 而跳到名称更差的同状态记录。
-        const int chosen = bestAnyState;
+        const auto match = candidate(*mapping, compareTime, backendEvents, usedBackendRows, stream, nameThreshold, timeWindowSec);
+        const int chosen = match.index;
         if (chosen < 0) {
             result.status = QStringLiteral("NOT_FOUND");
             result.note = QStringLiteral("时间窗内未找到名称匹配的后台遥信");
@@ -134,15 +195,76 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.backendDevice = backend.device;
         result.backendObject = backend.object;
         result.backendAction = backend.action;
-        if (finalYxState(backend.action) == result.sent && master.quality == 0) {
+        QStringList issues;
+        if (match.ambiguous || duplicateName(*mapping, mappings, {}, masterBaseline)) issues << QStringLiteral("同名点或后台候选存在歧义，不能唯一确认点身份");
+        if (backendState(backend) != result.sent) issues << QStringLiteral("后台最终状态与模拟主站接收状态不一致或无法识别");
+        if (master.quality != 0) issues << QStringLiteral("模拟主站收到的遥信品质无效");
+        if (backend.evidence.value("test").toBool()) issues << QStringLiteral("后台记录带实验标志，不能作为正常验收证据");
+        result.timeQuality = backend.evidence.value("timeSource").toString() == "RECORDED"
+            ? QStringLiteral("BACKEND_RECORDED") : master.sourceTime.isValid() ? QStringLiteral("SOURCE") : QStringLiteral("RECEIVED");
+        if (issues.isEmpty()) {
             result.status = QStringLiteral("PASS");
         } else {
             result.status = QStringLiteral("SUSPECT");
-            result.note = master.quality == 0
-                ? QStringLiteral("后台最终状态与模拟主站接收状态不一致")
-                : QStringLiteral("模拟主站收到的遥信品质无效");
+            result.note = issues.join(QStringLiteral("；"));
         }
         results.append(result);
+    }
+    return results;
+}
+
+QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerificationSnapshot &snapshot,
+    const QVector<HistoryEvent> &events,double threshold,int window)
+{
+    QVector<BackendVerifyResult> results;
+    const auto stream=preferredStream(events,false);
+    QDateTime start,end;
+    for(const auto &event:snapshot.lifecycle){
+        if(event.action=="START")start=event.timestamp;
+        if(event.action=="CAPTURE_COMPLETE")end=event.timestamp;
+    }
+    if(!start.isValid())for(const auto &sample:snapshot.master){
+        const auto time=sample.sourceTime.isValid()?sample.sourceTime:sample.receivedTime;
+        if(time.isValid() && (!start.isValid() || time<start))start=time;
+    }
+    // A broad pairing window must not admit a previous task's log just because
+    // the same point returns to the same state on a later run.
+    auto currentEvents=events;
+    for(auto &event:currentEvents)if(!start.isValid() || event.time<start
+        || (end.isValid() && event.time>end.addSecs(window)))event.time={};
+    for(int channel:snapshot.context.channels){
+        QVector<MasterStationYxEvent> samples;QVector<int> indices;
+        for(int i=0;i<snapshot.master.size();++i)if(snapshot.master[i].channel==channel){samples.append(snapshot.master[i]);indices.append(i);}
+        auto matched=verify(samples,currentEvents,snapshot.context.mappings,threshold,window,true);
+        QSet<int> observed,used;
+        for(auto &result:matched){
+            result.channel=channel;
+            if(result.masterEventIndex>=0)result.masterEventIndex=indices.value(result.masterEventIndex,-1);
+            if(result.backendEventIndex>=0)used.insert(result.backendEventIndex);
+            observed.insert(result.ioa);results.append(result);
+        }
+        for(const auto &point:snapshot.context.mappings){
+            if(observed.contains(point.masterIoa))continue;
+            BackendVerifyResult result;result.mappingId=point.id;result.ioa=point.masterIoa;result.name=point.masterPointName;
+            result.channel=channel;result.status="NOT_FOUND";result.note=QStringLiteral("本轮此主站点未收到网关机回传变位。");results.append(result);
+        }
+        // Relevant unmatched backend events are visible as extra reports, rather than
+        // disappearing when the 104 side has no corresponding event.
+        for(int i=0;i<events.size();++i){
+            if(used.contains(i) || !currentEvents[i].time.isValid() || !eligible(events[i],stream))continue;
+            const PointMappingRecord *point=nullptr;
+            for(const auto &candidatePoint:snapshot.context.mappings)
+                if(nameScore(candidatePoint.masterPointName,events[i].object)>=threshold){point=&candidatePoint;break;}
+            if(!point)continue;
+            bool inWindow=false;
+            for(const auto &sample:snapshot.master){const auto time=sample.sourceTime.isValid()?sample.sourceTime:sample.receivedTime;
+                if(time.isValid() && events[i].time.isValid() && qAbs(time.msecsTo(events[i].time))<=qint64(window)*1000){inWindow=true;break;}}
+            if(!inWindow)continue;
+            BackendVerifyResult result;result.mappingId=point->id;result.ioa=point->masterIoa;result.name=point->masterPointName;
+            result.channel=channel;result.backendEventIndex=i;result.backendObject=events[i].object;
+            result.backendAction=events[i].action;result.backendTime=events[i].time;result.status="EXTRA";
+            result.note=QStringLiteral("后台有本轮相关日志，但本通道没有一对一的实收事件。");results.append(result);
+        }
     }
     return results;
 }
@@ -154,15 +276,21 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
     double nameThreshold, int timeWindowSec, int toleranceMs)
 {
     PowerDictManager::instance().loadFromResources();
-    const auto nameScore=[](const QString &expected,const QString &actual) {
-        const auto left=expected.trimmed(),right=actual.trimmed();
-        return !left.isEmpty() && left==right ? 1.0 : qMin(0.999999,PowerPointEnginePro::match(left,right));
-    };
     QVector<BackendVerifyResult> results;
     QHash<int, QSet<int>> used;
-    QHash<QString, int> lastBackend;
+    QHash<QString, QDateTime> lastBackend;
+    QHash<QString, int> lastBackendRow;
     QHash<QString, QDateTime> lastSource;
     QHash<int, QSet<quint32>> observed;
+    const auto stream = preferredStream(backendEvents, true);
+    QDateTime auditStart, auditEnd;
+    for (const auto &m : masterEvents) {
+        if (!context.channels.contains(m.channel) || !context.expectedIoas.contains(m.ioa)) continue;
+        const auto time = m.hasFullTimestamp && m.sourceTime.isValid() ? m.sourceTime : m.receivedTime;
+        if (!time.isValid()) continue;
+        if (!auditStart.isValid() || time < auditStart) auditStart = time;
+        if (!auditEnd.isValid() || time > auditEnd) auditEnd = time;
+    }
     auto copyBackend = [](BackendVerifyResult &r, const HistoryEvent &b, int index) {
         r.backendEventIndex=index; r.backendTime=b.time; r.backendStation=b.station;
         r.backendBay=b.bay; r.backendDevice=b.device; r.backendObject=b.object; r.backendAction=b.action;
@@ -198,42 +326,39 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
             r.status=QStringLiteral("UNMAPPED"); r.note=reason; results.append(r); continue;
         }
         r.mappingId=point->id; r.name=point->masterPointName.trimmed();
-        for(quint32 other:context.expectedIoas) {
-            if(other==m.ioa)continue;QString why;const auto *duplicate=mapping(other,&why);
-            if(duplicate && qFuzzyCompare(nameScore(r.name,duplicate->masterPointName),1.0))
-                {issues << QStringLiteral("冻结任务有多个同名点，后台对象无法唯一识别点身份");break;}
-        }
+        if (duplicateName(*point, context.mappings, context.expectedIoas))
+            issues << QStringLiteral("冻结任务有多个同名点，后台对象无法唯一识别点身份");
         const QString key=QString::number(m.channel)+QLatin1Char('/')+QString::number(m.ioa);
         if (sourceValid && lastSource.contains(key) && m.sourceTime<lastSource.value(key))
             issues << QStringLiteral("同点源端 SOE 时标逆序");
         if (sourceValid) lastSource[key]=m.sourceTime;
         // 接收时刻仅用于查找可疑日志；完整源时标缺失时始终禁止 PASS。
         const auto compare=sourceValid?m.sourceTime:m.receivedTime;
-        int chosen=-1; bool ambiguous=false; double best=-1; qint64 bestDelta=std::numeric_limits<qint64>::max();
-        for (int j=0; j<backendEvents.size(); ++j) {
-            const auto &b=backendEvents[j];
-            if (used[m.channel].contains(j) || !compare.isValid() || !b.time.isValid()) continue;
-            const qint64 delta=qAbs(compare.msecsTo(b.time));
-            if (delta>qint64(timeWindowSec)*1000) continue;
-            const double score=nameScore(r.name,b.object);
-            if (score<nameThreshold) continue;
-            if (score>best || (qFuzzyCompare(score,best) && delta<bestDelta)) {chosen=j;best=score;bestDelta=delta;ambiguous=false;}
-            else if(qFuzzyCompare(score,best) && delta==bestDelta)ambiguous=true;
-        }
+        const auto match = candidate(*point, compare, backendEvents, used[m.channel], stream, nameThreshold, timeWindowSec);
+        const int chosen = match.index;
         if (chosen<0) {
             r.status=issues.isEmpty()?QStringLiteral("NOT_FOUND"):QStringLiteral("SUSPECT");
             issues << QStringLiteral("匹配时间窗内未找到本条 SOE 对应后台记录");
         } else {
-            if(ambiguous)issues << QStringLiteral("多条后台记录名称得分与时差相同，无法唯一对应本条 SOE");
+            if(match.ambiguous)issues << QStringLiteral("后台对象编码或同名候选存在歧义，无法唯一对应本条 SOE");
             used[m.channel].insert(chosen); copyBackend(r,backendEvents[chosen],chosen);
-            if (lastBackend.contains(key) && chosen<=lastBackend.value(key))
+            const auto &evidence = backendEvents[chosen].evidence;
+            const bool dump = evidence.value("format").toString() == "DONGFANG";
+            if ((dump && lastBackend.contains(key) && r.backendTime < lastBackend.value(key))
+                || (!dump && lastBackendRow.contains(key) && chosen <= lastBackendRow.value(key)))
                 issues << QStringLiteral("同点后台记录顺序与 104 SOE 顺序不一致");
-            lastBackend[key]=chosen;
-            if (sourceValid) {
+            lastBackend[key]=r.backendTime;
+            lastBackendRow[key]=chosen;
+            if (evidence.value("timeSource").toString() == "RECORDED") {
+                r.timeQuality = QStringLiteral("BACKEND_RECORDED");
+                issues << QStringLiteral("后台只有记录时间，缺少源端 SOE 时标");
+            }
+            if (evidence.value("test").toBool()) issues << QStringLiteral("后台记录带实验标志");
+            if (sourceValid && evidence.value("timeSource").toString() != "RECORDED") {
                 r.hasDelta=true; r.deltaMs=m.sourceTime.msecsTo(r.backendTime);
                 if (qAbs(r.deltaMs)>toleranceMs) issues << QStringLiteral("SOE 时标超差：后台减源端 %1 ms，容差 %2 ms").arg(r.deltaMs).arg(toleranceMs);
             }
-            if (finalYxState(r.backendAction)!=r.sent) issues << QStringLiteral("后台最终状态与 104 SOE 状态不一致");
+            if (backendState(backendEvents[chosen])!=r.sent) issues << QStringLiteral("后台最终状态与 104 SOE 状态不一致或无法识别");
             r.status=issues.isEmpty()?QStringLiteral("PASS"):QStringLiteral("SUSPECT");
         }
         r.note=issues.join(QStringLiteral("；")); results.append(r);
@@ -269,6 +394,8 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
         for (int j=0; j<backendEvents.size(); ++j) {
             if (used[channel].contains(j)) continue;
             const auto &b=backendEvents[j]; const PointMappingRecord *chosen=nullptr; double best=-1;
+            if (!eligible(b, stream) || !b.time.isValid() || !auditStart.isValid() || !auditEnd.isValid()
+                || b.time < auditStart.addSecs(-timeWindowSec) || b.time > auditEnd.addSecs(timeWindowSec)) continue;
             for (quint32 ioa:context.expectedIoas) {
                 QString reason; const auto *point=mapping(ioa,&reason);
                 if (!point || point->masterPointId<=0 || point->masterPointName.trimmed().isEmpty()) continue;

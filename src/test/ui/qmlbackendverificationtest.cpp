@@ -60,8 +60,59 @@ class QmlBackendVerificationTest final : public QObject {
         if(dirty)text+=QStringLiteral("2,变位,not-a-time,测试站,间隔1,测控1,坏记录,合\n");
         return f.write("history.csv",text.toUtf8());
     }
+    static QString dongfang(ProjectFixture &f,bool operationsOnly=false,bool dirty=false){
+        QString text=QStringLiteral("DATAFMT--: 事件分类号\t事件类型\t年月日\t时分秒毫秒\t安全级\t电压等级\t实验标志\t输出级\t当前状态值\t当前状态值1\t当前状态值2\t当前浮点值\t当前浮点值1\t当前浮点值2\t当前浮点值3\t事件对象组名\t事件对象名0\t事件对象名1\t事件对象名2\t事件对象名3\t事件文字描述\t确认人\t确认日期\t确认时间\t间隔代码\n");
+        for(int type:operationsOnly?QList<int>{16}:QList<int>{16,2006,2010})for(int state:{1,0}){
+            QStringList fields;for(int i=0;i<25;++i)fields.append(QString());
+            fields[0]=type==16?"6":"2";fields[1]=QString::number(type);fields[2]="20260929";
+            fields[3]=type==2010?"101712630":"100000123";fields[6]="0";fields[8]=QString::number(state);
+            fields[15]="station-group";fields[16]="backend-point";fields[24]="bay-code";
+            fields[type==2010?19:18]=state?"2026-09-29 10:00:00.123":"2026-09-29 10:00:00.223";
+            fields[20]=type==16?QStringLiteral("停闪遥信：断路器1"):(type==2010?QStringLiteral("RTUSOE: "):QString())+QStringLiteral("断路器1 ")+(state?QStringLiteral("动作"):QStringLiteral("复归"));
+            if(dirty&&type==2010&&state==0)fields[19]="invalid-source";
+            text+=fields.join('\t')+'\n';
+        }
+        return f.write("历史事项表",text.toUtf8());
+    }
 private slots:
     void initTestCase(){QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");}
+    void dongfangYxImport_data(){QTest::addColumn<bool>("strict");QTest::newRow("log")<<false;QTest::newRow("soe")<<true;}
+    void dongfangYxImport(){
+        QFETCH(bool,strict);ProjectFixture f;QVERIFY(configure(f));int run=-1;
+        if(strict){
+            BackendVerificationContext context;context.sourceKind="STATION_SEQUENCE";context.sourceRunId="dongfang-yx";
+            context.operatorName="capture-test";
+            context.channels={0};context.expectedIoas={7};MappingStore store;store.setDatabase(f.db);QString error;
+            context.mappings=store.loadPointMappings(1,&error);QVERIFY(error.isEmpty());
+            context.basis={{"points",QJsonArray{QJsonObject{{"ioa",7},{"inverted",false}}}}};
+            QVERIFY(BackendVerificationRepository::beginCapture(f.directory.path(),context,run).isEmpty());
+            MasterStationYxEvent action{7,true,0,timestamp(),timestamp().addMSecs(10),0,30,3,true,"action"};
+            auto reset=action;reset.value=false;reset.sourceTime=timestamp().addMSecs(100);reset.receivedTime=reset.sourceTime.addMSecs(10);
+            QVERIFY(BackendVerificationRepository::captureSoe(f.directory.path(),run,action).isEmpty());
+            QVERIFY(BackendVerificationRepository::captureSoe(f.directory.path(),run,reset).isEmpty());
+            QVERIFY(BackendVerificationRepository::finishCapture(f.directory.path(),run,true,{}).isEmpty());
+        }else run=captured(f);
+        QVERIFY(run>0);const auto imported=BackendVerificationTask::importLog(f.directory.path(),run,dongfang(f));
+        QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));QCOMPARE(imported.snapshot.history.size(),4);
+        QVERIFY(imported.message.contains(QStringLiteral("排除 2")));
+        const auto &event=imported.snapshot.history.first();QCOMPARE(event.sourceLine,4);
+        QCOMPARE(event.evidence.value("objectId").toString(),QString("backend-point"));
+        QCOMPARE(event.evidence.value("bayCode").toString(),QString("bay-code"));
+        QVERIFY(event.evidence.value("rawText").toString().contains(QStringLiteral("断路器1 动作")));
+        const auto checked=strict?BackendVerificationTask::verifySoe(f.directory.path(),run,1,60,0):BackendVerificationTask::verify(f.directory.path(),run,1,60);
+        QVERIFY2(checked.error.isEmpty(),qPrintable(checked.error));QCOMPARE(checked.snapshot.results.size(),strict?2:1);
+        for(const auto &result:checked.snapshot.results)QCOMPARE(result.status,QString("PASS"));
+        BackendVerificationModel model;model.setSnapshot(checked.snapshot);model.setView(2,{},false);
+        QVERIFY(model.details(0).contains(QString("backend-point")));QVERIFY(model.details(0).contains(QStringLiteral("源行号：4")));
+        const auto report=f.source.filePath("dongfang.xlsx");QVERIFY(BackendVerificationTask::exportResults(f.directory.path(),run,report).error.isEmpty());
+        QXlsx::Document workbook(report);QVERIFY(workbook.load());QVERIFY(workbook.selectSheet(QStringLiteral("后台原始日志")));
+        QCOMPARE(workbook.read(2,10).toString(),QString("4"));QVERIFY(workbook.read(2,11).toString().contains(QString("backend-point")));
+        const auto rejected=BackendVerificationTask::importLog(f.directory.path(),run,dongfang(f,true));
+        QVERIFY(rejected.error.contains(QStringLiteral("历史事项表")));
+        const auto after=BackendVerificationRepository::read(f.directory.path(),run);
+        QCOMPARE(after.checkRevisionId,checked.snapshot.checkRevisionId);QCOMPARE(after.history.first().evidence,event.evidence);
+        if(strict){const auto dirty=BackendVerificationTask::importLog(f.directory.path(),run,dongfang(f,false,true));QVERIFY(dirty.error.contains(QStringLiteral("异常记录")));}
+    }
     void immutableSourceDigestRejectsTampering_data(){
         QTest::addColumn<bool>("strict");QTest::newRow("log")<<false;QTest::newRow("soe")<<true;
     }
@@ -409,11 +460,11 @@ private slots:
     void modelAndQml(){
         ProjectFixture f;QVERIFY(configure(f));int id=captured(f);QVERIFY(id>0);QVERIFY(BackendVerificationTask::importLog(f.directory.path(),id,csv(f)).error.isEmpty());auto verified=BackendVerificationTask::verify(f.directory.path(),id,.5,60);QVERIFY(verified.error.isEmpty());
         BackendVerificationModel model;QAbstractItemModelTester tester(&model,QAbstractItemModelTester::FailureReportingMode::QtTest);model.setSnapshot(verified.snapshot);QCOMPARE(model.rowCount(),1);model.setView(0,"",true);QCOMPARE(model.rowCount(),0);model.setView(1,"7",false);QCOMPARE(model.rowCount(),0);model.setView(1,"GOOD",false);QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("104 IOA"));
-        ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto*s=qobject_cast<SimulationPageState*>(imports.simulation());auto*b=qobject_cast<BackendVerificationState*>(s->backend());QTRY_VERIFY(b->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto*s=qobject_cast<SimulationPageState*>(imports.simulation());auto*b=qobject_cast<BackendVerificationState*>(s->backend());QTRY_VERIFY(b->canExport());ProjectStore files;files.setDatabase(f.db);QVERIFY(files.saveProjectFile(4,"1","master.xlsx",f.master())>0);imports.refresh();QTRY_VERIFY(!imports.busy());workflow.setNavigation(imports.workflowNavigation());QTRY_VERIFY(workflow.canEnter(3));workflow.setCurrentPage(3);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);
         std::function<QObject*(QObject*)> find=[&](QObject*o)->QObject*{if(o->objectName()=="btn_simulation_backend")return o;for(auto*c:o->children())if(auto*r=find(c))return r;if(auto*i=qobject_cast<QQuickItem*>(o))for(auto*c:i->childItems())if(auto*r=find(c))return r;return nullptr;};
-        auto*button=find(window);QVERIFY(button);QVERIFY(QMetaObject::invokeMethod(button,"clicked"));QTest::qWait(100);
+        auto*button=find(window);QVERIFY(button);QVERIFY(!qobject_cast<QQuickItem*>(button)->isVisible());QCOMPARE(workflow.currentPage(),3);
         workflow.setTheme(2);QTest::qWait(30);workflow.setTheme(0);QTest::qWait(30);
         const auto capture=qEnvironmentVariable("PMG_QML_BACKEND_CAPTURE");if(!capture.isEmpty())QVERIFY(window->grabWindow().save(capture));
         for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);

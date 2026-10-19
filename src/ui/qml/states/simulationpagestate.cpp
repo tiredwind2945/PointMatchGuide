@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include "backendverificationstate.h"
+#include "stationremoteautostate.h"
 #include "reportpagestate.h"
 #include "importpagestate.h"
 #include "networkpagestate.h"
@@ -26,6 +27,8 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
     }
     m_backend=new BackendVerificationState(imports,this);
     m_backend->attachTransport(m_transport);
+    m_automatic=new StationRemoteAutoState(imports,m_backend,m_transport,this);
+    connect(m_automatic,&StationRemoteAutoState::changed,this,&SimulationPageState::changed);
     connect(m_backend,&BackendVerificationState::captureFailed,this,&SimulationPageState::stop);
     connect(m_backend,&BackendVerificationState::changed,this,[this]{
         if(!running() && !m_backend->executing()){
@@ -55,12 +58,15 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
 SimulationPageState::~SimulationPageState()
 {
     stop();
+    delete m_automatic;m_automatic=nullptr;
     if (m_engine) m_engine->waitForPendingSave();
     waitForSequenceWrites();
     m_backend->waitForCaptureWrites();
     m_loader.waitForFinished();
 }
 QObject *SimulationPageState::backend() const { return m_backend; }
+QObject *SimulationPageState::automatic() const { return m_automatic; }
+bool SimulationPageState::running() const {return strategyActive() || (m_engine && m_engine->isRunning()) || (m_automatic && m_automatic->busy());}
 bool SimulationPageState::busy() const { return running() || m_backend->executing(); }
 bool SimulationPageState::supported() const { return m_imports->projectMode()==QStringLiteral("站内远动校核"); }
 bool SimulationPageState::channel104Ready() const { return m_transport->is104Connected(); }
@@ -273,7 +279,7 @@ void SimulationPageState::start(const QString &text, int interval)
 }
 void SimulationPageState::pause() { if(running() && !strategyActive()) {m_engine->pause();m_progress=QStringLiteral("已暂停 · 继续后按原规则恢复当前点");emit changed();} }
 void SimulationPageState::resume() {if(!m_imports->accounts()->check())return;if(paused()) {m_engine->resume();m_progress=QStringLiteral("执行中");emit changed();} }
-void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(m_sequence && m_sequence->active())m_sequence->stop();else if(m_strategy && m_strategy->active())m_strategy->stop();else if(running())m_engine->stop();}
+void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(m_automatic)m_automatic->stop();if(m_sequence && m_sequence->active())m_sequence->stop();else if(m_strategy && m_strategy->active())m_strategy->stop();else if(m_engine && m_engine->isRunning())m_engine->stop();}
 void SimulationPageState::stopServices() {
     m_stopServicesWanted=true; stop();
     if(busy()) return;

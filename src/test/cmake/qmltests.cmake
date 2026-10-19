@@ -114,12 +114,24 @@ set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 120 LABELS "ui;network;q
 add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlsimulationtest.cpp)
 pmg_add_qml_workflow(pmg_qmlsimulation_test)
 target_link_libraries(pmg_qmlsimulation_test PRIVATE Qt6::Test QXlsx::QXlsx)
-add_test(NAME qmlsimulation COMMAND pmg_qmlsimulation_test --workflow)
+add_test(NAME qmlsimulation COMMAND pmg_qmlsimulation_test --workflow --part1)
+add_test(NAME qmlsimulationcontinuation COMMAND pmg_qmlsimulation_test --workflow --part2)
 add_test(NAME qmlsimulationpersistence COMMAND pmg_qmlsimulation_test --persistence)
-set_tests_properties(qmlsimulation qmlsimulationpersistence PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
+set_tests_properties(qmlsimulation qmlsimulationcontinuation qmlsimulationpersistence PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+foreach(point_type RANGE 1 4)
+    add_test(NAME qmlsimulationvalues${point_type} COMMAND pmg_qmlsimulation_test --values)
+    set_tests_properties(qmlsimulationvalues${point_type} PROPERTIES TIMEOUT 120 LABELS "ui;simulation;qml;qt6"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1;PMG_SIMULATION_VALUE_TYPE=${point_type}")
+endforeach()
 
 add_executable(pmg_stationremotecheckengine_test ${PMG_SOURCE_ROOT}/test/pointmatch/stationremotecheckenginetest.cpp)
+add_executable(pmg_stationremoteauto_test ${PMG_SOURCE_ROOT}/test/ui/stationremoteautotest.cpp)
+pmg_add_qml_workflow(pmg_stationremoteauto_test)
+target_link_libraries(pmg_stationremoteauto_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME stationremoteauto COMMAND pmg_stationremoteauto_test)
+set_tests_properties(stationremoteauto PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
 target_link_libraries(pmg_stationremotecheckengine_test PRIVATE Qt6::Test)
 add_test(NAME stationremotecheckengine COMMAND pmg_stationremotecheckengine_test)

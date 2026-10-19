@@ -26,7 +26,7 @@ struct WorkflowPrerequisites
             simulationReason = QStringLiteral("工程模式不支持对点，请打开有效工程。");
         else if (!fileTypes.contains(1) || !fileTypes.contains(2))
             simulationReason = QStringLiteral("请先导入 SCD 和 RCD 文件。");
-        else if (mode != QLatin1String(ProjectMode::kStationRemoteCheck) && !fileTypes.contains(4))
+        else if (!fileTypes.contains(4))
             simulationReason = QStringLiteral("请先导入主站点表。");
         else if (!simulationAvailable)
             simulationReason = mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
@@ -35,7 +35,7 @@ struct WorkflowPrerequisites
         const bool inputsReady = ProjectMode::isValid(mode)
             && (mode == QLatin1String(ProjectMode::kMasterStationSimulation) ? fileTypes.contains(4)
                 : fileTypes.contains(1) && fileTypes.contains(2)
-                    && (mode == QLatin1String(ProjectMode::kStationRemoteCheck) || fileTypes.contains(4)));
+                    && fileTypes.contains(4));
         const bool simulationReady = inputsReady && simulationAvailable;
         const auto step = [this](bool available, bool complete, const QString &reason) {
             return QVariantMap{{"available", hasProject && available}, {"complete", hasProject && available && complete},

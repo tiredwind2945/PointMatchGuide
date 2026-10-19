@@ -3712,7 +3712,8 @@ QtObject {
         workflow.setCurrentPage(3);
         QTRY_COMPARE(workflow.currentPage(), 3);
         QVERIFY(findVisualItem(window->contentItem(), "btn_workflow_report"));
-        QCOMPARE(findVisualItem(window->contentItem(), "btn_simulation_backend") != nullptr,
+        QVERIFY(!findVisualItem(window->contentItem(), "btn_simulation_backend"));
+        QCOMPARE(findVisualItem(window->contentItem(), "btn_backend_import") != nullptr,
             mode == "station_remote_check");
         QCOMPARE(warnings.size(), 0);
     }

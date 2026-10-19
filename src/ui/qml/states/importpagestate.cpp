@@ -9,6 +9,7 @@
 #include "validationpagestate.h"
 #include "networkpagestate.h"
 #include "simulationpagestate.h"
+#include "stationremoteautostate.h"
 #include "masterstationpointmatchstate.h"
 #include "sequencemanualstate.h"
 #include "reportpagestate.h"
@@ -53,7 +54,7 @@ QObject *ImportPageState::network() const { return m_network; }
 
 QObject *ImportPageState::validation() const { return m_validation; }
 
-ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)), m_sequenceManual(new SequenceManualState(this,sequenceTransport)), m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
+ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport, PointMatchTransport *stationTransport) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this,nullptr,stationTransport)), m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)), m_sequenceManual(new SequenceManualState(this,sequenceTransport)), m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
 {
     const QString savedFolder = QSettings().value(QStringLiteral("ImportDir")).toString();
     const QString initialFolder = QFileInfo(savedFolder).isDir()
@@ -231,12 +232,16 @@ QVariantList ImportPageState::workflowNavigation() const
     state.simulationAvailable = state.mode == QLatin1String(ProjectMode::kMasterStationSimulation)
         ? m_preAcceptance->hasData() : state.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
         ? !m_overview.counts.value(4).isEmpty() : state.mode == QLatin1String(ProjectMode::kSequenceForwarding)
-        ? m_sequenceManual->hasData() : m_simulation->hasData();
+        ? m_sequenceManual->hasData() : m_overview.counts.value(4).value(QStringLiteral("遥信"))>0;
     state.reportAvailable = m_report->hasData();
     state.validationCompleted = m_validation->completed();
     const auto summary = m_report->summary();
     state.executionCompleted = state.reportAvailable && summary.value("total").toInt() > 0
         && summary.value("executed").toInt() == summary.value("total").toInt();
+    if(state.mode==QLatin1String(ProjectMode::kStationRemoteCheck)){
+        state.executionCompleted=m_simulation->automaticState()->completed();
+        state.reportAvailable=state.reportAvailable && state.executionCompleted;
+    }
     state.reportExported = !m_report->exportedPath().isEmpty();
     return state.navigation();
 }
@@ -266,7 +271,7 @@ QVariantList ImportPageState::files() const
         masterSimulation ? QStringLiteral("补充 IED 与站内点位资料") : QStringLiteral("提供 IED 模型与站内点位"),
         masterSimulation ? QStringLiteral("用于与主站点表进行一致性比对") : QStringLiteral("提供远动点位及 SCD 关联"),
         masterSimulation ? QStringLiteral("提供预验收点位与期望信息")
-            : policy.backendVerification ? QStringLiteral("用于监控后台日志比对")
+            : policy.backendVerification ? QStringLiteral("作为自动遥信及后台日志核对的点表基准")
                                          : QStringLiteral("提供主站点号、点名与远动点位关联"),
         QStringLiteral("补充 CIME 遥信、遥测资料")};
     const QStringList helpTexts{
@@ -277,7 +282,7 @@ QVariantList ImportPageState::files() const
             + (masterSimulation ? QString() : QStringLiteral("需先导入 SCD。")),
         QStringLiteral("CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。")};
     const QList<bool> required{!masterSimulation, !masterSimulation,
-        masterSimulation || policy.masterStationPointMatch || policy.sequenceForwarding, false};
+        masterSimulation || policy.backendVerification || policy.masterStationPointMatch || policy.sequenceForwarding, false};
     const QList<int> types = masterSimulation ? QList<int>{4, 2, 1, 3} : QList<int>{1, 2, 4, 3};
     bool hasScd = false;
     for (const auto &file : m_overview.files)

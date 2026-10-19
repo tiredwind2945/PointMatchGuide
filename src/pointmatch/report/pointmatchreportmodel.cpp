@@ -5,6 +5,7 @@ bool masterUnexecuted(const QString &mode,const QString &status){
 }
 }
 QStringList PointMatchReportModel::headers()const{
+    if(m_data.backendLog.sourceKind=="STATION_AUTO_YX")return {"104 IOA","主站点名","类型","预期状态","104 接收检查","本轮核对结论","问题说明","判定时间"};
     if(m_data.mode=="master_station_point_match")return {"104 IOA","主站点名","类型","转换值","104接收值","本地模型状态","说明","执行时间"};
     if(m_data.mode=="master_station_simulation")return {"104 IOA","主站点名","类型","变比转换值","接收/命令值","人工结论","现场说明","协议时标"};
     if(m_data.mode=="sequence_forwarding")return {"RCD点号","RCD点名","类型","发送值","接收值","本地模型状态","说明","执行时间"};
@@ -31,7 +32,9 @@ QString PointMatchReportModel::details(int index)const{
     if(m_data.mode=="master_station_simulation")out<<QStringLiteral("104品质：")+r.quality<<QStringLiteral("变比转换值：")+r.converted;
     if(m_data.mode=="master_station_point_match")out<<QStringLiteral("IED：")+r.ied<<QStringLiteral("104 品质：")+r.quality;
     out<<QStringLiteral("引用：")+r.ref<<QStringLiteral("动作时间：")+r.actionTime<<QStringLiteral("复归时间：")+r.resetTime<<QStringLiteral("验收时间：")+r.acceptanceTime<<QStringLiteral("验收人：")+r.acceptorName<<QStringLiteral("通道结果：")+r.channelResults;
-    if(m_data.mode=="station_remote_check" || m_data.mode=="master_station_point_match"){
+    if(m_data.backendLog.sourceKind=="STATION_AUTO_YX"){
+        out<<QStringLiteral("后台日志核对：")+r.backendStatus<<QStringLiteral("本轮任务：")+m_data.backendLog.sourceRunId;
+    }else if(m_data.mode=="station_remote_check" || m_data.mode=="master_station_point_match"){
         out<<QStringLiteral("SOE 专项结论：")+m_data.soe.status<<QStringLiteral("SOE 来源：")+m_data.soe.sourceKind+" / "+m_data.soe.sourceRunId;
         if(r.backendStatus.isEmpty())out<<QStringLiteral("本点未绑定专项结果；专项事件请按独立来源批次查看。");
         else out<<QStringLiteral("本点 SOE 汇总：")+r.backendStatus<<QStringLiteral("后台对象：")+r.backendObject<<QStringLiteral("后台动作：")+r.backendAction<<QStringLiteral("后台时间：")+r.backendTime;

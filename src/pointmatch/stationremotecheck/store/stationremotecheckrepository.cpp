@@ -32,6 +32,7 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
             const auto links = s.error.isEmpty() ? mapping.loadPointMappings(1, &s.error) : QVector<PointMappingRecord>{};
             PointTableStore points; points.setDatabase(db);
             const auto rcd = s.error.isEmpty() ? points.loadAllRcdPoints(&s.error) : QVector<RcdPointRecord>{};
+            const auto master = s.error.isEmpty() ? points.loadAllMasterPoints(&s.error) : QVector<MasterPointRecord>{};
             QVariantMap expressions;
             if(s.error.isEmpty()){const auto saved=points.loadRcdExpressions(1,&s.error);for(auto it=saved.cbegin();it!=saved.cend();++it)expressions[it.key()]=it.value();}
             const auto members=s.error.isEmpty()?points.loadRcdMergedMembers(1,&s.error):QVector<RcdMergedMemberRecord>{};
@@ -51,6 +52,7 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
                 auto row = byRcd.value(p.id);
                 row.rcdPointId = p.id; row.rcdPointNo = p.pointNo; row.rcdPointType = p.pointType;
                 row.rcdPointName = p.description.isEmpty() ? p.name : p.description; row.rcdReference = p.reference;
+                row.rcdNegative = p.negative; row.rcdComposite = !p.mergedReferences.isEmpty() || !p.mergedErrors.isEmpty();
                 if (p.bayId > 0) {
                     row.bayId = p.bayId; row.bayName = p.bayName; row.baySource = "RCD_EXPLICIT";
                 }
@@ -77,6 +79,22 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
                     s.composites[row.id]={{"root",p.reference},{"expressions",expressions},{"inputs",inputs},{"error",problem}};
                     if(p.negative==1)s.composites[row.id]["inverted"]=true;
                 }
+            }
+            QHash<int, QVector<PointMappingRecord>> byMaster;
+            for (const auto &row : s.rows) if (row.masterPointId > 0) byMaster[row.masterPointId].append(row);
+            for (const auto &p : master) {
+                if (p.pointType != PointType::YX) continue;
+                const auto associated = byMaster.value(p.id);
+                auto row = associated.size() == 1 ? associated.first() : PointMappingRecord{};
+                row.checkStatus = "UNTESTED"; row.testReason.clear();
+                row.testValueSent.clear(); row.testValueRecv.clear(); row.lastTestTime.clear();
+                row.masterPointId = p.id; row.masterPointNo = p.masterPointNo;
+                row.masterPointName = p.name; row.masterPointType = p.pointType;
+                row.masterIoa = p.ioa; row.masterAsdu = p.asdu;
+                row.masterBayId = p.bayId; row.masterBayName = p.bayName;
+                if (associated.size() != 1) row.testReason = associated.isEmpty()
+                    ? QStringLiteral("主站点未关联唯一的 RCD/SCD 信号。") : QStringLiteral("主站点存在多个关联，须先修复映射。");
+                s.masterRows.append(row);
             }
             s.protocolPoints+=s.rows;
             const auto &c = s.parameters;

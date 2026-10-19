@@ -16,7 +16,9 @@ public:
         const QVector<HistoryEvent> &backendEvents,
         const QVector<PointMappingRecord> &mappings,
         double nameThreshold = 0.5,
-        int timeWindowSec = 60);
+        int timeWindowSec = 60, bool masterBaseline = false);
+    static QVector<BackendVerifyResult> verifyAutomatic(const BackendVerificationSnapshot &snapshot,
+        const QVector<HistoryEvent> &events, double nameThreshold, int timeWindowSec);
 
     /// 严格 SOE 核对；完整源端时标不可由接收时刻替代。
     static QVector<BackendVerifyResult> verifySoe(

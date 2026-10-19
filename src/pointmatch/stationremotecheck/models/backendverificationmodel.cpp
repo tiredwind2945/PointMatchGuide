@@ -1,9 +1,10 @@
 #include "backendverificationmodel.h"
+#include <QJsonDocument>
 namespace {
 const QVector<QStringList> headers={
     {"结果","主站点表名称","104 IOA","模拟主站值","源端时标","主站接收时间","后台时间","厂站","间隔","装置","后台对象","后台动作","备注","通道","时差(ms)","时标质量","阶段","映射ID","实收索引","后台索引"},
     {"104 IOA","模拟主站值","品质","源端时标","主站接收时间","通道","ASDU类型","传送原因","完整协议时标","阶段","本次采集开始时间"},
-    {"时间","等级","厂站","间隔","装置","告警对象","告警动作","序号"}};
+    {"时间","等级","厂站","间隔","装置","告警对象","告警动作","序号","源行号","原始证据"}};
 QString timeText(const QDateTime&t){return t.isValid()?t.toString("yyyy-MM-dd HH:mm:ss.zzz"):QStringLiteral("—");}
 QString statusText(const QString&s){if(s=="PASS")return QStringLiteral("一致");if(s=="SUSPECT")return QStringLiteral("可疑");if(s=="NOT_FOUND")return QStringLiteral("未找到");if(s=="UNMAPPED")return QStringLiteral("未映射");return s;}
 }
@@ -17,7 +18,7 @@ QVariant BackendVerificationModel::data(const QModelIndex&i,int role)const
 QStringList BackendVerificationModel::cells(int row)const
 {
     if(m_view==1){const auto&r=m_snapshot.master[row];return {QString::number(r.ioa),r.value?QStringLiteral("合"):QStringLiteral("分"),r.quality==0?"GOOD":QString("0x%1").arg(r.quality,2,16,QChar('0')),timeText(r.sourceTime),timeText(r.receivedTime),QString::number(r.channel+1),QString::number(r.typeId),QString::number(r.cause),r.hasFullTimestamp?QStringLiteral("是"):QStringLiteral("否"),r.stage,timeText(r.captureStartedAt)};}
-    if(m_view==2){const auto&r=m_snapshot.history[row];return {timeText(r.time),r.level,r.station,r.bay,r.device,r.object,r.action,QString::number(r.seq)};}
+    if(m_view==2){const auto&r=m_snapshot.history[row];return {timeText(r.time),r.level,r.station,r.bay,r.device,r.object,r.action,QString::number(r.seq),QString::number(r.sourceLine),QString::fromUtf8(QJsonDocument(r.evidence).toJson(QJsonDocument::Indented))};}
     const auto&r=m_snapshot.results[row];return {statusText(r.status),r.name,QString::number(r.ioa),r.sent,timeText(r.sourceTime),timeText(r.receivedTime),timeText(r.backendTime),r.backendStation,r.backendBay,r.backendDevice,r.backendObject,r.backendAction,r.note,QString::number(r.channel+1),r.hasDelta?QString::number(r.deltaMs):QStringLiteral("—"),r.timeQuality,r.stage,QString::number(r.mappingId),QString::number(r.masterEventIndex),QString::number(r.backendEventIndex)};
 }
 void BackendVerificationModel::setSnapshot(const BackendVerificationSnapshot&s){beginResetModel();m_snapshot=s;rebuild();endResetModel();}

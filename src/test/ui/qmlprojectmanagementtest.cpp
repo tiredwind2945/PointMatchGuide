@@ -852,7 +852,8 @@ private slots:
                 QVERIFY(window->grabWindow().save(capture + "/cards-" + QString::number(theme) + ".png"));
             }
             QVERIFY(QMetaObject::invokeMethod(find(window, "btn_confirm_project_mode"), "clicked"));
-            QVERIFY(find(window, "grp_new_project_materials")->property("visible").toBool());
+            QCOMPARE(manager->property("creationStep").toInt(), 1);
+            QVERIFY(!find(window, "grp_new_project_materials"));
             QTest::qWait(50);
             QVERIFY(window->grabWindow().save(capture + "/information.png"));
         }

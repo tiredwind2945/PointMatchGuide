@@ -37,6 +37,8 @@ int main(int argc, char *argv[])
     history.time = master.sourceTime.addMSecs(5);
     history.object = QStringLiteral("1号断路器");
     history.action = QStringLiteral("SOE 由分到合");
+    history.sourceLine = 476;
+    history.evidence = {{"objectId","backend-point"},{"timeSource","SOURCE"},{"rawText",QStringLiteral("原始\t日志")}};
     if (!store.replaceHistoryEvents(runId, {history}, QStringLiteral("history.csv"))) return 4;
 
     BackendVerifyResult first;
@@ -52,6 +54,7 @@ int main(int argc, char *argv[])
 
     const auto masters = store.loadMasterEvents(runId);
     const auto histories = store.loadHistoryEvents(runId);
+    if(histories.size()!=1 || histories.first().sourceLine!=476 || histories.first().evidence!=history.evidence) return 8;
     const auto results = store.loadResults(runId);
     bool ok = masters.size() == 1 && histories.size() == 1 && results.size() == 2
         && store.sourceFile(runId) == QStringLiteral("history.csv")

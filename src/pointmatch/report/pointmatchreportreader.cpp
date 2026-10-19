@@ -110,9 +110,12 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                 QSettings info(QDir(directory).filePath("project_info.ini"),QSettings::IniFormat);
                 data.station=info.value("Info/stationName").toString();data.manufacturer=info.value("Info/manufacturer").toString();data.createTime=info.value("Info/createTime").toString();
                 data.title=QStringLiteral("站内远动校核验收报告");data.generatedTime=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
-                out.data=PointMatchReportBuilder::buildSnapshot(data,points,out.backendLog.state=="VERIFIED"?out.backendLog.results:QVector<BackendVerifyResult>{});
-                PointMatchReportBuilder::appendBackendLogEvidence(out.data,out.backendLog);
-                PointMatchReportBuilder::appendSoeEvidence(out.data,out.soe);
+                if(out.backendLog.context.sourceKind=="STATION_AUTO_YX")out.data=PointMatchReportBuilder::buildAutomatic(data,out.backendLog);
+                else{
+                    out.data=PointMatchReportBuilder::buildSnapshot(data,points,out.backendLog.state=="VERIFIED"?out.backendLog.results:QVector<BackendVerifyResult>{});
+                    PointMatchReportBuilder::appendBackendLogEvidence(out.data,out.backendLog);
+                    PointMatchReportBuilder::appendSoeEvidence(out.data,out.soe);
+                }
                 out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
             }
             db.rollback();

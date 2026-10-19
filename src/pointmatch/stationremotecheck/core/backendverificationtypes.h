@@ -34,6 +34,8 @@ struct BackendHistoryEventRecord
     QString device;
     QString object;
     QString action;
+    int sourceLine = 0;
+    QJsonObject evidence;
 };
 
 /// 模拟主站遥信与后台日志的一对一验证结果。

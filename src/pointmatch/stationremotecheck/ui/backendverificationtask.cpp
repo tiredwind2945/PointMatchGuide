@@ -34,7 +34,7 @@ bool read(const QString &directory,int id,BackendVerificationCompletion &out)
     if(id<=0){out.error=QStringLiteral("请先完成站内遥信对点，采集实际收到的任务遥信。");return false;}
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
     if(out.error.isEmpty() && out.snapshot.state!="CAPTURED" && out.snapshot.state!="VERIFIED")out.error=QStringLiteral("该轮次未完成采集，不能比对或导出。");
-    if(out.error.isEmpty() && out.snapshot.checkKind!="SOE" && out.snapshot.master.isEmpty())out.error=QStringLiteral("本轮没有任务遥信。");
+    if(out.error.isEmpty() && out.snapshot.checkKind!="SOE" && out.snapshot.context.sourceKind!="STATION_AUTO_YX" && out.snapshot.master.isEmpty())out.error=QStringLiteral("本轮没有任务遥信。");
     return out.error.isEmpty();
 }
 }
@@ -53,9 +53,11 @@ BackendVerificationCompletion BackendVerificationTask::importLog(const QString &
     if(out.snapshot.checkKind=="SOE" && !parser.issues().isEmpty()){
         out.error=QStringLiteral("SOE 日志含 %1 条异常记录，严格核对不能跳过原始事件；旧日志和结果已保留。").arg(parser.issues().size());return out;
     }
-    if(parser.events().isEmpty() && out.snapshot.checkKind!="SOE"){out.error=QStringLiteral("文件中没有有效告警记录。");return out;}
+    if(parser.events().isEmpty()){
+        out.error=QStringLiteral("文件中没有可用于比对的遥信变位记录。东方电子请导入“历史事项表”；操作记录、停闪及人工置入不作为遥信证据。");return out;
+    }
     QVector<BackendHistoryEventRecord> records;
-    for(const auto&e:parser.events())records.append({e.seq,e.level,e.time,e.station,e.bay,e.device,e.object,e.action});
+    for(const auto&e:parser.events())records.append({e.seq,e.level,e.time,e.station,e.bay,e.device,e.object,e.action,e.sourceLine,e.evidence});
     const auto digest=sourceHash(file,out.error);if(!out.error.isEmpty())return out;
     if(digest!=beforeHash){out.error=QStringLiteral("后台日志副本在解析期间变化，旧修订已保留。");return out;}
     if(!QFile::setPermissions(file,QFileDevice::ReadOwner|QFileDevice::ReadUser|QFileDevice::ReadGroup|QFileDevice::ReadOther)){
@@ -65,6 +67,10 @@ BackendVerificationCompletion BackendVerificationTask::importLog(const QString &
     staging.setAutoRemove(false);
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
     out.message=QStringLiteral("已追加 %1 条日志的新修订（%2）；旧日志和核对修订保留，当前核对失效。").arg(records.size()).arg(parser.encoding());
+    if(parser.ignoredRows())out.message+=QStringLiteral("\n已排除 %1 条非遥信变位记录。").arg(parser.ignoredRows());
+    int invalidRecorded=0;
+    for(const auto &record:records)if(record.evidence.contains("recordedTimeIssue"))++invalidRecorded;
+    if(invalidRecorded)out.message+=QStringLiteral("\n%1 条后台记录时间无效，已保留原值并使用各自的有效源时标，未修补记录时间。").arg(invalidRecorded);
     if(!parser.issues().isEmpty()){
         out.message+=QStringLiteral("\n跳过 %1 条异常记录：").arg(parser.issues().size());
         for(int i=0;i<qMin(20,int(parser.issues().size()));++i){const auto&issue=parser.issues()[i];out.message+=QStringLiteral("\n第 %1 行：%2").arg(issue.lineNumber).arg(issue.message);}
@@ -80,8 +86,10 @@ BackendVerificationCompletion BackendVerificationTask::verify(const QString &dir
     if(out.snapshot.history.isEmpty()){out.error=QStringLiteral("请先导入本轮后台日志。");return out;}
     if(!verifySource(out.snapshot,out.error))return out;
     QVector<HistoryEvent> events;
-    for(const auto&r:out.snapshot.history){HistoryEvent e;e.seq=r.seq;e.level=r.level;e.time=r.time;e.station=r.station;e.bay=r.bay;e.device=r.device;e.object=r.object;e.action=r.action;events.append(e);}
-    const auto results=BackendVerifier::verify(out.snapshot.master,events,out.snapshot.mappings,threshold,window);
+    for(const auto&r:out.snapshot.history){HistoryEvent e;e.seq=r.seq;e.level=r.level;e.time=r.time;e.station=r.station;e.bay=r.bay;e.device=r.device;e.object=r.object;e.action=r.action;e.sourceLine=r.sourceLine;e.evidence=r.evidence;events.append(e);}
+    const auto results=out.snapshot.context.sourceKind=="STATION_AUTO_YX"
+        ?BackendVerifier::verifyAutomatic(out.snapshot,events,threshold,window)
+        :BackendVerifier::verify(out.snapshot.master,events,out.snapshot.mappings,threshold,window);
     out.error=BackendVerificationRepository::replaceResults(directory,id,results,QStringLiteral("LOG"),threshold,window,0,operatorName);
     if(!out.error.isEmpty())return out;
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
@@ -106,7 +114,7 @@ BackendVerificationCompletion BackendVerificationTask::verifySoe(const QString &
     if(!verifySource(out.snapshot,out.error))return out;
     QVector<HistoryEvent> history;
     for(const auto &r:out.snapshot.history){HistoryEvent e;e.seq=r.seq;e.level=r.level;e.time=r.time;e.station=r.station;
-        e.bay=r.bay;e.device=r.device;e.object=r.object;e.action=r.action;history.append(e);}
+        e.bay=r.bay;e.device=r.device;e.object=r.object;e.action=r.action;e.sourceLine=r.sourceLine;e.evidence=r.evidence;history.append(e);}
     const auto results=BackendVerifier::verifySoe(out.snapshot.master,history,out.snapshot.context,threshold,window,tolerance);
     out.error=BackendVerificationRepository::replaceResults(directory,id,results,QStringLiteral("SOE"),threshold,window,tolerance,operatorName);
     if(!out.error.isEmpty())return out;

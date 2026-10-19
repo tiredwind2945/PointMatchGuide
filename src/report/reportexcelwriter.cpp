@@ -11,8 +11,9 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     book.renameSheet(book.currentWorksheet()->sheetName(),QStringLiteral("报告总览"));
     const bool pre=d.mode==QStringLiteral("master_station_simulation");
     const bool master=d.mode==QStringLiteral("master_station_point_match");
+    const bool automatic=d.backendLog.sourceKind=="STATION_AUTO_YX";
     row(1,{d.title},true);int n=3;
-    for(const auto &pair:QVector<QStringList>{{"工程",d.projectName},{"厂站",d.station},{"生成时间",d.generatedTime},{"统计范围",pre?QStringLiteral("本次厂站侧人工预验收，非外部调度主站正式验收"):master?QStringLiteral("所选厂站任务冻结点集，每点按最后记录计一次；主站验收结论未提供"):QStringLiteral("当前工程可测试点的最近已保存结果，非单轮任务")},{"报告编号",d.reportId},{"签署人",d.signedBy},{"签署时间",d.signedAt},{master?"任务点数":"可测试点",QString::number(d.total)},{"已执行",QString::number(d.executed)},{pre?"人工确认通过":master?"本地更新成功":"通过",QString::number(d.pass)},{"异常",QString::number(d.fail)},{"未执行",QString::number(d.unexecuted)},{pre?"人工通过率（已确认）":master?"本地成功率（已处理）":"通过率（已执行）",QString::number(d.rate,'f',1)+"%"}})row(n++,pair);
+    for(const auto &pair:QVector<QStringList>{{"工程",d.projectName},{"厂站",d.station},{"生成时间",d.generatedTime},{"统计范围",automatic?QStringLiteral("本轮冻结主站遥信、104 实收及后台日志核对，同一任务"):pre?QStringLiteral("本次厂站侧人工预验收，非外部调度主站正式验收"):master?QStringLiteral("所选厂站任务冻结点集，每点按最后记录计一次；主站验收结论未提供"):QStringLiteral("当前工程可测试点的最近已保存结果，非单轮任务")},{"报告编号",d.reportId},{"签署人",d.signedBy},{"签署时间",d.signedAt},{automatic?"本轮主站遥信":master?"任务点数":"可测试点",QString::number(d.total)},{automatic?"已判定":"已执行",QString::number(d.executed)},{pre?"人工确认通过":master?"本地更新成功":"通过",QString::number(d.pass)},{"异常",QString::number(d.fail)},{"未执行",QString::number(d.unexecuted)},{automatic?"通过率（本批全部遥信）":pre?"人工通过率（已确认）":master?"本地成功率（已处理）":"通过率（已执行）",QString::number(d.rate,'f',1)+"%"}})row(n++,pair);
     for(const auto &note:d.contextNotes)row(++n,{note});
     row(++n,{"类型",master?"任务点数":"可测试","已执行",master?"本地更新成功":"通过","异常","未执行"},true);
     for(const auto&s:d.typeStats)row(++n,{s.type,QString::number(s.total),QString::number(s.executed),QString::number(s.pass),QString::number(s.fail),QString::number(s.unexecuted)});
@@ -68,7 +69,7 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     }
     if(!d.auditHeaders.isEmpty()){book.addSheet(master?QStringLiteral("104接收与重试记录"):QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
     if(!d.lifecycleHeaders.isEmpty()){book.addSheet(QStringLiteral("任务生命周期"));row(1,d.lifecycleHeaders,true);n=2;for(const auto &r:d.lifecycleRows)row(n++,r);book.setColumnWidth(1,d.lifecycleHeaders.size(),32);}
-    if(d.mode=="station_remote_check" || master) {
+    if((d.mode=="station_remote_check" || master) && !automatic) {
         const auto &soe=d.soe;
         book.addSheet(QStringLiteral("SOE专项核对"));n=1;
         for(const auto &pair:QVector<QStringList>{{"专项结论",soe.status},{"来源类型",soe.sourceKind},{"来源批次",soe.sourceRunId},

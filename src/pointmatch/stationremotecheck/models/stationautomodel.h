@@ -1,0 +1,34 @@
+#pragma once
+#include "pointmatch/stationremotecheck/core/stationautosummary.h"
+#include <QAbstractTableModel>
+#include <QSortFilterProxyModel>
+
+class StationAutoModel final : public QAbstractTableModel
+{
+    Q_OBJECT
+public:
+    explicit StationAutoModel(QObject *parent=nullptr):QAbstractTableModel(parent){}
+    int rowCount(const QModelIndex &parent={})const override{return parent.isValid()?0:m_rows.size();}
+    int columnCount(const QModelIndex &parent={})const override{return parent.isValid()?0:10;}
+    QVariant data(const QModelIndex &,int role=Qt::DisplayRole)const override;
+    QVariant headerData(int,Qt::Orientation,int role=Qt::DisplayRole)const override;
+    QHash<int,QByteArray> roleNames()const override;
+    void load(QVector<StationAutoRow> rows);
+    void sending(int masterId,bool expected);
+    const StationAutoRow &row(int index)const;
+    QVariantMap statistics()const;
+private:
+    QVector<StationAutoRow> m_rows;
+};
+class StationAutoFilter final : public QSortFilterProxyModel
+{
+    Q_OBJECT
+public:
+    explicit StationAutoFilter(QObject *parent=nullptr):QSortFilterProxyModel(parent){}
+    void filter(const QString &search,bool problems){m_search=search.trimmed();m_problems=problems;invalidateFilter();}
+protected:
+    bool filterAcceptsRow(int,const QModelIndex &)const override;
+private:
+    QString m_search;
+    bool m_problems=false;
+};

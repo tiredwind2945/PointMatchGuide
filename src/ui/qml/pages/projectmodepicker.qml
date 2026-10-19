@@ -152,14 +152,6 @@ ColumnLayout {
                     }
                 }
             }
-            Label {
-                Layout.fillWidth: true
-                text: "资料可分步准备：创建时导入 SCD，其他必需资料在创建后补齐。主站模拟可无 SCD 创建，CIME 均为可选。"
-                wrapMode: Text.Wrap
-                font.pixelSize: 12
-                color: picker.colors.muted
-                Layout.bottomMargin: 12
-            }
         }
     }
 

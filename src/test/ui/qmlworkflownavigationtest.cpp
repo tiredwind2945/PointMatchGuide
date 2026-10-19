@@ -158,7 +158,7 @@ private slots:
         const int master = points.saveMasterPoint(1, 1, "信号A", "", 1, 7, 1);
         QVERIFY(master > 0);
         imports.refresh(); QTRY_VERIFY(!imports.busy());
-        if (mode == ProjectMode::kMasterStationSimulation || mode == ProjectMode::kMasterStationPointMatch) {
+        if (mode == ProjectMode::kMasterStationSimulation || mode == ProjectMode::kMasterStationPointMatch || mode == ProjectMode::kStationRemoteCheck) {
             QTRY_VERIFY(workflow.canEnter(3));
             if (mode == ProjectMode::kMasterStationPointMatch) {
                 QVERIFY(!imports.masterPointMatch()->property("canStart").toBool());
@@ -257,12 +257,12 @@ private slots:
         QVERIFY(footerReport->isVisible());
         QCOMPARE(footerReport->isEnabled(), workflow.canEnter(4));
         if (mode == ProjectMode::kStationRemoteCheck) {
-            // Station reports include the unexecuted acceptance denominator from committed mappings.
-            QTRY_VERIFY(workflow.canEnter(4));
+            // Existing point results cannot bypass the new task's mandatory backend-log step.
+            QVERIFY(!workflow.canEnter(4));
             auto *report = qobject_cast<ReportPageState *>(imports.report()); QVERIFY(report);
             QCOMPARE(report->summary().value("total").toInt(), 1);
             QCOMPARE(report->summary().value("unexecuted").toInt(), 1);
-            QVERIFY(footerReport->isEnabled());
+            QVERIFY(!footerReport->isEnabled());
         }
         if (mode == ProjectMode::kMasterStationPointMatch) {
             QVERIFY(!workflow.canEnter(4));
@@ -290,10 +290,10 @@ private slots:
         QTRY_COMPARE(workflow.currentPage(), 3);
         if (mode != ProjectMode::kMasterStationSimulation) {
             QVERIFY(mappings.deletePointMappings(1)); imports.refresh(); QTRY_VERIFY(!imports.busy());
-            if (mode == ProjectMode::kMasterStationPointMatch) {
+            if (mode == ProjectMode::kMasterStationPointMatch || mode == ProjectMode::kStationRemoteCheck) {
                 QTRY_VERIFY(workflow.canEnter(3));
                 QCOMPARE(workflow.currentPage(), 3);
-                QVERIFY(!imports.masterPointMatch()->property("canStart").toBool());
+                if(mode==ProjectMode::kMasterStationPointMatch)QVERIFY(!imports.masterPointMatch()->property("canStart").toBool());
             } else {
                 QTRY_VERIFY(!workflow.canEnter(3));
                 QCOMPARE(workflow.currentPage(), 0);

@@ -36,7 +36,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Label { objectName: "lbl_page_title"; Layout.fillWidth: true; elide: Text.ElideRight; text: "执行报告"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
-            Label { Layout.fillWidth: true; elide: Text.ElideRight; text: page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; elide: Text.ElideRight; text: page.report.summary.stationAutomatic ? "本轮主站遥信、网关机实收与后台日志核对结果" : page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; color: page.colors.muted }
         }
         Item { Layout.fillWidth: true }
         Action { text: "返回工作台"; enabled: page.workflow.navigation[3].available; onClicked: page.workflow.currentPage=3 }
@@ -83,17 +83,17 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     Label { text: page.report.summary.title || "尚无报告数据"; font.pixelSize: 17; font.bold: true; color: page.colors.ink; Layout.fillWidth: true; elide: Text.ElideRight }
-                    Label { text: page.station ? "当前工程 · 最近结果汇总" : "运行状态 · " + (page.report.summary.runState || "—"); color: page.colors.accent; font.pixelSize: 12 }
+                    Label { text: page.report.summary.stationAutomatic ? "本轮任务 · 主站点表基准" : page.station ? "当前工程 · 最近结果汇总" : "运行状态 · " + (page.report.summary.runState || "—"); color: page.colors.accent; font.pixelSize: 12 }
                 }
-                Label { Layout.fillWidth: true; text: "快照时间  " + (page.report.summary.generated || "—") + "    可测试点  " + page.report.summary.total + "    已执行  " + page.report.summary.executed; color: page.colors.muted; font.pixelSize: 12; elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; text: "快照时间  " + (page.report.summary.generated || "—") + "    可测试点  " + page.report.summary.total + (page.report.summary.stationAutomatic ? "    已判定  " : "    已执行  ") + page.report.summary.executed; color: page.colors.muted; font.pixelSize: 12; elide: Text.ElideRight }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 4; radius: 2; color: page.colors.edge
                     Rectangle { height: parent.height; radius: 2; width: parent.width * page.report.summary.executed / Math.max(1,page.report.summary.total); color: page.colors.accent }
                 }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted; font.pixelSize: 12 }
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.report.summary.stationAutomatic ? "每点发送一次变位，104 接收检查与本轮后台日志均一致才通过；通过率以本批全部主站遥信为分母。" : page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted; font.pixelSize: 12 }
             }
         }
         Repeater {
-            model: [{label:page.preAcceptance ? "人工确认通过" : page.station ? "已通过" : "本地更新成功",value:page.report.summary.pass},{label:"异常",value:page.report.summary.fail},{label:"未执行",value:page.report.summary.unexecuted},{label:page.preAcceptance ? "人工通过率（已确认）" : page.station ? "通过率（已执行）" : "本地成功率（已处理）",value:page.report.summary.rate}]
+            model: [{label:page.preAcceptance ? "人工确认通过" : page.station ? "已通过" : "本地更新成功",value:page.report.summary.pass},{label:"异常",value:page.report.summary.fail},{label:"未执行",value:page.report.summary.unexecuted},{label:page.report.summary.stationAutomatic ? "通过率（本批全部）" : page.preAcceptance ? "人工通过率（已确认）" : page.station ? "通过率（已执行）" : "本地成功率（已处理）",value:page.report.summary.rate}]
             Rectangle {
                 required property var modelData
                 Layout.fillWidth: true; Layout.preferredWidth: page.width >= 1080 ? 145 : 130
@@ -106,8 +106,20 @@ ColumnLayout {
         }
     }
     Rectangle {
+        visible: page.report.summary.stationAutomatic
+        Layout.fillWidth: true
+        implicitHeight: automaticLogContent.implicitHeight + 24
+        radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        ColumnLayout {
+            id: automaticLogContent; anchors.fill: parent; anchors.margins: 12; spacing: 6
+            Label { text: "本轮后台日志核对 · 必需步骤"; font.bold: true; color: page.colors.ink }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "日志：" + (page.report.summary.backendLogSourceFile || "尚未导入"); color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "一致 " + page.report.summary.backendPass + " · 可疑 " + page.report.summary.backendSuspect + " · 缺报/多报等异常 " + page.report.summary.backendMissing; color: page.colors.muted }
+        }
+    }
+    Rectangle {
         objectName: "grp_report_soe"
-        visible: page.station || page.report.summary.mode === "master_station_point_match"
+        visible: !page.report.summary.stationAutomatic && (page.station || page.report.summary.mode === "master_station_point_match")
         Layout.fillWidth: true
         implicitHeight: soeContent.implicitHeight + 24
         radius: 8; color: page.colors.surface; border.color: page.colors.edge

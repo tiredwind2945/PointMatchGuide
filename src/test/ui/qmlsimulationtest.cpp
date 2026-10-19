@@ -20,6 +20,7 @@
 #include "ui/qml/states/importpagestate.h"
 #include "projectdata/import/rcdpointtablepreview.h"
 #include "ui/qml/states/simulationpagestate.h"
+#include "ui/qml/states/stationremoteautostate.h"
 #include "ui/qml/states/backendverificationstate.h"
 #include "ui/qml/states/workflowstate.h"
 #include "ui/qml/states/qmlpointmatchtransport.h"
@@ -105,6 +106,9 @@ public:
 class QmlSimulationTest final : public QObject
 {
     Q_OBJECT
+public:
+    int m_validationType = 0;
+private:
     static bool configure(ProjectFixture &f) {
         if(!f.init() || !f.importScd())return false;
         YxBatchStore batch;batch.setDatabase(f.db);if(!batch.createTables())return false;
@@ -1481,6 +1485,7 @@ private slots:
         QTest::addColumn<int>("type"); QTest::addColumn<QString>("value");
         QTest::addColumn<int>("interval"); QTest::addColumn<bool>("valid");
         for (int type=1; type<=4; ++type) {
+            if (m_validationType && type != m_validationType) continue;
             for (const QString &value : {QString(),QString("nan"),QString("inf"),QString("1e31"),QString("50"),QString("1e30"),QString("-1e30")})
                 QTest::newRow(qPrintable(QString("type%1-%2").arg(type).arg(value.isEmpty()?"empty":value)))
                     << type << value << 100 << ((type==1 || type==3) || value=="50" || value=="1e30" || value=="-1e30");
@@ -1618,343 +1623,29 @@ private slots:
         QVERIFY(!StationRemoteCheckRepository::read(f.directory.path()).error.isEmpty());
     }
     void qmlLayoutAndGuards(){
-        ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;
-        const auto initial = StationRemoteCheckRepository::read(f.directory.path());
-        QVERIFY(initial.error.isEmpty());
-        int failedMapping = 0;
-        for (const auto &point : initial.rows)
-            if (point.rcdPointType == 1 && StationRemoteCheckPolicy::hasRcdScdMapping(point)) { failedMapping = point.id; break; }
-        QVERIFY(failedMapping > 0);
-        QSqlQuery seed(f.db);
-        QVERIFY(seed.exec(QString("UPDATE point_mapping SET check_status='FAIL' WHERE id=%1").arg(failedMapping)));
-        imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto *s=qobject_cast<SimulationPageState*>(imports.simulation());QTRY_VERIFY(s->ready());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
-        QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});
-        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(150);
-        s->start("50",400);QVERIFY(!s->running());QVERIFY(s->message().contains("连接当前"));
-        s->toggleVisible();s->showDetails(0);QVERIFY(!s->details().isEmpty());s->filter(2,"ALL","",false);QCOMPARE(s->table()->rowCount(),1);s->filter(1,"ALL","",false);
-        const auto findItem = [](auto &&self, QQuickItem *item, const QString &name) -> QQuickItem * {
-            if (item->objectName() == name) return item;
-            for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
-            return nullptr;
-        };
-        auto *startButton = findItem(findItem, window->contentItem(), "btn_simulation_start"); QVERIFY(startButton);
-        auto *startTip = startButton->findChild<QObject *>("tip_btn_simulation_start"); QVERIFY(startTip);
-        QVERIFY(!startButton->isEnabled());
-        QCOMPARE(startTip->property("text").toString(), s->startHint());
-        QVERIFY(startTip->property("text").toString().contains("104 通道未连接"));
-        // The failed direct start adds a message above the toolbar; wait for its layout before targeting the button.
-        QTest::qWait(50);
-        QTest::mouseMove(window, startButton->mapToScene(QPointF(startButton->width()/2, startButton->height()/2)).toPoint());
-        QTRY_VERIFY(startTip->property("visible").toBool());
-        if (qEnvironmentVariableIsSet("PMG_QML_SIMULATION_HINT_CAPTURE")) {
-            QTest::qWait(50);
-            QVERIFY(window->grabWindow().save(qEnvironmentVariable("PMG_QML_SIMULATION_HINT_CAPTURE")));
-        }
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-            startButton->mapToScene(QPointF(startButton->width()/2, startButton->height()/2)).toPoint());
-        QVERIFY(!s->running());
-        QTest::mouseMove(window, QPoint(1, 1));
-        QTRY_VERIFY(!startTip->property("visible").toBool());
-        QVERIFY(!findItem(findItem,window->contentItem(),"btn_simulation_exceptions"));
-        auto *filterButton=findItem(findItem,window->contentItem(),"btn_simulation_filter"); QVERIFY(filterButton);
-        auto *filterMenu=window->findChild<QObject *>("btn_simulation_filter_menu"); QVERIFY(filterMenu);
-        auto *exceptions=qobject_cast<QQuickItem *>(filterMenu->findChild<QObject *>("act_simulation_filter_exceptions")); QVERIFY(exceptions);
-        QCOMPARE(exceptions->property("text").toString(),QStringLiteral("异常"));
-        QVERIFY(exceptions->property("checkable").toBool());
-        QVERIFY(filterButton->isEnabled()); QVERIFY(exceptions->isEnabled()); QVERIFY(!s->failuresOnly());
-        const auto openFilterMenu = [&] {
-            QTest::qWait(50);
-            if (!filterButton->isVisible() || !filterButton->isEnabled()) return false;
-            filterButton->forceActiveFocus();
-            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
-                filterButton->mapToScene(QPointF(filterButton->width()/2,filterButton->height()/2)).toPoint());
-            return QTest::qWaitFor([&]{return filterMenu->property("opened").toBool() && exceptions->isVisible();});
-        };
-        const auto clickExceptionCategory = [&] {
-            if (!openFilterMenu()) return false;
-            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
-                exceptions->mapToScene(QPointF(exceptions->width()/2,exceptions->height()/2)).toPoint());
-            return QTest::qWaitFor([&]{return !filterMenu->property("visible").toBool();});
-        };
-        QCOMPARE(s->statistics().value("exceptions").toInt(), 1);
-        QVERIFY(clickExceptionCategory()); QVERIFY(s->failuresOnly());
-        QVERIFY(exceptions->property("checked").toBool());
-        QCOMPARE(s->table()->rowCount(), 1);
-        filterButton->forceActiveFocus(); QTest::keyClick(window, Qt::Key_Space);
-        QTRY_VERIFY(filterMenu->property("opened").toBool());
-        exceptions->forceActiveFocus(); QTest::keyClick(window, Qt::Key_Space);
-        QTRY_VERIFY(!s->failuresOnly()); QCOMPARE(s->table()->rowCount(), 2);
-        QTRY_VERIFY(!filterMenu->property("visible").toBool());
-        QVERIFY(!exceptions->property("checked").toBool());
-        QTRY_VERIFY(filterButton->hasActiveFocus());
-        auto *settings=findItem(findItem,window->contentItem(),"btn_simulation_settings"); QVERIFY(settings);
-        auto *panelSettings=window->findChild<QObject *>("panel_simulation"); QVERIFY(panelSettings);
-        auto *backendAction=findItem(findItem,window->contentItem(),"btn_simulation_backend"); QVERIFY(backendAction);
-        QVERIFY(backendAction->isVisible()); QVERIFY(backendAction->isEnabled());
-        auto *statusBar=findItem(findItem,window->contentItem(),"bar_workflow_status"); QVERIFY(statusBar);
-        const auto inStatusBar = [&](QQuickItem *item) {
-            while (item && item != statusBar) item=item->parentItem();
-            return item == statusBar;
-        };
-        auto *counts=findItem(findItem,window->contentItem(),"lbl_simulation_counts"); QVERIFY(counts);
-        QVERIFY(counts->isVisible()); QVERIFY(inStatusBar(counts));
-        QVERIFY(counts->property("pointSummary").toString().startsWith(QStringLiteral("遥信总点数 2")));
-        auto *connections=findItem(findItem,window->contentItem(),"grp_simulation_connections"); QVERIFY(connections);
-        QVERIFY(connections->isVisible()); QVERIFY(inStatusBar(connections));
-        auto *panelItem=qobject_cast<QQuickItem *>(panelSettings); QVERIFY(panelItem);
-        QVERIFY(!findItem(findItem,panelItem,"grp_simulation_connections"));
-        QVERIFY(!findItem(findItem,panelItem,"lbl_simulation_counts"));
-        auto *backendParent=backendAction->parentItem();
-        while (backendParent && backendParent != statusBar) backendParent=backendParent->parentItem();
-        QCOMPARE(backendParent,statusBar);
-        auto *backendImport=findItem(findItem,window->contentItem(),"btn_backend_import"); QVERIFY(backendImport);
-        QVERIFY(!backendImport->isVisible());
-        QVERIFY(!panelSettings->property("backendView").toBool());
-        QVERIFY(QMetaObject::invokeMethod(backendAction,"clicked"));
-        QTRY_VERIFY(panelSettings->property("backendView").toBool());
-        QTRY_VERIFY(backendImport->isVisible());
-        QCOMPARE(backendAction->property("text").toString(),QStringLiteral("返回远动校核"));
-        QVERIFY(QMetaObject::invokeMethod(backendAction,"clicked"));
-        QTRY_VERIFY(!panelSettings->property("backendView").toBool());
-        QVERIFY(!backendImport->isVisible());
-        QCOMPARE(backendAction->property("text").toString(),QStringLiteral("后台验证"));
-        QCOMPARE(s->table()->rowCount(),2);
-        // The bottom bar is reconstructed when returning from backend verification.
-        QTRY_VERIFY((counts=findItem(findItem,window->contentItem(),"lbl_simulation_counts")) && counts->isVisible());
-        QTRY_VERIFY((connections=findItem(findItem,window->contentItem(),"grp_simulation_connections")) && connections->isVisible());
-        QVERIFY(inStatusBar(counts)); QVERIFY(inStatusBar(connections));
-        QVERIFY(!panelSettings->property("settingsExpanded").toBool());
-        QVERIFY(QMetaObject::invokeMethod(settings,"clicked"));
-        QTRY_VERIFY(panelSettings->property("settingsExpanded").toBool());
-        auto *channel=findItem(findItem,window->contentItem(),"btn_simulation_channel"); QVERIFY(channel);
-        QVERIFY(QMetaObject::invokeMethod(channel,"clicked")); QCOMPARE(workflow.currentPage(),2);
-        QTRY_VERIFY(!backendAction->isVisible());
-        workflow.setCurrentPage(3); QTest::qWait(100);
-        QVERIFY(backendAction->isVisible());
-        QVERIFY(findItem(findItem,window->contentItem(),"btn_simulation_yxstrategy"));
-        QVERIFY(findItem(findItem,window->contentItem(),"btn_simulation_yxresume"));
-        auto *strategyKind=findItem(findItem,window->contentItem(),"cmb_simulation_strategy");QVERIFY(strategyKind);
-        QCOMPARE(strategyKind->property("count").toInt(),5);
-        QVERIFY(strategyKind->setProperty("currentIndex",4));
-        auto *offset=findItem(findItem,window->contentItem(),"le_simulation_ycoffset");QVERIFY(offset);QTRY_VERIFY(offset->isVisible());
-        QVERIFY(findItem(findItem,window->contentItem(),"le_simulation_yctolerance"));
-        QVERIFY(strategyKind->setProperty("currentIndex",0));
-        QVERIFY(QMetaObject::invokeMethod(settings,"clicked"));
-        QTRY_VERIFY(!panelSettings->property("settingsExpanded").toBool());
-        auto *start=findItem(findItem,window->contentItem(),"btn_simulation_start"); QVERIFY(start); QVERIFY(!start->isEnabled());
-        auto *value=findItem(findItem,window->contentItem(),"le_simulation_testvalue"); QVERIFY(value); QVERIFY(!value->isVisible());
-        auto *type=findItem(findItem,window->contentItem(),"tab_simulation_type"); QVERIFY(type);
-        QCOMPARE(type->property("count").toInt(),2);
-        QCOMPARE(type->property("currentIndex").toInt(),0);
-        QCOMPARE(s->table()->rowCount(),2);
-        QCOMPARE(s->table()->data(s->table()->index(0,1)).toInt(), 3);
-        QCOMPARE(s->table()->data(s->table()->index(1,1)).toInt(), 7);
-        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥信"));
-        const auto clickType = [&](int index) {
-            auto *button=findItem(findItem,window->contentItem(),"tab_simulation_type_"+QString::number(index));
-            if(!button)return false;
-            QTest::qWait(100);
-            if(!QTest::qWaitFor([&]{return button->isVisible() && button->isEnabled() && button->width()>0 && button->height()>0;}))return false;
-            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
-                button->mapToScene(QPointF(button->width()/2,button->height()/2)).toPoint());
-            return true;
-        };
-        auto *search = findItem(findItem, window->contentItem(), "le_simulation_search"); QVERIFY(search);
-        auto *clearDisplay=findItem(findItem,window->contentItem(),"btn_simulation_clear_results"); QVERIFY(clearDisplay);
-        QCOMPARE(clearDisplay->property("text").toString(),QStringLiteral("清空显示"));
-        const auto clearSearch = [&] {
-            return search->setProperty("text",QString()) && QMetaObject::invokeMethod(search,"textEdited");
-        };
-        QVERIFY(clickType(1));
-        QTRY_COMPARE(type->property("currentIndex").toInt(),1);
-        QCOMPARE(s->table()->rowCount(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
-        QCOMPARE(s->statistics().value("total").toInt(), 1);
-        QCOMPARE(s->statistics().value("exceptions").toInt(), 0);
-        counts=findItem(findItem,window->contentItem(),"lbl_simulation_counts"); QVERIFY(counts);
-        QVERIFY(counts->property("pointSummary").toString().startsWith(QStringLiteral("遥测总点数 1")));
-        QVERIFY(filterButton->isEnabled()); QVERIFY(exceptions->isEnabled());
-        QVERIFY(clickExceptionCategory()); QVERIFY(s->failuresOnly());
-        QVERIFY(exceptions->property("checked").toBool()); QCOMPARE(s->table()->rowCount(),0);
-        QVERIFY(clickExceptionCategory()); QVERIFY(!s->failuresOnly());
-        QVERIFY(!exceptions->property("checked").toBool()); QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(search->setProperty("text",QStringLiteral("不存在的点")));
-        QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));
-        QCOMPARE(s->table()->rowCount(),0);
-        QVERIFY(clearSearch());
-        QCOMPARE(search->property("text").toString(),QString());
-        QCOMPARE(type->property("currentIndex").toInt(),1);
-        QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(clickType(0));
-        QTRY_COMPARE(type->property("currentIndex").toInt(),0);
-        QCOMPARE(s->table()->rowCount(),2);
-        QCOMPARE(s->visibleSelectionState(), int(Qt::Unchecked));
-        s->selectRow(0, true);
-        QCOMPARE(s->visibleSelectionState(), int(Qt::PartiallyChecked));
-        s->toggleVisible();
-        QCOMPARE(s->visibleSelectionState(), int(Qt::Checked));
-        QVERIFY(!findItem(findItem, window->contentItem(), "le_simulation_column_2"));
-        QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
-        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
-        QCOMPARE(s->table()->rowCount(), 1);
-        QCOMPARE(s->visibleSelectionState(), int(Qt::Checked));
-        QVERIFY(search->setProperty("text", QStringLiteral("不存在的点")));
-        QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
-        QCOMPARE(s->table()->rowCount(), 0);
-        QCOMPARE(s->visibleSelectionState(), int(Qt::Unchecked));
-        QVERIFY(clearSearch()); QCOMPARE(s->table()->rowCount(),2);
-        QCOMPARE(search->property("text").toString(), QString());
-        QCOMPARE(type->property("currentIndex").toInt(),0);
-        QTest::qWait(50);
-        auto *pointTable=findItem(findItem,window->contentItem(),"tbv_simulation_points"); QVERIFY(pointTable);
-        auto *frozenTable=findItem(findItem,window->contentItem(),"tbv_simulation_frozen_points"); QVERIFY(frozenTable);
-        // TableView keeps pooled delegates alive; inspect the cell currently in the table.
-        const auto nameCell = [&] {
-            QQuickItem *item = nullptr;
-            if (!QMetaObject::invokeMethod(frozenTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(QPoint, QPoint(2, 0))))
-                QTest::qFail("TableView cell lookup failed", __FILE__, __LINE__);
-            return item;
-        };
-        auto *cell=nameCell(); QVERIFY(cell);
-        QVERIFY(pointTable->setProperty("contentX", 120));
-        QTest::qWait(50);
-        QVERIFY(nameCell() && nameCell()->isVisible());
-        QCOMPARE(nameCell()->property("display").toString(), QStringLiteral("信号B"));
-        QVERIFY(pointTable->setProperty("contentX", 0));
-        const auto selectionBeforeCopy = s->visibleSelectionState();
-        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
-            cell->mapToScene(QPointF(cell->width()/2, cell->height()/2)).toPoint());
-        auto *copyMenu = window->findChild<QObject *>("menu_simulation_cell"); QVERIFY(copyMenu);
-        QTRY_VERIFY(copyMenu->property("visible").toBool());
-        auto *copyCell = copyMenu->findChild<QObject *>("menu_table_copy_cell"); QVERIFY(copyCell);
-        QVERIFY(QMetaObject::invokeMethod(copyCell, "triggered"));
-        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("信号B"));
-        QCOMPARE(s->visibleSelectionState(), selectionBeforeCopy);
-        QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
-        QQuickItem *selectionCell = nullptr;
-        QVERIFY(QMetaObject::invokeMethod(frozenTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, selectionCell), Q_ARG(QPoint, QPoint(0, 0))));
-        QVERIFY(selectionCell);
-        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
-            selectionCell->mapToScene(QPointF(selectionCell->width()/2, selectionCell->height()/2)).toPoint());
-        QTRY_VERIFY(copyMenu->property("visible").toBool());
-        QVERIFY(!copyCell->property("enabled").toBool());
-        QCOMPARE(s->visibleSelectionState(), selectionBeforeCopy);
-        QVERIFY(QMetaObject::invokeMethod(copyMenu, "close"));
-        cell->forceActiveFocus(); QTest::keyClick(window,Qt::Key_Return);
-        auto *detail=window->findChild<QObject*>("dlg_simulation_details"); QVERIFY(detail); QTRY_VERIFY(detail->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(detail,"close"));
-        QTRY_VERIFY(!detail->property("visible").toBool());
-        auto *header=findItem(findItem,window->contentItem(),"header_simulation"); QVERIFY(header);
-        auto *frozenHeader=findItem(findItem,window->contentItem(),"header_simulation_frozen"); QVERIFY(frozenHeader);
-        const auto findGrip = [&](auto &&self, QQuickItem *item) -> QQuickItem * {
-            if (item->objectName() == "drag_simulation_column_2" && item->isVisible()) return item;
-            for (auto *child : item->childItems()) if (auto *found = self(self, child)) return found;
-            return nullptr;
-        };
-        auto *grip=findGrip(findGrip,frozenHeader); QVERIFY(grip);
-        const auto dragColumn = [&](int delta) {
-            const QPoint start=grip->mapToScene(QPointF(grip->width()/2,grip->height()/2)).toPoint();
-            QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
-            QTest::mouseMove(window,start+QPoint(delta,0),30);
-            QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start+QPoint(delta,0));
-            // Resizing a frozen table may recycle its header delegates.
-            QTest::qWait(50);
-            grip = findGrip(findGrip, frozenHeader);
-        };
-        QVERIFY(nameCell()); const qreal originalWidth=nameCell()->width();
-        dragColumn(60);
-        QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth-60)<2);
-        QVERIFY(grip); QCOMPARE(grip->parentItem()->width(),nameCell()->width());
-        dragColumn(-30);
-        QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth-30)<2);
-        const qreal resizedWidth=nameCell()->width();
-        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, header->mapToScene(QPointF(120,20)).toPoint());
-        auto *columnMenu=window->findChild<QObject *>("menu_simulation_columns"); QVERIFY(columnMenu);
-        QTRY_VERIFY(columnMenu->property("visible").toBool());
-        QTRY_VERIFY(columnMenu->property("opened").toBool());
-        auto *panel=window->findChild<QObject *>("panel_simulation"); QVERIFY(panel);
-        const auto hidden = [&] { return panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(); };
-        auto *nameColumn=window->findChild<QObject *>("menu_simulation_column_2"); QVERIFY(nameColumn);
-        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(hidden().value("2").toBool());
-        QTRY_VERIFY(!nameCell() || !nameCell()->isVisible());
-        QCOMPARE(s->table()->rowCount(),2);
-        QVERIFY(search->setProperty("text", QStringLiteral("信号A")));
-        QVERIFY(QMetaObject::invokeMethod(search,"textEdited")); QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(clearSearch()); QCOMPARE(s->table()->rowCount(),2);
-        QVERIFY(hidden().value("2").toBool()); // Editing search preserves column visibility.
-        QVERIFY(QMetaObject::invokeMethod(nameColumn,"triggered")); QVERIFY(!hidden().value("2").toBool());
-        QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-resizedWidth)<2);
-        grip=findGrip(findGrip,frozenHeader); QVERIFY(grip);
-        QTRY_VERIFY(grip->isVisible() && qAbs(grip->parentItem()->width()-resizedWidth)<2);
-        QVERIFY(QMetaObject::invokeMethod(columnMenu,"close"));
-        QTRY_VERIFY(!columnMenu->property("visible").toBool());
-        dragColumn(-1000);
-        QTRY_VERIFY(nameCell() && nameCell()->width()==64.0);
-        QVERIFY(grip); QCOMPARE(grip->parentItem()->width(),nameCell()->width());
-        const QPoint resetGrip=grip->mapToScene(QPointF(grip->width()/2,grip->height()/2)).toPoint();
-        QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,resetGrip);
-        QTRY_VERIFY(nameCell() && qAbs(nameCell()->width()-originalWidth)<2);
-        auto *allColumns=window->findChild<QObject *>("menu_simulation_columns_all"); QVERIFY(allColumns);
-        QVERIFY(QMetaObject::invokeMethod(allColumns,"triggered")); QVERIFY(hidden().isEmpty());
-        for (int index=1; index<s->table()->columnCount(); ++index) {
-            auto *item=window->findChild<QObject *>("menu_simulation_column_"+QString::number(index)); QVERIFY(item);
-            QVERIFY(QMetaObject::invokeMethod(item,"triggered"));
-        }
-        auto *selectionColumn=window->findChild<QObject *>("menu_simulation_column_0"); QVERIFY(selectionColumn);
-        QVERIFY(!selectionColumn->property("enabled").toBool());
-        QVERIFY(QMetaObject::invokeMethod(selectionColumn,"triggered"));
-        QVERIFY(!hidden().value("0").toBool()); // Keep at least one column and a reachable header.
-        QVERIFY(QMetaObject::invokeMethod(allColumns,"triggered")); QVERIFY(hidden().isEmpty());
-        QVERIFY(QMetaObject::invokeMethod(columnMenu,"close"));
-        QVERIFY(clickType(1));
-        QTRY_COMPARE(type->property("currentIndex").toInt(),1);
-        s->reload(); QTRY_VERIFY(s->ready());
-        QCOMPARE(type->property("currentIndex").toInt(),1);
-        QCOMPARE(s->table()->rowCount(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
-        workflow.setCurrentPage(3);
-        QTRY_COMPARE(workflow.currentPage(),3);
-        QTRY_VERIFY(type->isVisible());
-        QCOMPARE(type->property("currentIndex").toInt(),1);
-        QCOMPARE(s->table()->data(s->table()->index(0,10)).toString(),QStringLiteral("遥测"));
-        QVERIFY(clickType(0));
-        QTRY_COMPARE(type->property("currentIndex").toInt(),0);
-        QCOMPARE(s->table()->rowCount(),2);
-        QVERIFY(search->setProperty("text",QStringLiteral("信号")));
-        QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));
-        QVERIFY(clickExceptionCategory()); QVERIFY(s->failuresOnly());
-        QCOMPARE(s->table()->rowCount(),1);
-        QVERIFY(clearDisplay->isEnabled());
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
-            clearDisplay->mapToScene(QPointF(clearDisplay->width()/2,clearDisplay->height()/2)).toPoint());
-        QTRY_VERIFY(!s->failuresOnly());
-        QVERIFY(!exceptions->property("checked").toBool());
-        QCOMPARE(search->property("text").toString(),QStringLiteral("信号"));
-        QCOMPARE(s->table()->rowCount(),2);
-        QCOMPARE(s->statistics().value("tested").toInt(),0);
-        QCOMPARE(s->statistics().value("exceptions").toInt(),0);
-        QCOMPARE(f.scalar("SELECT check_status FROM point_mapping WHERE id="+QString::number(failedMapping)).toString(),QStringLiteral("FAIL"));
-        s->reload(); QTRY_VERIFY(s->ready());
-        QCOMPARE(s->statistics().value("tested").toInt(),1);
-        QCOMPARE(s->statistics().value("exceptions").toInt(),1);
-        QVERIFY(clearSearch()); QCOMPARE(s->table()->rowCount(),2);
-        window->resize(820,650); QTest::qWait(50); window->resize(1420,900); QTest::qWait(50);
-        workflow.setTheme(2);QTest::qWait(50);workflow.setTheme(0);QTest::qWait(50);
-        const auto capture=qEnvironmentVariable("PMG_QML_SIMULATION_CAPTURE");
-        if (!capture.isEmpty()) {
-            QTRY_VERIFY(workflow.canEnter(3));
-            workflow.setCurrentPage(3);
-            QTRY_COMPARE(workflow.currentPage(),3);
-            QTRY_VERIFY(type->isVisible());
-            QVERIFY(panel->setProperty("hiddenColumns", QVariant::fromValue(engine.evaluate("({8: true, 9: true, 10: true})"))));
-            workflow.setTheme(1);
-            window->resize(1440, 900);
-            QTest::qWait(100);
-            QVERIFY(window->grabWindow().save(capture));
-        }
-        for(const auto&w:warnings)qWarning()<<w;QCOMPARE(warnings.size(),0);
-        imports.closeProject();QTRY_VERIFY(!s->ready());QCOMPARE(s->table()->rowCount(),0);
+        ProjectFixture f;QVERIFY(configure(f));
+        const auto preview=EngineeringImportTask::prepare(f.directory.path(),f.master(),4);
+        QVERIFY(preview.isValid());QVERIFY(EngineeringImportTask::commit(preview.prepared,{}, {0,0,0}).committed);
+        ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *state=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        QTRY_VERIFY(state->ready());workflow.setNavigation(imports.workflowNavigation());QVERIFY(workflow.canEnter(3));workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1440,900);QTest::qWait(100);
+        const auto find=[](auto &&self,QQuickItem *item,const QString &name)->QQuickItem*{if(item->objectName()==name)return item;for(auto *child:item->childItems())if(auto *found=self(self,child,name))return found;return nullptr;};
+        auto *start=find(find,window->contentItem(),"btn_simulation_start");QVERIFY(start);QVERIFY(!start->isEnabled());
+        auto *hint=find(find,window->contentItem(),"lbl_simulation_start_hint");QVERIFY(hint);QVERIFY(!hint->property("text").toString().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(start,"clicked"));QVERIFY(!state->running());
+        QVERIFY(!find(find,window->contentItem(),"tab_simulation_type"));QVERIFY(!find(find,window->contentItem(),"cmb_simulation_strategy"));
+        auto *interval=find(find,window->contentItem(),"spb_simulation_interval");QVERIFY(interval);QCOMPARE(interval->property("value").toInt(),200);
+        auto *backendImport=find(find,window->contentItem(),"btn_backend_import");QVERIFY(backendImport);QVERIFY(!backendImport->isEnabled());
+        QVERIFY(!workflow.canEnter(4));
+        const int total=state->table()->rowCount();QVERIFY(total>0);state->filter("not-a-point",false);QCOMPARE(state->table()->rowCount(),0);
+        state->filter("",false);QCOMPARE(state->table()->rowCount(),total);
+        window->resize(820,600);QTest::qWait(50);auto *table=find(find,window->contentItem(),"tbv_simulation_points");QVERIFY(table);QVERIFY(table->height()>100);
+        const auto capture=qEnvironmentVariable("PMG_QML_SIMULATION_CAPTURE");if(!capture.isEmpty())QVERIFY(window->grabWindow().save(capture));
+        QCOMPARE(warnings.size(),0);imports.closeProject();QTRY_VERIFY(!state->ready());QCOMPARE(state->table()->rowCount(),0);
     }
 };
 int main(int argc, char *argv[])
@@ -1965,7 +1656,16 @@ int main(int argc, char *argv[])
     auto arguments = app.arguments();
     const bool workflow = arguments.removeOne(QStringLiteral("--workflow"));
     const bool persistence = arguments.removeOne(QStringLiteral("--persistence"));
+    const bool firstPart = arguments.removeOne(QStringLiteral("--part1"));
+    const bool secondPart = arguments.removeOne(QStringLiteral("--part2"));
+    const bool values = arguments.removeOne(QStringLiteral("--values"));
+    if((firstPart && secondPart) || ((firstPart || secondPart) && !workflow))return 2;
     if (workflow && persistence) return 2;
+    if (values) {
+        test.m_validationType = qEnvironmentVariableIntValue("PMG_SIMULATION_VALUE_TYPE");
+        if (workflow || persistence || test.m_validationType < 1 || test.m_validationType > 4) return 2;
+        arguments.append(QStringLiteral("typeAwareValueValidation"));
+    }
     if (workflow || persistence) {
         // Keep all cases covered without extending the per-group timeout. New slots belong
         // to the workflow group unless explicitly assigned to the persistence stress group.
@@ -1976,15 +1676,20 @@ int main(int argc, char *argv[])
             "batchDeltaSnapshotsReconstructAuditAndRemainAppendOnly", "preparedSoeFailureCanFinishAndRetry"};
         QSet<QString> foundPersistenceCases;
         int selected = 0;
+        int workflowIndex = 0;
         const auto *meta = test.metaObject();
         for (int i = meta->methodOffset(); i < meta->methodCount(); ++i) {
             const auto method = meta->method(i);
             const auto name = QString::fromLatin1(method.name());
             if (method.methodType() != QMetaMethod::Slot || method.parameterCount() != 0
                 || name == "initTestCase" || name == "cleanupTestCase" || name.endsWith("_data")) continue;
+            // All 56 boundary rows run in four dedicated point-type groups.
+            if (name == "typeAwareValueValidation") continue;
             const bool isPersistence = persistenceCases.contains(name);
             if (isPersistence) foundPersistenceCases.insert(name);
-            if (isPersistence == persistence) { arguments.append(name); ++selected; }
+            const int part = isPersistence ? -1 : workflowIndex++ % 2;
+            const bool selectedPart = !workflow || (!firstPart && !secondPart) || part == (secondPart ? 1 : 0);
+            if (isPersistence == persistence && selectedPart) { arguments.append(name); ++selected; }
         }
         if (!selected || foundPersistenceCases != persistenceCases) {
             qCritical("Simulation test groups do not cover the registered persistence cases.");

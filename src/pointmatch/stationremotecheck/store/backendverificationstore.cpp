@@ -20,7 +20,9 @@ QJsonObject contextJson(const BackendVerificationContext &context)
     QJsonArray points, channels, ioas;
     for(const auto &p:context.mappings) points.append(QJsonObject{{"id",p.id},{"masterId",p.masterPointId},
         {"rcdId",p.rcdPointId},{"rcdNo",p.rcdPointNo},{"rcdType",p.rcdPointType},
-        {"masterName",p.masterPointName},{"rcdName",p.rcdPointName},{"rcdReference",p.rcdReference},
+        {"masterName",p.masterPointName},{"masterNo",p.masterPointNo},{"masterType",p.masterPointType},{"masterIoa",p.masterIoa},
+        {"scdId",p.scdPointId},{"scdType",p.scdPointType},{"scdReference",p.scdReference},{"ied",p.iedName},
+        {"negative",p.rcdNegative},{"composite",p.rcdComposite},{"rcdName",p.rcdPointName},{"rcdReference",p.rcdReference},
         {"bayId",p.bayId},{"bayName",p.bayName},{"baySource",p.baySource},{"masterBayId",p.masterBayId},{"masterBayName",p.masterBayName}});
     for(int channel:context.channels) channels.append(channel);
     for(quint32 ioa:context.expectedIoas) ioas.append(qint64(ioa));
@@ -36,6 +38,9 @@ BackendVerificationContext contextValue(const QJsonObject &json)
         m.id=p.value("id").toInt();m.masterPointId=p.value("masterId").toInt();m.rcdPointId=p.value("rcdId").toInt();
         m.rcdPointNo=p.value("rcdNo").toInt();m.rcdPointType=p.value("rcdType").toInt();
         m.masterPointName=p.value("masterName").toString();m.rcdPointName=p.value("rcdName").toString();
+        m.masterPointNo=p.value("masterNo").toInt();m.masterPointType=p.value("masterType").toInt();m.masterIoa=p.value("masterIoa").toInt();
+        m.scdPointId=p.value("scdId").toInt();m.scdPointType=p.value("scdType").toInt();m.scdReference=p.value("scdReference").toString();
+        m.iedName=p.value("ied").toString();m.rcdNegative=p.value("negative").toInt();m.rcdComposite=p.value("composite").toBool();
         m.rcdReference=p.value("rcdReference").toString();m.bayId=p.value("bayId").toInt();m.bayName=p.value("bayName").toString();
         m.baySource=p.value("baySource").toString();m.masterBayId=p.value("masterBayId").toInt();m.masterBayName=p.value("masterBayName").toString();c.mappings.append(m);}
     for(const auto &v:json.value("channels").toArray())c.channels.append(v.toInt());
@@ -79,6 +84,7 @@ R"SQL(CREATE TABLE IF NOT EXISTS backend_history_event (
 id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
 revision_id INTEGER NOT NULL REFERENCES backend_history_revision(id), event_index INTEGER NOT NULL,
 seq INTEGER, level TEXT, event_time TEXT NOT NULL, station TEXT, bay TEXT, device TEXT, object TEXT NOT NULL, action TEXT,
+source_line INTEGER NOT NULL DEFAULT 0, evidence_json TEXT NOT NULL DEFAULT '{}',
 UNIQUE(run_id,revision_id,event_index)))SQL",
 R"SQL(CREATE TABLE IF NOT EXISTS backend_check_revision (
 id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
@@ -108,7 +114,7 @@ const QVector<StoreSchema::TableColumns> &requiredTables()
         {"backend_verify_run",{"id","project_id","state","source_file","started_at","finished_at","source_kind","source_run_id","context_json","check_kind","name_threshold","window_seconds","tolerance_ms","finish_reason","current_history_id","current_check_id"}},
         {"backend_master_yx_event",{"id","run_id","event_index","ioa","value","quality","source_time","received_time","channel","type_id","cause","has_full_timestamp","stage","capture_started_at"}},
         {"backend_history_revision",{"id","run_id","revision","created_at","operator_name","source_file","sha256"}},
-        {"backend_history_event",{"id","run_id","revision_id","event_index","seq","level","event_time","station","bay","device","object","action"}},
+        {"backend_history_event",{"id","run_id","revision_id","event_index","seq","level","event_time","station","bay","device","object","action","source_line","evidence_json"}},
         {"backend_check_revision",{"id","run_id","revision","history_revision_id","source_event_count","created_at","operator_name","check_kind","name_threshold","window_seconds","tolerance_ms"}},
         {"backend_verify_result",{"id","run_id","revision_id","result_index","mapping_id","master_event_index","backend_event_index","master_name","ioa","master_value","source_time","received_time","backend_time","backend_station","backend_bay","backend_device","backend_object","backend_action","status","note","channel","delta_ms","has_delta","time_quality","stage"}},
         {"backend_lifecycle_event",{"id","run_id","action","state","operator_name","event_timestamp","source_event_count","reason"}}
@@ -176,11 +182,21 @@ int BackendVerificationStore::beginRun(int projectId,const BackendVerificationCo
 {
     if(!validateSchema(m_db))return -1;int id=-1;
     const bool saved=atomic(m_db,[&]{QSqlQuery q(m_db);
-        q.prepare("INSERT INTO backend_verify_run(project_id,state,started_at,context_json) VALUES(?,'RUNNING',?,?)");
+        q.prepare("INSERT INTO backend_verify_run(project_id,state,started_at,context_json,source_kind,source_run_id) VALUES(?,'RUNNING',?,?,?,?)");
         q.addBindValue(projectId);q.addBindValue(dateText(QDateTime::currentDateTimeUtc()));
         q.addBindValue(QString::fromUtf8(QJsonDocument(contextJson(context)).toJson(QJsonDocument::Compact)));
+        q.addBindValue(notNull(context.sourceKind));q.addBindValue(notNull(context.sourceRunId));
         if(!q.exec())return false;id=q.lastInsertId().toInt();return appendLifecycle(id,"START","RUNNING","",context.operatorName);
     });return saved?id:-1;
+}
+bool BackendVerificationStore::appendAutomaticResult(int runId,const QString &resultJson,const QString &operatorName)
+{
+    const auto result=QJsonDocument::fromJson(resultJson.toUtf8()).object();
+    const auto metadata=loadMetadata(runId);
+    if(!metadata.error.isEmpty() || metadata.state!="RUNNING" || metadata.context.sourceKind!="STATION_AUTO_YX"
+        || result.value("masterId").toInt()<=0 || result.value("status").toString().isEmpty())return false;
+    bool belongs=false;for(const auto &point:metadata.context.mappings)belongs|=point.masterPointId==result.value("masterId").toInt();
+    return belongs && appendLifecycle(runId,"AUTO_RESULT","RUNNING",resultJson,operatorName);
 }
 int BackendVerificationStore::beginSoeRun(int projectId,const BackendVerificationContext &context)
 {
@@ -260,9 +276,10 @@ bool BackendVerificationStore::replaceHistoryEvents(int runId,const QVector<Back
         rev.addBindValue(runId);rev.addBindValue(dateText(QDateTime::currentDateTimeUtc()));rev.addBindValue(actor(name.isEmpty()?metadata.context.operatorName:name));
         rev.addBindValue(notNull(file));rev.addBindValue(notNull(sha256));rev.addBindValue(runId);if(!rev.exec())return false;
         const int id=rev.lastInsertId().toInt();QSqlQuery q(m_db);
-        q.prepare("INSERT INTO backend_history_event(run_id,revision_id,event_index,seq,level,event_time,station,bay,device,object,action) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+        q.prepare("INSERT INTO backend_history_event(run_id,revision_id,event_index,seq,level,event_time,station,bay,device,object,action,source_line,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
         for(int i=0;i<events.size();++i){const auto &e=events[i];q.bindValue(0,runId);q.bindValue(1,id);q.bindValue(2,i);q.bindValue(3,e.seq);
-            q.bindValue(4,e.level);q.bindValue(5,dateText(e.time));q.bindValue(6,e.station);q.bindValue(7,e.bay);q.bindValue(8,e.device);q.bindValue(9,e.object);q.bindValue(10,e.action);if(!q.exec())return false;}
+            q.bindValue(4,e.level);q.bindValue(5,dateText(e.time));q.bindValue(6,e.station);q.bindValue(7,e.bay);q.bindValue(8,e.device);q.bindValue(9,e.object);q.bindValue(10,e.action);
+            q.bindValue(11,e.sourceLine);q.bindValue(12,QString::fromUtf8(QJsonDocument(e.evidence).toJson(QJsonDocument::Compact)));if(!q.exec())return false;}
         q.prepare("UPDATE backend_verify_run SET source_file=?,state='CAPTURED',current_history_id=?,current_check_id=NULL WHERE id=?");
         q.addBindValue(file);q.addBindValue(id);q.addBindValue(runId);
         return q.exec() && q.numRowsAffected()==1 && appendLifecycle(runId,"IMPORT_LOG","CAPTURED",QStringLiteral("新增日志修订 %1，当前核对失效，旧记录保留").arg(id),name.isEmpty()?metadata.context.operatorName:name);
@@ -338,9 +355,10 @@ QVector<MasterStationYxEvent> BackendVerificationStore::loadMasterEvents(int run
 QVector<BackendHistoryEventRecord> BackendVerificationStore::historyEvents(int runId,int revisionId,QString *error) const
 {
     QVector<BackendHistoryEventRecord> values;if(revisionId<=0)return values;QSqlQuery q(m_db);
-    q.prepare("SELECT seq,level,event_time,station,bay,device,object,action FROM backend_history_event WHERE run_id=? AND revision_id=? ORDER BY event_index");q.addBindValue(runId);q.addBindValue(revisionId);
+    q.prepare("SELECT seq,level,event_time,station,bay,device,object,action,source_line,evidence_json FROM backend_history_event WHERE run_id=? AND revision_id=? ORDER BY event_index");q.addBindValue(runId);q.addBindValue(revisionId);
     if(!q.exec()){if(error)*error=q.lastError().text();return values;}
-    while(q.next()){BackendHistoryEventRecord e;e.seq=q.value(0).toInt();e.level=q.value(1).toString();e.time=dateValue(q.value(2));e.station=q.value(3).toString();e.bay=q.value(4).toString();e.device=q.value(5).toString();e.object=q.value(6).toString();e.action=q.value(7).toString();values.append(e);}return values;
+    while(q.next()){BackendHistoryEventRecord e;e.seq=q.value(0).toInt();e.level=q.value(1).toString();e.time=dateValue(q.value(2));e.station=q.value(3).toString();e.bay=q.value(4).toString();e.device=q.value(5).toString();e.object=q.value(6).toString();e.action=q.value(7).toString();
+        e.sourceLine=q.value(8).toInt();e.evidence=QJsonDocument::fromJson(q.value(9).toByteArray()).object();values.append(e);}return values;
 }
 QVector<BackendVerifyResult> BackendVerificationStore::results(int runId,int revisionId,QString *error) const
 {

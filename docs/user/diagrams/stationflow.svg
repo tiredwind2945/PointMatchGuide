@@ -1,67 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="1302" viewBox="0 0 520 1302">
-<rect x="0" y="0" width="520" height="1302" fill="#ffffff"/>
-<text x="24" y="32" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="20" fill="#15283e" text-anchor="start" font-weight="600">站内远动校核：数据与命令流向</text>
-<text x="24" y="58" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">蓝色：本工具　灰色：外部设备　绿色：本机判定</text>
-<line x1="24" y1="78" x2="496" y2="78" stroke="#dbe1e8" stroke-width="1"/>
-<text x="24" y="98" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="17" fill="#15283e" text-anchor="start" font-weight="600">① 上行：遥信 / 遥测</text>
-<rect x="35" y="118" width="450" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
-<text x="260.0" y="140" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：模拟 IED</text>
-<text x="260.0" y="162" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 61850 MMS Server</text>
-<text x="260.0" y="184" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">模拟设备发出遥信 / 遥测值</text>
-<line x1="260" y1="199" x2="260" y2="256" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,255 265,255 260,263" fill="#52677d"/>
-<text x="276" y="226.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 61850 MMS</text>
-<text x="276" y="245.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">Report 报告</text>
-<rect x="35" y="266" width="450" height="78" rx="8" fill="#f3f5f7" stroke="#8793a0" stroke-width="1.5"/>
-<text x="260.0" y="288" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">远动装置 / 网关机</text>
-<text x="260.0" y="310" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">MMS Client · 104 Server</text>
-<text x="260.0" y="332" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">采集、转换并上送数据</text>
-<line x1="260" y1="347" x2="260" y2="404" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,403 265,403 260,411" fill="#52677d"/>
-<text x="276" y="374.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 60870-5-104</text>
-<text x="276" y="393.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">遥信 / 遥测 ASDU</text>
-<rect x="35" y="414" width="450" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
-<text x="260.0" y="436" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：模拟主站</text>
-<text x="260.0" y="458" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 60870-5-104 Client</text>
-<text x="260.0" y="480" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">接收对应 IOA 的遥信 / 遥测</text>
-<line x1="260" y1="495" x2="260" y2="540" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,539 265,539 260,547" fill="#52677d"/>
-<text x="276" y="516.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">本机处理</text>
-<text x="276" y="535.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">匹配、比较、保存</text>
-<rect x="35" y="550" width="450" height="78" rx="8" fill="#eaf6ee" stroke="#548b66" stroke-width="1.5"/>
-<text x="260.0" y="572" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本机对点判定</text>
-<text x="260.0" y="594" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">核对值、品质和适用时标</text>
-<text x="260.0" y="616" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">保存逐点结果及过程证据</text>
-<line x1="24" y1="654" x2="496" y2="654" stroke="#dbe1e8" stroke-width="1"/>
-<text x="24" y="674" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="17" fill="#15283e" text-anchor="start" font-weight="600">② 下行：遥控 / 遥调</text>
-<rect x="35" y="694" width="450" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
-<text x="260.0" y="716" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：模拟主站</text>
-<text x="260.0" y="738" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 60870-5-104 Client</text>
-<text x="260.0" y="760" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">发出遥控 / 遥调预置与执行命令</text>
-<line x1="260" y1="775" x2="260" y2="832" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,831 265,831 260,839" fill="#52677d"/>
-<text x="276" y="802.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 60870-5-104</text>
-<text x="276" y="821.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">遥控 / 遥调命令</text>
-<rect x="35" y="842" width="450" height="78" rx="8" fill="#f3f5f7" stroke="#8793a0" stroke-width="1.5"/>
-<text x="260.0" y="864" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">远动装置 / 网关机</text>
-<text x="260.0" y="886" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">104 Server · MMS Client</text>
-<text x="260.0" y="908" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">接收命令并转换为 IED 控制</text>
-<line x1="260" y1="923" x2="260" y2="980" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,979 265,979 260,987" fill="#52677d"/>
-<text x="276" y="950.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">IEC 61850 MMS</text>
-<text x="276" y="969.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">控制 / 写回</text>
-<rect x="35" y="990" width="450" height="78" rx="8" fill="#eaf3ff" stroke="#3b79c8" stroke-width="1.5"/>
-<text x="260.0" y="1012" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本工具：模拟 IED</text>
-<text x="260.0" y="1034" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">IEC 61850 MMS Server</text>
-<text x="260.0" y="1056" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">收到远动装置的 MMS 控制 / 写回</text>
-<line x1="260" y1="1071" x2="260" y2="1124" stroke="#52677d" stroke-width="1.6"/>
-<polygon points="255,1123 265,1123 260,1131" fill="#52677d"/>
-<text x="276" y="1096.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">本机处理</text>
-<text x="276" y="1115.5" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="start">Reference / 值核验</text>
-<rect x="35" y="1134" width="450" height="56" rx="8" fill="#eaf6ee" stroke="#548b66" stroke-width="1.5"/>
-<text x="260.0" y="1156" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="16" fill="#203045" text-anchor="middle" font-weight="600">本机下行判定</text>
-<text x="260.0" y="1178" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#203045" text-anchor="middle">核对控制 / 设定值并保存结果</text>
-<text x="24" y="1220" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">下行结论保存于本机；104 肯定确认不替代 MMS 写回。</text>
-<text x="24" y="1240" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">图中重复的“本工具”节点均属于同一软件。</text>
-<text x="24" y="1260" font-family="Noto Sans CJK SC,Microsoft YaHei,SimHei,sans-serif" font-size="14" fill="#526171" text-anchor="start">上行普通入口用当前通道；自动策略按参与通道核验。</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="570" viewBox="0 0 800 570">
+<defs><marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#52677d"/></marker></defs>
+<rect width="800" height="570" fill="#fff"/>
+<g font-family="Noto Sans CJK SC,Microsoft YaHei,sans-serif" fill="#203045" text-anchor="middle">
+<text x="400" y="32" font-size="22" font-weight="600">站内自动遥信与后台日志核对</text>
+<rect x="180" y="60" width="440" height="80" rx="8" fill="#eaf3ff" stroke="#3b79c8"/>
+<text x="400" y="91" font-size="18">本软件：模拟 IED（61850 MMS Server）</text>
+<text x="400" y="119" font-size="15">以主站遥信为基准，每点变位一次，默认间隔 200 ms</text>
+<g stroke="#52677d" stroke-width="2" fill="none" marker-end="url(#arrow)">
+<path d="M300 140L200 210"/><path d="M500 140L600 210"/>
+<path d="M200 290L200 355"/><path d="M600 290L600 355"/>
+<path d="M200 420L300 475"/><path d="M600 420L500 475"/>
+</g>
+<text x="205" y="175" font-size="14">IEC 61850 遥信报告</text>
+<text x="605" y="175" font-size="14">IEC 61850 遥信报告</text>
+<rect x="40" y="210" width="320" height="80" rx="8" fill="#f3f5f7" stroke="#8793a0"/>
+<text x="200" y="242" font-size="18">通信网关机</text><text x="200" y="269" font-size="15">采集遥信并通过 104 转发</text>
+<rect x="440" y="210" width="320" height="80" rx="8" fill="#f3f5f7" stroke="#8793a0"/>
+<text x="600" y="242" font-size="18">监控后台主机</text><text x="600" y="269" font-size="15">接收遥信并生成历史日志</text>
+<text x="285" y="329" font-size="14">IEC 104 回传</text><text x="675" y="329" font-size="14">导出日志文件</text>
+<rect x="40" y="355" width="320" height="65" rx="8" fill="#eaf3ff" stroke="#3b79c8"/>
+<text x="200" y="381" font-size="17">本软件：模拟主站</text><text x="200" y="405" font-size="14">逐通道记录 IOA、状态、品质及时间</text>
+<rect x="440" y="355" width="320" height="65" rx="8" fill="#eaf3ff" stroke="#3b79c8"/>
+<text x="600" y="381" font-size="17">导入本轮后台遥信日志</text><text x="600" y="405" font-size="14">东方电子：历史事项表</text>
+<rect x="170" y="475" width="460" height="65" rx="8" fill="#eaf6ee" stroke="#548b66"/>
+<text x="400" y="500" font-size="17">以主站点名为依据，在同一表格逐条核对</text>
+<text x="400" y="524" font-size="14">104 与后台日志均一致才通过，再导出本轮报告</text>
+</g></svg>

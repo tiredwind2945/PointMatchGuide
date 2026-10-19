@@ -3,6 +3,7 @@
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include <QtConcurrentRun>
 #include <QFileInfo>
+#include "pointmatch/stationremotecheck/store/stationautorepository.h"
 
 BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObject *parent):QObject(parent),m_imports(imports)
 {
@@ -41,7 +42,7 @@ void BackendVerificationState::waitForCaptureWrites()
 }
 bool BackendVerificationState::canImport()const
 {return m_imports->accounts()->canOperate()&&!historical()&&!m_reading&&!m_working&&!m_captureWriting&&!m_finishPending&&!m_capturing&&!m_captureFailed&&m_snapshot.error.isEmpty()&&m_snapshot.runId>0
-    &&(strictSoe()||!m_snapshot.master.isEmpty())&&(m_snapshot.state=="CAPTURED"||m_snapshot.state=="VERIFIED");}
+    &&(strictSoe()||m_snapshot.context.sourceKind=="STATION_AUTO_YX"||!m_snapshot.master.isEmpty())&&(m_snapshot.state=="CAPTURED"||m_snapshot.state=="VERIFIED");}
 bool BackendVerificationState::canExport()const
 {return m_imports->accounts()->canOperate()&&!busy()&&!m_capturing&&!m_captureFailed&&m_snapshot.error.isEmpty()&&m_snapshot.runId>0
     &&!m_snapshot.results.isEmpty()&&m_snapshot.state=="VERIFIED";}
@@ -126,9 +127,11 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
 }
 void BackendVerificationState::acceptSoeSample(const PointMatchSoeSample &sample)
 {
-    if(!m_capturing || !strictSoe() || sample.cause!=3
+    if(!m_capturing || (!strictSoe() && m_snapshot.context.sourceKind!="STATION_AUTO_YX") || sample.cause!=3
         || !m_captureChannels.contains(sample.channel)
         || !m_captureIoas.contains(sample.ioa))return;
+    if(m_snapshot.context.sourceKind=="STATION_AUTO_YX"
+        && (!m_automaticDispatchTimes.contains(sample.ioa) || sample.receivedTime<m_automaticDispatchTimes.value(sample.ioa)))return;
     MasterStationYxEvent event{sample.ioa,sample.value,sample.quality,sample.sourceTime,sample.receivedTime};
     event.channel=sample.channel;event.typeId=sample.typeId;event.cause=sample.cause;
     event.hasFullTimestamp=sample.hasFullTimestamp;event.stage=m_stage;
@@ -138,6 +141,32 @@ void BackendVerificationState::acceptSoeSample(const PointMatchSoeSample &sample
     if(m_pendingEvents.size()>16384 && !m_captureFailed){
         failCapture(QStringLiteral("SOE 证据写入积压，已停止验收；待写证据保留，可重试保存。"));
     }
+}
+void BackendVerificationState::beginAutomaticCapture(const BackendVerificationSnapshot &snapshot)
+{
+    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_snapshot=snapshot;
+    m_captureChannels=QSet<int>(snapshot.context.channels.cbegin(),snapshot.context.channels.cend());
+    m_captureIoas=QSet<quint32>(snapshot.context.expectedIoas.cbegin(),snapshot.context.expectedIoas.cend());
+    m_captureStartedAt=QDateTime::currentDateTimeUtc();m_capturing=true;m_captureFailed=false;
+    m_automaticMasterIoas.clear();m_automaticDispatchTimes.clear();
+    for(const auto &point:snapshot.context.mappings)m_automaticMasterIoas[point.masterPointId]=quint32(point.masterIoa);
+    m_finishPending=false;m_pendingEvents.clear();m_detail.clear();
+    m_message=QStringLiteral("正在采集本轮网关机回传遥信，发送结束后须导入后台日志。");publish();
+}
+void BackendVerificationState::markAutomaticDispatch(int masterId)
+{
+    if(m_automaticMasterIoas.contains(masterId))m_automaticDispatchTimes[m_automaticMasterIoas.value(masterId)]=QDateTime::currentDateTimeUtc();
+}
+void BackendVerificationState::applyAutomaticResults(const QVector<StationAutoYxResult> &results)
+{
+    for(const auto &result:results){BackendLifecycleEvent event;event.action="AUTO_RESULT";event.state="RUNNING";
+        event.timestamp=QDateTime::currentDateTimeUtc();event.reason=StationAutoRepository::resultJson(result);
+        m_snapshot.lifecycle.append(event);}
+    emit changed();
+}
+void BackendVerificationState::finishAutomaticCapture(bool completed,const QString &reason)
+{
+    if(m_snapshot.context.sourceKind=="STATION_AUTO_YX")finishCapture(completed,reason);
 }
 void BackendVerificationState::savePendingCapture()
 {

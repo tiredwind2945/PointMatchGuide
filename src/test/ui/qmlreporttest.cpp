@@ -50,7 +50,8 @@ class QmlReportTest final : public QObject {
         MasterStationYxEvent event;event.ioa=7;event.value=true;event.channel=0;event.cause=3;event.typeId=30;event.hasFullTimestamp=true;
         event.sourceTime=QDateTime::fromString("2026-10-13T10:00:00.123Z",Qt::ISODateWithMs);event.receivedTime=event.sourceTime.addMSecs(100);event.captureStartedAt=event.sourceTime.addSecs(-1);event.stage="action-stage";snapshot.master={event};
         BackendHistoryEventRecord history;history.seq=42;history.level="SOE";history.time=event.sourceTime.addMSecs(10);
-        history.station="station";history.bay="bay";history.device="device";history.object="frozen-name";history.action="SOE 由分到合";snapshot.history={history};
+        history.station="station";history.bay="bay";history.device="device";history.object="frozen-name";history.action="SOE 由分到合";
+        history.sourceLine=476;history.evidence={{"objectId","backend-point"},{"rawText","original-row"}};snapshot.history={history};
         BackendVerifyResult result;result.mappingId=1;result.masterEventIndex=0;result.backendEventIndex=0;result.channel=0;
         result.ioa=7;result.name="frozen-name";result.sent="合";result.sourceTime=event.sourceTime;result.receivedTime=event.receivedTime;
         result.backendTime=history.time;result.backendStation=history.station;result.backendBay=history.bay;result.backendDevice=history.device;
@@ -72,6 +73,7 @@ private slots:
         QCOMPARE(report.soe.status,QString("PASS"));QCOMPARE(report.pass,localPass);QCOMPARE(report.rows[0].backendStatus,QString("PASS"));
         QVERIFY(report.soe.basis.contains("frozen-reference"));QCOMPARE(report.soe.masterRows[0][7],QString("30"));
         QCOMPARE(report.soe.resultRows[0][16],QString("10"));QCOMPARE(report.soe.historyRows[0][6],QString("device"));
+        QCOMPARE(report.soe.historyRows[0][9],QString("476"));QVERIFY(report.soe.historyRows[0][10].contains("backend-point"));
         auto secondEvent=snapshot.master[0];secondEvent.value=false;secondEvent.sourceTime=secondEvent.sourceTime.addSecs(1);snapshot.master.append(secondEvent);
         auto missing=snapshot.results[0];missing.masterEventIndex=1;missing.backendEventIndex=-1;missing.status="NOT_FOUND";missing.note="missing-reset";snapshot.results.append(missing);
         PointMatchReportBuilder::appendSoeEvidence(report,snapshot,true);
@@ -126,6 +128,7 @@ private slots:
         QVERIFY(book.selectSheet("SOE事件级结果"));QCOMPARE(book.read(2,20).toString(),snapshot.results[0].note);QCOMPARE(book.read(2,17).toString(),QString("10"));
         QVERIFY(book.selectSheet("SOE实收原始事件"));QCOMPARE(book.read(2,8).toString(),QString("30"));QCOMPARE(book.read(2,9).toString(),QString("3"));
         QVERIFY(book.selectSheet("SOE后台原始日志"));QCOMPARE(book.read(2,7).toString(),QString("device"));
+        QCOMPARE(book.read(2,10).toString(),QString("476"));QVERIFY(book.read(2,11).toString().contains("backend-point"));
         QVERIFY(BackendVerificationExport::write(directory.filePath("backend.xlsx"),snapshot).isEmpty());QXlsx::Document details(directory.filePath("backend.xlsx"));QVERIFY(details.load());
         QVERIFY(details.selectSheet("Sheet1"));QCOMPARE(details.read(2,13).toString(),snapshot.results[0].note);QCOMPARE(details.read(2,15).toString(),QString("10"));
         QVERIFY(details.selectSheet("104实收SOE"));QCOMPARE(details.read(2,8).toString(),QString("30"));

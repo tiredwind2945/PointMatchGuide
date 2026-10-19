@@ -1,0 +1,81 @@
+#pragma once
+#include "pointmatch/stationremotecheck/models/stationautomodel.h"
+#include "pointmatch/stationremotecheck/store/stationremotecheckrepository.h"
+#include "pointmatch/stationremotecheck/core/stationautoyx.h"
+#include <QFutureWatcher>
+#include <QLockFile>
+#include <memory>
+
+class ImportPageState;
+class BackendVerificationState;
+class StationRemoteAutoState final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool running READ running NOTIFY changed)
+    Q_PROPERTY(bool paused READ paused NOTIFY changed)
+    Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY changed)
+    Q_PROPERTY(bool completed READ completed NOTIFY changed)
+    Q_PROPERTY(bool hasCurrentRun READ hasCurrentRun NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
+    Q_PROPERTY(QString phase READ phase NOTIFY changed)
+    Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
+    Q_PROPERTY(QString detail READ detail NOTIFY changed)
+public:
+    StationRemoteAutoState(ImportPageState *,BackendVerificationState *,PointMatchTransport *,QObject *parent);
+    ~StationRemoteAutoState()override;
+    QAbstractItemModel *table(){return &m_filter;}
+    bool ready()const{return !m_loading && m_snapshot.error.isEmpty() && !m_snapshot.masterRows.isEmpty();}
+    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending;}
+    bool running()const{return m_engine.active();}
+    bool paused()const{return m_engine.paused();}
+    bool canStart()const;
+    bool saveFailed()const{return m_saveFailed;}
+    bool completed()const;
+    bool hasCurrentRun()const;
+    bool hasData()const{return ready();}
+    QString message()const;
+    QString startHint()const;
+    QString phase()const;
+    QVariantMap statistics()const{return m_model.statistics();}
+    QString detail()const{return m_detail;}
+    Q_INVOKABLE void start(int intervalMs=200);
+    Q_INVOKABLE void pause(){m_engine.pause();}
+    Q_INVOKABLE void resume();
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE void retrySave();
+    Q_INVOKABLE void filter(const QString &search,bool problemsOnly){m_filter.filter(search,problemsOnly);emit changed();}
+    Q_INVOKABLE void showDetails(int row);
+    void reload();
+    void waitForWrites();
+signals:
+    void changed();
+private:
+    void refreshRows();
+    void flushResults();
+    void completeSave();
+    void finishCapture();
+    ImportPageState *m_imports;
+    BackendVerificationState *m_backend;
+    PointMatchTransport *m_transport;
+    StationAutoYx m_engine;
+    StationAutoModel m_model;
+    StationAutoFilter m_filter;
+    StationRemoteCheckSnapshot m_snapshot;
+    QFutureWatcher<StationRemoteCheckSnapshot> m_reader;
+    QFutureWatcher<BackendVerificationSnapshot> m_starter;
+    QFutureWatcher<QString> m_saver;
+    QVector<StationAutoYxPoint> m_prepared;
+    QVector<StationAutoYxResult> m_pending, m_writing;
+    QHash<int,bool> m_dispatched;
+    std::unique_ptr<QLockFile> m_lock;
+    QString m_message,m_detail,m_finishReason;
+    quint64 m_generation=0,m_readGeneration=0;
+    int m_interval=200;
+    bool m_loading=false,m_preparing=false,m_saving=false,m_saveFailed=false,m_finishPending=false,m_finishCompleted=false;
+    bool m_startCancelled=false;
+};

@@ -341,6 +341,7 @@ CREATE TABLE IF NOT EXISTS backend_history_event (
 id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
 revision_id INTEGER NOT NULL REFERENCES backend_history_revision(id), event_index INTEGER NOT NULL,
 seq INTEGER, level TEXT, event_time TEXT NOT NULL, station TEXT, bay TEXT, device TEXT, object TEXT NOT NULL, action TEXT,
+source_line INTEGER NOT NULL DEFAULT 0, evidence_json TEXT NOT NULL DEFAULT '{}',
 UNIQUE(run_id,revision_id,event_index));
 
 CREATE TABLE IF NOT EXISTS backend_check_revision (

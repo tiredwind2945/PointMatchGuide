@@ -79,7 +79,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QVariantList workflowNavigation READ workflowNavigation NOTIFY workflowNavigationChanged)
 public:
-    explicit ImportPageState(QObject *parent = nullptr, PointMatchTransport *masterTransport = nullptr, PointMatchTransport *sequenceTransport = nullptr, PointMatchTransport *preAcceptanceTransport = nullptr);
+    explicit ImportPageState(QObject *parent = nullptr, PointMatchTransport *masterTransport = nullptr, PointMatchTransport *sequenceTransport = nullptr, PointMatchTransport *preAcceptanceTransport = nullptr, PointMatchTransport *stationTransport = nullptr);
     ~ImportPageState() override;
     AccountState *accounts() const { return m_accounts; }
     QObject *preAcceptance() const;

@@ -28,6 +28,7 @@ public:
     bool finishRun(int runId);
     bool appendMasterEvent(int runId, const MasterStationYxEvent &event);
     bool appendMasterEvents(int runId, const QVector<MasterStationYxEvent> &events);
+    bool appendAutomaticResult(int runId, const QString &resultJson, const QString &operatorName);
     bool replaceHistoryEvents(int runId, const QVector<BackendHistoryEventRecord> &events,
                               const QString &sourceFile, bool invalidateResults = false,
                               const QString &sha256 = {}, const QString &operatorName = {});

@@ -62,8 +62,8 @@ ColumnLayout {
                 }
             }
             Label { Layout.fillWidth: true; text: page.backend.strictSoe
-                ? "默认遥信、通讯、合成及延时复归策略已采集本轮各通道自发 SOE。导入相同验收批次的后台日志后，核对事件状态、完整源时标和毫秒差；配对时间窗只用于查找候选，不能替代 SOE 容差。总召及本机接收时间不能证明 SOE 时标通过。"
-                : "先执行站内遥信对点，再导入本轮后台日志。以主站点表名称匹配，一条后台记录只参与一次比对。"; wrapMode: Text.Wrap; color: page.colors.muted }
+                ? "导入相同验收批次的遥信日志，核对状态、完整源时标和毫秒差。东方电子使用“历史事项表”中的 RTUSOE；后台存盘时间不能替代源时标，普通变位、操作和停闪记录不补作 SOE。配对时间窗只用于查找候选，不能替代 SOE 容差。"
+                : "先执行站内遥信对点，再导入本轮后台日志。东方电子选择“历史事项表”（可无扩展名）；优先核对普通变位，排除遥控、停闪及人工置入。同名歧义须核实，一条后台记录只参与一次比对。"; wrapMode: Text.Wrap; color: page.colors.muted }
             Label { Layout.fillWidth: true; text: page.backend.summary; color: page.colors.ink }
             RowLayout {
                 Ui.Combo { colors: page.colors; id: view; objectName: "cmb_backend_view"; model: ["比对结果","主站实收遥信","后台日志"]; onActivated: page.updateFilter() }
@@ -110,7 +110,7 @@ ColumnLayout {
             Label { text: "双击查看完整记录 · 导出包含所选修订、全过程历史及原始证据，不受筛选影响"; color: page.colors.muted }
         }
     }
-    FileDialog { id: importFile; title: "导入本轮后台日志"; nameFilters: ["后台日志 (*.csv *.txt *.xlsx)"]; onAccepted: page.backend.importLog(selectedFile) }
+    FileDialog { id: importFile; title: "导入本轮后台遥信日志"; nameFilters: ["所有文件 (*)", "后台日志 (*.csv *.txt *.xlsx)"]; onAccepted: page.backend.importLog(selectedFile) }
     FileDialog { id: exportFile; title: "导出后台比对明细"; fileMode: FileDialog.SaveFile; nameFilters: ["Excel 文件 (*.xlsx)"]; defaultSuffix: "xlsx"; onAccepted: page.backend.exportResults(selectedFile) }
     Ui.ThemedDialog { id: details; colors: page.colors; anchors.centerIn: parent; title: "后台验证记录"; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.backend.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
 }

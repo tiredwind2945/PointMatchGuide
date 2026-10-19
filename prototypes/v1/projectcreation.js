@@ -37,7 +37,6 @@
       requiresScd: true, diagram: 'sequenceforwarding.svg'
     }
   ];
-  const materialPurpose = { SCD: '装置模型与 IED', RCD: '远动点位与映射', 主站点表: '主站点位与名称', CIME: '辅助工程资料' };
   const view = { selected: 0, step: 0, scd: false, ieds: new Set([0, 1, 2]) };
   const names = ['IL2201 · 线路测控', 'PT2201 · 母线测控', 'BC2201 · 母联测控'];
   const mode = () => modes[view.selected];
@@ -80,24 +79,6 @@
     find('create').disabled = !canFill || (view.scd && view.ieds.size === 0) || !name || !station || !directory || invalidName;
   }
 
-  function updatePreparation() {
-    find('selected-mode-name').textContent = mode().name;
-    find('selected-mode-purpose').textContent = mode().description;
-    const all = mode().key === 'master_station_simulation' ? ['主站点表', 'RCD', 'SCD', 'CIME'] : ['SCD', 'RCD', '主站点表', 'CIME'];
-    find('preparation-list').innerHTML = all.map(material => {
-      const required = mode().required.includes(material);
-      let status = required ? (material === 'SCD' ? '创建时导入' : '创建后必需') : '可选';
-      if (material === 'SCD' && view.scd) status = '已载入示例';
-      const purpose = material === '主站点表' && mode().key === 'station_remote_check' ? '用于后台日志核对' : materialPurpose[material];
-      return `<li class="${required ? 'required-material' : ''}"><div><strong>${material}</strong><small>${purpose}</small></div><span>${status}</span></li>`;
-    }).join('');
-    find('preparation-note').textContent = mode().key === 'sequence_forwarding'
-      ? '按 RCD 点序展示主站点表中的点，由人员逐点触发。'
-      : mode().key === 'master_station_simulation' ? 'RCD 用于辅助校核，不能代替主站点表；导入 CIME 仍需先有 SCD。'
-      : mode().key === 'master_station_point_match' ? '请准备外部主站对点模块的通信信息，厂站侧执行记录与主站验收结论分别保留。'
-      : '未使用后台核对时，可先用 SCD 和 RCD 完成站内闭环校核。';
-  }
-
   function updateScd() {
     find('scd-file').value = view.scd ? '示例站220kV.scd（演示资料）' : '';
     find('scd-file').placeholder = mode().requiresScd ? '创建工程前需要 SCD 文件' : 'SCD 可选，可直接填写工程信息';
@@ -109,7 +90,6 @@
     find('ied-count').textContent = `已选 ${view.ieds.size} / ${names.length} 个 IED`;
     find('toggle-ieds').textContent = view.ieds.size === names.length ? '全不选' : '全选';
     document.querySelectorAll('[data-ied]').forEach(input => { input.checked = view.ieds.has(Number(input.dataset.ied)); });
-    updatePreparation();
     updateValidation();
   }
 

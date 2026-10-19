@@ -20,41 +20,6 @@ Dialog {
     signal documentationRequested()
     readonly property bool compact: width < 1100
     component Action: Ui.Button { colors: dialog.colors; font.pixelSize: 16; implicitHeight: 44 }
-    component Preparation: Rectangle {
-        objectName: "grp_new_project_materials"
-        implicitHeight: preparationContent.implicitHeight + 48
-        radius: 14
-        color: dialog.colors.surface
-        border.color: dialog.colors.edge
-        ColumnLayout {
-            id: preparationContent
-            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-            anchors.margins: 24
-            spacing: 14
-            Label { text: "当前工作模式"; color: dialog.colors.muted; font.pixelSize: 12 }
-            Label { Layout.fillWidth: true; text: dialog.selectedMode.name || ""; wrapMode: Text.Wrap; color: dialog.colors.ink; font.pixelSize: 21; font.bold: true }
-            Label { Layout.fillWidth: true; text: dialog.selectedMode.description || ""; wrapMode: Text.Wrap; color: dialog.colors.muted; font.pixelSize: 13; lineHeight: 1.5 }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: dialog.colors.edge }
-            Label { text: "资料准备清单"; color: dialog.colors.ink; font.pixelSize: 17; font.bold: true }
-            Label { Layout.fillWidth: true; text: "其余资料可在创建后的数据导入页补齐。"; wrapMode: Text.Wrap; color: dialog.colors.muted; font.pixelSize: 12 }
-            Repeater {
-                model: dialog.creationRequiresScd ? ["SCD", "RCD", "主站点表", "CIME"] : ["主站点表", "RCD", "SCD", "CIME"]
-                RowLayout {
-                    required property string modelData
-                    readonly property bool requiredFile: (dialog.selectedMode.requiredFiles || []).includes(modelData)
-                    Layout.fillWidth: true
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        Label { text: parent.parent.modelData; color: dialog.colors.ink; font.pixelSize: 14; font.bold: true }
-                        Label { Layout.fillWidth: true; text: ({"SCD": "装置模型与 IED", "RCD": "远动点位与映射", "主站点表": "主站点位与名称", "CIME": "辅助工程资料"})[parent.parent.modelData]; color: dialog.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
-                    }
-                    Label { text: parent.requiredFile ? "必需" : "可选"; color: parent.requiredFile ? dialog.colors.accent : dialog.colors.muted; font.pixelSize: 12 }
-                }
-            }
-            Label { Layout.fillWidth: true; text: dialog.selectedMode.preparationNote || ""; wrapMode: Text.Wrap; color: dialog.colors.muted; font.pixelSize: 12 }
-        }
-    }
     component Detail: RowLayout {
         required property string caption
         required property string value
@@ -260,7 +225,7 @@ Dialog {
                     Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
                     GridLayout {
                         width: Math.min(parent.width, 1256); x: (parent.width - width) / 2
-                        columns: dialog.compact ? 1 : 2; columnSpacing: 26; rowSpacing: 20
+                        columns: 1
                         enabled: !dialog.projects.creating
                         ColumnLayout {
                             Layout.fillWidth: true; Layout.preferredWidth: 820; spacing: 20
@@ -309,7 +274,6 @@ Dialog {
                             Label { Layout.fillWidth: true; text: dialog.creationRequiresScd || dialog.projects.scdSelected ? "创建时导入勾选的 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。" : "创建后进入数据导入页，导入主站点表并校验后再开始预验收。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
                             Label { Layout.fillWidth: true; visible: dialog.projects.modes[mode.currentIndex].key === "sequence_forwarding"; text: "顺序转发当前提供手动批次。"; wrapMode: Text.Wrap; color: dialog.colors.accent }
                         }
-                        Preparation { Layout.fillWidth: true; Layout.preferredWidth: dialog.compact ? 820 : 286; Layout.alignment: Qt.AlignTop }
                     }
                 }
             }

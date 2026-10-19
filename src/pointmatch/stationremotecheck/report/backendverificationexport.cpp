@@ -38,10 +38,11 @@ QString BackendVerificationExport::write(const QString &path,const BackendVerifi
     QStringList channels,ioas;for(int channel:snapshot.context.channels)channels.append(QString::number(channel+1));for(quint32 ioa:snapshot.context.expectedIoas)ioas.append(QString::number(ioa));
     row(n++,{"参与通道",channels.join(',')});row(n++,{"预期IOA",ioas.join(',')});
     for(const auto &line:QString::fromUtf8(QJsonDocument(snapshot.context.basis).toJson(QJsonDocument::Indented)).split('\n'))row(n++,{line});
-    row(n++,{"冻结映射ID","主站点ID","RCD点ID","RCD点号","类型","主站名称","RCD名称","RCD引用","间隔ID","间隔名称","归属来源","主站间隔ID","主站间隔名称"});
+    row(n++,{"冻结映射ID","主站点ID","RCD点ID","RCD点号","类型","主站名称","RCD名称","RCD引用","间隔ID","间隔名称","归属来源","主站间隔ID","主站间隔名称","主站点号","主站IOA","61850引用","RCD极性"});
     for(const auto &point:snapshot.context.mappings)row(n++,{QString::number(point.id),QString::number(point.masterPointId),QString::number(point.rcdPointId),
         QString::number(point.rcdPointNo),QString::number(point.rcdPointType),point.masterPointName,point.rcdPointName,point.rcdReference,
-        QString::number(point.bayId),point.bayName,point.baySource,QString::number(point.masterBayId),point.masterBayName});
+        QString::number(point.bayId),point.bayName,point.baySource,QString::number(point.masterBayId),point.masterBayName,
+        QString::number(point.masterPointNo),QString::number(point.masterIoa),point.scdReference,QString::number(point.rcdNegative)});
     workbook.setColumnWidth(1,2,60);
     workbook.setColumnWidth(3,13,24);workbook.setColumnWidth(10,10,36);workbook.setColumnWidth(13,13,36);
     workbook.addSheet(QStringLiteral("104实收SOE"));
@@ -49,8 +50,8 @@ QString BackendVerificationExport::write(const QString &path,const BackendVerifi
     n=2;for(int i=0;i<snapshot.master.size();++i){const auto &event=snapshot.master[i];row(n++,{QString::number(i),QString::number(event.ioa),event.value?QStringLiteral("合"):QStringLiteral("分"),QString::number(event.quality),time(event.sourceTime),time(event.receivedTime),QString::number(event.channel+1),QString::number(event.typeId),QString::number(event.cause),event.hasFullTimestamp?QStringLiteral("是"):QStringLiteral("否"),event.stage,time(event.captureStartedAt)});}
     workbook.setColumnWidth(1,12,24);
     workbook.addSheet(QStringLiteral("后台原始日志"));
-    row(1,{"事件索引","序号","等级","后台时间","厂站","间隔","装置","对象","动作"});
-    n=2;for(int i=0;i<snapshot.history.size();++i){const auto &event=snapshot.history[i];row(n++,{QString::number(i),QString::number(event.seq),event.level,time(event.time),event.station,event.bay,event.device,event.object,event.action});}
+    row(1,{"事件索引","序号","等级","后台时间","厂站","间隔","装置","对象","动作","源行号","原始证据"});
+    n=2;for(int i=0;i<snapshot.history.size();++i){const auto &event=snapshot.history[i];row(n++,{QString::number(i),QString::number(event.seq),event.level,time(event.time),event.station,event.bay,event.device,event.object,event.action,QString::number(event.sourceLine),QString::fromUtf8(QJsonDocument(event.evidence).toJson(QJsonDocument::Compact))});}
     workbook.setColumnWidth(1,9,28);
     workbook.addSheet(QStringLiteral("日志修订台账"));row(1,{"日志修订ID","运行ID","修订号","操作员","时间","文件","文件SHA-256","事件数"});
     n=2;for(const auto &revision:snapshot.historyRevisions)row(n++,{QString::number(revision.id),QString::number(revision.runId),QString::number(revision.revision),revision.operatorName,time(revision.createdAt),revision.sourceFile,revision.sha256,QString::number(revision.events.size())});
@@ -61,8 +62,8 @@ QString BackendVerificationExport::write(const QString &path,const BackendVerifi
     workbook.addSheet(QStringLiteral("采集与继验审计"));row(1,{"事件ID","运行ID","操作","状态","操作员","时间","源事件数","原因"});
     n=2;for(const auto &event:snapshot.lifecycle)row(n++,{QString::number(event.id),QString::number(event.runId),event.action,event.state,event.operatorName,time(event.timestamp),QString::number(event.sourceEventCount),event.reason});
     workbook.setColumnWidth(1,8,28);
-    workbook.addSheet(QStringLiteral("历史日志原始事件"));row(1,{"日志修订ID","日志修订号","事件索引","序号","等级","后台时间","厂站","间隔","装置","对象","动作"});
-    n=2;for(const auto &revision:snapshot.historyRevisions)for(int i=0;i<revision.events.size();++i){const auto &event=revision.events[i];row(n++,{QString::number(revision.id),QString::number(revision.revision),QString::number(i),QString::number(event.seq),event.level,time(event.time),event.station,event.bay,event.device,event.object,event.action});}
+    workbook.addSheet(QStringLiteral("历史日志原始事件"));row(1,{"日志修订ID","日志修订号","事件索引","序号","等级","后台时间","厂站","间隔","装置","对象","动作","源行号","原始证据"});
+    n=2;for(const auto &revision:snapshot.historyRevisions)for(int i=0;i<revision.events.size();++i){const auto &event=revision.events[i];row(n++,{QString::number(revision.id),QString::number(revision.revision),QString::number(i),QString::number(event.seq),event.level,time(event.time),event.station,event.bay,event.device,event.object,event.action,QString::number(event.sourceLine),QString::fromUtf8(QJsonDocument(event.evidence).toJson(QJsonDocument::Compact))});}
     workbook.setColumnWidth(1,11,28);
     workbook.addSheet(QStringLiteral("历史核对完整结果"));row(1,QStringList{"核对修订ID","核对修订号","日志修订ID","当时源事件数"}+headers);
     n=2;for(const auto &revision:snapshot.checkRevisions)for(const auto &result:revision.results)row(n++,{QString::number(revision.id),QString::number(revision.revision),QString::number(revision.historyRevisionId),QString::number(revision.sourceEventCount),

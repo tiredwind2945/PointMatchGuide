@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QSet>
 #include "pointmatch/common/core/pointmatchtransport.h"
+#include "pointmatch/stationremotecheck/core/stationautoyx.h"
 class ImportPageState;
 class StationRemoteCheckEngine;
 class BackendVerificationState final : public QObject
@@ -34,7 +35,12 @@ public:
     QAbstractItemModel* table(){return &m_model;}
     bool busy()const{return m_working||m_reading||m_captureWriting;}
     bool executing()const{return m_working || m_capturing || m_captureFailed || m_captureWriting || m_finishPending;}
-    bool strictSoe()const{return m_snapshot.context.sourceKind.size()>0;}
+    bool strictSoe()const{return m_snapshot.checkKind=="SOE";}
+    const BackendVerificationSnapshot &snapshot()const{return m_snapshot;}
+    void beginAutomaticCapture(const BackendVerificationSnapshot &snapshot);
+    void markAutomaticDispatch(int masterId);
+    void applyAutomaticResults(const QVector<StationAutoYxResult> &results);
+    void finishAutomaticCapture(bool completed,const QString &reason);
     bool persistenceFailed()const{return m_captureFailed;}
     bool capturing()const{return m_capturing;}
     bool canImport()const;
@@ -85,6 +91,8 @@ private:
     BackendCaptureWrite m_captureRequest;
     QSet<int> m_captureChannels;
     QSet<quint32> m_captureIoas;
+    QHash<int,quint32> m_automaticMasterIoas;
+    QHash<quint32,QDateTime> m_automaticDispatchTimes;
     bool m_captureWriting=false;
     QString m_message,m_detail;
     quint64 m_generation=0,m_readGeneration=0;
