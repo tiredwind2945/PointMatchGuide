@@ -133,8 +133,7 @@ SequenceManualState::SequenceManualState(ImportPageState* imports, PointMatchTra
     connect(&m_readinessTimer, &QTimer::timeout, this,
         [this]
         {
-            const auto blocked = m_blocked;
-            for (int id : blocked)
+            for (int id : m_rowsByRcd.keys())
                 updateRow(id);
             emit changed();
         });
@@ -375,6 +374,8 @@ void SequenceManualState::populate()
             row.key = QString::number(spec.masterPointId) + ":" + QString::number(p.id);
             row.type = type;
             row.status = code.isEmpty() ? "PENDING" : "UNAVAILABLE";
+            row.availability = code.isEmpty() ? "READY" : "BLOCKED";
+            row.availabilityReason = SequenceForwardingPolicy::executabilityReason(code);
             row.choiceEnabled = p.id && !m_scdIndex.find(p.reference);
             row.choices = childChoices.value(p.id);
             row.choice = selectedChoices.value(p.id, -1);
@@ -392,8 +393,6 @@ void SequenceManualState::populate()
                 m_rowsByRcd[p.id].append(row.key);
         }
     m_model.load(headers, rows);
-    for (auto it = m_rowsByRcd.cbegin(); it != m_rowsByRcd.cend(); ++it)
-        updateRow(it.key());
     if (m_protocol)
     {
         QVector<PointMappingRecord> refs;
@@ -401,6 +400,8 @@ void SequenceManualState::populate()
             refs.append(effective(it.key()));
         m_protocol->setPoints(refs);
     }
+    for (auto it = m_rowsByRcd.cbegin(); it != m_rowsByRcd.cend(); ++it)
+        updateRow(it.key());
 }
 void SequenceManualState::updateRow(int id)
 {
@@ -411,6 +412,8 @@ void SequenceManualState::updateRow(int id)
     for (const auto& key : m_rowsByRcd.value(id))
     {
         auto row = m_model.row(key);
+        row.availability = code.isEmpty() ? "READY" : "BLOCKED";
+        row.availabilityReason = SequenceForwardingPolicy::executabilityReason(code);
         row.cells[8] = current.iedName;
         row.cells[9] = mappingStatusText(row.type, p, m, m_scdIndex);
         row.cells[11] = current.scdReference;
@@ -447,6 +450,16 @@ void SequenceManualState::updateRow(int id)
                 row.cells[10] = readinessText(readiness);
                 if (readiness == PointMatchReadiness::Ready)
                     m_blocked.remove(id);
+            }
+            const auto readiness = m_engine.pointReadiness(current.scdReference, p.pointType);
+            // Global connection failures stay in the page status; mark a point
+            // when its own target is unavailable or a send exposed the blocker.
+            if (readiness != PointMatchReadiness::Ready
+                && (m_blocked.contains(id) || (m_transport->is61850ServerRunning()
+                    && m_transport->hasRequiredReportReceivers())))
+            {
+                row.availability = "WAITING";
+                row.availabilityReason = readinessText(readiness);
             }
         }
         row.choice = -1;
@@ -640,7 +653,6 @@ void SequenceManualState::completeWrite()
                         m_values[p.id] = value;
                 }
             }
-            updateRow(p.id);
             if (m_protocol)
             {
                 QVector<PointMappingRecord> refs;
@@ -648,6 +660,7 @@ void SequenceManualState::completeWrite()
                     refs.append(effective(it.key()));
                 m_protocol->setPoints(refs);
             }
+            updateRow(p.id);
             break;
         }
         case SequenceManualWrite::Finish:

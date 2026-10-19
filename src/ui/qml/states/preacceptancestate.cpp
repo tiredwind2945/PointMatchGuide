@@ -315,6 +315,10 @@ void PreAcceptanceState::populate(const QVector<MasterPointRecord>& points)
         r.key = QString::number(k);
         r.type = p.pointType;
         r.status = "PENDING";
+        r.availability = "WAITING";
+        r.availabilityReason = p.pointType <= 2
+            ? QStringLiteral("待接收本轮各通道有效样本，暂不能确认通过。")
+            : QStringLiteral("待取得本轮成功执行回执，暂不能确认通过。");
         r.cells = { pointTypeName(p.pointType), QString::number(p.ioa), p.name, QString(),
             QStringLiteral("待接收"), QString(), QString(), QStringLiteral("未测"), QString(), QString(),
             QString(), QStringLiteral("待接收"), QString() };
@@ -359,6 +363,16 @@ void PreAcceptanceState::update(quint64 key)
     while (row.cells.size() < 13) row.cells.append(QString());
     row.cells[11] = e.sequence ? (comparison.consistent ? QStringLiteral("一致（仍需人工确认）") : comparison.issue) : QStringLiteral("待接收");
     row.cells[12] = PreAcceptancePolicy::describe(m_run, comparison);
+    row.availability = "READY";
+    row.availabilityReason.clear();
+    if (!m_points.contains(key)) {
+        row.availability = "BLOCKED";
+        row.availabilityReason = QStringLiteral("不在工程主站点表，不能归入预验收。");
+    } else if (!e.sequence || !comparison.consistent) {
+        row.availability = "WAITING";
+        row.availabilityReason = e.sequence ? comparison.issue + QStringLiteral("；暂不能确认通过。")
+            : QStringLiteral("缺少本轮有效样本或成功执行回执，暂不能确认通过。");
+    }
     if (active() && e.sequence && !comparison.consistent) row.status = "FAIL";
     m_model.apply(row);
 }

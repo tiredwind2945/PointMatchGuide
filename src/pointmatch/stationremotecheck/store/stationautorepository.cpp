@@ -7,6 +7,8 @@
 #include <QLockFile>
 #include <QDir>
 #include "store/configuration/pointmatchconfigstore.h"
+#include "store/pointdata/pointtablestore.h"
+#include "stationremotecheckrepository.h"
 
 QString StationAutoRepository::begin(const QString &directory, const BackendVerificationContext &context, int &runId)
 {
@@ -45,6 +47,23 @@ QString StationAutoRepository::saveInterval(const QString &directory,int interva
     if(!store.save(1,config)){db.rollback();return QStringLiteral("发送间隔保存失败，原参数已保留。");}
     if(!db.commit())return db.lastError().text();
     return {};
+}
+QString StationAutoRepository::selectChild(const QString &directory, int masterId, int memberId)
+{
+    QLockFile lock(QDir(directory).filePath(".qmlimport.lock")); lock.setStaleLockTime(0);
+    if (!lock.tryLock(0)) return QStringLiteral("工程正在执行其他任务，子信号未修改。");
+    const auto snapshot = StationRemoteCheckRepository::read(directory);
+    if (!snapshot.error.isEmpty()) return snapshot.error;
+    int rcdId = 0; bool found = false;
+    for (const auto &point : snapshot.masterRows) if (point.masterPointId == masterId) rcdId = point.rcdPointId;
+    for (const auto &value : snapshot.childChoices.value(masterId))
+        found |= value.toMap().value("id").toInt() == memberId;
+    if (!rcdId || !found || memberId <= 0) return QStringLiteral("子信号不属于此主站点，请刷新后重试。");
+    ProjectDatabase connection(directory, false);
+    if (!connection.error().isEmpty()) return connection.error();
+    PointTableStore points; points.setDatabase(connection.database());
+    return points.selectRcdMergedMember(1, rcdId, memberId) ? QString()
+        : QStringLiteral("子信号保存失败，原选择已保留。");
 }
 QString StationAutoRepository::saveResults(const QString &directory, int runId,
     const QVector<StationAutoYxResult> &results, const QString &actor)

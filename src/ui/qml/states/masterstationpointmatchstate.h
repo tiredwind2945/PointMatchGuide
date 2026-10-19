@@ -87,6 +87,7 @@ signals:
 private:
     QString startBlockReason(bool forResume = false) const;
     void populate();
+    void refreshReadiness();
     bool apply(const MasterStationPointMatchResult& result);
     void countResult(const MasterStationPointMatchResult& result);
     void flush();

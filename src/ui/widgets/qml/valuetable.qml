@@ -8,6 +8,7 @@ ColumnLayout {
     required property var tableModel
     property int choiceColumn: -1
     property int statusColumn: -1
+    property int availabilityColumn: 1
     property string highlightedKey: ""
     property int selectedRow: -1
     property real choicePopupWidth: 0
@@ -16,25 +17,37 @@ ColumnLayout {
     property var widths: []
     property int frozenColumnCount: 0
     property var defaultHiddenColumns: ({})
+    property var alwaysVisibleColumns: []
     property var hiddenColumns: Object.assign({}, defaultHiddenColumns)
     readonly property int rowHeight: 44
     readonly property real frozenWidth: {
         let width = 0
         for (let column = 0; column < Math.min(frozenColumnCount, table.columns); ++column)
-            if (!hiddenColumns[column]) width += widths[column] || 180
+            if (!isColumnHidden(column)) width += widths[column] || 180
         return width
     }
     readonly property bool hasScrollableColumns: {
         for (let column = Math.max(0, frozenColumnCount); column < table.columns; ++column)
-            if (!hiddenColumns[column]) return true
+            if (!isColumnHidden(column)) return true
         return false
     }
     readonly property real contentHeight: headers.implicitHeight + Math.max(1, table.rows) * rowHeight + horizontalScrollBar.implicitHeight
     readonly property int visibleColumnCount: {
         let count = 0
         for (let column = 0; column < header.columns; ++column)
-            if (!hiddenColumns[column]) ++count
+            if (!isColumnHidden(column)) ++count
         return count
+    }
+    readonly property int availabilityMarkerColumn: {
+        if (availabilityColumn >= 0 && availabilityColumn < table.columns
+                && !isColumnHidden(availabilityColumn) && availabilityColumn !== choiceColumn
+                && (availabilityColumn < frozenColumnCount || table.rightColumn < 0
+                    || (availabilityColumn >= table.leftColumn && availabilityColumn <= table.rightColumn)))
+            return availabilityColumn
+        for (let column = 0; column < table.columns; ++column)
+            if (!isColumnHidden(column) && column !== choiceColumn
+                    && (column < frozenColumnCount || column >= table.leftColumn)) return column
+        return -1
     }
     signal rowClicked(int row, int column)
     signal rowDoubleClicked(int row, int column)
@@ -42,14 +55,18 @@ ColumnLayout {
     spacing: 0
     function statusTone(status) {
         if (["UPDATED", "COMPLETED", "ACCEPTED", "PASS"].includes(status)) return "success"
-        if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN"].includes(status)) return "warning"
+        if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN", "UNAVAILABLE"].includes(status)) return "warning"
         if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED", "FAIL", "SKIP"].includes(status))
             return "failure"
         return ""
     }
+    function isColumnHidden(column) {
+        return !alwaysVisibleColumns.includes(column) && !!hiddenColumns[column]
+    }
     function toggleColumn(column) {
         if (column < 0 || column >= header.columns
-                || (!hiddenColumns[column] && visibleColumnCount <= 1)) return
+                || alwaysVisibleColumns.includes(column)
+                || (!isColumnHidden(column) && visibleColumnCount <= 1)) return
         const next = Object.assign({}, hiddenColumns)
         if (next[column]) delete next[column]
         else next[column] = true
@@ -75,7 +92,20 @@ ColumnLayout {
             table.contentX = Math.min(table.contentX, Math.max(0, table.contentWidth - table.width))
         })
     }
+    function rememberFrozenWidths() {
+        const next = widths.slice()
+        let changed = false
+        for (let column = 0; column < Math.min(frozenColumnCount, frozenTable.columns); ++column) {
+            const width = frozenTable.explicitColumnWidth(column)
+            if (width > 0 && Math.abs((next[column] || 180) - width) > 0.5) {
+                next[column] = width
+                changed = true
+            }
+        }
+        if (changed) widths = next
+    }
     onHiddenColumnsChanged: updateColumnLayout()
+    onAlwaysVisibleColumnsChanged: updateColumnLayout()
     onFrozenColumnCountChanged: updateColumnLayout()
     onWidthsChanged: updateColumnLayout()
     onHighlightedKeyChanged: if (highlightedKey === "") selectedRow = -1
@@ -95,8 +125,9 @@ ColumnLayout {
                 colors: panel.colors
                 text: panel.tableModel.headerData(index, Qt.Horizontal, Qt.DisplayRole)
                 checkable: true
-                checked: !panel.hiddenColumns[index]
-                enabled: panel.hiddenColumns[index] === true || panel.visibleColumnCount > 1
+                checked: !panel.isColumnHidden(index)
+                enabled: !panel.alwaysVisibleColumns.includes(index)
+                    && (panel.isColumnHidden(index) || panel.visibleColumnCount > 1)
                 onTriggered: panel.toggleColumn(index)
             }
             onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
@@ -131,10 +162,25 @@ ColumnLayout {
             required property var choices
             required property int choice
             required property bool choiceEnabled
-            readonly property string tone: column === panel.statusColumn ? panel.statusTone(pointStatus) : ""
+            required property string pointAvailability
+            required property string availabilityReason
+            readonly property bool blocked: pointAvailability === "BLOCKED"
+            readonly property bool waiting: pointAvailability === "WAITING"
+            readonly property string availabilityText: blocked ? "不可执行" : waiting ? "待就绪" : ""
+            readonly property bool hasAvailabilityMark: (blocked || waiting) && column === panel.availabilityMarkerColumn
+            readonly property string tone: column === panel.statusColumn
+                ? blocked && ["UNMAPPED", "UNAVAILABLE"].includes(pointStatus) ? "warning" : panel.statusTone(pointStatus) : ""
             readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
             readonly property bool selected: highlighted && row === panel.selectedRow
             readonly property string currentChoiceText: choiceControl.currentText
+            HoverHandler {
+                id: choiceHover
+                enabled: column === panel.choiceColumn && choices.length > 0
+            }
+            ToolTip.visible: choiceHover.hovered && !choiceControl.popup.visible
+                && (currentChoiceText.length > 0 || availabilityReason.length > 0)
+            ToolTip.delay: 600
+            ToolTip.text: currentChoiceText + (availabilityReason.length ? "\n" + availabilityText + "：" + availabilityReason : "")
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: eventPoint => {
@@ -156,9 +202,12 @@ ColumnLayout {
                 : tone === "warning" ? panel.colors.themeColor("#54431c", "#fff4d8", "#42351a")
                 : selected ? panel.colors.themeColor("#20588f", "#c8e0ff", "#244b70")
                 : highlighted ? panel.colors.themeColor("#1b497e", "#e8f2ff", "#203851")
+                : blocked ? panel.colors.themeColor("#393521", "#fff9ed", "#302b20")
+                : waiting ? panel.colors.themeColor("#203454", "#f3f7fb", "#1c2630")
                 : row % 2 ? panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23") : panel.colors.surface
             Label {
                 anchors.fill: parent; anchors.margins: 8
+                anchors.rightMargin: parent.hasAvailabilityMark ? availabilityBadge.width + 16 : 8
                 visible: column !== panel.choiceColumn || choices.length === 0
                 text: display; elide: Text.ElideRight
                 font.bold: selected
@@ -167,6 +216,29 @@ ColumnLayout {
                     : tone === "warning" ? panel.colors.themeColor("#ffe1a3", "#7a4a00", "#ffd17c")
                     : panel.colors.ink
                 verticalAlignment: Text.AlignVCenter
+                Accessible.description: availabilityReason
+            }
+            Rectangle {
+                id: availabilityBadge
+                objectName: "badge_mode_availability_" + row + "_" + column
+                anchors.right: parent.right; anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(badgeText.implicitWidth + 12, Math.max(0, parent.width - 16)); height: 24
+                visible: parent.hasAvailabilityMark
+                radius: 4
+                color: blocked ? panel.colors.themeColor("#54431c", "#fff0c7", "#42351a")
+                    : panel.colors.themeColor("#284361", "#e2ebf4", "#293a4a")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: availabilityText
+                Accessible.description: availabilityReason
+                Label {
+                    id: badgeText
+                    anchors.fill: parent; anchors.margins: 4
+                    text: blocked ? "! 不可执行" : "待就绪"
+                    font.pixelSize: 11; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    color: blocked ? panel.colors.themeColor("#ffe1a3", "#7a4a00", "#ffd17c") : panel.colors.muted
+                }
             }
             MouseArea {
                 anchors.fill: parent
@@ -174,8 +246,8 @@ ColumnLayout {
                 hoverEnabled: true
                 onClicked: panel.rowClicked(row,column)
                 onDoubleClicked: panel.rowDoubleClicked(row,column)
-                ToolTip.visible: containsMouse && String(display).length > 0
-                ToolTip.text: String(display)
+                ToolTip.visible: containsMouse && (String(display).length > 0 || availabilityReason.length > 0)
+                ToolTip.text: String(display) + (availabilityReason.length ? "\n" + availabilityText + "：" + availabilityReason : "")
             }
             Ui.Combo {
                 id: choiceControl
@@ -215,7 +287,7 @@ ColumnLayout {
             Layout.maximumWidth: panel.frozenWidth
             syncView: visible ? frozenTable : null
             clip: true
-            resizableColumns: false
+            resizableColumns: true
             delegate: headerDelegate
             TapHandler {
                 acceptedButtons: Qt.RightButton
@@ -255,9 +327,11 @@ ColumnLayout {
                 syncDirection: Qt.Vertical
                 flickableDirection: Flickable.VerticalFlick
                 clip: true
+                onLayoutChanged: panel.rememberFrozenWidths()
                 columnWidthProvider: function(column) {
-                    return column < panel.frozenColumnCount && !panel.hiddenColumns[column]
-                        ? panel.widths[column] || 180 : 0
+                    return column < panel.frozenColumnCount && !panel.isColumnHidden(column)
+                        ? (frozenTable.explicitColumnWidth(column) > 0 ? frozenTable.explicitColumnWidth(column)
+                            : panel.widths[column] || 180) : 0
                 }
                 delegate: cellDelegate
             }
@@ -268,10 +342,13 @@ ColumnLayout {
                 model: panel.tableModel
                 clip: true
                 columnWidthProvider: function(column) {
-                    if (column < panel.frozenColumnCount || panel.hiddenColumns[column]) return 0
+                    if (column < panel.frozenColumnCount || panel.isColumnHidden(column)) return 0
                     return table.explicitColumnWidth(column) > 0 ? table.explicitColumnWidth(column) : (panel.widths[column] || 180)
                 }
                 rowHeightProvider: function(row) { return panel.rowHeight }
+                // Fixed row heights give an exact extent, including model resets
+                // and layouts where only frozen columns remain visible.
+                contentHeight: rows * panel.rowHeight
                 ScrollBar.vertical: Ui.ScrollBar {
                     objectName: "scb_mode_points_vertical"
                     colors: panel.colors
@@ -283,14 +360,6 @@ ColumnLayout {
                 }
                 delegate: cellDelegate
             }
-        }
-        Binding {
-            target: table
-            property: "contentHeight"
-            when: panel.frozenWidth > 0 && !panel.hasScrollableColumns
-            // Without a visible scrolling cell, TableView cannot estimate its row extent.
-            value: table.rows * panel.rowHeight
-            restoreMode: Binding.RestoreBindingOrValue
         }
         Label {
             objectName: "lbl_mode_empty"

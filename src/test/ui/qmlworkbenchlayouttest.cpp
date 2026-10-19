@@ -14,6 +14,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QWheelEvent>
 
 class QmlWorkbenchLayoutTest final : public QObject
 {
@@ -109,6 +110,90 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Basic");
+    }
+    void stationTableScrollsVertically_data()
+    {
+        QTest::addColumn<QString>("input");
+        QTest::newRow("table-wheel") << QString("table");
+        QTest::newRow("frozen-wheel") << QString("frozen");
+        QTest::newRow("scrollbar-drag") << QString("bar");
+    }
+    void stationTableScrollsVertically()
+    {
+        QFETCH(QString, input);
+        ProjectFixture fixture;
+        QVERIFY(configure(fixture, "station_remote_check"));
+        PointTableStore points; points.setDatabase(fixture.db);
+        for (int n=0; n<80; ++n)
+            QVERIFY(points.saveMasterPoint(1, 200+n, QString("滚动测试%1").arg(n), "", 1, 1000+n, 1, 1)>0);
+        ImportPageState imports; WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(workflow.canEnter(3) || imports.workflowNavigation()[3].toMap().value("available").toBool());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)}, {"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first()); QVERIFY(window);
+        window->resize(820,600); workflow.setCurrentPage(3);
+        QTRY_VERIFY(findVisualItem(window->contentItem(),"tbv_simulation_points"));
+        auto *panel=findVisualItem(window->contentItem(),"tbv_simulation_points");
+        auto *table=findVisualItem(panel,"tbv_mode_points");
+        QVERIFY(table);
+        QTRY_COMPARE(table->property("rows").toInt(),81);
+        QTest::qWait(100);
+        auto *frozen=panel->findChild<QQuickItem*>("tbv_mode_frozen_points");
+        auto *bar=panel->findChild<QQuickItem*>("scb_mode_points_vertical");
+        QVERIFY(table && frozen && bar);
+        QTRY_VERIFY(table->property("contentHeight").toReal()>table->height()*4);
+        QTRY_VERIFY(bar->isVisible());
+        QTest::qWait(100);
+        qInfo()<<"station scroll geometry"<<input<<"panel"<<panel->size()<<"table"<<table->size()
+            <<"extent"<<table->property("contentHeight")<<"bar"<<bar->size()<<bar->mapToScene(QPointF());
+        if (input=="bar") {
+            auto *thumb=qobject_cast<QQuickItem*>(bar->property("contentItem").value<QObject*>()); QVERIFY(thumb);
+            const QPoint start=thumb->mapToScene(QPointF(thumb->width()/2,thumb->height()/2)).toPoint();
+            const QPoint end=start+QPoint(0,80);
+            QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+            QTest::qWait(30);const bool pressed=bar->property("pressed").toBool();
+            QTest::mouseMove(window,start+QPoint(0,40),30);QTest::mouseMove(window,end,30);
+            QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end);
+            QVERIFY2(pressed,"The table scrollbar must receive the initial mouse press");
+        } else {
+            auto *target=input=="frozen"?frozen:table;
+            const QPointF pos=target->mapToScene(QPointF(target->width()/2,80));
+            QWheelEvent wheel(pos,window->mapToGlobal(pos.toPoint()),{},QPoint(0,-360),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            wheel.setTimestamp(1000);
+            QCoreApplication::sendEvent(window,&wheel);
+        }
+        QTRY_VERIFY(table->property("contentY").toReal()>20);
+        QTRY_COMPARE(frozen->property("contentY").toReal(),table->property("contentY").toReal());
+        QTRY_VERIFY(!table->property("moving").toBool() && !frozen->property("moving").toBool());
+        const auto saved=table->property("contentY").toReal();
+        auto *upTarget=input=="frozen"?frozen:table;
+        const QPointF pos=upTarget->mapToScene(QPointF(upTarget->width()/2,80));
+        QWheelEvent wheel(pos,window->mapToGlobal(pos.toPoint()),{},QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        wheel.setTimestamp(2000);
+        QCoreApplication::sendEvent(window,&wheel);
+        QTRY_VERIFY(table->property("contentY").toReal()<saved);
+        QTRY_VERIFY(!table->property("moving").toBool() && !frozen->property("moving").toBool());
+        QTRY_COMPARE(frozen->property("contentY").toReal(),table->property("contentY").toReal());
+        if(input=="table"){
+            auto *automatic=imports.simulation()->property("automatic").value<QObject*>(); QVERIFY(automatic);
+            QVERIFY(QMetaObject::invokeMethod(automatic,"clear"));
+            QTRY_COMPARE(table->property("rows").toInt(),81);
+            QTRY_VERIFY(table->property("contentHeight").toReal()>table->height()*4);
+            QVERIFY(QMetaObject::invokeMethod(automatic,"filter",Q_ARG(QString,QString("不存在的信号")),Q_ARG(bool,false)));
+            QTRY_COMPARE(table->property("rows").toInt(),0);QTRY_VERIFY(!bar->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(automatic,"filter",Q_ARG(QString,QString()),Q_ARG(bool,false)));
+            QTRY_COMPARE(table->property("rows").toInt(),81);QTRY_VERIFY(bar->isVisible());
+            QWheelEvent restored(pos,window->mapToGlobal(pos.toPoint()),{},QPoint(0,-360),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            restored.setTimestamp(3000);
+            const auto before=table->property("contentY").toReal();
+            QCoreApplication::sendEvent(window,&restored);
+            QTRY_VERIFY(table->property("contentY").toReal()>before+20);
+        }
+        QCOMPARE(warnings.size(),0);
     }
     void workbenchToolbarLayout_data()
     {

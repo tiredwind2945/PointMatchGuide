@@ -16,7 +16,8 @@ QHash<int, QByteArray> PointMatchTableModel::roleNames() const
 {
     return { { Qt::DisplayRole, "display" }, { Qt::UserRole, "pointKey" }, { Qt::UserRole + 1, "choices" },
         { Qt::UserRole + 2, "choice" }, { Qt::UserRole + 3, "choiceEnabled" },
-        { Qt::UserRole + 4, "pointStatus" } };
+        { Qt::UserRole + 4, "pointStatus" }, { Qt::UserRole + 5, "pointAvailability" },
+        { Qt::UserRole + 6, "availabilityReason" } };
 }
 QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
 {
@@ -37,6 +38,10 @@ QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
         return r.choiceEnabled;
     case Qt::UserRole + 4:
         return r.status;
+    case Qt::UserRole + 5:
+        return r.availability;
+    case Qt::UserRole + 6:
+        return r.availabilityReason;
     default:
         return { };
     }

@@ -82,6 +82,9 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
             }
             QHash<int, QVector<PointMappingRecord>> byMaster;
             for (const auto &row : s.rows) if (row.masterPointId > 0) byMaster[row.masterPointId].append(row);
+            QHash<int, QVector<PointMappingRecord>> compositesByIoa;
+            for (const auto &row : s.rows) if (row.rcdPointType == PointType::YX && row.rcdComposite)
+                compositesByIoa[row.rcdPointNo].append(row);
             for (const auto &p : master) {
                 if (p.pointType != PointType::YX) continue;
                 const auto associated = byMaster.value(p.id);
@@ -94,6 +97,57 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
                 row.masterBayId = p.bayId; row.masterBayName = p.bayName;
                 if (associated.size() != 1) row.testReason = associated.isEmpty()
                     ? QStringLiteral("主站点未关联唯一的 RCD/SCD 信号。") : QStringLiteral("主站点存在多个关联，须先修复映射。");
+                // Synthetic outputs may have no direct SCD mapping. Resolve their
+                // unique RCD parent by output IOA, retaining the master row identity.
+                if (associated.isEmpty() && compositesByIoa.value(p.ioa).size() == 1) {
+                    const auto parent = compositesByIoa.value(p.ioa).first();
+                    row.rcdPointId = parent.rcdPointId; row.rcdPointNo = parent.rcdPointNo;
+                    row.rcdPointName = parent.rcdPointName; row.rcdPointType = parent.rcdPointType;
+                    row.rcdReference = parent.rcdReference; row.rcdNegative = parent.rcdNegative;
+                    row.rcdComposite = true; row.id = parent.id;
+                    row.bayId = parent.bayId; row.bayName = parent.bayName; row.baySource = parent.baySource;
+                    row.testReason.clear();
+                }
+                else if (associated.isEmpty() && compositesByIoa.value(p.ioa).size() > 1)
+                    row.testReason = QStringLiteral("主站 IOA 对应多个合成 RCD 输出，须先修复关联。");
+                if (row.rcdComposite && associated.size() <= 1) {
+                    QVariantList choices; int selected = 0;
+                    for (const auto &member : members) if (member.rcdPointId == row.rcdPointId) {
+                        auto match = index.match(member.reference);
+                        if (!match.complete() && match.kind != RefMatcher::MatchKind::Ambiguous) {
+                            const auto alternate = RefMatcher::alternateStateLeafReference(member.reference);
+                            if (!alternate.isEmpty()) match = index.match(alternate);
+                        }
+                        const auto target = match.complete() ? byId.value(match.candidates.first().id) : ScdPointRecord{};
+                        QString issue;
+                        if (!target.id) issue = QStringLiteral("子信号 Reference 未唯一匹配 SCD 点。");
+                        else if (target.pointType != PointType::YX || target.fc != "ST")
+                            issue = QStringLiteral("所选子信号不是布尔遥信。");
+                        // Keep every valid choice in the live transport index so a
+                        // selection change also works for compatible leaf references.
+                        if (issue.isEmpty()) {
+                            PointMappingRecord protocol;
+                            protocol.scdPointId = target.id; protocol.scdReference = target.reference;
+                            protocol.scdPointType = target.pointType; protocol.iedName = target.iedName;
+                            s.protocolPoints.append(protocol);
+                        }
+                        const auto name = !target.description.isEmpty() ? target.description
+                            : !target.name.isEmpty() ? target.name : member.description;
+                        choices.append(QVariantMap{{"id", member.id}, {"text", QStringLiteral("%1 [%2]")
+                            .arg(name.isEmpty() ? QStringLiteral("子信号") : name, member.reference)},
+                            {"name", name}, {"reference", member.reference}, {"scdId", target.id},
+                            {"scdReference", target.reference}, {"scdType", target.pointType},
+                            {"ied", target.iedName}, {"error", issue}});
+                        if (member.selected) selected = choices.size() - 1;
+                    }
+                    s.childChoices[p.id] = choices;
+                    const auto child = choices.value(selected).toMap();
+                    s.selectedChildren[p.id] = child.value("id").toInt();
+                    row.scdPointId = child.value("scdId").toInt(); row.scdPointType = child.value("scdType").toInt();
+                    row.scdReference = child.value("scdReference").toString(); row.iedName = child.value("ied").toString();
+                    row.testReason = choices.isEmpty() ? QStringLiteral("合成点没有子信号。") : child.value("error").toString();
+                    if (row.scdPointId > 0) s.protocolPoints.append(row);
+                }
                 s.masterRows.append(row);
             }
             s.protocolPoints+=s.rows;

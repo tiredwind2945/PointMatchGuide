@@ -45,12 +45,14 @@ public:
     }
     bool server = true, connected = true, receiver = true, current = false, accept = true, autoReply = true;
     int writes = 0;
+    int address = 1;
     double measurement = 0;
     quint64 next = 1, pending = 0;
     QVariant pendingValue;
     QStringList requestedReferences;
+    QSet<QString> unavailableReferences;
     bool is104Connected() const override { return connected; }
-    int commonAddress() const override { return 1; }
+    int commonAddress() const override { return address; }
     bool is61850ServerRunning() const override { return server; }
     int clientCount() const override { return receiver ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receiver; }
@@ -81,6 +83,8 @@ public:
             return PointMatchReadiness::ServerStopped;
         if (ref.startsWith("Gate.LD0."))
             return PointMatchReadiness::Ready;
+        if (unavailableReferences.contains(ref))
+            return PointMatchReadiness::ReferenceUnavailable;
         return receiver ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected;
     }
     quint64 requestUpdate(const QString& reference, int, const QVariant& v, const QDateTime&, quint8 = 0) override
@@ -236,6 +240,92 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Basic");
+    }
+    void availabilitySurvivesReadinessChanges_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("master") << QString("master_station_point_match");
+        QTest::newRow("sequence") << QString("sequence_forwarding");
+    }
+    void availabilitySurvivesReadinessChanges()
+    {
+        QFETCH(QString, mode);
+        ProjectFixture f; QVERIFY(configure(f, mode));
+        PointTableStore points; points.setDatabase(f.db);
+        QVERIFY(points.saveMasterPoint(1, 103, "未关联主站点", "", PointType::YX, 502, 1) > 0);
+        ModeTransport transport; ImportPageState imports(nullptr, &transport, &transport);
+        auto *master = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto *sequence = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        const bool forwarding = mode == "sequence_forwarding";
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(forwarding ? sequence->canStart() : master->canStart());
+        if (forwarding) sequence->filter(PointType::YX, "", false);
+        else master->filter(PointType::YX, "", false);
+        auto *model = forwarding ? sequence->table() : master->table();
+        const auto availability = [&](int row) { return model->data(model->index(row, 0), Qt::UserRole + 5).toString(); };
+        QCOMPARE(model->rowCount(), 2);
+        QCOMPARE(availability(0), QString("READY")); QCOMPARE(availability(1), QString("BLOCKED"));
+        const auto blockedReason = model->data(model->index(1, 0), Qt::UserRole + 6).toString();
+        QVERIFY(!blockedReason.isEmpty());
+        const auto reference = model->data(model->index(0, forwarding ? 11 : 8)).toString();
+        QVERIFY(!reference.isEmpty());
+        transport.accept = false;
+        if (forwarding) {
+            sequence->start(); QTRY_VERIFY(sequence->active() && !sequence->sending());
+            // A rejected write follows a successful read of the live YX value.
+            transport.accept = true; sequence->send(0, 1); transport.accept = false;
+            QTRY_COMPARE(transport.writes, 1); QTRY_VERIFY(!sequence->sending());
+        } else {
+            master->start(); QTRY_VERIFY(master->running());
+            emit transport.yxReceived(500, true, 0, {});
+            QTRY_COMPARE(transport.writes, 1);
+            QTRY_COMPARE(model->data(model->index(0, 10)).toString(), QString("SEND_FAILED"));
+        }
+        const auto savedStatus = model->data(model->index(0, 0), Qt::UserRole + 4).toString();
+        QCOMPARE(savedStatus, forwarding ? QString("FAILED") : QString("SEND_FAILED"));
+        const auto savedResult = model->data(model->index(0, forwarding ? 5 : 10)).toString();
+        transport.unavailableReferences.insert(reference); emit transport.channelStateChanged();
+        QTRY_COMPARE(availability(0), QString("WAITING"));
+        QCOMPARE(model->data(model->index(0, 0), Qt::UserRole + 4).toString(), savedStatus);
+        QCOMPARE(model->data(model->index(0, forwarding ? 5 : 10)).toString(), savedResult);
+        QCOMPARE(availability(1), QString("BLOCKED"));
+        transport.unavailableReferences.clear(); emit transport.channelStateChanged();
+        QTRY_COMPARE(availability(0), QString("READY"));
+        QCOMPARE(model->data(model->index(0, 0), Qt::UserRole + 4).toString(), savedStatus);
+        QCOMPARE(transport.writes, 1);
+        if (forwarding) {
+            sequence->finish(); QVERIFY(!sequence->confirmation().isEmpty());
+            sequence->finish(true); QTRY_VERIFY(!sequence->busy()); sequence->clearDisplay();
+        }
+        else {
+            master->stop(); QTRY_VERIFY(!master->busy());
+            transport.address = 2; emit transport.channelStateChanged();
+            QTRY_COMPARE(availability(0), QString("BLOCKED"));
+            QCOMPARE(model->data(model->index(0, 0), Qt::UserRole + 4).toString(), savedStatus);
+            transport.address = 1; emit transport.channelStateChanged();
+            QTRY_COMPARE(availability(0), QString("READY"));
+            master->clear();
+        }
+        QCOMPARE(availability(0), QString("READY")); QCOMPARE(availability(1), QString("BLOCKED"));
+        QCOMPARE(model->data(model->index(1, 0), Qt::UserRole + 6).toString(), blockedReason);
+    }
+    void preAcceptanceAvailabilityDoesNotRequireMappings()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "master_station_simulation"));
+        QSqlQuery query(f.db); QVERIFY(query.exec("DELETE FROM point_mapping"));
+        ModeTransport transport; ImportPageState imports(nullptr, nullptr, nullptr, &transport);
+        auto *state = qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        auto *model = state->table();
+        const auto availability = [&] { return model->data(model->index(0, 0), Qt::UserRole + 5).toString(); };
+        QCOMPARE(availability(), QString("WAITING"));
+        QVERIFY(model->data(model->index(0, 0), Qt::UserRole + 6).toString().contains("暂不能确认通过"));
+        state->start(); QTRY_VERIFY(state->active());
+        emit transport.yxReceived(500, true, 0x80, {}); QTRY_COMPARE(availability(), QString("WAITING"));
+        emit transport.yxReceived(500, true, 0, {}); QTRY_COMPARE(availability(), QString("READY"));
+        QCOMPARE(model->data(model->index(0, 7)).toString(), QString("未测"));
+        state->finish(); QTRY_VERIFY(!state->busy()); state->clearDisplay();
+        QCOMPARE(availability(), QString("WAITING"));
     }
     void closingDuringPointMatch_data()
     {
@@ -1315,12 +1405,16 @@ private slots:
         QCOMPARE(table->data(table->index(0, 5)).toString(), QString("不可执行"));
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("未关联 SCD"));
         QVERIFY(!table->data(table->index(0, 10)).toString().isEmpty());
+        QCOMPARE(table->data(table->index(0, 0), Qt::UserRole + 5).toString(), QString("BLOCKED"));
+        QVERIFY(table->data(table->index(0, 7), Qt::UserRole + 3).toBool());
         QCOMPARE(table->data(table->index(0, 11)).toString(), QString());
         state->selectChild(0, 0);
         QTRY_VERIFY(!state->busy());
         QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
         QCOMPARE(table->data(table->index(0, 10)).toString(), QString());
+        QCOMPARE(table->data(table->index(0, 0), Qt::UserRole + 5).toString(), QString("READY"));
+        QVERIFY(table->data(table->index(0, 0), Qt::UserRole + 6).toString().isEmpty());
         QCOMPARE(table->data(table->index(0, 11)).toString(), yx.reference);
         state->filter(PointType::YC, "", false);
         QCOMPARE(table->rowCount(), 1);
@@ -2508,8 +2602,11 @@ private slots:
         QVERIFY(cell->property("selected").toBool());
         QCOMPARE(cell->property("color").value<QColor>(), QColor("#c8e0ff"));
         QTRY_VERIFY(findVisualItem(table, "cell_mode_status_30"));
-        QCOMPARE(findVisualItem(table, "cell_mode_status_30")->property("color").value<QColor>(),
-            QColor("#fdebec"));
+        auto *unmappedStatus = findVisualItem(table, "cell_mode_status_30");
+        QCOMPARE(unmappedStatus->property("pointStatus").toString(), QString("UNMAPPED"));
+        QCOMPARE(unmappedStatus->property("pointAvailability").toString(), QString("BLOCKED"));
+        QCOMPARE(unmappedStatus->property("tone").toString(), QString("warning"));
+        QCOMPARE(unmappedStatus->property("color").value<QColor>(), QColor("#fff4d8"));
 
         QVERIFY(clickButton(window, follow));
         QTRY_VERIFY(!follow->property("checked").toBool());

@@ -88,9 +88,15 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
                 populate();
                 for (const auto& row : previous)
-                    if (row.status != "PENDING" && row.status != "UNMAPPED")
-                        m_model.apply(row);
+                    if (row.status != "PENDING" && row.status != "UNMAPPED") {
+                        auto restored = row;
+                        const auto current = m_model.row(row.key);
+                        restored.availability = current.availability;
+                        restored.availabilityReason = current.availabilityReason;
+                        m_model.apply(restored);
+                    }
             }
+            refreshReadiness();
             emit changed();
         });
     connect(&m_reader, &QFutureWatcher<MasterStationSnapshot>::finished, this,
@@ -491,6 +497,8 @@ void MasterStationPointMatchState::populate()
         m_rowsByAddress[address].append(row.key);
         row.type = p.pointType;
         row.status = executable ? "PENDING" : "UNMAPPED";
+        row.availability = executable ? "READY" : "BLOCKED";
+        row.availabilityReason = reason;
         const int boundId = m_snapshot.childBindings.value(p.id);
         const int selectedId = boundId > 0 ? boundId : route.childMemberId;
         row.choices = childChoices.value(displayRcd.id);
@@ -527,6 +535,28 @@ void MasterStationPointMatchState::populate()
         rows.append(row);
     }
     m_model.load(headers, rows);
+    refreshReadiness();
+}
+void MasterStationPointMatchState::refreshReadiness()
+{
+    QHash<int, MasterStationRoute> routes;
+    for (const auto& route : m_snapshot.routes)
+        routes.insert(route.mapping.masterPointId, route);
+    for (const auto& existing : m_model.rows()) {
+        if (existing.availability == "BLOCKED") continue;
+        auto row = existing;
+        row.availability = "READY";
+        row.availabilityReason.clear();
+        const auto route = routes.value(row.key.toInt());
+        if (m_transport->is61850ServerRunning()
+            && m_transport->hasRequiredReportReceivers()
+            && m_transport->asyncPointReadiness(route.mapping.scdReference, row.type) != PointMatchReadiness::Ready) {
+            row.availability = "WAITING";
+            row.availabilityReason = QStringLiteral("目标 IED 未接入或 Reference 暂不可用。");
+        }
+        if (row.availability != existing.availability || row.availabilityReason != existing.availabilityReason)
+            m_model.apply(row);
+    }
 }
 bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
 {

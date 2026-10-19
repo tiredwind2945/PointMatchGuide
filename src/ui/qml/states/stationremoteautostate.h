@@ -37,7 +37,7 @@ public:
     ~StationRemoteAutoState()override;
     QAbstractItemModel *table(){return &m_filter;}
     bool ready()const{return !m_loading && m_snapshot.error.isEmpty() && !m_snapshot.masterRows.isEmpty();}
-    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving;}
+    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving || m_childSaving;}
     bool running()const{return m_engine.active();}
     bool paused()const{return m_engine.paused();}
     bool pausing()const{return m_engine.pausing();}
@@ -68,6 +68,7 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE void filter(const QString &search,bool problemsOnly){m_filter.filter(search,problemsOnly);emit changed();}
     Q_INVOKABLE void showDetails(int row);
+    Q_INVOKABLE void selectChild(int row, int choice);
     void reload();
     void waitForWrites();
 signals:
@@ -88,9 +89,10 @@ private:
     QFutureWatcher<BackendVerificationSnapshot> m_starter;
     QFutureWatcher<QString> m_saver;
     QFutureWatcher<QString> m_settingsSaver;
+    QFutureWatcher<QString> m_childSaver;
     QVector<StationAutoYxPoint> m_prepared;
     QVector<StationAutoYxResult> m_pending, m_writing;
-    QHash<int,QPair<QString,bool>> m_dispatched;
+    QHash<int,QString> m_dispatched;
     std::unique_ptr<QLockFile> m_lock;
     QString m_message,m_detail,m_finishReason;
     quint64 m_generation=0,m_readGeneration=0;
@@ -98,7 +100,7 @@ private:
     int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;
     bool m_loading=false,m_preparing=false,m_saving=false,m_saveFailed=false,m_finishPending=false,m_finishCompleted=false;
     bool m_startCancelled=false;
-    bool m_settingsSaving=false,m_logPromptPending=false;
+    bool m_settingsSaving=false,m_childSaving=false,m_logPromptPending=false;
     bool m_displayCleared=false;
     int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;
 };

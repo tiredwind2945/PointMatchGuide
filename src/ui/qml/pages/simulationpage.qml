@@ -164,11 +164,17 @@ Column {
         width: page.width
         height: Math.max(320, viewport.availableHeight - taskCard.height - page.spacing)
         colors: page.colors; tableModel: page.automatic.table
-        widths: [100,260,100,140,100,180,160,160,350,300]
-        defaultHiddenColumns: ({9: true})
-        statusColumn: 7
+        widths: [100,260,100,220,260,140,220,200,150,350,110,130,300,300,190]
+        frozenColumnCount: 2
+        defaultHiddenColumns: ({10: true,11: true,12: true,13: true})
+        alwaysVisibleColumns: [14]
+        choiceColumn: 4
+        choicePopupWidth: 600
+        editable: page.automatic.canConfigure
+        statusColumn: 8
         emptyText: page.automatic.ready ? "当前筛选没有匹配的主站遥信" : "请导入主站点表并检查遥信关联"
         onRowDoubleClicked: function(row, column) { page.automatic.showDetails(row); details.open() }
+        onChoiceSelected: function(row, choice) { page.automatic.selectChild(row, choice) }
     }
     Ui.ThemedDialog {
         id: settings; objectName: "dlg_simulation_settings"; parent: Overlay.overlay; colors: page.colors

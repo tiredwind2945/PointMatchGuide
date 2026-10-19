@@ -219,6 +219,7 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.fillHeight: true
         Layout.minimumHeight: 180
         frozenColumnCount: 3
+        availabilityColumn: 2
         widths: [80, 85, 240, 130, 120, 210, 90, 120, 260, 120, 210, 240, 600]
         onRowClicked: function (row, column) { panel.state.select(row) }
     }

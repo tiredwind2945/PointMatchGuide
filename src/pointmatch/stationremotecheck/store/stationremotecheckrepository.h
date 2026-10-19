@@ -7,6 +7,8 @@
 struct StationRemoteCheckSnapshot {
     QVector<PointMappingRecord> rows;
     QVector<PointMappingRecord> masterRows;
+    QHash<int, QVariantList> childChoices;
+    QHash<int, int> selectedChildren;
     PointMatchConfig parameters;
     QString directory;
     QString channelDescription;

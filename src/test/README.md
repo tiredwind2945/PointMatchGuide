@@ -32,7 +32,15 @@ ctest --test-dir .build/qmltests \
   -R '^(storeintegration|mappingrebuild)$' --output-on-failure
 ```
 
-四模式数据模拟工作台的跨主题与窄窗口布局由 `pmg_qmlworkbenchlayout_test` / `qmlsimulationlayout` 覆盖；`qmlpointmatchlayoutregression` 使用 `pmg_qmlpointmatchmodes_test` 的现有页面交互用例，站内自动流程继续运行 `pmg_stationremoteauto_test` / `stationremoteauto`。 该用例覆盖按输出 `0→1→0` 的全点初始化、基线/终态总召、正反极性及多通道合分、暂停/结束边界、分阶段持久化、后台日志有序配对和报告；总召不能代替合分实收，复归通过不能覆盖动作失败。
+四模式数据模拟工作台的跨主题与窄窗口布局由 `pmg_qmlworkbenchlayout_test` / `qmlsimulationlayout` 覆盖；`qmlpointmatchlayoutregression` 使用 `pmg_qmlpointmatchmodes_test` 的现有页面交互用例，站内自动流程使用 `pmg_stationremoteauto_test`，分为 `stationremoteauto`（执行、规则及子信号）和 `stationremoteautoworkflow`（持久化、工作流及表格交互），两组须同时运行，各自保留 60 秒超时及完整断言。新增用例须加入对应分组。该用例覆盖按输出 `0→1→0` 的全点初始化、基线/终态总召、正反极性及多通道合分、暂停/结束边界、分阶段持久化、后台日志有序配对和报告，以及子信号源顺序默认选择、无效首条不跳选、空闲切换持久化、任务目标冻结和主站输出判定；总召不能代替合分实收，复归通过不能覆盖动作失败。合并后的“自动校核”列覆盖阶段进度、全阶段通过及后台待核对、各阶段失败、超时、未知结果、未完成和详情证据保留。
+
+`pmg_qmlpointmatchmodes_test` 的完整用例分为 `qmlpointmatchmodes`（生命周期及执行条件）、`qmlpointmatchmodesmapping`（映射、持久化和筛选）、`qmlpointmatchmodesworkbench`（表格交互）和 `qmlpointmatchmodesworkflow`（工作台操作、通道及报告导航），四组共同覆盖全部用例，各自保留 120 秒超时及完整断言；新增用例须加入对应分组。行标记回归覆盖配置阻断、目标未就绪及恢复、清空显示保留静态原因、修复子信号后恢复，以及模拟主站不要求映射。`qmltablecopy` 同时验证隐藏列和横向滚动后标记可见、失败结果独立显示、复制和改选能力保留。
+
+`qmlsimulationlayout` 的长点表用例使用 81 行主站遥信，验证普通列和固定列上的上下滚轮、垂直滚动条拖动、固定列同步，以及清空显示和空筛选恢复后的滚动范围。
+
+`stationremoteauto` 的列模型专项与 `stationremoteautoworkflow` 的表格交互专项覆盖移除 104 IOA 列、执行时间展示，以及“最近执行时间”默认可见且不能通过列菜单或隐藏列配置隐藏；共享表格的其他列仍可正常切换和复制。
+
+子信号回归固定首次加载时的通信引用注册集，在同一页面切换到 `general/stVal` 兼容子信号后验证合分执行、后台核对及冻结报告，避免测试通过重新登记目标掩盖缺陷。执行时间专项验证实际结束时刻、UTC/带偏移时区、延迟或重试保存后的表格与报告一致性，以及缺少、空值或无效结束时刻的记录兼容行为。
 
 将示例目标和用例替换为本次改动涉及的注册项；CTest 不会编译程序。QML 测试已配置 offscreen/software 环境。独立测试入口不构建或启动主程序；生产构建中的 `BUILD_TESTING=ON` 也加载同一 Qt 6 清单。
 

@@ -60,7 +60,8 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
     });
 }
 
-QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRecord> &rows, PointMatchTransport *transport)
+QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRecord> &rows, PointMatchTransport *transport,
+                                                const QHash<int, int> &childMembers)
 {
     QVector<StationAutoYxPoint> points;
     QHash<int, int> addresses;
@@ -72,25 +73,30 @@ QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRec
     }
     for (const auto &m : rows) {
         if (m.masterPointType != PointType::YX) continue;
-        StationAutoYxPoint point; point.mapping = m;
+        StationAutoYxPoint point; point.mapping = m; point.childMemberId = childMembers.value(m.masterPointId);
+        const bool child = point.childMemberId > 0 && m.rcdComposite;
         bool current = false;
         if (m.masterPointName.trimmed().isEmpty()) point.error = QStringLiteral("主站点名为空。");
         else if (m.masterIoa <= 0 || m.masterIoa > 0xffffff || addresses.value(m.masterIoa) != 1)
             point.error = QStringLiteral("主站遥信 IOA 无效或重复。");
-        else if (!StationRemoteCheckPolicy::hasRcdScdMapping(m))
+        else if (!child && !StationRemoteCheckPolicy::hasRcdScdMapping(m))
             point.error = m.testReason.isEmpty() ? QStringLiteral("缺少唯一的主站—RCD—SCD 遥信关联。") : m.testReason;
-        else if (m.rcdComposite || m.rcdNegative < 0 || m.rcdNegative > 1)
+        else if (child && (m.rcdPointId <= 0 || m.scdPointId <= 0 || m.scdPointType != PointType::YX
+                          || m.scdReference.isEmpty() || !m.testReason.isEmpty()))
+            point.error = m.testReason.isEmpty() ? QStringLiteral("所选子信号没有唯一布尔 SCD 关联。") : m.testReason;
+        else if (!child && (m.rcdComposite || m.rcdNegative < 0 || m.rcdNegative > 1))
             point.error = QStringLiteral("此点没有可直接变位的唯一布尔输入或极性无效。");
         else if (m.masterIoa != StationRemoteCheckPolicy::protocolIoa(m))
             point.error = QStringLiteral("主站 IOA 与关联 RCD 点号不一致。");
         else if (references.value(m.scdReference) != 1)
             point.error = QStringLiteral("多个主站点关联同一模拟输入，不能分别发送一次变位。");
-        else if (!transport->is61850PointReady(m.scdReference, PointType::YX)
-                 || !transport->readYXValue(m.scdReference, current))
+        else if (transport && (!transport->is61850PointReady(m.scdReference, PointType::YX)
+                              || !transport->readYXValue(m.scdReference, current)))
             point.error = QStringLiteral("目标 IED 未接入或无法读取当前遥信值。");
-        point.input = m.rcdNegative == 1;
+        // Child routing follows the master-station mode: write the selected leaf directly.
+        point.input = !child && m.rcdNegative == 1;
         point.expected = false;
-        point.initialOutput = current != (m.rcdNegative == 1);
+        point.initialOutput = current != point.input;
         points.append(point);
     }
     std::sort(points.begin(), points.end(), [](const auto &a, const auto &b) {
@@ -195,10 +201,11 @@ void StationAutoYx::write(int index, bool output)
     m_current = index; m_atBoundary = false; m_updateAccepted = false;
     m_seen.clear(); m_error.clear(); m_startedAt = QDateTime::currentDateTimeUtc(); m_stageElapsed.start();
     m_stages[index] = stageName(); m_stageTimes[index] = m_startedAt;
-    const bool input = output != (point.mapping.rcdNegative == 1);
+    const bool input = output != point.input;
     m_deadlineTimer.start(m_timeout);
     m_request = m_transport->requestUpdate(point.mapping.scdReference, PointType::YX, input, m_startedAt);
     if (!m_request) { settleWrite("FAIL", QStringLiteral("61850 更新请求被拒绝。")); return; }
+    emit stageStarted(point.mapping.masterPointId, stageName());
     emit dispatched(point.mapping.masterPointId, input, output, stageName()); emit changed();
 }
 void StationAutoYx::receive(const PointMatchSoeSample &sample)
@@ -252,6 +259,7 @@ void StationAutoYx::beginInterrogation(Phase phase)
     m_phase = phase; m_current = -1; m_atBoundary = false;
     m_giValues.clear(); m_giDone.clear(); m_giSuccessful.clear();
     m_startedAt = QDateTime::currentDateTimeUtc(); m_deadlineTimer.start(m_timeout);
+    for (int index : m_initialized) emit stageStarted(m_points[index].mapping.masterPointId, stageName());
     for (int channel : m_channels) {
         const auto request = m_transport->requestInterrogation(channel);
         if (!request) { settleInterrogation(); return; }
@@ -269,12 +277,16 @@ void StationAutoYx::settleInterrogation(bool timedOut)
 {
     m_deadlineTimer.stop(); bool allPassed = true;
     for (int index : m_initialized) {
-        int good = 0;
-        for (int channel : m_channels)
+        int good = 0; QStringList issues;
+        for (int channel : m_channels) {
             good += m_giSuccessful.contains(channel) && m_giValues.value(channel).value(index, false);
+            if (!m_giSuccessful.contains(channel)) issues.append(QStringLiteral("通道 %1 总召未成功结束").arg(channel+1));
+            else if (!m_giValues.value(channel).contains(index)) issues.append(QStringLiteral("通道 %1 总召缺点").arg(channel+1));
+            else if (!m_giValues.value(channel).value(index)) issues.append(QStringLiteral("通道 %1 分位状态或品质不符").arg(channel+1));
+        }
         const bool passed = good == m_channels.size(); allPassed &= passed;
         record(index, stageName(), passed ? "PASS" : timedOut ? "TIMEOUT" : "FAIL",
-            passed ? QString() : QStringLiteral("全点总召缺点、状态/品质不符或未成功结束。"), good, m_startedAt);
+            issues.join(QStringLiteral("；")), good, m_startedAt);
     }
     releaseInterrogations();
     if (!allPassed) { interrupt(QStringLiteral("全点分位基线或最终态校核失败。")); return; }
@@ -286,7 +298,11 @@ void StationAutoYx::checkDeadline()
     if (!m_active || m_stopping) return;
     if (m_request) { interrupt(QStringLiteral("61850 更新回执超时，等待实际终态。")); return; }
     if (!m_interrogations.isEmpty()) { settleInterrogation(true); return; }
-    if (m_current >= 0) settleWrite("TIMEOUT", QStringLiteral("未在期限内收到全部参与通道的本阶段变位。"));
+    if (m_current >= 0) {
+        QStringList missing;
+        for(int channel:m_channels)if(!m_seen.contains(channel))missing.append(QString::number(channel+1));
+        settleWrite("TIMEOUT",m_error+QStringLiteral("通道 %1 未在期限内回传本阶段变位。").arg(missing.join(QStringLiteral("、"))));
+    }
 }
 void StationAutoYx::skipRemaining()
 {

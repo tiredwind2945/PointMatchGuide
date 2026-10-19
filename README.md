@@ -98,7 +98,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 
 通道页底部以单行展示协议、状态及各自的“连接详情 / 接入详情”。104 连接详情提供各启用通道的端点、CA、建立时间、真实帧计数、最近收发和连接错误；61850 接入详情显示实际 MMS 会话、RCB 和本地报告提交。模拟 IED 保留已选数量摘要，可展开查看名称和 A 网 IP，双网时同时显示 B 网 IP；支持名称/IP 搜索、单个勾选及针对全部已导入 IED 的全选/取消全选。已有子集按保存值加载，展开、搜索和切换单双网不改变范围；仅空范围且工程有 IED 时提供“恢复工程范围”，调整范围后仍须经过原保存、真实网络方案确认及授权启动流程。
 
-站内数据模拟页集成自动发送、104 接收与后台日志核对，以主站遥信表展示本轮结果。发送间隔默认 200 ms，配置及后台日志规则收进弹窗，104 反馈等待使用内部规则；搜索/异常筛选只改变显示，暂停和结束在当前点合分边界生效，继续不重发完成阶段；异常中断不补发复归。选择稍后导入或重新打开工程仍保留当前日志待办；主站点表与后台日志核对均为必需环节，报告绑定同一自动任务。其他模式保留各自设置、筛选和清空显示契约。
+站内数据模拟页集成自动发送、104 接收与后台日志核对，以主站遥信表对照 RCD 和合成点子信号，“自动校核”列显示当前阶段或汇总结果，另列展示后台结果，双击行查看各阶段明细。合成点默认选首条子信号，开始前可切换并冻结实际目标；子信号更新成功不能代替主站输出实收通过。发送间隔默认 200 ms，配置及后台日志规则收进弹窗，104 反馈等待使用内部规则；搜索/异常筛选只改变显示，暂停和结束在当前点合分边界生效，继续不重发完成阶段；异常中断不补发复归。选择稍后导入或重新打开工程仍保留当前日志待办；主站点表与后台日志核对均为必需环节，报告绑定同一自动任务。其他模式保留各自设置、筛选和清空显示契约。
 
 ## 技术栈与依赖
 
@@ -226,7 +226,9 @@ ctest --test-dir .build/qmltests \
   -R '^(qt6schemacontract|documentationstate)$' --output-on-failure --no-tests=error
 ```
 
-按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内旧引擎流程回归分为 `qmlsimulation`、`qmlsimulationcontinuation`，异步持久化压力用例为 `qmlsimulationpersistence`，输入边界的全部 56 行按四种点类型分为 `qmlsimulationvalues1`～`qmlsimulationvalues4`；修改该流程时同时选择这七组，各组保留 120 秒超时及完整断言。当前主站基准自动流程由 `stationremoteauto` 覆盖。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
+按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内旧引擎流程回归分为 `qmlsimulation`、`qmlsimulationcontinuation`，异步持久化压力用例为 `qmlsimulationpersistence`，输入边界的全部 56 行按四种点类型分为 `qmlsimulationvalues1`～`qmlsimulationvalues4`；修改该流程时同时选择这七组，各组保留 120 秒超时及完整断言。当前主站基准自动流程由 `stationremoteauto` 和 `stationremoteautoworkflow` 分组覆盖，修改该流程时同时选择这两组，各组保留 60 秒超时及完整断言。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
+
+主厂站、顺序转发和模拟主站的完整交互回归由 `qmlpointmatchmodes`、`qmlpointmatchmodesmapping`、`qmlpointmatchmodesworkbench` 和 `qmlpointmatchmodesworkflow` 四组共同覆盖，需同时选择；每组保留 120 秒超时和原有断言。共享表格的行标记、隐藏列、横向滚动及复制行为由 `qmltablecopy` 覆盖。
 
 Windows 原生部署、真实网卡/系统校时、现场闭环、大文件及目标发行版验收仍须完成；网页原型和离屏测试不代替这些验收。
 

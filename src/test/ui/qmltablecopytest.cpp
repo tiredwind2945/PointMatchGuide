@@ -72,6 +72,72 @@ class QmlTableCopyTest : public QObject
     }
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Basic"); }
+    void rowAvailabilityKeepsResultsAndRepairActions()
+    {
+        PointMatchTableModel model;
+        PointMatchTableRow ready, blocked, waiting;
+        ready.key = "ready"; ready.cells = {"1", "可执行遥信", "", "待执行"}; ready.status = "PENDING";
+        blocked.key = "blocked"; blocked.cells = {"2", "缺少映射的遥信", "所选子信号", "不可执行"};
+        blocked.status = "UNAVAILABLE"; blocked.availability = "BLOCKED";
+        blocked.availabilityReason = "所选子信号未唯一关联 SCD；可重新选择子信号。";
+        blocked.choices = {QVariantMap{{"text", "待修复子信号"}}, QVariantMap{{"text", "有效子信号"}}};
+        blocked.choice = 0; blocked.choiceEnabled = true;
+        waiting.key = "waiting"; waiting.cells = {"3", "目标未就绪的遥信", "", "上次执行失败"};
+        waiting.status = "FAIL"; waiting.availability = "WAITING"; waiting.availabilityReason = "目标 IED 未连接";
+        model.load({"点号", "点名", "子信号", "执行结果"}, {ready, blocked, waiting});
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("availabilityModel", &model);
+        auto root = window(engine, R"QML(
+            Ui.ValueTable {
+                objectName: "availability_table"; anchors.fill: parent
+                tableModel: availabilityModel; colors: theme
+                widths: [100, 300, 240, 200]; frozenColumnCount: 2
+                statusColumn: 3; choiceColumn: 2; editable: true
+            }
+        )QML");
+        QVERIFY(root); QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *view = root->findChild<QQuickItem *>("tbv_mode_points");
+        auto *frozen = root->findChild<QQuickItem *>("tbv_mode_frozen_points");
+        auto *panel = root->findChild<QObject *>("availability_table");
+        QVERIFY(view && frozen && panel);
+        QTRY_VERIFY(cell(frozen, 1, 2) && cell(view, 3, 2) && cell(view, 2, 1));
+        QCOMPARE(cell(frozen, 1, 0)->property("pointAvailability").toString(), QString("READY"));
+        QVERIFY(!cell(frozen, 1, 0)->property("hasAvailabilityMark").toBool());
+        QVERIFY(cell(frozen, 1, 1)->property("hasAvailabilityMark").toBool());
+        QCOMPARE(cell(frozen, 1, 1)->property("availabilityText").toString(), QString("不可执行"));
+        QCOMPARE(cell(frozen, 1, 1)->property("availabilityReason").toString(), blocked.availabilityReason);
+        QCOMPARE(cell(view, 3, 1)->property("tone").toString(), QString("warning"));
+        QCOMPARE(cell(view, 3, 2)->property("tone").toString(), QString("failure"));
+        QVERIFY(cell(view, 2, 1)->isEnabled());
+        QVERIFY(cell(view, 2, 1)->property("choiceEnabled").toBool());
+        const auto capture = qEnvironmentVariable("PMG_ROW_AVAILABILITY_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(root->grabWindow().save(capture));
+        QVERIFY(panel->setProperty("hiddenColumns", QVariantMap{{"1", true}, {"3", true}}));
+        QTRY_COMPARE(panel->property("availabilityMarkerColumn").toInt(), 0);
+        QTRY_VERIFY(cell(frozen, 0, 1) && cell(frozen, 0, 1)->property("hasAvailabilityMark").toBool());
+        rightClick(root.get(), cell(frozen, 0, 1));
+        auto *menu = root->findChild<QObject *>("menu_table_copy"); QVERIFY(menu);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QCOMPARE(menu->property("cellText").toString(), QString("2"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        blocked.availability = "READY"; blocked.availabilityReason.clear(); blocked.status = "PENDING";
+        model.apply(blocked);
+        QTRY_VERIFY(!cell(frozen, 0, 1)->property("hasAvailabilityMark").toBool());
+        waiting.availability = "READY"; waiting.availabilityReason.clear(); model.apply(waiting);
+        QVERIFY(panel->setProperty("hiddenColumns", QVariantMap{}));
+        QTRY_VERIFY(cell(view, 3, 2));
+        QTRY_COMPARE(cell(view, 3, 2)->property("tone").toString(), QString("failure"));
+        waiting.availability = "WAITING"; waiting.availabilityReason = "目标 IED 未连接"; model.apply(waiting);
+        QVERIFY(panel->setProperty("frozenColumnCount", 0)); root->resize(400, 600);
+        QTRY_VERIFY(view->width() < 500);
+        QVERIFY(view->setProperty("contentX", 440));
+        QTRY_VERIFY(view->property("leftColumn").toInt() >= 2);
+        QTRY_COMPARE(panel->property("availabilityMarkerColumn").toInt(), 3);
+        QTRY_VERIFY(cell(view, 3, 2) && cell(view, 3, 2)->property("hasAvailabilityMark").toBool());
+        QCOMPARE(cell(view, 3, 2)->property("tone").toString(), QString("failure"));
+        QCOMPARE(warnings.size(), 0);
+    }
     void copyCell_data()
     {
         QTest::addColumn<QString>("text");

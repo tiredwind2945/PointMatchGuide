@@ -16,6 +16,9 @@ struct PointMatchTableRow
     bool choiceEnabled = false;
     int bayId = 0;
     QString bayName;
+    // Execution conditions are independent of the latest saved result.
+    QString availability = QStringLiteral("READY"); // READY / BLOCKED / WAITING
+    QString availabilityReason;
 };
 /// Shared presentation values only; no database or communication access.
 class PointMatchTableModel final : public QAbstractTableModel

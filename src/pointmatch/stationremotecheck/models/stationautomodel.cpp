@@ -4,19 +4,22 @@ QString statusText(const QString &status){
     if(status=="PASS")return QStringLiteral("通过");if(status=="FAIL")return QStringLiteral("失败");
     if(status=="TIMEOUT")return QStringLiteral("超时");if(status=="SKIP")return QStringLiteral("未完成");
     if(status=="UNKNOWN")return QStringLiteral("结果未知");if(status=="PENDING")return QStringLiteral("待后台核对");
-    if(status=="SENDING")return QStringLiteral("已派发，等待回执");return QStringLiteral("未执行");
+    if(status=="SENDING")return QStringLiteral("执行中");return QStringLiteral("待执行");
 }
 }
 QVariant StationAutoModel::headerData(int column,Qt::Orientation orientation,int role)const
 {
-    static const QStringList headers={"主站点号","主站点表名称","104 IOA","信号关联","预期状态","104 接收检查","后台日志核对","本轮结论","问题说明","61850 Reference"};
+    static const QStringList headers={"主站点号","主站点名","RCD 点号","RCD 点名","合成点子信号","映射状态",
+        "自动校核","后台日志核对","本轮结论","问题说明",
+        "极性","模拟输入序列","RCD Reference","SCD 61850 Reference","最近执行时间"};
     return orientation==Qt::Horizontal && role==Qt::DisplayRole?headers.value(column):QVariant();
 }
 QHash<int,QByteArray> StationAutoModel::roleNames()const
 {
     return {{Qt::DisplayRole,"display"},{Qt::UserRole,"resultStatus"},
         {Qt::UserRole+1,"pointKey"},{Qt::UserRole+2,"pointStatus"},
-        {Qt::UserRole+3,"choices"},{Qt::UserRole+4,"choice"},{Qt::UserRole+5,"choiceEnabled"}};
+        {Qt::UserRole+3,"choices"},{Qt::UserRole+4,"choice"},{Qt::UserRole+5,"choiceEnabled"},
+        {Qt::UserRole+6,"pointAvailability"},{Qt::UserRole+7,"availabilityReason"}};
 }
 const StationAutoRow &StationAutoModel::row(int index)const{static const StationAutoRow empty;return index>=0 && index<m_rows.size()?m_rows[index]:empty;}
 QVariant StationAutoModel::data(const QModelIndex &index,int role)const
@@ -26,30 +29,50 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
     if(role==Qt::UserRole)return r.status;
     if(role==Qt::UserRole+1)return QString::number(m.masterPointId);
     if(role==Qt::UserRole+2)return r.status;
-    if(role==Qt::UserRole+3)return QVariantList{};
-    if(role==Qt::UserRole+4)return -1;
-    if(role==Qt::UserRole+5)return false;
+    if(role==Qt::UserRole+3)return r.choices;
+    if(role==Qt::UserRole+4)return r.choice;
+    if(role==Qt::UserRole+5)return r.choiceEnabled;
+    if(role==Qt::UserRole+6)return !r.mappingReason.isEmpty()?QStringLiteral("BLOCKED")
+        :r.readinessReason.isEmpty()?QStringLiteral("READY"):QStringLiteral("WAITING");
+    if(role==Qt::UserRole+7)return r.mappingReason.isEmpty()?r.readinessReason:r.mappingReason;
     if(role!=Qt::DisplayRole)return {};
     switch(index.column()){
-    case 0:return m.masterPointNo;case 1:return m.masterPointName;case 2:return m.masterIoa;
-    case 3:return m.id>0 && m.scdPointId>0?QStringLiteral("已关联"):QStringLiteral("未关联/歧义");
-    case 4:return r.sent;case 5:return statusText(r.localStatus)+(r.received.isEmpty()?QString():" · "+r.received);
-    case 6:return r.backendStatus;case 7:return statusText(r.status);case 8:return r.reason;case 9:return m.scdReference;
+    case MasterNo:return m.masterPointNo;case MasterName:return m.masterPointName;
+    case RcdNo:return m.rcdPointId>0?QVariant(m.rcdPointNo):QVariant(QStringLiteral("—"));
+    case RcdName:return m.rcdPointId>0?m.rcdPointName:QStringLiteral("未关联");
+    case Child:return r.childName.isEmpty()?QStringLiteral("—"):r.childName;
+    case Mapping:return r.mappingStatus;
+    case Automatic:return r.localStatus=="UNTESTED" && !r.mappingReason.isEmpty()?QStringLiteral("不可执行")
+        :r.automaticSummary.isEmpty()?statusText(r.localStatus):r.automaticSummary;
+    case Backend:return r.backendSummary;
+    case Result:return r.status=="UNTESTED" && !r.mappingReason.isEmpty()?QStringLiteral("不可执行"):statusText(r.status);
+    case Reason:return r.reason;
+    case Polarity:return r.childMemberId?QStringLiteral("子信号直写")
+        :m.rcdNegative==0?QStringLiteral("正极性"):m.rcdNegative==1?QStringLiteral("取反"):QStringLiteral("无效");
+    case InputSequence:return r.childMemberId || m.rcdNegative==0?QStringLiteral("0→1→0")
+        :m.rcdNegative==1?QStringLiteral("1→0→1"):QStringLiteral("—");
+    case RcdReference:return m.rcdReference;case ScdReference:return m.scdReference;case Time:return r.time;
     }return {};
 }
 void StationAutoModel::load(QVector<StationAutoRow> rows,bool clearResults)
 {
     if(clearResults)for(auto &row:rows){
-        row=StationAutoRow{row.mapping};
+        row.localStatus=row.status="UNTESTED";row.sent.clear();row.received.clear();row.backendStatus.clear();
+        row.backendSummary.clear();row.automaticSummary.clear();row.time.clear();row.reason=row.mappingReason;
         row.detail=QStringLiteral("主站点号：%1\n主站点名：%2\n104 IOA：%3\n61850 Reference：%4\n本点结果显示已清空，已保存记录和报告保留。")
             .arg(row.mapping.masterPointNo).arg(row.mapping.masterPointName).arg(row.mapping.masterIoa).arg(row.mapping.scdReference);
     }
     beginResetModel();m_rows=std::move(rows);endResetModel();
 }
-void StationAutoModel::sending(int id,bool expected)
+void StationAutoModel::checking(int id,const QString &stage)
 {
     for(int i=0;i<m_rows.size();++i)if(m_rows[i].mapping.masterPointId==id){
-        m_rows[i].localStatus="SENDING";m_rows[i].status="SENDING";m_rows[i].sent=expected?QStringLiteral("合"):QStringLiteral("分");
+        auto &row=m_rows[i];
+        if(row.localStatus=="FAIL" || row.localStatus=="TIMEOUT" || row.localStatus=="SKIP" || row.localStatus=="UNKNOWN")return;
+        row.localStatus=row.status="SENDING";
+        row.automaticSummary=stage=="INIT"?QStringLiteral("初始分位置分中")
+            :stage=="BASELINE"?QStringLiteral("初始分位总召中"):stage=="ACTION"?QStringLiteral("合位校核中")
+            :stage=="RESET"?QStringLiteral("分位校核中"):stage=="FINAL"?QStringLiteral("终态分位校核中"):QStringLiteral("执行中");
         emit dataChanged(index(i,0),index(i,columnCount()-1));return;
     }
 }
@@ -65,7 +88,7 @@ bool StationAutoFilter::filterAcceptsRow(int row,const QModelIndex &)const
 {
     const auto *model=qobject_cast<const StationAutoModel*>(sourceModel());if(!model)return false;
     const auto &r=model->row(row);
-    if(m_problems && (r.status=="PASS" || r.status=="UNTESTED" || r.status=="PENDING" || r.status=="SENDING"))return false;
+    if(m_problems && r.mappingReason.isEmpty() && (r.status=="PASS" || r.status=="UNTESTED" || r.status=="PENDING" || r.status=="SENDING"))return false;
     return m_search.isEmpty() || (r.mapping.masterPointName+' '+r.mapping.rcdPointName+' '
-        +r.mapping.rcdReference+' '+r.mapping.scdReference).contains(m_search,Qt::CaseInsensitive);
+        +r.mapping.rcdReference+' '+r.mapping.scdReference+' '+r.childName).contains(m_search,Qt::CaseInsensitive);
 }

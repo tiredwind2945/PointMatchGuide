@@ -9,6 +9,7 @@
 
 struct StationAutoYxPoint {
     PointMappingRecord mapping;
+    int childMemberId = 0;
     bool input = false; // Input which produces the initial output 0.
     bool expected = false;
     bool initialOutput = false;
@@ -29,7 +30,9 @@ class StationAutoYx final : public QObject
     Q_OBJECT
 public:
     explicit StationAutoYx(PointMatchTransport *transport, QObject *parent = nullptr);
-    static QVector<StationAutoYxPoint> prepare(const QVector<PointMappingRecord> &, PointMatchTransport *);
+    // A null transport validates static routing without reading live model values.
+    static QVector<StationAutoYxPoint> prepare(const QVector<PointMappingRecord> &, PointMatchTransport *,
+                                              const QHash<int, int> &childMembers = {});
     bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs);
     bool active() const { return m_active; }
     bool paused() const { return m_paused; }
@@ -42,6 +45,7 @@ public:
     void stop();
     void prepareForTeardown();
 signals:
+    void stageStarted(int masterId, const QString &stage);
     void dispatched(int masterId, bool input, bool expected, const QString &stage);
     void sampleCaptured(const PointMatchSoeSample &sample, const QString &stage);
     void resultReady(const StationAutoYxResult &result);

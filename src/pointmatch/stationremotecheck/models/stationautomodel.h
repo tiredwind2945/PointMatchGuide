@@ -7,14 +7,17 @@ class StationAutoModel final : public QAbstractTableModel
 {
     Q_OBJECT
 public:
+    enum Column { MasterNo, MasterName, RcdNo, RcdName, Child, Mapping, Automatic,
+                  Backend, Result, Reason, Polarity, InputSequence, RcdReference,
+                  ScdReference, Time, ColumnCount };
     explicit StationAutoModel(QObject *parent=nullptr):QAbstractTableModel(parent){}
     int rowCount(const QModelIndex &parent={})const override{return parent.isValid()?0:m_rows.size();}
-    int columnCount(const QModelIndex &parent={})const override{return parent.isValid()?0:10;}
+    int columnCount(const QModelIndex &parent={})const override{return parent.isValid()?0:ColumnCount;}
     QVariant data(const QModelIndex &,int role=Qt::DisplayRole)const override;
     QVariant headerData(int,Qt::Orientation,int role=Qt::DisplayRole)const override;
     QHash<int,QByteArray> roleNames()const override;
     void load(QVector<StationAutoRow> rows,bool clearResults=false);
-    void sending(int masterId,bool expected);
+    void checking(int masterId,const QString &stage);
     const StationAutoRow &row(int index)const;
     QVariantMap statistics()const;
 private:

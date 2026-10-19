@@ -4,6 +4,7 @@
 #include "pointmatch/stationremotecheck/store/stationautorepository.h"
 #include "pointmatch/stationremotecheck/store/backendverificationrepository.h"
 #include "pointmatch/report/pointmatchreportreader.h"
+#include "pointmatch/report/pointmatchreportbuilder.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/simulationpagestate.h"
 #include "ui/qml/states/stationremoteautostate.h"
@@ -31,6 +32,9 @@ class AutoTransport final : public PointMatchTransport {
 public:
     bool online=true,feedback=true,ack=true,gi=true,giSuccess=true;
     QSet<QString> inverted;
+    QSet<QString> blockedOutputs;
+    bool requireRegisteredReferences=false;
+    QSet<QString> registeredReferences;
     QVector<int> participating{0};
     int giCount=0,omitGiIoa=0;
     QSet<quint64> released;
@@ -60,8 +64,8 @@ public:
     bool is61850ServerRunning()const override{return online;}
     int clientCount()const override{return 2;}
     bool hasRequiredReportReceivers()const override{return online;}
-    bool is61850PointReady(const QString &,int)const override{return online;}
-    bool readYXValue(const QString &ref,bool &value)const override{value=values.value(ref);return online;}
+    bool is61850PointReady(const QString &ref,int)const override{return online && (!requireRegisteredReferences || registeredReferences.contains(ref));}
+    bool readYXValue(const QString &ref,bool &value)const override{value=values.value(ref);return is61850PointReady(ref,1);}
     bool simulateYX(const QString &,bool,quint8,const QDateTime &)override{return false;}
     bool simulateYC(const QString &,double,quint8,const QDateTime &)override{return false;}
     bool sendRemoteControl(int,bool)override{return false;}
@@ -74,7 +78,7 @@ public:
             if(success)values[ref]=value.toBool();
             emit updateFinished(id,success?UpdateResult::Updated:UpdateResult::Rejected);
             if(success && feedback && changed)for(int channel:participating){PointMatchSoeSample sample;sample.channel=channel;sample.ioa=addresses.value(ref);
-                sample.value=value.toBool()!=inverted.contains(ref);sample.sourceTime=time;sample.receivedTime=QDateTime::currentDateTimeUtc();
+                sample.value=blockedOutputs.contains(ref)?false:value.toBool()!=inverted.contains(ref);sample.sourceTime=time;sample.receivedTime=QDateTime::currentDateTimeUtc();
                 sample.typeId=30;sample.cause=3;sample.hasFullTimestamp=true;samples.append(sample);emit soeSampleReceived(sample);}
         });
         return id;
@@ -110,7 +114,24 @@ class StationRemoteAutoTest final : public QObject {
     }
     static void bind(AutoTransport &transport,const StationRemoteCheckSnapshot &snapshot){
         for(const auto &p:snapshot.masterRows)if(p.scdPointId>0){transport.addresses[p.scdReference]=p.masterIoa;
-            if(p.rcdNegative==1)transport.inverted.insert(p.scdReference);}
+            if(p.rcdNegative==1 && !snapshot.selectedChildren.value(p.masterPointId))transport.inverted.insert(p.scdReference);}
+    }
+    static bool configureComposite(ProjectFixture &fixture, bool invalidFirst=false, bool alternateFirst=false){
+        if(!configure(fixture))return false;
+        QSqlQuery query(fixture.db);
+        if(!query.exec("DELETE FROM master_point WHERE master_point_no=7"))return false;
+        const int parent=fixture.scalar("SELECT id FROM rcd_point WHERE point_type=1 AND point_no=3").toInt();
+        query.prepare("DELETE FROM point_mapping WHERE rcd_point_id=?");query.addBindValue(parent);
+        if(!query.exec())return false;
+        query.prepare("UPDATE rcd_point SET reference='DST/combined', negative=1 WHERE id=?");query.addBindValue(parent);
+        if(!query.exec())return false;
+        IedStore ieds;ieds.setDatabase(fixture.db);const auto targets=ieds.loadAllScdPoints();
+        if(targets.size()!=2)return false;
+        PointTableStore points;points.setDatabase(fixture.db);
+        auto firstReference=targets[1].reference;if(alternateFirst)firstReference.replace("stVal","general");
+        // Insert out of sequence to prove that default selection follows the source order.
+        return points.saveRcdMergedMember(1,parent,20,targets[0].reference,false,"第二子信号")>0
+            && points.saveRcdMergedMember(1,parent,10,invalidFirst?QString("MISSING/Ind.stVal"):firstReference,false,"第一子信号")>0;
     }
     static QString historyCsv(const StationRemoteCheckSnapshot &snapshot,const QVector<PointMatchSoeSample> &samples){
         QString csv="序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n";int sequence=0;
@@ -129,6 +150,90 @@ class StationRemoteAutoTest final : public QObject {
     }
 private slots:
     void initTestCase(){QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");}
+    void tableColumnsKeepExecutionTimeAndOmitIoa(){
+        StationAutoRow row;row.mapping=point(1);row.time="2026-10-19 15:20:30";
+        StationAutoModel model;model.load({row});
+        QStringList headers;for(int column=0;column<model.columnCount();++column)
+            headers.append(model.headerData(column,Qt::Horizontal).toString());
+        QVERIFY(!headers.contains("104 IOA"));QVERIFY(headers.contains("最近执行时间"));
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Time)).toString(),row.time);
+    }
+    void availabilitySeparatesMappingConditionsFromResults(){
+        BackendVerificationSnapshot snapshot;snapshot.context.mappings={point(1),point(2)};
+        snapshot.context.mappings[1].scdPointId=0;
+        auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),2);
+        StationAutoModel model;model.load(rows);
+        const auto availability=[&](int row){return model.data(model.index(row,0),Qt::UserRole+6).toString();};
+        QCOMPARE(availability(0),QString("READY"));QCOMPARE(availability(1),QString("BLOCKED"));
+        QVERIFY(!model.data(model.index(1,0),Qt::UserRole+7).toString().isEmpty());
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("待执行"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Automatic)).toString(),QString("不可执行"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Result)).toString(),QString("不可执行"));
+        rows[1].localStatus=rows[1].status="FAIL";rows[1].automaticSummary="合位失败";
+        rows[0].readinessReason="目标 IED 未接入";model.load(rows);
+        QCOMPARE(availability(0),QString("WAITING"));QCOMPARE(availability(1),QString("BLOCKED"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Automatic)).toString(),QString("合位失败"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Result)).toString(),QString("失败"));
+        model.load(rows,true);QCOMPARE(availability(1),QString("BLOCKED"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Result)).toString(),QString("不可执行"));
+        StationAutoFilter filter;filter.setSourceModel(&model);filter.filter("",true);QCOMPARE(filter.rowCount(),1);
+        snapshot.context.mappings[1]=point(2);model.load(StationAutoSummary::rows(snapshot));
+        QCOMPARE(availability(1),QString("READY"));QCOMPARE(filter.rowCount(),0);
+        snapshot.context.mappings[1].masterIoa=1;model.load(StationAutoSummary::rows(snapshot));
+        QCOMPARE(availability(0),QString("BLOCKED"));QCOMPARE(availability(1),QString("BLOCKED"));
+
+        ProjectFixture fixture;QVERIFY(configure(fixture));
+        const auto basis=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,basis);transport.requireRegisteredReferences=true;
+        for(auto it=transport.addresses.cbegin();it!=transport.addresses.cend();++it)transport.registeredReferences.insert(it.key());
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));QTRY_VERIFY(automatic->canStart());
+        PointMappingRecord target;for(const auto &p:basis.masterRows)if(p.scdPointId>0){target=p;break;}
+        QVERIFY(target.scdPointId>0);automatic->filter(target.masterPointName,false);
+        QCOMPARE(automatic->table()->rowCount(),1);
+        const auto condition=[&]{return automatic->table()->data(automatic->table()->index(0,0),Qt::UserRole+6).toString();};
+        QCOMPARE(condition(),QString("READY"));
+        transport.registeredReferences.remove(target.scdReference);emit transport.channelStateChanged();
+        QTRY_COMPARE(condition(),QString("WAITING"));automatic->clear();QCOMPARE(condition(),QString("WAITING"));
+        transport.registeredReferences.insert(target.scdReference);emit transport.channelStateChanged();
+        QTRY_COMPARE(condition(),QString("READY"));QCOMPARE(transport.updates,0);
+    }
+    void executionTimeUsesStageCompletion_data(){
+        QTest::addColumn<QString>("finishedAt");QTest::addColumn<bool>("hasFinishedAt");
+        QTest::addColumn<QString>("expectedTime");
+        QTest::newRow("utc")<<QString("2026-10-19T15:15:00.123Z")<<true<<QString("2026-10-19T15:15:00.123Z");
+        QTest::newRow("utc-offset")<<QString("2026-10-19T23:15:00.123+08:00")<<true<<QString("2026-10-19T15:15:00.123Z");
+        QTest::newRow("missing-completion")<<QString()<<false<<QString("2026-10-19T15:17:00.000Z");
+        QTest::newRow("empty-completion")<<QString()<<true<<QString("2026-10-19T15:17:00.000Z");
+        QTest::newRow("invalid-completion")<<QString("invalid")<<true<<QString("2026-10-19T15:17:00.000Z");
+    }
+    void executionTimeUsesStageCompletion(){
+        QFETCH(QString,finishedAt);QFETCH(bool,hasFinishedAt);QFETCH(QString,expectedTime);
+        BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";
+        snapshot.context.mappings={point(1)};snapshot.context.basis={{"outputSequence","0-1-0"}};snapshot.state="CAPTURED";
+        const auto savedAt=QDateTime::fromString("2026-10-19T15:17:00.000Z",Qt::ISODateWithMs);
+        for(const auto &stage:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"}){
+            StationAutoYxResult result{1,"PASS",{},{},{},stage};
+            auto json=QJsonDocument::fromJson(StationAutoRepository::resultJson(result).toUtf8()).object();
+            json["finishedAt"]="2026-10-19T15:14:59.000Z";
+            if(stage=="FINAL"){
+                if(hasFinishedAt)json["finishedAt"]=finishedAt;else json.remove("finishedAt");
+            }
+            BackendLifecycleEvent event;event.action="AUTO_RESULT";event.timestamp=savedAt;
+            event.reason=QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));snapshot.lifecycle.append(event);
+        }
+        const auto expected=QDateTime::fromString(expectedTime,Qt::ISODateWithMs).toLocalTime().toString("yyyy-MM-dd HH:mm:ss");
+        const auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),1);QCOMPARE(rows[0].time,expected);
+        StationAutoModel model;model.load(rows);
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Time)).toString(),expected);
+        QCOMPARE(PointMatchReportBuilder::buildAutomatic({},snapshot).rows[0].testTime,expected);
+        if(QDateTime::fromString(finishedAt,Qt::ISODateWithMs).isValid()){
+            for(auto &event:snapshot.lifecycle)event.timestamp=event.timestamp.addSecs(600);
+            QCOMPARE(StationAutoSummary::rows(snapshot)[0].time,expected);
+            QCOMPARE(PointMatchReportBuilder::buildAutomatic({},snapshot).rows[0].testTime,expected);
+        }
+    }
     void searchMatchesNamesAndReferencesOnly(){
         StationAutoModel model;StationAutoFilter filter;filter.setSourceModel(&model);
         StationAutoRow first;first.mapping=point(1);first.mapping.masterPointNo=101010;first.mapping.rcdPointNo=202020;first.mapping.masterIoa=303030;
@@ -160,6 +265,128 @@ private slots:
         QVERIFY(!prepared[0].error.isEmpty());QVERIFY(!prepared[1].error.isEmpty());
         first=point(1);inverted=point(2);inverted.scdReference=first.scdReference;
         prepared=StationAutoYx::prepare({first,inverted},&transport);QVERIFY(!prepared[0].error.isEmpty());QVERIFY(!prepared[1].error.isEmpty());
+    }
+    void compositeDefaultsToFirstSourceMemberAndPersistsSelection(){
+        ProjectFixture fixture;QVERIFY(configureComposite(fixture));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        QVERIFY2(snapshot.error.isEmpty(),qPrintable(snapshot.error));QCOMPARE(snapshot.masterRows.size(),2);
+        const auto &point=snapshot.masterRows[0];QCOMPARE(point.masterPointNo,3);QCOMPARE(point.id,0);
+        const auto choices=snapshot.childChoices.value(point.masterPointId);QCOMPARE(choices.size(),2);
+        const int first=choices[0].toMap().value("id").toInt(),second=choices[1].toMap().value("id").toInt();
+        QVERIFY(first>second);QCOMPARE(snapshot.selectedChildren.value(point.masterPointId),first);
+        QCOMPARE(point.scdReference,choices[0].toMap().value("scdReference").toString());
+        AutoTransport transport;bind(transport,snapshot);
+        const auto plan=StationAutoYx::prepare(snapshot.masterRows,&transport,snapshot.selectedChildren);
+        QVERIFY(plan[0].error.isEmpty());QVERIFY(!plan[0].input);QCOMPARE(plan[0].childMemberId,first);
+        QVERIFY(!StationAutoRepository::selectChild(fixture.directory.path(),point.masterPointId,999999).isEmpty());
+        QCOMPARE(StationRemoteCheckRepository::read(fixture.directory.path()).selectedChildren.value(point.masterPointId),first);
+        QLockFile lock(fixture.directory.filePath(".qmlimport.lock"));QVERIFY(lock.tryLock());
+        QVERIFY(!StationAutoRepository::selectChild(fixture.directory.path(),point.masterPointId,second).isEmpty());lock.unlock();
+        QVERIFY(StationAutoRepository::selectChild(fixture.directory.path(),point.masterPointId,second).isEmpty());
+        const auto reopened=StationRemoteCheckRepository::read(fixture.directory.path());
+        QCOMPARE(reopened.selectedChildren.value(point.masterPointId),second);
+        QCOMPARE(reopened.masterRows[0].scdReference,choices[1].toMap().value("scdReference").toString());
+        QSqlQuery query(fixture.db);QVERIFY(query.exec("CREATE TRIGGER fail_child_selection BEFORE UPDATE ON rcd_merged_member BEGIN SELECT RAISE(ABORT,'selection failure'); END"));
+        QVERIFY(!StationAutoRepository::selectChild(fixture.directory.path(),point.masterPointId,first).isEmpty());
+        QCOMPARE(StationRemoteCheckRepository::read(fixture.directory.path()).selectedChildren.value(point.masterPointId),second);
+        QVERIFY(query.exec("DROP TRIGGER fail_child_selection"));
+    }
+    void invalidFirstChildDoesNotFallBack(){
+        ProjectFixture fixture;QVERIFY(configureComposite(fixture,true));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());QVERIFY(snapshot.error.isEmpty());
+        const auto &point=snapshot.masterRows[0];const auto choices=snapshot.childChoices.value(point.masterPointId);
+        QCOMPARE(snapshot.selectedChildren.value(point.masterPointId),choices[0].toMap().value("id").toInt());
+        QCOMPARE(point.scdPointId,0);QVERIFY(!choices[1].toMap().value("scdReference").toString().isEmpty());
+        AutoTransport transport;const auto prepared=StationAutoYx::prepare(snapshot.masterRows,&transport,snapshot.selectedChildren);
+        QVERIFY(!prepared[0].error.isEmpty());QCOMPARE(prepared[0].childMemberId,snapshot.selectedChildren.value(point.masterPointId));
+    }
+    void childRouteAcceptsCompatibleStateLeaf(){
+        ProjectFixture fixture;QVERIFY(configureComposite(fixture,false,true));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());QVERIFY(snapshot.error.isEmpty());
+        const auto &point=snapshot.masterRows[0];QVERIFY(point.scdPointId>0);QVERIFY(point.scdReference.endsWith("stVal"));
+        const auto choices=snapshot.childChoices.value(point.masterPointId);
+        QVERIFY(choices[0].toMap().value("reference").toString().endsWith("general"));
+        QCOMPARE(snapshot.selectedChildren.value(point.masterPointId),choices[0].toMap().value("id").toInt());
+    }
+    void childTaskFreezesTargetAndRequiresActualOutput_data(){
+        QTest::addColumn<bool>("wrongOutput");QTest::addColumn<bool>("compatibleChild");
+        QTest::newRow("compatible-child-both-edges-confirmed")<<false<<true;
+        QTest::newRow("leaf-updated-output-wrong")<<true<<false;
+    }
+    void childTaskFreezesTargetAndRequiresActualOutput(){
+        QFETCH(bool,wrongOutput);QFETCH(bool,compatibleChild);
+        ProjectFixture fixture;QVERIFY(configureComposite(fixture));
+        if(compatibleChild){
+            QSqlQuery query(fixture.db);
+            QVERIFY(query.exec("UPDATE rcd_merged_member SET reference=replace(reference,'stVal','general') WHERE sequence_no=20"));
+            QVERIFY(query.exec("DELETE FROM point_mapping"));
+            QVERIFY(query.exec("DELETE FROM rcd_point WHERE reference<>'DST/combined'"));
+        }
+        const auto original=StationRemoteCheckRepository::read(fixture.directory.path());AutoTransport transport;bind(transport,original);
+        transport.requireRegisteredReferences=true;
+        for(const auto &point:original.protocolPoints)if(point.scdPointId>0 && point.scdPointType==1)
+            transport.registeredReferences.insert(point.scdReference);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));QTRY_VERIFY(automatic->canConfigure());
+        WorkflowState workflow;workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *table=find(window->contentItem(),"tbv_simulation_points");QVERIFY(table);
+        QCOMPARE(table->property("choiceColumn").toInt(),4);QVERIFY(table->property("editable").toBool());
+        automatic->selectChild(-1,0);automatic->selectChild(0,99);QVERIFY(!automatic->busy());
+        QVERIFY(QMetaObject::invokeMethod(table,"choiceSelected",Q_ARG(int,0),Q_ARG(int,1)));QTRY_VERIFY(automatic->canConfigure());
+        const auto selected=StationRemoteCheckRepository::read(fixture.directory.path());
+        const int masterId=selected.masterRows[0].masterPointId,childId=selected.selectedChildren.value(masterId);
+        QVERIFY(childId!=original.selectedChildren.value(masterId));transport.addresses.clear();bind(transport,selected);
+        const auto reference=selected.masterRows[0].scdReference;if(wrongOutput)transport.blockedOutputs.insert(reference);
+        if(compatibleChild){
+            QVERIFY(selected.childChoices.value(masterId)[1].toMap().value("reference").toString().endsWith("general"));
+            QVERIFY(reference.endsWith("stVal"));
+        }
+        const auto captures=qEnvironmentVariable("PMG_STATION_AUTO_CAPTURE_DIR");
+        if(!captures.isEmpty()){
+            window->resize(1440,900);QTest::qWait(50);
+            QVERIFY(window->grabWindow().save(captures+"/automatic-child-selection.png"));
+        }
+        transport.ack=false;automatic->start(10);QTRY_COMPARE(transport.updates,1);
+        QVERIFY(automatic->running());QVERIFY(!table->property("editable").toBool());automatic->selectChild(0,0);
+        transport.ack=true;emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY(backend->canImport());QVERIFY(!automatic->busy());
+        QCOMPARE(transport.sentValues,QVector<bool>({false,true,false}));
+        QCOMPARE(transport.sentReferences,QVector<QString>({reference,reference,reference}));
+        const auto captured=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
+        const auto plan=captured.context.basis.value("points").toArray()[0].toObject();
+        QCOMPARE(plan.value("childId").toInt(),childId);QCOMPARE(plan.value("childReference").toString(),selected.childChoices.value(masterId)[1].toMap().value("reference").toString());
+        QVERIFY(!plan.contains("initialOutput"));QCOMPARE(captured.context.mappings[0].scdReference,reference);
+        const auto rows=StationAutoSummary::rows(captured);QCOMPARE(rows[0].localStatus,QString(wrongOutput?"FAIL":"PASS"));
+        QVERIFY(rows[0].detail.contains(wrongOutput?"ACTION · FAIL":"ACTION · PASS"));QCOMPARE(rows[0].childMemberId,childId);
+        QCOMPARE(StationRemoteCheckRepository::read(fixture.directory.path()).selectedChildren.value(masterId),childId);
+        const auto report=PointMatchReportBuilder::buildAutomatic({},captured);
+        QCOMPARE(report.rows[0].ref,reference);QVERIFY(report.rows[0].channelResults.contains(QString("子信号 ID：%1").arg(childId)));
+        if(!captures.isEmpty()){
+            auto *prompt=window->findChild<QObject*>("dlg_simulation_log_prompt");QVERIFY(prompt);
+            QVERIFY(QMetaObject::invokeMethod(prompt,"close"));
+            auto *body=find(table,"tbv_mode_points");QVERIFY(body);
+            QVERIFY(body->setProperty("contentX",600));QTest::qWait(50);
+            QVERIFY(window->grabWindow().save(captures+"/automatic-child-checks.png"));
+        }
+        const auto csv=historyCsv(selected,transport.samples);
+        backend->importAndVerifyLog(QUrl::fromLocalFile(fixture.write("child-history.csv",csv.toUtf8())));
+        QTRY_VERIFY(automatic->completed());
+        const auto verified=StationAutoSummary::rows(backend->snapshot());
+        QCOMPARE(verified[0].status,QString(wrongOutput?"FAIL":"PASS"));
+        const auto committed=PointMatchReportReader::readCommitted(fixture.directory.path());
+        QVERIFY2(committed.error.isEmpty(),qPrintable(committed.error));
+        QCOMPARE(committed.data.pass,wrongOutput?0:1);QCOMPARE(committed.data.rows[0].ref,reference);
+        automatic->selectChild(0,0);QTRY_VERIFY(automatic->canConfigure());
+        QVERIFY(!automatic->hasCurrentRun());
+        const auto retained=BackendVerificationRepository::read(fixture.directory.path(),captured.runId);
+        QCOMPARE(retained.context.basis,captured.context.basis);QCOMPARE(retained.context.mappings[0].scdReference,reference);
+        QCOMPARE(warnings.size(),0);
     }
     void baselineFailureNeverStartsAction_data(){
         QTest::addColumn<int>("failure");QTest::newRow("missing-point")<<0;QTest::newRow("negative-terminal")<<1;QTest::newRow("timeout")<<2;
@@ -242,7 +469,54 @@ private slots:
         }
         for(const QString &stage:{QString("ACTION"),QString("RESET")}){BackendVerifyResult result;result.ioa=1;result.stage=stage;result.status="PASS";snapshot.results.append(result);}
         auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),1);QCOMPARE(rows[0].localStatus,QString("FAIL"));QCOMPARE(rows[0].status,QString("FAIL"));
+        QVERIFY(rows[0].detail.contains("ACTION · FAIL"));QVERIFY(rows[0].detail.contains("RESET · PASS"));
+        QCOMPARE(rows[0].backendSummary,QString("合一致 / 分一致"));
+        StationAutoModel model;model.load(rows);
+        QCOMPARE(model.headerData(StationAutoModel::RcdNo,Qt::Horizontal).toString(),QString("RCD 点号"));
+        QCOMPARE(model.headerData(StationAutoModel::Automatic,Qt::Horizontal).toString(),QString("自动校核"));
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("合位失败"));
+        model.checking(1,"FINAL");
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("合位失败"));
         QVERIFY(rows[0].reason.contains("合位异常"));snapshot.lifecycle.removeAt(2);rows=StationAutoSummary::rows(snapshot);QVERIFY(rows[0].status!="PASS");
+    }
+    void automaticColumnSummarizesAllStages_data(){
+        QTest::addColumn<QStringList>("statuses");QTest::addColumn<QString>("expected");QTest::addColumn<QString>("localStatus");
+        const QStringList passed{"PASS","PASS","PASS","PASS","PASS"};
+        QTest::newRow("not-started")<<QStringList{}<<QString("待执行")<<QString("UNTESTED");
+        QTest::newRow("all-passed-awaiting-backend")<<passed<<QString("通过")<<QString("PASS");
+        QTest::newRow("final-missing")<<QStringList{"PASS","PASS","PASS","PASS"}<<QString("未完成")<<QString("SKIP");
+        const QStringList stages{"initial","baseline","action","reset","final"},labels{"初始分位","初始分位","合位","分位","终态分位"};
+        for(int i=0;i<stages.size();++i){auto statuses=passed;statuses[i]="FAIL";
+            QTest::newRow(stages[i].toLatin1().constData())<<statuses<<(labels[i]+"失败")<<QString("FAIL");}
+        auto statuses=passed;statuses[3]="TIMEOUT";
+        QTest::newRow("reset-timeout")<<statuses<<QString("分位超时")<<QString("TIMEOUT");
+        statuses=passed;statuses[2]="UNKNOWN";
+        QTest::newRow("action-unknown")<<statuses<<QString("合位结果未知")<<QString("UNKNOWN");
+        statuses=passed;statuses[4]="SKIP";
+        QTest::newRow("final-skipped")<<statuses<<QString("终态分位未完成")<<QString("SKIP");
+    }
+    void automaticColumnSummarizesAllStages(){
+        QFETCH(QStringList,statuses);QFETCH(QString,expected);QFETCH(QString,localStatus);
+        BackendVerificationSnapshot snapshot;snapshot.context.basis={{"outputSequence","0-1-0"}};
+        snapshot.context.mappings={point(1)};snapshot.state=statuses.isEmpty()?"":"CAPTURED";
+        const QStringList stages{"INIT","BASELINE","ACTION","RESET","FINAL"};
+        for(int i=0;i<statuses.size();++i){StationAutoYxResult result{1,statuses[i],{},{},{},stages[i]};
+            BackendLifecycleEvent event;event.action="AUTO_RESULT";event.reason=StationAutoRepository::resultJson(result);snapshot.lifecycle.append(event);}
+        const auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),1);QCOMPARE(rows[0].localStatus,localStatus);
+        StationAutoModel model;model.load(rows);
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),expected);
+        if(localStatus=="PASS")QCOMPARE(model.data(model.index(0,StationAutoModel::Result)).toString(),QString("待后台核对"));
+        for(int i=0;i<statuses.size();++i)QVERIFY(rows[0].detail.contains(stages[i]+" · "+statuses[i]));
+    }
+    void automaticColumnTracksCurrentStage(){
+        StationAutoRow row;row.mapping=point(1);StationAutoModel model;model.load({row});
+        QSignalSpy changed(&model,&QAbstractItemModel::dataChanged);
+        const QStringList stages{"INIT","BASELINE","ACTION","RESET","FINAL","OTHER"};
+        const QStringList expected{"初始分位置分中","初始分位总召中","合位校核中","分位校核中","终态分位校核中","执行中"};
+        for(int i=0;i<stages.size();++i){model.checking(1,stages[i]);
+            QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),expected[i]);
+            QCOMPARE(model.data(model.index(0,StationAutoModel::Result)).toString(),QString("执行中"));}
+        QCOMPARE(changed.size(),stages.size());model.checking(99,"INIT");QCOMPARE(changed.size(),stages.size());
     }
     void otherModesCannotDispatchStationAutomaticTasks(){
         ProjectFixture fixture;QVERIFY(configure(fixture));QSqlQuery query(fixture.db);
@@ -437,7 +711,9 @@ private slots:
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
         auto *end=find(window->contentItem(),"btn_simulation_stop");QVERIFY(end);
         auto *pause=find(window->contentItem(),"btn_simulation_pause");QVERIFY(pause);
-        automatic->start(10);QTRY_COMPARE(transport.updates,3);QTRY_COMPARE(transport.values.size(),2);QVERIFY(end->isEnabled());
+        QSignalSpy receipts(&transport,&PointMatchTransport::updateFinished);
+        automatic->start(10);QTRY_COMPARE(transport.updates,3);QTRY_COMPARE(receipts.size(),3);
+        QTRY_COMPARE(transport.values.size(),2);QVERIFY(end->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(end,"clicked"));
         QVERIFY(automatic->running());QVERIFY(!end->isEnabled());QVERIFY(!pause->isEnabled());
         QVERIFY(!backend->canImport());QVERIFY(!imports.workflowNavigation()[4].toMap().value("available").toBool());
@@ -486,22 +762,23 @@ private slots:
         backend->filter(0,"",false);QCOMPARE(automatic->statistics().value("received").toInt(),0);
         const auto retained=BackendVerificationRepository::read(fixture.directory.path(),run);
         QCOMPARE(retained.lifecycle.size(),captured.lifecycle.size());QCOMPARE(retained.master.size(),captured.master.size());
-        automatic->filter("主站",true);QVERIFY(automatic->problemsOnly());QCOMPARE(automatic->table()->rowCount(),0);
+        automatic->filter("主站",true);QVERIFY(automatic->problemsOnly());QCOMPARE(automatic->table()->rowCount(),1);
         const auto csv=historyCsv(snapshot,transport.samples);
         backend->importAndVerifyLog(QUrl::fromLocalFile(fixture.write("clear-history.csv",csv.toUtf8())));QTRY_VERIFY(automatic->completed());
         QCOMPARE(automatic->table()->rowCount(),1);QVERIFY(automatic->problemsOnly());
         QCOMPARE(automatic->statistics().value("received").toInt(),2);QCOMPARE(automatic->statistics().value("passed").toInt(),2);
         QTRY_VERIFY(imports.workflowNavigation()[4].toMap().value("available").toBool());
         const int revision=backend->snapshot().checkRevisionId;
-        automatic->clear();automatic->clear();QCOMPARE(automatic->table()->rowCount(),0);
+        automatic->clear();automatic->clear();QCOMPARE(automatic->table()->rowCount(),1);
         QVERIFY(automatic->completed());QVERIFY(imports.workflowNavigation()[4].toMap().value("available").toBool());
         QCOMPARE(backend->snapshot().checkRevisionId,revision);QCOMPARE(automatic->statistics().value("passed").toInt(),0);
         const auto report=PointMatchReportReader::readCommitted(fixture.directory.path());QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
         QCOMPARE(report.data.total,3);QCOMPARE(report.data.pass,2);QCOMPARE(report.data.fail,1);
         automatic->filter("未关联主站点",false);QCOMPARE(automatic->table()->rowCount(),1);
-        QVERIFY(automatic->table()->data(automatic->table()->index(0,4)).toString().isEmpty());
-        QVERIFY(automatic->table()->data(automatic->table()->index(0,6)).toString().isEmpty());
-        QCOMPARE(automatic->table()->data(automatic->table()->index(0,7)).toString(),QString("未执行"));
+        QVERIFY(automatic->table()->data(automatic->table()->index(0,StationAutoModel::Backend)).toString().isEmpty());
+        QCOMPARE(automatic->table()->data(automatic->table()->index(0,StationAutoModel::Automatic)).toString(),QString("不可执行"));
+        QCOMPARE(automatic->table()->data(automatic->table()->index(0,StationAutoModel::Result)).toString(),QString("不可执行"));
+        QCOMPARE(automatic->table()->data(automatic->table()->index(0,StationAutoModel::Mapping)).toString(),QString("未关联"));
         automatic->showDetails(0);QVERIFY(automatic->detail().contains("显示已清空"));
         backend->filter(0,"",false);QCOMPARE(automatic->statistics().value("passed").toInt(),0);
         backend->verify(1,60);QVERIFY(backend->executing());automatic->clear();QTRY_VERIFY(backend->canExport());
@@ -791,15 +1068,18 @@ QtObject {
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,exceptions->mapToScene(QPointF(exceptions->width()/2,exceptions->height()/2)).toPoint());
             QTRY_VERIFY(!filterMenu->property("visible").toBool());
         };
-        toggleExceptions();QVERIFY(automatic->problemsOnly());QCOMPARE(automatic->table()->rowCount(),0);
-        QVERIFY(search->setProperty("text","未关联主站点"));QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));QCOMPARE(automatic->table()->rowCount(),0);
+        toggleExceptions();QVERIFY(automatic->problemsOnly());QCOMPARE(automatic->table()->rowCount(),1);
+        QVERIFY(search->setProperty("text","未关联主站点"));QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));QCOMPARE(automatic->table()->rowCount(),1);
         toggleExceptions();QVERIFY(!automatic->problemsOnly());QCOMPARE(automatic->table()->rowCount(),1);
         QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));QCOMPARE(search->property("text").toString(),QString("未关联主站点"));
         QCOMPARE(automatic->table()->rowCount(),1);QCOMPARE(automatic->statistics().value("total").toInt(),3);
         QVERIFY(search->setProperty("text",""));QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));QCOMPARE(automatic->table()->rowCount(),3);
-        auto *header=find(table,"header_mode_points");auto *body=find(table,"tbv_mode_points");QVERIFY(header && body);
+        auto *header=find(table,"header_mode_frozen_points");auto *body=find(table,"tbv_mode_frozen_points");QVERIFY(header && body);
+        auto *scrollable=find(table,"tbv_mode_points");QVERIFY(scrollable);
+        QCOMPARE(table->property("frozenColumnCount").toInt(),2);
         QTRY_VERIFY(cell(header,1) && cell(body,1));
-        QCOMPARE(table->property("visibleColumnCount").toInt(),9);
+        QCOMPARE(table->property("visibleColumnCount").toInt(),11);
+        QCOMPARE(table->property("statusColumn").toInt(),int(StationAutoModel::Result));
         auto *columns=table->findChild<QObject*>("menu_mode_columns");QVERIFY(columns);
         const qreal originalWidth=cell(body,1)->width();
         const auto *nameHeader=cell(header,1);
@@ -813,22 +1093,27 @@ QtObject {
         const auto rightClick=[window](QQuickItem *item){QTest::mouseClick(window,Qt::RightButton,Qt::NoModifier,
             item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());};
         rightClick(cell(header,1));QTRY_VERIFY(columns->property("opened").toBool());
-        auto *referenceColumn=columns->findChild<QObject*>("menu_mode_column_9");QVERIFY(referenceColumn);
-        QCOMPARE(referenceColumn->property("text").toString(),QString("61850 Reference"));
+        auto *timeColumn=columns->findChild<QObject*>(QString("menu_mode_column_%1").arg(StationAutoModel::Time));QVERIFY(timeColumn);
+        QCOMPARE(timeColumn->property("text").toString(),QString("最近执行时间"));
+        QVERIFY(timeColumn->property("checked").toBool());QVERIFY(!timeColumn->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(timeColumn,"triggered"));
+        QCOMPARE(table->property("visibleColumnCount").toInt(),11);QVERIFY(timeColumn->property("checked").toBool());
+        auto *referenceColumn=columns->findChild<QObject*>(QString("menu_mode_column_%1").arg(StationAutoModel::ScdReference));QVERIFY(referenceColumn);
+        QCOMPARE(referenceColumn->property("text").toString(),QString("SCD 61850 Reference"));
         QVERIFY(!referenceColumn->property("checked").toBool());
         QVERIFY(QMetaObject::invokeMethod(referenceColumn,"triggered"));
-        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),10);
-        auto *mappingColumn=columns->findChild<QObject*>("menu_mode_column_3");QVERIFY(mappingColumn);
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),12);
+        auto *mappingColumn=columns->findChild<QObject*>("menu_mode_column_5");QVERIFY(mappingColumn);
         QVERIFY(QMetaObject::invokeMethod(mappingColumn,"triggered"));
-        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),9);
-        QCOMPARE(automatic->table()->columnCount(),10);QCOMPARE(automatic->table()->rowCount(),3);
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),11);
+        QCOMPARE(automatic->table()->columnCount(),StationAutoModel::ColumnCount);QCOMPARE(automatic->table()->rowCount(),3);
         QVERIFY(QMetaObject::invokeMethod(columns,"close"));QTRY_VERIFY(!columns->property("visible").toBool());
-        QTRY_VERIFY(!cell(body,3) || !cell(body,3)->isVisible());
+        QTRY_VERIFY(!cell(scrollable,5) || !cell(scrollable,5)->isVisible());
         QSignalSpy clicked(table,SIGNAL(rowClicked(int,int))),doubleClicked(table,SIGNAL(rowDoubleClicked(int,int)));
         auto *copyMenu=table->findChild<QObject*>("menu_table_copy");QVERIFY(copyMenu);
         auto *details=window->findChild<QObject*>("dlg_simulation_point_details");QVERIFY(details);
         QStringList expected;
-        for(int column=0;column<10;++column)expected.append(automatic->table()->data(automatic->table()->index(0,column)).toString());
+        for(int column=0;column<StationAutoModel::ColumnCount;++column)expected.append(automatic->table()->data(automatic->table()->index(0,column)).toString());
         rightClick(cell(body,1));QTRY_VERIFY(copyMenu->property("opened").toBool());
         QCOMPARE(clicked.size(),0);QCOMPARE(doubleClicked.size(),0);QVERIFY(!details->property("visible").toBool());
         QCOMPARE(copyMenu->property("cellText").toString(),expected[1]);
@@ -845,11 +1130,13 @@ QtObject {
         QVERIFY(automatic->detail().contains(expected[1]));
         QVERIFY(QMetaObject::invokeMethod(details,"close"));QTRY_VERIFY(!details->property("visible").toBool());
         QVariantMap hidden;
-        for(int column=1;column<10;++column)hidden[QString::number(column)]=true;
+        for(int column=0;column<StationAutoModel::ColumnCount;++column)hidden[QString::number(column)]=true;
         QVERIFY(table->setProperty("hiddenColumns",hidden));QTRY_COMPARE(table->property("visibleColumnCount").toInt(),1);
-        QVERIFY(QMetaObject::invokeMethod(table,"toggleColumn",Q_ARG(QVariant,QVariant(0))));
+        QTRY_VERIFY(cell(scrollable,StationAutoModel::Time) && cell(scrollable,StationAutoModel::Time)->isVisible());
+        QVERIFY(timeColumn->property("checked").toBool());QVERIFY(!timeColumn->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(table,"toggleColumn",Q_ARG(QVariant,QVariant(int(StationAutoModel::Time)))));
         QCOMPARE(table->property("visibleColumnCount").toInt(),1);
-        QVERIFY(table->setProperty("hiddenColumns",QVariantMap{{"9",true}}));
+        QVERIFY(table->setProperty("hiddenColumns",QVariantMap{{"10",true},{"11",true},{"12",true},{"13",true}}));
         automatic->filter("no matching point",false);QTRY_COMPARE(body->property("rows").toInt(),0);
         QCOMPARE(find(table,"lbl_mode_empty")->property("text").toString(),QString("当前筛选没有匹配的主站遥信"));
         automatic->filter("",false);QTRY_COMPARE(body->property("rows").toInt(),3);
