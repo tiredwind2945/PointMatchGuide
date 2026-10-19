@@ -32,6 +32,8 @@ ctest --test-dir .build/qmltests \
   -R '^(storeintegration|mappingrebuild)$' --output-on-failure
 ```
 
+四模式数据模拟工作台的跨主题与窄窗口布局由 `pmg_qmlworkbenchlayout_test` / `qmlsimulationlayout` 覆盖；`qmlpointmatchlayoutregression` 使用 `pmg_qmlpointmatchmodes_test` 的现有页面交互用例，站内自动流程继续运行 `pmg_stationremoteauto_test` / `stationremoteauto`。 该用例覆盖按输出 `0→1→0` 的全点初始化、基线/终态总召、正反极性及多通道合分、暂停/结束边界、分阶段持久化、后台日志有序配对和报告；总召不能代替合分实收，复归通过不能覆盖动作失败。
+
 将示例目标和用例替换为本次改动涉及的注册项；CTest 不会编译程序。QML 测试已配置 offscreen/software 环境。独立测试入口不构建或启动主程序；生产构建中的 `BUILD_TESTING=ON` 也加载同一 Qt 6 清单。
 
 `powerpointmatching` 使用产品 QRC 词典，锁定名称评分权重、同义词、末次语义词优先、UTF-16 编辑距离以及空值与长短字符串边界；优化匹配实现时不得改变这些既有评分。

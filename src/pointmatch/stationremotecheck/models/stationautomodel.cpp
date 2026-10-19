@@ -2,7 +2,7 @@
 namespace {
 QString statusText(const QString &status){
     if(status=="PASS")return QStringLiteral("通过");if(status=="FAIL")return QStringLiteral("失败");
-    if(status=="TIMEOUT")return QStringLiteral("超时");if(status=="SKIP")return QStringLiteral("未发送");
+    if(status=="TIMEOUT")return QStringLiteral("超时");if(status=="SKIP")return QStringLiteral("未完成");
     if(status=="UNKNOWN")return QStringLiteral("结果未知");if(status=="PENDING")return QStringLiteral("待后台核对");
     if(status=="SENDING")return QStringLiteral("已派发，等待回执");return QStringLiteral("未执行");
 }

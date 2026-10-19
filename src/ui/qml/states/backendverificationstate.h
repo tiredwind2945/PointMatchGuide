@@ -39,6 +39,7 @@ public:
     const BackendVerificationSnapshot &snapshot()const{return m_snapshot;}
     void beginAutomaticCapture(const BackendVerificationSnapshot &snapshot);
     void markAutomaticDispatch(int masterId);
+    void acceptAutomaticSample(const PointMatchSoeSample &sample,const QString &stage);
     void applyAutomaticResults(const QVector<StationAutoYxResult> &results);
     void finishAutomaticCapture(bool completed,const QString &reason);
     bool persistenceFailed()const{return m_captureFailed;}
@@ -78,6 +79,7 @@ private:
     void acceptEvent(quint32,bool,quint8,const QDateTime&,const QDateTime&);
     void finishCapture(bool completed=true,const QString &reason={});
     void acceptSoeSample(const PointMatchSoeSample &sample);
+    void appendSample(const PointMatchSoeSample &sample,const QString &stage);
     void savePendingCapture();
     void completeCaptureWrite(const BackendCaptureWriteResult &);
     void failCapture(const QString &reason);

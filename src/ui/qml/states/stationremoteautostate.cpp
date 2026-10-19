@@ -52,7 +52,8 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         m_message=error.isEmpty()?QStringLiteral("发送间隔已保存。"):error;emit changed();
     });
     connect(&m_engine,&StationAutoYx::changed,this,&StationRemoteAutoState::changed);
-    connect(&m_engine,&StationAutoYx::dispatched,this,[this](int id,bool,bool expected){m_backend->markAutomaticDispatch(id);m_dispatched[id]=expected;m_model.sending(id,expected);emit changed();});
+    connect(&m_engine,&StationAutoYx::dispatched,this,[this](int id,bool,bool expected,const QString &stage){m_dispatched[id]={stage,expected};m_model.sending(id,expected);emit changed();});
+    connect(&m_engine,&StationAutoYx::sampleCaptured,m_backend,&BackendVerificationState::acceptAutomaticSample);
     connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
     connect(&m_engine,&StationAutoYx::finished,this,[this](bool completed,const QString &reason){
         m_finishPending=true;m_finishCompleted=completed;m_finishReason=reason;m_message=reason;flushResults();finishCapture();emit changed();
@@ -140,7 +141,7 @@ QString StationRemoteAutoState::phase()const
     if(m_saveFailed)return QStringLiteral("结果保存失败 · 请重试保存");
     if(m_settingsSaving)return QStringLiteral("正在保存校核设置");
     if(m_preparing)return QStringLiteral("正在创建本轮任务");
-    if(running())return paused()?QStringLiteral("已暂停后续发送 · 仍记录在途反馈"):QStringLiteral("正在自动发送并接收遥信");
+    if(running())return m_engine.phase();
     if(m_backend->executing() && hasCurrentRun() && m_backend->snapshot().state!="RUNNING")return QStringLiteral("正在处理后台日志");
     if(busy() || m_backend->executing())return QStringLiteral("正在保存本轮证据");
     const auto &snapshot=m_backend->snapshot();
@@ -158,7 +159,7 @@ void StationRemoteAutoState::refreshRows()
         snapshot={};snapshot.context.mappings=m_snapshot.masterRows;
     }
     m_model.load(StationAutoSummary::rows(snapshot),m_displayCleared);
-    for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.sending(it.key(),it.value());
+    for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.sending(it.key(),it.value().second);
 }
 void StationRemoteAutoState::start(int interval)
 {
@@ -166,7 +167,7 @@ void StationRemoteAutoState::start(int interval)
     if(!canStart()){m_message=startHint();emit changed();return;}
     if(interval<10 || interval>300000){m_message=QStringLiteral("发送间隔须为 10～300000 ms。");emit changed();return;}
     if(!m_imports->accounts()->authorize(this,"START_STATION_AUTO_YX",
-        QStringLiteral("主站点表自动遥信校核：%1 点，每点一次变位，间隔 %2 ms。").arg(m_snapshot.masterRows.size()).arg(interval),
+        QStringLiteral("主站点表自动遥信校核：%1 点，先全点输出置分，再逐点输出合→分，阶段间隔 %2 ms。").arg(m_snapshot.masterRows.size()).arg(interval),
         [this,interval]{start(interval);}))return;
     m_prepared=StationAutoYx::prepare(m_snapshot.masterRows,m_transport);
     bool executable=false;for(const auto &point:m_prepared)executable|=point.error.isEmpty();
@@ -180,12 +181,13 @@ void StationRemoteAutoState::start(int interval)
     QJsonArray points,files;QSet<quint32> ioas;
     for(const auto &point:m_prepared){const auto &m=point.mapping;
         points.append(QJsonObject{{"masterId",m.masterPointId},{"mappingId",m.id},{"ioa",m.masterIoa},
-            {"input",point.input},{"expected",point.expected},{"error",point.error}});
+            {"initialInput",point.input},{"actionInput",!point.input},{"resetInput",point.input},
+            {"initialOutput",point.initialOutput},{"initialChanged",point.initialOutput},{"error",point.error}});
         if(m.masterIoa>0 && m.masterIoa<=0xffffff)ioas.insert(quint32(m.masterIoa));
     }
     context.expectedIoas=ioas.values().toVector();std::sort(context.expectedIoas.begin(),context.expectedIoas.end());
     for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
-    context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},{"singleTransition",true}};
+    context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},{"outputSequence","0-1-0"},{"sequenceVersion",2}};
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
     context.basis["commonAddress"]=m_transport->commonAddress();
     context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());
@@ -209,10 +211,11 @@ void StationRemoteAutoState::completeSave()
 {
     if(!m_saving)return;m_saving=false;const auto error=m_saver.result();
     if(!error.isEmpty()){
-        m_pending=m_writing+m_pending;m_writing.clear();m_saveFailed=true;m_message=error;m_engine.stop();emit changed();return;
+        m_pending=m_writing+m_pending;m_writing.clear();m_saveFailed=true;m_message=error;
+        m_finishCompleted=false;m_finishReason=error;m_engine.stop();emit changed();return;
     }
     const auto results=std::move(m_writing);m_writing.clear();
-    for(const auto &result:results)m_dispatched.remove(result.masterId);
+    for(const auto &result:results)if(m_dispatched.value(result.masterId).first==result.stage)m_dispatched.remove(result.masterId);
     m_backend->applyAutomaticResults(results);
     flushResults();finishCapture();emit changed();
 }
@@ -230,6 +233,7 @@ void StationRemoteAutoState::clear()
     m_displayCleared=true;m_detail.clear();refreshRows();emit changed();
 }
 void StationRemoteAutoState::resume(){if(m_imports->accounts()->check())m_engine.resume();}
+void StationRemoteAutoState::finishSending(){m_imports->accounts()->invalidate(this);m_engine.finishSending();}
 void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing)m_startCancelled=true;m_engine.stop();}
 void StationRemoteAutoState::showDetails(int row)
 {

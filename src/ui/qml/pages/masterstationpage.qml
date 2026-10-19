@@ -3,17 +3,12 @@ import "controls" as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 
-ScrollView {
+Ui.WorkbenchViewport {
     id: viewport
     required property QtObject imports
     required property QtObject workflow
-    required property QtObject colors
     readonly property Component statusBarContent: page.acceptanceView
         ? acceptancePanel.statusBarContent : monitorStatusContent
-    contentWidth: availableWidth
-    clip: true
-    rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 ColumnLayout {
     id: page
     width: viewport.availableWidth
@@ -32,7 +27,7 @@ ColumnLayout {
     readonly property QtObject network: imports.network
     Component.onCompleted: monitor.filter(monitorType.currentIndex + 1, monitorSearch.text)
     readonly property var currentChannel: network.channels[Number(network.fields.activeChannel)] || ({})
-    spacing: viewport.availableHeight < 650 ? 8 : 16
+    spacing: 12
     Ui.TableCopyMenu { id: monitorCopyMenu; colors: page.colors }
     Ui.TableCopyMenu { id: recordsCopyMenu; colors: page.colors }
     component ViewTab: Ui.Tab {

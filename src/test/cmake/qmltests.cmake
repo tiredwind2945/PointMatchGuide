@@ -242,6 +242,14 @@ target_link_libraries(pmg_qmlpointmatchmodes_test PRIVATE Qt6::Test)
 add_test(NAME qmlpointmatchmodes COMMAND pmg_qmlpointmatchmodes_test)
 set_tests_properties(qmlpointmatchmodes PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_executable(pmg_qmlworkbenchlayout_test ${PMG_SOURCE_ROOT}/test/ui/qmlworkbenchlayouttest.cpp)
+pmg_add_qml_workflow(pmg_qmlworkbenchlayout_test)
+target_link_libraries(pmg_qmlworkbenchlayout_test PRIVATE Qt6::Test)
+add_test(NAME qmlsimulationlayout COMMAND pmg_qmlworkbenchlayout_test)
+add_test(NAME qmlpointmatchlayoutregression COMMAND pmg_qmlpointmatchmodes_test
+    masterActionLayoutAndSavedReport sequenceWorkbenchLayoutAndActions preAcceptanceExceptionsFilterDisplayOnly)
+set_tests_properties(qmlsimulationlayout qmlpointmatchlayoutregression PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_qmlmasterstationtask_test ${PMG_SOURCE_ROOT}/test/ui/qmlmasterstationtasktest.cpp)
 pmg_add_qml_workflow(pmg_qmlmasterstationtask_test)

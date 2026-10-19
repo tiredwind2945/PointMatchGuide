@@ -8,12 +8,14 @@ Controls.Button {
     property bool outlined: false
     property bool focusBorderVisible: activeFocus
     property string toolTipText: ""
+    property bool compact: false
     implicitWidth: Math.max(80, contentItem.implicitWidth + leftPadding + rightPadding)
-    implicitHeight: 40
+    implicitHeight: compact ? 36 : 40
     leftPadding: 15
     rightPadding: 15
-    topPadding: 8
-    bottomPadding: 8
+    topPadding: compact ? 6 : 8
+    bottomPadding: compact ? 6 : 8
+    Accessible.description: toolTipText
     spacing: 10
     hoverEnabled: true
     opacity: enabled ? 1 : 0.5

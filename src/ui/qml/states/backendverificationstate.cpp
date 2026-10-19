@@ -132,18 +132,32 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
 }
 void BackendVerificationState::acceptSoeSample(const PointMatchSoeSample &sample)
 {
+    if(m_snapshot.context.basis.value("outputSequence").toString()=="0-1-0")return;
     if(!m_capturing || (!strictSoe() && m_snapshot.context.sourceKind!="STATION_AUTO_YX") || sample.cause!=3
         || !m_captureChannels.contains(sample.channel)
         || !m_captureIoas.contains(sample.ioa))return;
     if(m_snapshot.context.sourceKind=="STATION_AUTO_YX"
         && (!m_automaticDispatchTimes.contains(sample.ioa) || sample.receivedTime<m_automaticDispatchTimes.value(sample.ioa)))return;
+    appendSample(sample,m_stage);
+}
+void BackendVerificationState::acceptAutomaticSample(const PointMatchSoeSample &sample,const QString &stage)
+{
+    if(!m_capturing || m_snapshot.context.sourceKind!="STATION_AUTO_YX"
+        || !m_captureChannels.contains(sample.channel) || !m_captureIoas.contains(sample.ioa)
+        || !sample.receivedTime.isValid())return;
+    appendSample(sample,stage);
+}
+void BackendVerificationState::appendSample(const PointMatchSoeSample &sample,const QString &stage)
+{
     MasterStationYxEvent event{sample.ioa,sample.value,sample.quality,sample.sourceTime,sample.receivedTime};
     event.channel=sample.channel;event.typeId=sample.typeId;event.cause=sample.cause;
-    event.hasFullTimestamp=sample.hasFullTimestamp;event.stage=m_stage;
+    event.hasFullTimestamp=sample.hasFullTimestamp;event.stage=stage;
     event.captureStartedAt=m_captureStartedAt;
     m_pendingEvents.append(event);
     if(!m_captureFailed && !m_captureFlushTimer.isActive())m_captureFlushTimer.start();
-    if(m_pendingEvents.size()>16384 && !m_captureFailed){
+    const int limit=m_snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
+        ?qMax(16384,2*int(m_snapshot.context.mappings.size())*int(m_captureChannels.size())):16384;
+    if(m_pendingEvents.size()>limit && !m_captureFailed){
         failCapture(QStringLiteral("SOE 证据写入积压，已停止验收；待写证据保留，可重试保存。"));
     }
 }
@@ -156,7 +170,7 @@ void BackendVerificationState::beginAutomaticCapture(const BackendVerificationSn
     m_automaticMasterIoas.clear();m_automaticDispatchTimes.clear();
     for(const auto &point:snapshot.context.mappings)m_automaticMasterIoas[point.masterPointId]=quint32(point.masterIoa);
     m_finishPending=false;m_pendingEvents.clear();m_detail.clear();
-    m_message=QStringLiteral("正在采集本轮网关机回传遥信，发送结束后须导入后台日志。");publish();
+    m_message=QStringLiteral("正在采集全点分位基线及逐点合分回传，收尾后须导入后台日志。");publish();
 }
 void BackendVerificationState::markAutomaticDispatch(int masterId)
 {

@@ -19,3 +19,6 @@ PromptDialog 1.0 promptdialog.qml
 DialogFooter 1.0 dialogfooter.qml
 ConnectionStatus 1.0 connectionstatus.qml
 DisplayFilter 1.0 displayfilter.qml
+DisplayTools 1.0 displaytools.qml
+WorkbenchToolbar 1.0 workbenchtoolbar.qml
+WorkbenchViewport 1.0 workbenchviewport.qml

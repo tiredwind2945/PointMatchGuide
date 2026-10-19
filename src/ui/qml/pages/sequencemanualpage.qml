@@ -3,25 +3,13 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "controls" as Ui
 
-ScrollView {
+Ui.WorkbenchViewport {
     id: viewport
     objectName: "page_sequence_manual"
     required property QtObject imports
     required property QtObject workflow
-    required property QtObject colors
     property Component statusBarContent: sequenceFooter
-    contentWidth: availableWidth
     contentHeight: page.implicitHeight
-    clip: true
-    rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    ScrollBar.vertical: Ui.ScrollBar {
-        colors: viewport.colors
-        parent: viewport
-        anchors.right: parent.right
-        y: viewport.topPadding
-        height: viewport.availableHeight
-    }
     Component {
         id: sequenceFooter
         RowLayout {
@@ -63,49 +51,39 @@ ScrollView {
         readonly property QtObject network: imports.network
         readonly property int pointType: type.currentIndex + 1
         readonly property real fixedContentHeight: filters.implicitHeight + spacing
-        spacing: viewport.availableHeight < 650 ? 8 : 16
-        Component.onCompleted: state.filter(pointType, search.text, false)
-        function applyFilter() { state.filter(pointType, search.text, state.failuresOnly) }
-        GridLayout {
+        spacing: 12
+        Component.onCompleted: state.filter(pointType, displayTools.searchText, false)
+        function applyFilter() { state.filter(pointType, displayTools.searchText, state.failuresOnly) }
+        Ui.WorkbenchToolbar {
             id: filters; objectName: "bar_sequence_filters"
             Layout.fillWidth: true
-            columns: page.width >= 1060 ? 2 : 1
-            columnSpacing: 16; rowSpacing: 8
-            RowLayout {
+            executionContent: RowLayout {
                 Layout.fillWidth: false; Layout.alignment: Qt.AlignLeft
                 spacing: 16
                 Ui.Segmented {
                     id: type; colors: page.colors; objectName: "tab_sequence_type"
                     model: ["遥信", "遥测"]
-                    onActivated: page.state.filter(page.pointType, search.text, false)
+                    onActivated: page.state.filter(page.pointType, displayTools.searchText, false)
                 }
                 RowLayout {
                     id: actions
                     objectName: "bar_sequence_actions"
                     spacing: 4
-                    HoverHandler { id: actionStatusHover }
-                    ToolTip.visible: actionStatusHover.hovered && page.state.message.length > 0
-                    ToolTip.delay: 600
-                    ToolTip.text: page.state.message
                     Ui.Button {
-                        colors: page.colors; objectName: "btn_sequence_manual_start"
+                        colors: page.colors; objectName: "btn_sequence_manual_start"; compact: true
                         text: "▷ 开始"; primary: true; enabled: page.state.canStart
                         onClicked: page.state.start()
                         Accessible.name: "开始顺序转发批次"
-                        Accessible.description: page.state.message
-                        ToolTip.visible: hovered
-                        ToolTip.text: "开始遥信、遥测共用的手动批次，再双击主站点名逐点发送。"
+                        toolTipText: "开始遥信、遥测共用的手动批次，再双击主站点名逐点发送。"
                             + (page.state.message.length ? "\n" + page.state.message : "")
                     }
                     Ui.Button {
-                        colors: page.colors; objectName: "btn_sequence_manual_finish"
+                        colors: page.colors; objectName: "btn_sequence_manual_finish"; compact: true
                         text: "□ 结束"
                         enabled: page.state.active && !page.state.sending && page.imports.accounts.canOperate
                         onClicked: page.state.finish()
                         Accessible.name: "结束顺序转发批次"
-                        Accessible.description: page.state.message
-                        ToolTip.visible: hovered
-                        ToolTip.text: "结束当前批次并保存记录；未转发或遥信值覆盖不完整时需确认。"
+                        toolTipText: "结束当前批次并保存记录；未转发或遥信值覆盖不完整时需确认。"
                             + (page.state.message.length ? "\n" + page.state.message : "")
                     }
                 }
@@ -113,7 +91,7 @@ ScrollView {
                     visible: page.pointType === 2; spacing: 8
                     Label { text: "偏移量"; color: page.colors.muted; font.pixelSize: 13 }
                     Ui.Field {
-                        colors: page.colors; objectName: "le_sequence_offset"
+                        colors: page.colors; objectName: "le_sequence_offset"; compact: true
                         text: String(page.state.offset)
                         enabled: !page.state.busy && page.imports.accounts.canOperate
                         Layout.preferredWidth: 80
@@ -124,33 +102,22 @@ ScrollView {
                     }
                 }
             }
-            RowLayout {
-                id: filterActions
-                Layout.fillWidth: true; Layout.alignment: Qt.AlignRight
-                spacing: 12
-                Item { Layout.fillWidth: true }
-                Ui.Field {
-                    id: search; colors: page.colors; objectName: "le_sequence_search"
-                    Layout.preferredWidth: 360; Layout.minimumWidth: 100; Layout.maximumWidth: 360
-                    placeholderText: "搜索点名、IED 或 Reference"
-                    onTextEdited: page.applyFilter()
-                }
-                Ui.Button {
-                    colors: page.colors; objectName: "btn_sequence_cleardisplay"; text: "清空显示"
-                    enabled: page.state.ready && !page.state.busy && page.imports.accounts.canOperate
-                    onClicked: page.state.clearDisplay()
-                    ToolTip.visible: hovered
-                    ToolTip.text: "清空两类点的执行显示和计数并退出异常筛选，保留搜索、点表、下次发送值、历史验收与报告。"
-                }
-                Ui.DisplayFilter {
-                    colors: page.colors; objectName: "btn_sequence_filter"
-                    exceptionActionObjectName: "act_sequence_filter_exceptions"
-                    exceptionsOnly: page.state.failuresOnly
-                    filterDescription: "仅筛选表格显示，不改变批次、发送目标或报告；异常包含不可执行、失败、部分完成和结果未知等当前异常状态。"
-                    onExceptionsToggled: function(onlyExceptions) {
-                        page.state.filter(page.pointType, search.text, onlyExceptions)
-                    }
-                }
+            displayContent: Ui.DisplayTools {
+                id: displayTools
+                colors: page.colors
+                Layout.fillWidth: true
+                searchObjectName: "le_sequence_search"
+                clearObjectName: "btn_sequence_cleardisplay"
+                filterObjectName: "btn_sequence_filter"
+                exceptionActionObjectName: "act_sequence_filter_exceptions"
+                searchPlaceholder: "搜索点名、IED 或 Reference"
+                clearEnabled: page.state.ready && !page.state.busy && page.imports.accounts.canOperate
+                clearToolTipText: "清空两类点的执行显示和计数并退出异常筛选，保留搜索、点表、下次发送值、历史验收与报告。"
+                exceptionsOnly: page.state.failuresOnly
+                filterDescription: "仅筛选表格显示，不改变批次、发送目标或报告；异常包含不可执行、失败、部分完成和结果未知等当前异常状态。"
+                onSearchEdited: page.applyFilter()
+                onClearRequested: page.state.clearDisplay()
+                onExceptionsToggled: onlyExceptions => page.state.filter(page.pointType, searchText, onlyExceptions)
             }
         }
         Ui.ValueTable {

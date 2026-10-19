@@ -50,6 +50,7 @@ QVariantMap ReportPageState::summary()const{
         {"soePass",d.soe.pass},{"soeSuspect",d.soe.suspect},{"soeMissing",d.soe.missing},
         {"backendLogRunId",d.backendLog.runId},{"backendLogState",d.backendLog.runState},
         {"stationAutomatic",m_snapshot.backendLog.context.sourceKind=="STATION_AUTO_YX"},
+        {"stationOutputCycle",m_snapshot.backendLog.context.basis.value("outputSequence").toString()=="0-1-0"},
         {"backendLogSourceFile",d.backendLog.sourceFile},
         {"soeMasterCount",d.soe.masterRows.size()},{"soeHistoryCount",d.soe.historyRows.size()},{"soeResultCount",d.soe.resultRows.size()}};
 }

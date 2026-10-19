@@ -73,6 +73,9 @@ target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
 
 function(pmg_configure_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/displaytools.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/workbenchtoolbar.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/workbenchviewport.qml
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/bayrepository.h
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/bayrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/filecontentmodel.h

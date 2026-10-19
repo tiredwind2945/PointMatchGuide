@@ -89,7 +89,7 @@ ColumnLayout {
                 Rectangle { Layout.fillWidth: true; implicitHeight: 4; radius: 2; color: page.colors.edge
                     Rectangle { height: parent.height; radius: 2; width: parent.width * page.report.summary.executed / Math.max(1,page.report.summary.total); color: page.colors.accent }
                 }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.report.summary.stationAutomatic ? "每点发送一次变位，104 接收检查与本轮后台日志均一致才通过；通过率以本批全部主站遥信为分母。" : page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted; font.pixelSize: 12 }
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.report.summary.stationOutputCycle ? "先全点输出置分，再逐点置合、置分；初始化、合分、终态及后台核对完整通过才计为通过，通过率以本批全部主站遥信为分母。" : page.report.summary.stationAutomatic ? "每点发送一次变位，104 接收检查与本轮后台日志均一致才通过；通过率以本批全部主站遥信为分母。" : page.preAcceptance ? "结论来自现场人员确认；未确认点为未测，本报告不代表外部调度主站正式验收。" : page.station ? "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。" : "成功只表示本地模型执行结果，不代表远动机或主站验收通过。"; color: page.colors.muted; font.pixelSize: 12 }
             }
         }
         Repeater {

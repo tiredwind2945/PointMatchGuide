@@ -25,7 +25,9 @@ QString StationAutoRepository::begin(const QString &directory, const BackendVeri
 QString StationAutoRepository::resultJson(const StationAutoYxResult &result)
 {
     return QString::fromUtf8(QJsonDocument(QJsonObject{{"masterId", result.masterId}, {"status", result.status},
-        {"sent", result.sent}, {"received", result.received}, {"reason", result.reason}}).toJson(QJsonDocument::Compact));
+        {"sent", result.sent}, {"received", result.received}, {"reason", result.reason},
+        {"stage",result.stage},{"startedAt",result.startedAt.toUTC().toString(Qt::ISODateWithMs)},
+        {"finishedAt",result.finishedAt.toUTC().toString(Qt::ISODateWithMs)}}).toJson(QJsonDocument::Compact));
 }
 QString StationAutoRepository::saveInterval(const QString &directory,int intervalMs)
 {

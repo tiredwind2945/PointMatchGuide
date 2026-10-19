@@ -16,6 +16,8 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
+    Q_PROPERTY(bool pausing READ pausing NOTIFY changed)
+    Q_PROPERTY(bool finishing READ finishing NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY changed)
     Q_PROPERTY(bool completed READ completed NOTIFY changed)
@@ -38,6 +40,8 @@ public:
     bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving;}
     bool running()const{return m_engine.active();}
     bool paused()const{return m_engine.paused();}
+    bool pausing()const{return m_engine.pausing();}
+    bool finishing()const{return m_engine.finishing();}
     bool canStart()const;
     bool saveFailed()const{return m_saveFailed;}
     bool completed()const;
@@ -58,6 +62,7 @@ public:
     Q_INVOKABLE void dismissLogPrompt(){if(m_logPromptPending){m_logPromptPending=false;emit changed();}}
     Q_INVOKABLE void pause(){m_engine.pause();}
     Q_INVOKABLE void resume();
+    Q_INVOKABLE void finishSending();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void retrySave();
     Q_INVOKABLE void clear();
@@ -85,7 +90,7 @@ private:
     QFutureWatcher<QString> m_settingsSaver;
     QVector<StationAutoYxPoint> m_prepared;
     QVector<StationAutoYxResult> m_pending, m_writing;
-    QHash<int,bool> m_dispatched;
+    QHash<int,QPair<QString,bool>> m_dispatched;
     std::unique_ptr<QLockFile> m_lock;
     QString m_message,m_detail,m_finishReason;
     quint64 m_generation=0,m_readGeneration=0;

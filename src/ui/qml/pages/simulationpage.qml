@@ -4,21 +4,15 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import "controls" as Ui
 
-ScrollView {
+Ui.WorkbenchViewport {
     id: viewport
     objectName: "scv_station_automatic"
     required property QtObject imports
     required property QtObject workflow
-    required property QtObject colors
     property bool backendView: false
     property Component statusBarContent: footer
     implicitHeight: 0
-    contentWidth: availableWidth
     contentHeight: page.implicitHeight
-    clip: true
-    rightPadding: 10
-    ScrollBar.vertical: Ui.ScrollBar { colors: viewport.colors }
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     function showLogPrompt() {
         if (visible && page.automatic.logPromptPending && !settings.visible && !logs.visible && !details.visible)
             logPrompt.open()
@@ -56,11 +50,10 @@ Column {
     readonly property QtObject colors: viewport.colors
     readonly property QtObject automatic: imports.simulation.automatic
     readonly property QtObject backend: imports.simulation.backend
-    readonly property int toolbarHeight: 36
-    spacing: 10
-    component Action: Ui.Button { colors: page.colors; implicitHeight: page.toolbarHeight; topPadding: 6; bottomPadding: 6 }
+    spacing: 12
+    component Action: Ui.Button { colors: page.colors; compact: true }
     component IconAction: Action {
-        implicitWidth: page.toolbarHeight; leftPadding: 8; rightPadding: 8
+        implicitWidth: implicitHeight; leftPadding: 8; rightPadding: 8
         display: AbstractButton.IconOnly
         toolTipText: text
         Accessible.name: text
@@ -99,6 +92,7 @@ Column {
                 objectName: "lbl_simulation_status"; color: page.colors.accent
                 text: page.automatic.message.length > 0 && page.automatic.message !== page.automatic.startHint
                     ? page.automatic.message : page.automatic.phase
+                visible: text.length > 0 && text !== "待开始自动校核"
                 elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.maximumWidth: 400
                 HoverHandler { id: statusHover }
                 ToolTip.visible: statusHover.hovered
@@ -106,75 +100,63 @@ Column {
             }
         }
     }
-    Column {
+    Ui.WorkbenchToolbar {
         id: taskCard
+        objectName: "grp_simulation_toolbar"
         width: page.width
-        spacing: 8
-        ColumnLayout {
-            width: parent.width; spacing: 8
-            GridLayout {
-                objectName: "grp_simulation_toolbar"
-                Layout.fillWidth: true
-                columns: page.width >= executionTools.implicitWidth + displayTools.implicitWidth + columnSpacing ? 2 : 1
-                columnSpacing: 16; rowSpacing: 8
-                RowLayout {
-                    id: executionTools
-                    spacing: 4; Layout.alignment: Qt.AlignLeft
-                    RowLayout {
-                        spacing: 4; Layout.alignment: Qt.AlignLeft
-                        Action {
-                            objectName: "btn_simulation_start"
-                            text: page.automatic.needsLogVerification ? "▷ 重新开始" : "▷ 开始"; primary: true; enabled: page.automatic.canStart
-                            toolTipText: page.automatic.startHint; Accessible.description: toolTipText
-                            onClicked: page.automatic.start()
-                        }
-                        Action {
-                            objectName: "btn_simulation_pause"
-                            text: page.automatic.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.automatic.running
-                            toolTipText: page.automatic.paused ? "继续后续发送，不重发已发送的点。" : "暂停后续发送，仍采集已发点的反馈。"
-                            Accessible.description: toolTipText
-                            onClicked: page.automatic.paused ? page.automatic.resume() : page.automatic.pause()
-                        }
-                        Action {
-                            objectName: "btn_simulation_stop"
-                            text: "□ 结束"; enabled: page.automatic.running
-                            toolTipText: "结束本轮发送并保留实际模拟值，结果保存后继续核对后台日志。"
-                            Accessible.description: toolTipText
-                            onClicked: page.automatic.stop()
-                        }
-                    }
-                    Rectangle {
-                        objectName: "sep_simulation_settings"
-                        Layout.preferredWidth: 1; Layout.preferredHeight: 24
-                        Layout.leftMargin: 8; Layout.rightMargin: 8
-                        color: page.colors.edge; Accessible.ignored: true
-                    }
-                    IconAction { objectName: "btn_simulation_settings"; text: "校核设置"; icon.source: "qrc:/qml/assets/settings.svg"; enabled: page.automatic.canConfigure; onClicked: settings.open() }
-                    IconAction { objectName: "btn_backend_import"; text: "后台日志核对"; icon.source: "qrc:/qml/assets/log.svg"; primary: page.automatic.needsLogVerification; enabled: page.automatic.hasCurrentRun && page.backend.canImport; onClicked: viewport.openLogs() }
-                    Action { objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed; onClicked: page.automatic.retrySave() }
-                    Action { objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed; onClicked: page.backend.retryCaptureSave() }
+        executionContent: RowLayout {
+            id: executionTools
+            spacing: 4; Layout.alignment: Qt.AlignLeft
+            RowLayout {
+                spacing: 4; Layout.alignment: Qt.AlignLeft
+                Action {
+                    objectName: "btn_simulation_start"
+                    text: page.automatic.needsLogVerification ? "▷ 重新开始" : "▷ 开始"; primary: true; enabled: page.automatic.canStart
+                    toolTipText: page.automatic.startHint; Accessible.description: toolTipText
+                    onClicked: page.automatic.start()
                 }
-                RowLayout {
-                    id: displayTools
-                    Layout.fillWidth: true; Layout.alignment: Qt.AlignRight; spacing: 12
-                    Item { Layout.fillWidth: true }
-                    Ui.Field { id: search; objectName: "le_simulation_search"; colors: page.colors; implicitHeight: page.toolbarHeight; topPadding: 7; bottomPadding: 7; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.preferredWidth: 360; Layout.maximumWidth: 360; placeholderText: "搜索点名或 Reference"; Accessible.name: "搜索点名或 Reference"; onTextEdited: page.automatic.filter(text, page.automatic.problemsOnly) }
-                    Action {
-                        objectName: "btn_simulation_clear"; text: "清空显示"
-                        enabled: page.automatic.canConfigure
-                        toolTipText: "清空全部点的校核结果显示和计数。\n点表、搜索、筛选条件及已保存证据和报告保留。"
-                        Accessible.description: toolTipText
-                        onClicked: { table.selectedRow = -1; page.automatic.clear() }
-                    }
-                    Ui.DisplayFilter {
-                        objectName: "btn_simulation_filter"; colors: page.colors; implicitHeight: page.toolbarHeight; topPadding: 6; bottomPadding: 6
-                        exceptionActionObjectName: "act_simulation_filter_exceptions"
-                        exceptionsOnly: page.automatic.problemsOnly
-                        filterDescription: "仅筛选表格显示，不改变本轮执行范围、后台核对与报告"
-                        onExceptionsToggled: function(onlyExceptions) { page.automatic.filter(search.text, onlyExceptions) }
-                    }
+                Action {
+                    objectName: "btn_simulation_pause"
+                    text: page.automatic.paused ? "▷ 继续" : page.automatic.pausing ? "暂停中" : "Ⅱ 暂停"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.pausing
+                    toolTipText: page.automatic.paused ? "继续后续阶段，不重发已完成阶段。" : "完成当前点合分后暂停，不开始下一点。"
+                    Accessible.description: toolTipText
+                    onClicked: page.automatic.paused ? page.automatic.resume() : page.automatic.pause()
+                }
+                Action {
+                    objectName: "btn_simulation_stop"
+                    text: "□ 结束"; enabled: page.automatic.running && !page.automatic.finishing
+                    toolTipText: "完成当前点合分后停止后续点，等待终态校核及证据保存后继续核对后台日志。"
+                    Accessible.description: toolTipText
+                    onClicked: page.automatic.finishSending()
                 }
             }
+            Rectangle {
+                objectName: "sep_simulation_settings"
+                Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                Layout.leftMargin: 8; Layout.rightMargin: 8
+                color: page.colors.edge; Accessible.ignored: true
+            }
+            IconAction { objectName: "btn_simulation_settings"; text: "校核设置"; icon.source: "qrc:/qml/assets/settings.svg"; enabled: page.automatic.canConfigure; onClicked: settings.open() }
+            IconAction { objectName: "btn_backend_import"; text: "后台日志核对"; icon.source: "qrc:/qml/assets/log.svg"; primary: page.automatic.needsLogVerification; enabled: page.automatic.hasCurrentRun && page.backend.canImport; onClicked: viewport.openLogs() }
+            Action { objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed; onClicked: page.automatic.retrySave() }
+            Action { objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed; onClicked: page.backend.retryCaptureSave() }
+        }
+        displayContent: Ui.DisplayTools {
+            id: displayTools
+            colors: page.colors
+            Layout.fillWidth: true
+            searchObjectName: "le_simulation_search"
+            clearObjectName: "btn_simulation_clear"
+            filterObjectName: "btn_simulation_filter"
+            exceptionActionObjectName: "act_simulation_filter_exceptions"
+            searchPlaceholder: "搜索点名或 Reference"
+            clearEnabled: page.automatic.canConfigure
+            clearToolTipText: "清空全部点的校核结果显示和计数。\n点表、搜索、筛选条件及已保存证据和报告保留。"
+            exceptionsOnly: page.automatic.problemsOnly
+            filterDescription: "仅筛选表格显示，不改变本轮执行范围、后台核对与报告"
+            onSearchEdited: text => page.automatic.filter(text, page.automatic.problemsOnly)
+            onClearRequested: { table.selectedRow = -1; page.automatic.clear() }
+            onExceptionsToggled: onlyExceptions => page.automatic.filter(searchText, onlyExceptions)
         }
     }
     Ui.ValueTable {
@@ -200,7 +182,7 @@ Column {
             spacing: 12
             Label { text: "发送间隔（ms）"; color: page.colors.ink }
             Ui.SpinBox { id: interval; objectName: "spb_simulation_interval"; colors: page.colors; from: 10; to: 300000; value: 200; editable: true; enabled: page.automatic.canConfigure; Accessible.name: "自动遥信发送间隔，毫秒" }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "每点只将当前模拟值变位一次，不自动复归。后续点按设定间隔发送，不等待上一点回传。"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "先将全部可执行点输出置分，再逐点置合、置分。各阶段等待反馈或超时，并保持设定的最小间隔；取反点自动换算模拟输入。"; color: page.colors.muted }
         }
     }
     Ui.ThemedDialog {
@@ -215,7 +197,7 @@ Column {
         contentItem: ColumnLayout {
             spacing: 12
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink; text: "自动发送与 104 接收检查已结束，证据已保存。请导入本轮后台遥信日志，完成本轮核对。" }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "主站遥信 " + page.automatic.statistics.total + " 点，104 通过 " + page.automatic.statistics.received + " 点。存在漏收或未发送点时，仍需核对后台日志。" }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "主站遥信 " + page.automatic.statistics.total + " 点，104 通过 " + page.automatic.statistics.received + " 点。存在异常或未完成点时，仍需核对后台日志。" }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "选择稍后导入后，可通过页面的“后台日志核对”图标继续；核对完成后才能查看报告。" }
         }
     }

@@ -29,15 +29,33 @@
 
 class AutoTransport final : public PointMatchTransport {
 public:
-    bool online=true,feedback=true,ack=true;
+    bool online=true,feedback=true,ack=true,gi=true,giSuccess=true;
+    QSet<QString> inverted;
+    QVector<int> participating{0};
+    int giCount=0,omitGiIoa=0;
+    QSet<quint64> released;
     QString failReference;
     QHash<QString,int> addresses;
     QHash<QString,bool> values;
     QVector<QDateTime> sends;
+    QVector<QString> sentReferences;
+    QVector<bool> sentValues;
     QVector<quint64> requests;
     QVector<PointMatchSoeSample> samples;
     int updates=0;
     bool is104Connected()const override{return online;}
+    QVariantList acceptanceChannels()const override{QVariantList result;for(int channel:participating)
+        result.append(QVariantMap{{"channel",channel},{"connected",online},{"endpoint",QString::number(channel)}});return result;}
+    quint64 requestInterrogation(int channel)override{
+        const auto id=quint64(100000+(++giCount));
+        if(gi)QTimer::singleShot(0,this,[this,channel,id]{
+            if(released.contains(id))return;
+            for(auto it=addresses.cbegin();it!=addresses.cend();++it)if(it.value()!=omitGiIoa)
+                emit interrogationYxReceived(channel,id,quint32(it.value()),values.value(it.key())!=inverted.contains(it.key()),0,{});
+            emit interrogationFinished(channel,id,giSuccess,{});
+        });return id;
+    }
+    void releaseInterrogation(int,quint64 id)override{released.insert(id);}
     int commonAddress()const override{return 1;}
     bool is61850ServerRunning()const override{return online;}
     int clientCount()const override{return 2;}
@@ -49,13 +67,14 @@ public:
     bool sendRemoteControl(int,bool)override{return false;}
     bool sendSetpoint(int,double)override{return false;}
     quint64 requestUpdate(const QString &ref,int,const QVariant &value,const QDateTime &time,quint8)override{
-        const auto id=quint64(++updates);requests.append(id);sends.append(QDateTime::currentDateTimeUtc());
+        const auto id=quint64(++updates);requests.append(id);sends.append(QDateTime::currentDateTimeUtc());sentReferences.append(ref);sentValues.append(value.toBool());
         if(ack)QTimer::singleShot(0,this,[this,id,ref,value,time]{
             const bool success=ref!=failReference;
+            const bool changed=values.value(ref)!=value.toBool();
             if(success)values[ref]=value.toBool();
             emit updateFinished(id,success?UpdateResult::Updated:UpdateResult::Rejected);
-            if(success && feedback){PointMatchSoeSample sample;sample.channel=0;sample.ioa=addresses.value(ref);
-                sample.value=value.toBool();sample.sourceTime=time;sample.receivedTime=QDateTime::currentDateTimeUtc();
+            if(success && feedback && changed)for(int channel:participating){PointMatchSoeSample sample;sample.channel=channel;sample.ioa=addresses.value(ref);
+                sample.value=value.toBool()!=inverted.contains(ref);sample.sourceTime=time;sample.receivedTime=QDateTime::currentDateTimeUtc();
                 sample.typeId=30;sample.cause=3;sample.hasFullTimestamp=true;samples.append(sample);emit soeSampleReceived(sample);}
         });
         return id;
@@ -90,7 +109,8 @@ class StationRemoteAutoTest final : public QObject {
         if(!updated)qWarning()<<query.lastError();return updated;
     }
     static void bind(AutoTransport &transport,const StationRemoteCheckSnapshot &snapshot){
-        for(const auto &p:snapshot.masterRows)if(p.scdPointId>0)transport.addresses[p.scdReference]=p.masterIoa;
+        for(const auto &p:snapshot.masterRows)if(p.scdPointId>0){transport.addresses[p.scdReference]=p.masterIoa;
+            if(p.rcdNegative==1)transport.inverted.insert(p.scdReference);}
     }
     static QString historyCsv(const StationRemoteCheckSnapshot &snapshot,const QVector<PointMatchSoeSample> &samples){
         QString csv="序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n";int sequence=0;
@@ -141,6 +161,89 @@ private slots:
         first=point(1);inverted=point(2);inverted.scdReference=first.scdReference;
         prepared=StationAutoYx::prepare({first,inverted},&transport);QVERIFY(!prepared[0].error.isEmpty());QVERIFY(!prepared[1].error.isEmpty());
     }
+    void baselineFailureNeverStartsAction_data(){
+        QTest::addColumn<int>("failure");QTest::newRow("missing-point")<<0;QTest::newRow("negative-terminal")<<1;QTest::newRow("timeout")<<2;
+    }
+    void baselineFailureNeverStartsAction(){
+        QFETCH(int,failure);AutoTransport transport;transport.addresses[point(1).scdReference]=1;
+        if(failure==0)transport.omitGiIoa=1;else if(failure==1)transport.giSuccess=false;else transport.gi=false;
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,100));
+        QTRY_COMPARE(finished.size(),1);QVERIFY(!finished[0][0].toBool());QCOMPARE(transport.updates,1);QVERIFY(!transport.values.value(point(1).scdReference));
+        bool baseline=false;for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
+            QVERIFY(result.stage!="ACTION" && result.stage!="RESET");if(result.stage=="BASELINE"){baseline=true;QVERIFY(result.status!="PASS");}}
+        QVERIFY(baseline);
+    }
+    void lateInitializationCannotSatisfyAction(){
+        AutoTransport transport;transport.feedback=false;transport.addresses[point(1).scdReference]=1;
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),samples(&engine,&StationAutoYx::sampleCaptured),finished(&engine,&StationAutoYx::finished);
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,300));QTRY_COMPARE(transport.updates,2);
+        PointMatchSoeSample sample;sample.ioa=1;sample.cause=3;sample.value=false;sample.sourceTime=transport.sends.first();
+        sample.receivedTime=QDateTime::currentDateTimeUtc();emit transport.soeSampleReceived(sample);
+        QVERIFY(engine.active());QCOMPARE(results.size(),2);QCOMPARE(samples.last()[1].toString(),QString("LATE"));
+        sample.value=true;sample.sourceTime=transport.sends.last();sample.receivedTime=QDateTime::currentDateTimeUtc();transport.feedback=true;
+        emit transport.soeSampleReceived(sample);QTRY_COMPARE(finished.size(),1);QVERIFY(finished[0][0].toBool());QCOMPARE(transport.updates,3);
+        for(const auto &arguments:results)QCOMPARE(qvariant_cast<StationAutoYxResult>(arguments[0]).status,QString("PASS"));
+    }
+    void cycleBackendRequiresBothEdgesInOrder(){
+        BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";
+        snapshot.context.basis={{"outputSequence","0-1-0"}};snapshot.context.channels={0,1};snapshot.context.mappings={point(1)};
+        const auto time=QDateTime::currentDateTimeUtc();
+        for(int channel:{0,1})for(int phase=0;phase<3;++phase){
+            MasterStationYxEvent event;event.ioa=1;event.channel=channel;event.value=phase==1;event.cause=3;
+            event.sourceTime=time.addMSecs(phase*10);event.receivedTime=event.sourceTime;event.stage=phase==0?"INIT":phase==1?"ACTION":"RESET";
+            snapshot.master.append(event);
+        }
+        QVector<HistoryEvent> history;
+        for(int phase=0;phase<3;++phase){HistoryEvent event;event.object=point(1).masterPointName;event.action=phase==1?"由分到合":"由合到分";
+            event.time=time;event.sourceLine=phase+1;history.append(event);}
+        auto results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);QCOMPARE(results.size(),6);
+        for(const auto &result:results)QCOMPARE(result.status,QString("PASS"));
+        const auto completeHistory=history;history.removeLast();
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);int resetMissing=0;
+        for(const auto &result:results)resetMissing+=result.stage=="RESET" && result.status!="PASS";QCOMPARE(resetMissing,2);
+        history=completeHistory;std::swap(history[1].sourceLine,history[2].sourceLine);
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);resetMissing=0;
+        for(const auto &result:results)resetMissing+=result.stage=="RESET" && result.status!="PASS";QCOMPARE(resetMissing,2);
+        history=completeHistory;history.append(history[1]);history.last().sourceLine=4;
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);int extra=0;
+        for(const auto &result:results)extra+=result.status=="EXTRA";QCOMPARE(extra,2);
+        snapshot.master.removeAt(1);results=BackendVerifier::verifyAutomatic(snapshot,completeHistory,1,60);
+        int actionMissing=0;for(const auto &result:results)actionMissing+=result.channel==0 && result.stage=="ACTION" && result.status=="NOT_FOUND";
+        QCOMPARE(actionMissing,1);
+    }
+    void unchangedInitializationLogCannotReplaceReset(){
+        BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";snapshot.context.basis={{"outputSequence","0-1-0"}};
+        snapshot.context.channels={0};snapshot.context.mappings={point(1)};const auto time=QDateTime::currentDateTimeUtc();
+        StationAutoYxResult initialized{1,"PASS",{},{},{},"INIT"};BackendLifecycleEvent lifecycle;
+        lifecycle.action="AUTO_RESULT";lifecycle.reason=StationAutoRepository::resultJson(initialized);lifecycle.timestamp=time;snapshot.lifecycle.append(lifecycle);
+        for(bool value:{true,false}){MasterStationYxEvent event;event.ioa=1;event.cause=3;event.value=value;
+            event.sourceTime=time.addMSecs(value?20:40);event.receivedTime=event.sourceTime;event.stage=value?"ACTION":"RESET";snapshot.master.append(event);}
+        // Explicit task start includes the earlier, real initialization log.
+        lifecycle.action="START";lifecycle.reason.clear();snapshot.lifecycle.prepend(lifecycle);
+        QVector<HistoryEvent> history;for(int phase=0;phase<3;++phase){HistoryEvent event;event.object=point(1).masterPointName;
+            event.action=phase==1?"由分到合":"由合到分";event.time=time.addMSecs(phase*20);event.sourceLine=phase+1;history.append(event);}
+        auto results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);QCOMPARE(results.size(),2);
+        for(const auto &result:results)QCOMPARE(result.status,QString("PASS"));
+        snapshot.context.basis["points"]=QJsonArray{QJsonObject{{"ioa",1},{"initialChanged",false}}};
+        MasterStationYxEvent unchanged;unchanged.ioa=1;unchanged.cause=3;unchanged.stage="INIT";unchanged.sourceTime=time;unchanged.receivedTime=time;
+        snapshot.master.prepend(unchanged);
+        auto transitionsOnly=history;transitionsOnly.removeFirst();results=BackendVerifier::verifyAutomatic(snapshot,transitionsOnly,1,60);
+        QCOMPARE(results.size(),2);for(const auto &result:results)QCOMPARE(result.status,QString("PASS"));
+        history.removeLast();results=BackendVerifier::verifyAutomatic(snapshot,history,1,60);int missing=0;
+        for(const auto &result:results)missing+=result.stage=="RESET" && result.status!="PASS";QCOMPARE(missing,1);
+    }
+    void cycleSummaryCannotOverwriteActionFailureWithResetPass(){
+        BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";snapshot.context.basis={{"outputSequence","0-1-0"}};
+        snapshot.context.channels={0};snapshot.context.mappings={point(1)};snapshot.state="VERIFIED";
+        for(const QString &stage:{QString("INIT"),QString("BASELINE"),QString("ACTION"),QString("RESET"),QString("FINAL")}){
+            StationAutoYxResult result{1,stage=="ACTION"?"FAIL":"PASS",{},{},stage=="ACTION"?"合位异常":"",stage};
+            BackendLifecycleEvent event;event.action="AUTO_RESULT";event.reason=StationAutoRepository::resultJson(result);snapshot.lifecycle.append(event);
+        }
+        for(const QString &stage:{QString("ACTION"),QString("RESET")}){BackendVerifyResult result;result.ioa=1;result.stage=stage;result.status="PASS";snapshot.results.append(result);}
+        auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),1);QCOMPARE(rows[0].localStatus,QString("FAIL"));QCOMPARE(rows[0].status,QString("FAIL"));
+        QVERIFY(rows[0].reason.contains("合位异常"));snapshot.lifecycle.removeAt(2);rows=StationAutoSummary::rows(snapshot);QVERIFY(rows[0].status!="PASS");
+    }
     void otherModesCannotDispatchStationAutomaticTasks(){
         ProjectFixture fixture;QVERIFY(configure(fixture));QSqlQuery query(fixture.db);
         QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
@@ -149,33 +252,128 @@ private slots:
         auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
         QVERIFY(!automatic->canStart());automatic->start(10);QCOMPARE(transport.updates,0);QVERIFY(!automatic->busy());
     }
-    void cadenceDoesNotWaitFor104AndNeverRetries(){
-        AutoTransport transport;transport.feedback=false;auto one=point(1),two=point(2);
+    void outputCycleInitializesAllAndWaitsForBothEdges(){
+        AutoTransport transport;transport.feedback=false;
+        transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
         StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
-        QVERIFY(engine.start(StationAutoYx::prepare({one,two},&transport),{0},200,500));
-        QTRY_COMPARE(transport.updates,2);QVERIFY(engine.active());
-        QVERIFY(transport.sends[0].msecsTo(transport.sends[1])>=195);
-        QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,2);QCOMPARE(results.size(),2);
-        for(const auto &arguments:results)QCOMPARE(qvariant_cast<StationAutoYxResult>(arguments[0]).status,QString("TIMEOUT"));
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},20,80));
+        QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,6);QCOMPARE(transport.giCount,2);
+        QCOMPARE(transport.sentValues,QVector<bool>({false,false,true,false,true,false}));
+        QCOMPARE(transport.sentReferences,QVector<QString>({point(1).scdReference,point(2).scdReference,point(1).scdReference,
+            point(1).scdReference,point(2).scdReference,point(2).scdReference}));
+        QCOMPARE(results.size(),10);int missing=0;
+        for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
+            if(result.stage=="ACTION" || result.stage=="RESET"){QCOMPARE(result.status,QString("TIMEOUT"));++missing;}}
+        QCOMPARE(missing,4);QVERIFY(finished[0][0].toBool());
+    }
+    void outputCycleConvertsInvertedInputsAndKeepsChannels(){
+        AutoTransport transport;transport.participating={0,1};auto second=point(2);second.rcdNegative=1;
+        transport.addresses={{point(1).scdReference,1},{second.scdReference,2}};transport.inverted.insert(second.scdReference);
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),second},&transport),{0,1},10,200));
+        QTRY_COMPARE(finished.size(),1);QVERIFY(finished[0][0].toBool());QCOMPARE(transport.updates,6);QCOMPARE(transport.giCount,4);
+        QCOMPARE(transport.sentValues,QVector<bool>({false,true,true,false,false,true}));
+        QCOMPARE(results.size(),10);for(const auto &arguments:results)QCOMPARE(qvariant_cast<StationAutoYxResult>(arguments[0]).status,QString("PASS"));
+        QVERIFY(!transport.values.value(point(1).scdReference));QVERIFY(transport.values.value(second.scdReference));
     }
     void pauseResumeDoesNotResendAndStopSettlesRequest(){
         AutoTransport transport;transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
         StationAutoYx engine(&transport);QSignalSpy finished(&engine,&StationAutoYx::finished);
-        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},40,500));
-        QTRY_COMPARE(transport.updates,1);engine.pause();QTest::qWait(100);QCOMPARE(transport.updates,1);
-        engine.resume();QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,2);
+        connect(&engine,&StationAutoYx::dispatched,&engine,[&](int id,bool,bool,const QString &stage){if(id==1 && stage=="ACTION")engine.pause();});
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},20,200));
+        QTRY_VERIFY(engine.paused());QCOMPARE(transport.updates,4);QVERIFY(!transport.values.value(point(1).scdReference));
+        QTest::qWait(60);QCOMPARE(transport.updates,4);engine.resume();QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,6);
         transport.ack=false;QSignalSpy results(&engine,&StationAutoYx::resultReady);
-        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,500));
-        QTRY_COMPARE(transport.updates,3);engine.stop();QVERIFY(engine.active());QTRY_VERIFY(!engine.active());
-        QCOMPARE(transport.updates,3);QVERIFY(!results.isEmpty());
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,200));
+        QTRY_COMPARE(transport.updates,7);engine.stop();QVERIFY(engine.active());QTRY_VERIFY(!engine.active());
+        QCOMPARE(transport.updates,7);QVERIFY(!finished.last()[0].toBool());QVERIFY(!results.isEmpty());
+    }
+    void finishSendingWaitsForUpdateAndFeedback_data(){
+        QTest::addColumn<bool>("pauseBeforeFinish");QTest::addColumn<bool>("updated");QTest::addColumn<bool>("feedback");
+        QTest::addColumn<QString>("expectedStatus");
+        QTest::newRow("in-flight-update-and-feedback")<<false<<true<<true<<QString("PASS");
+        QTest::newRow("paused-with-missing-feedback")<<true<<true<<false<<QString("TIMEOUT");
+        QTest::newRow("rejected-update")<<false<<false<<false<<QString("FAIL");
+    }
+    void finishSendingWaitsForUpdateAndFeedback(){
+        QFETCH(bool,pauseBeforeFinish);QFETCH(bool,updated);QFETCH(bool,feedback);QFETCH(QString,expectedStatus);
+        AutoTransport transport;const auto first=point(1);transport.addresses[first.scdReference]=1;
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        connect(&engine,&StationAutoYx::resultReady,&engine,[&](const StationAutoYxResult &result){if(result.stage=="BASELINE")transport.ack=false;});
+        engine.finishSending();QVERIFY(!engine.active());
+        QVERIFY(engine.start(StationAutoYx::prepare({first},&transport),{0},10,100));QTRY_COMPARE(transport.updates,2);
+        if(pauseBeforeFinish)engine.pause();engine.finishSending();engine.finishSending();QVERIFY(engine.finishing());QVERIFY(!engine.paused());QVERIFY(finished.isEmpty());
+        transport.ack=true;transport.feedback=feedback;
+        if(updated)transport.values[first.scdReference]=true;
+        emit transport.updateFinished(transport.requests.last(),updated?PointMatchTransport::UpdateResult::Updated:PointMatchTransport::UpdateResult::Rejected);
+        if(updated && feedback){PointMatchSoeSample sample;sample.ioa=1;sample.value=true;sample.cause=3;
+            sample.sourceTime=transport.sends.last();sample.receivedTime=QDateTime::currentDateTimeUtc();emit transport.soeSampleReceived(sample);}
+        QTRY_COMPARE(finished.size(),1);QVERIFY(finished[0][0].toBool());QVERIFY(!engine.active());QCOMPARE(transport.updates,3);
+        QCOMPARE(results.size(),5);bool action=false;
+        for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
+            if(result.stage=="ACTION"){action=true;QCOMPARE(result.status,expectedStatus);}}
+        QVERIFY(action);QVERIFY(!transport.values.value(first.scdReference));
+    }
+    void resetUpdateFailureStopsBeforeNextPoint(){
+        AutoTransport transport;transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        connect(&engine,&StationAutoYx::resultReady,&engine,[&](const StationAutoYxResult &result){
+            if(result.masterId==1 && result.stage=="ACTION")transport.failReference=point(1).scdReference;
+        });
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},10,200));
+        QTRY_COMPARE(finished.size(),1);QVERIFY(!finished[0][0].toBool());QCOMPARE(transport.updates,4);
+        QVERIFY(transport.values.value(point(1).scdReference));QVERIFY(!transport.values.value(point(2).scdReference));
+        bool failed=false;for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
+            failed|=result.stage=="RESET" && result.status=="FAIL";QVERIFY(result.masterId!=2 || result.stage!="ACTION");}QVERIFY(failed);
+    }
+    void finalStateMismatchPreventsCompletion(){
+        AutoTransport transport;transport.participating={0,1,2,3};transport.addresses[point(1).scdReference]=1;
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        connect(&engine,&StationAutoYx::resultReady,&engine,[&](const StationAutoYxResult &result){
+            if(result.stage=="RESET")transport.values[point(1).scdReference]=true;
+        });
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0,1,2,3},10,200));
+        QTRY_COMPARE(finished.size(),1);QVERIFY(!finished[0][0].toBool());QCOMPARE(transport.updates,3);QCOMPARE(transport.giCount,8);
+        bool failed=false;for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
+            failed|=result.stage=="FINAL" && result.status=="FAIL";}QVERIFY(failed);
+    }
+    void finishDuringResetDelayPreservesMinimumInterval(){
+        AutoTransport transport;transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
+        StationAutoYx engine(&transport);QSignalSpy finished(&engine,&StationAutoYx::finished);
+        connect(&engine,&StationAutoYx::resultReady,&engine,[&](const StationAutoYxResult &result){
+            if(result.masterId==1 && result.stage=="ACTION")QTimer::singleShot(0,&engine,[&]{engine.finishSending();});
+        });
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},80,300));
+        QTRY_COMPARE(finished.size(),1);QVERIFY(finished[0][0].toBool());QCOMPARE(transport.updates,4);
+        QVERIFY(transport.sends[2].msecsTo(transport.sends[3])>=75);
+        QVERIFY(!transport.values.value(point(1).scdReference));QVERIFY(!transport.values.value(point(2).scdReference));
+    }
+    void finishDuringInitializationDoesNotWaitForInterval_data(){
+        QTest::addColumn<bool>("pendingAck");QTest::newRow("in-flight-update")<<true;QTest::newRow("settling-before-baseline")<<false;
+    }
+    void finishDuringInitializationDoesNotWaitForInterval(){
+        QFETCH(bool,pendingAck);AutoTransport transport;transport.ack=!pendingAck;transport.addresses[point(1).scdReference]=1;
+        StationAutoYx engine(&transport);QSignalSpy finished(&engine,&StationAutoYx::finished);
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},1000,500));QTRY_COMPARE(transport.updates,1);
+        engine.finishSending();if(pendingAck)emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(),1,200);QVERIFY(finished[0][0].toBool());QCOMPARE(transport.updates,1);QCOMPARE(transport.giCount,0);
+    }
+    void finishSendingBeforeDispatchDoesNotSend(){
+        AutoTransport transport;StationAutoYx engine(&transport);
+        QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},1000,500));
+        engine.finishSending();QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,0);QVERIFY(!engine.active());
+        QVERIFY(finished[0][0].toBool());QCOMPARE(results.size(),2);
+        for(const auto &arguments:results)QCOMPARE(qvariant_cast<StationAutoYxResult>(arguments[0]).status,QString("SKIP"));
     }
     void rejectedUpdatesAndInvalidInput(){
         AutoTransport transport;transport.failReference=point(1).scdReference;
-        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady);
+        StationAutoYx engine(&transport);QSignalSpy results(&engine,&StationAutoYx::resultReady),finished(&engine,&StationAutoYx::finished);
         QVERIFY(!engine.start({}, {0},200,100));QVERIFY(!engine.start(StationAutoYx::prepare({point(1)},&transport),{0},0,100));
         QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,100));
-        QTRY_VERIFY(!engine.active());QCOMPARE(transport.updates,1);QCOMPARE(results.size(),1);
-        QCOMPARE(qvariant_cast<StationAutoYxResult>(results[0][0]).status,QString("FAIL"));
+        QTRY_VERIFY(!engine.active());QCOMPARE(transport.updates,1);QCOMPARE(results.size(),2);
+        const auto failed=qvariant_cast<StationAutoYxResult>(results[0][0]);QCOMPARE(failed.stage,QString("INIT"));QCOMPARE(failed.status,QString("FAIL"));
+        QVERIFY(!finished[0][0].toBool());
     }
     void automaticWorkflowRequiresCurrentLogAndPreservesUnmapped(){
         ProjectFixture fixture;QVERIFY(configure(fixture));const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
@@ -187,7 +385,7 @@ private slots:
         QTRY_VERIFY(automatic->canStart());QCOMPARE(automatic->table()->rowCount(),3);
         QAbstractItemModelTester tester(automatic->table(),QAbstractItemModelTester::FailureReportingMode::QtTest);
         automatic->filter("未关联主站点",false);QCOMPARE(automatic->table()->rowCount(),1);
-        automatic->start(10);QTRY_VERIFY(backend->canImport());QCOMPARE(transport.updates,2);
+        automatic->start(10);QTRY_VERIFY(backend->canImport());QCOMPARE(transport.updates,6);
         QVERIFY(automatic->logPromptPending());QVERIFY(automatic->needsLogVerification());
         automatic->dismissLogPrompt();automatic->filter("",false);QVERIFY(!automatic->logPromptPending());
         QCOMPARE(automatic->statistics().value("received").toInt(),2);QVERIFY(!automatic->completed());
@@ -223,7 +421,48 @@ private slots:
         QCOMPARE(frozen.context.mappings[0].masterPointType,1);QVERIFY(!frozen.lifecycle.isEmpty());
         automatic->start(10);QVERIFY(!automatic->completed());QTRY_VERIFY(backend->snapshot().runId>run);QTRY_VERIFY(backend->canImport());
         QVERIFY(backend->snapshot().sourceFile.isEmpty());QVERIFY(!automatic->completed());QCOMPARE(automatic->statistics().value("passed").toInt(),0);
-        QCOMPARE(transport.updates,4);QCOMPARE(BackendVerificationRepository::read(fixture.directory.path(),run).state,QString("VERIFIED"));
+        QCOMPARE(transport.updates,12);QCOMPARE(BackendVerificationRepository::read(fixture.directory.path(),run).state,QString("VERIFIED"));
+    }
+    void endButtonFinishesCaptureAndAllowsCurrentLog(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;transport.feedback=false;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *end=find(window->contentItem(),"btn_simulation_stop");QVERIFY(end);
+        auto *pause=find(window->contentItem(),"btn_simulation_pause");QVERIFY(pause);
+        automatic->start(10);QTRY_COMPARE(transport.updates,3);QTRY_COMPARE(transport.values.size(),2);QVERIFY(end->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(end,"clicked"));
+        QVERIFY(automatic->running());QVERIFY(!end->isEnabled());QVERIFY(!pause->isEnabled());
+        QVERIFY(!backend->canImport());QVERIFY(!imports.workflowNavigation()[4].toMap().value("available").toBool());
+        const auto reference=transport.sentReferences.last();
+        transport.feedback=true;
+        PointMatchSoeSample sample;sample.ioa=quint32(transport.addresses.value(reference));
+        sample.value=transport.values.value(reference);sample.sourceTime=transport.sends.last();
+        sample.receivedTime=QDateTime::currentDateTimeUtc();sample.typeId=30;sample.cause=3;sample.hasFullTimestamp=true;
+        transport.samples.append(sample);emit transport.soeSampleReceived(sample);
+        QTRY_VERIFY(backend->canImport());QVERIFY(!automatic->busy());QCOMPARE(transport.updates,4);
+        QCOMPARE(backend->snapshot().state,QString("CAPTURED"));QVERIFY(automatic->needsLogVerification());
+        auto *prompt=window->findChild<QObject*>("dlg_simulation_log_prompt");QVERIFY(prompt);QTRY_VERIFY(prompt->property("opened").toBool());
+        const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
+        QVERIFY2(saved.error.isEmpty(),qPrintable(saved.error));QCOMPARE(saved.state,QString("CAPTURED"));QCOMPARE(saved.master.size(),6);
+        int passed=0,skipped=0;
+        for(const auto &row:StationAutoSummary::rows(saved)){
+            passed+=row.localStatus=="PASS";
+            if(row.localStatus=="SKIP"){++skipped;QVERIFY(!row.reason.isEmpty());}
+        }
+        QCOMPARE(passed,1);QCOMPARE(skipped,2);QVERIFY(!automatic->completed());
+        backend->importAndVerifyLog(QUrl::fromLocalFile(fixture.write("ended-history.csv",historyCsv(snapshot,transport.samples).toUtf8())));
+        QTRY_VERIFY(automatic->completed());QTRY_VERIFY(imports.workflowNavigation()[4].toMap().value("available").toBool());
+        const auto report=PointMatchReportReader::readCommitted(fixture.directory.path());QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
+        QCOMPARE(report.data.total,3);QCOMPARE(report.data.pass,1);QCOMPARE(report.data.fail,2);QCOMPARE(transport.updates,4);
+        QCOMPARE(warnings.size(),0);
     }
     void clearDisplayPreservesEvidenceAndFilters(){
         ProjectFixture fixture;QVERIFY(configure(fixture));const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
@@ -236,7 +475,7 @@ private slots:
         automatic->filter("未关联主站点",false);automatic->start(10);QVERIFY(automatic->busy());
         QSignalSpy resets(automatic->table(),&QAbstractItemModel::modelReset);
         automatic->clear();QCOMPARE(resets.size(),0);
-        QTRY_VERIFY(backend->canImport());QCOMPARE(transport.updates,2);
+        QTRY_VERIFY(backend->canImport());QCOMPARE(transport.updates,6);
         QCOMPARE(automatic->statistics().value("received").toInt(),2);
         const int run=backend->snapshot().runId;
         const auto captured=BackendVerificationRepository::read(fixture.directory.path(),run);
@@ -269,7 +508,7 @@ private slots:
         QVERIFY(backend->snapshot().checkRevisionId!=revision);QCOMPARE(automatic->statistics().value("passed").toInt(),2);
         QCOMPARE(automatic->table()->rowCount(),1);
         automatic->clear();automatic->start(10);QTRY_VERIFY(backend->snapshot().runId>run);QTRY_VERIFY(backend->canImport());
-        QCOMPARE(transport.updates,4);QCOMPARE(automatic->statistics().value("received").toInt(),2);
+        QCOMPARE(transport.updates,12);QCOMPARE(automatic->statistics().value("received").toInt(),2);
         automatic->clear();imports.closeProject();QTRY_VERIFY(!automatic->ready());
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));QTRY_VERIFY(automatic->needsLogVerification());
         QCOMPARE(automatic->statistics().value("received").toInt(),2);
@@ -349,14 +588,14 @@ private slots:
         results=BackendVerifier::verifyAutomatic(snapshot,{history},1,60);
         for(const auto &r:results)QVERIFY(r.status!="PASS");
     }
-    void zero104EventsStillCreatesANewMandatoryLogRun(){
+    void missingBothEdgesCannotPassDespiteGiBaseline(){
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.feedback=false;
         bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
         ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
         auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
         automatic->start(10);QTRY_VERIFY(backend->canImport());QVERIFY(backend->snapshot().runId>0);
-        QVERIFY(backend->snapshot().master.isEmpty());QCOMPARE(transport.updates,2);QVERIFY(!automatic->completed());
+        QCOMPARE(backend->snapshot().master.size(),4);QCOMPARE(transport.updates,6);QVERIFY(!automatic->completed());
         const auto time=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
         const auto csv=QString("序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n1,变位,%1,测试站,,装置,主站-信号A,由分到合\n").arg(time);
         backend->importLog(QUrl::fromLocalFile(fixture.write("no-104.csv",csv.toUtf8())));QTRY_VERIFY(backend->canVerify());
@@ -377,6 +616,33 @@ private slots:
         QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!automatic->completed());
         const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
         bool found=false;for(const auto &event:saved.lifecycle)found|=event.action=="AUTO_RESULT";QVERIFY(found);
+    }
+    void disconnectWhileFinishingRemainsInterrupted(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.feedback=false;transport.ack=false;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        automatic->start(1000);QTRY_COMPARE(transport.updates,1);automatic->finishSending();QVERIFY(automatic->finishing());
+        transport.online=false;emit transport.channelStateChanged();
+        QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,1);
+        QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!backend->canImport());QVERIFY(!automatic->logPromptPending());
+        QVERIFY(!automatic->completed());QVERIFY(!imports.workflowNavigation()[4].toMap().value("available").toBool());
+    }
+    void failedResultSaveAfterEndingRemainsInterrupted(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        automatic->start(1000);QTRY_COMPARE(transport.updates,1);automatic->finishSending();QVERIFY(automatic->finishing());
+        QSqlQuery query(fixture.db);QVERIFY(query.exec("CREATE TRIGGER reject_ended_result BEFORE INSERT ON backend_lifecycle_event WHEN NEW.action='AUTO_RESULT' BEGIN SELECT RAISE(ABORT,'end save failure'); END"));
+        emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY(automatic->saveFailed());QVERIFY(imports.pointMatchBusy());QVERIFY(!backend->canImport());
+        QVERIFY(query.exec("DROP TRIGGER reject_ended_result"));automatic->retrySave();
+        QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,1);
+        QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!backend->canImport());QVERIFY(!automatic->logPromptPending());
+        QVERIFY(!automatic->completed());
     }
     void destructionPersistsUnknownRequestWithoutResending(){
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
@@ -484,6 +750,8 @@ QtObject {
         engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1440,900);QTest::qWait(100);
+        auto *status=window->findChild<QQuickItem*>("lbl_simulation_status");QVERIFY(status);
+        QTRY_VERIFY(!status->isVisible());
         auto *start=find(window->contentItem(),"btn_simulation_start");QVERIFY(start);QVERIFY(start->isVisible());
         QCOMPARE(start->property("text").toString(),QString("▷ 开始"));
         QVERIFY(!find(window->contentItem(),"spb_simulation_interval"));
@@ -607,6 +875,8 @@ QtObject {
         QSignalSpy prompted(prompt,SIGNAL(opened()));QVERIFY(prompted.isValid());
         auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
         automatic->start(10);QTRY_VERIFY(prompt->property("opened").toBool());
+        QTRY_VERIFY(status->isVisible());
+        QCOMPARE(status->property("text").toString(),automatic->phase());
         QVERIFY(!automatic->busy());QVERIFY(!backend->executing());QCOMPARE(backend->snapshot().state,QString("CAPTURED"));
         QVERIFY(automatic->needsLogVerification());QVERIFY(!automatic->completed());QCOMPARE(prompted.size(),1);
         if(!directory.isEmpty())QVERIFY(window->grabWindow().save(directory+"/automatic-log-prompt.png"));

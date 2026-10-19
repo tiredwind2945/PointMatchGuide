@@ -5,10 +5,11 @@ import QtQuick.Controls as Controls
 Controls.ComboBox {
     id: control
     required property QtObject colors
+    property bool compact: false
     property real popupPreferredWidth: width
     hoverEnabled: true
     implicitWidth: 150
-    implicitHeight: 42
+    implicitHeight: compact ? 36 : 42
     leftPadding: 12
     rightPadding: 30
     font.pixelSize: 14

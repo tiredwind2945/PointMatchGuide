@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <limits>
 
@@ -78,7 +79,7 @@ struct BackendCandidate { int index = -1; bool ambiguous = false; };
 
 BackendCandidate candidate(const PointMappingRecord &point, const QDateTime &time,
     const QVector<HistoryEvent> &events, const QSet<int> &used, const QString &stream,
-    double threshold, int windowSeconds)
+    double threshold, int windowSeconds, const QString &expectedState = {}, int previousIndex = -1, bool ordered = false)
 {
     BackendCandidate result;
     double best = -1;
@@ -86,9 +87,16 @@ BackendCandidate candidate(const PointMappingRecord &point, const QDateTime &tim
     QSet<QString> identities;
     bool equalTime = false;
     if (!time.isValid()) return result;
+    const auto before=[&](int left,int right){
+        if(events[left].time!=events[right].time)return events[left].time<events[right].time;
+        if(events[left].sourceLine>0 && events[right].sourceLine>0 && events[left].sourceLine!=events[right].sourceLine)
+            return events[left].sourceLine<events[right].sourceLine;
+        return left<right;
+    };
     for (int i = 0; i < events.size(); ++i) {
         const auto &e = events[i];
         if (used.contains(i) || !eligible(e, stream) || !e.time.isValid()) continue;
+        if(ordered && (backendState(e)!=expectedState || (previousIndex>=0 && !before(previousIndex,i))))continue;
         if (!point.masterBayName.trimmed().isEmpty() && !e.bay.trimmed().isEmpty()
             && point.masterBayName.trimmed() != e.bay.trimmed()) continue;
         const qint64 delta = qAbs(time.msecsTo(e.time));
@@ -97,12 +105,15 @@ BackendCandidate candidate(const PointMappingRecord &point, const QDateTime &tim
         if (score < threshold || (score < best && !qFuzzyCompare(score, best))) continue;
         if (score > best && !qFuzzyCompare(score, best)) {
             best = score; nearest = std::numeric_limits<qint64>::max(); identities.clear(); equalTime = false;
+            if(ordered)result.index=-1;
         }
         const auto id = e.evidence.value("objectId").toString();
         identities.insert(id.isEmpty() ? e.station.trimmed() + QChar(0) + e.bay.trimmed() + QChar(0)
             + e.device.trimmed() + QChar(0) + e.object.trimmed()
             : e.evidence.value("objectGroup").toString() + QChar(0) + id);
-        if (delta < nearest) { result.index = i; nearest = delta; equalTime = false; }
+        if(ordered){
+            if(result.index<0 || score>best || (result.index>=0 && before(i,result.index)))result.index=i;
+        }else if (delta < nearest) { result.index = i; nearest = delta; equalTime = false; }
         else if (delta == nearest) equalTime = true;
     }
     result.ambiguous = identities.size() > 1 || equalTime;
@@ -148,13 +159,15 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
     PowerDictManager::instance().loadFromResources();
 
     QVector<BackendVerifyResult> results;
-    QSet<int> usedBackendRows;
+    QSet<int> usedBackendRows;QHash<int,int> previousBackendRows;
     const auto stream = preferredStream(backendEvents, false);
     for (int masterIndex = 0; masterIndex < masterEvents.size(); ++masterIndex) {
         const auto &master = masterEvents.at(masterIndex);
         BackendVerifyResult result;
         result.masterEventIndex = masterIndex;
         result.ioa = static_cast<int>(master.ioa);
+        result.stage=master.stage;
+        const bool ordered=masterBaseline && !master.stage.isEmpty();
         result.sent = master.value ? QStringLiteral("合") : QStringLiteral("分");
         result.sourceTime = master.sourceTime;
         result.receivedTime = master.receivedTime;
@@ -173,11 +186,15 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.mappingId = mapping->id;
         result.name = mapping->masterPointName.trimmed();
 
+        if(ordered && master.stage=="LATE"){
+            result.status="SUSPECT";result.note=QStringLiteral("收到前一阶段迟到事件，保留证据，不补足当前合分阶段。");
+            results.append(result);continue;
+        }
         if (!compareTime.isValid()) {
             result.status = QStringLiteral("SUSPECT"); result.note = QStringLiteral("源端及接收时间均无效，不能以核对时刻补造证据");
             results.append(result); continue;
         }
-        const auto match = candidate(*mapping, compareTime, backendEvents, usedBackendRows, stream, nameThreshold, timeWindowSec);
+        const auto match = candidate(*mapping, compareTime, backendEvents, usedBackendRows, stream, nameThreshold, timeWindowSec, result.sent, previousBackendRows.value(result.ioa,-1),ordered);
         const int chosen = match.index;
         if (chosen < 0) {
             result.status = QStringLiteral("NOT_FOUND");
@@ -187,6 +204,7 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         }
 
         usedBackendRows.insert(chosen);
+        if(ordered)previousBackendRows[result.ioa]=chosen;
         result.backendEventIndex = chosen;
         const HistoryEvent &backend = backendEvents.at(chosen);
         result.backendTime = backend.time;
@@ -199,6 +217,7 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         if (match.ambiguous || duplicateName(*mapping, mappings, {}, masterBaseline)) issues << QStringLiteral("同名点或后台候选存在歧义，不能唯一确认点身份");
         if (backendState(backend) != result.sent) issues << QStringLiteral("后台最终状态与模拟主站接收状态不一致或无法识别");
         if (master.quality != 0) issues << QStringLiteral("模拟主站收到的遥信品质无效");
+        if(ordered && master.value!=(master.stage=="ACTION"))issues<<QStringLiteral("回传值不符合本阶段输出预期");
         if (backend.evidence.value("test").toBool()) issues << QStringLiteral("后台记录带实验标志，不能作为正常验收证据");
         result.timeQuality = backend.evidence.value("timeSource").toString() == "RECORDED"
             ? QStringLiteral("BACKEND_RECORDED") : master.sourceTime.isValid() ? QStringLiteral("SOURCE") : QStringLiteral("RECEIVED");
@@ -218,8 +237,20 @@ QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerif
 {
     QVector<BackendVerifyResult> results;
     const auto stream=preferredStream(events,false);
-    QDateTime start,end;
+    const bool cycle=snapshot.context.basis.value("outputSequence").toString()=="0-1-0";
+    QDateTime start,end;QSet<int> initializedIoas;QHash<int,bool> initializationChanges;
+    if(cycle)for(const auto &value:snapshot.context.basis.value("points").toArray()){
+        const auto point=value.toObject();
+        if(point.contains("initialChanged"))initializationChanges[point.value("ioa").toInt()]=point.value("initialChanged").toBool();
+    }
+    QHash<int,int> ioaByMaster;
+    for(const auto &point:snapshot.context.mappings)ioaByMaster[point.masterPointId]=point.masterIoa;
     for(const auto &event:snapshot.lifecycle){
+        if(cycle && event.action=="AUTO_RESULT"){
+            const auto result=QJsonDocument::fromJson(event.reason.toUtf8()).object();
+            if(result.value("stage").toString()=="INIT" && result.value("status").toString()=="PASS")
+                initializedIoas.insert(ioaByMaster.value(result.value("masterId").toInt()));
+        }
         if(event.action=="START")start=event.timestamp;
         if(event.action=="CAPTURE_COMPLETE")end=event.timestamp;
     }
@@ -234,19 +265,30 @@ QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerif
         || (end.isValid() && event.time>end.addSecs(window)))event.time={};
     for(int channel:snapshot.context.channels){
         QVector<MasterStationYxEvent> samples;QVector<int> indices;
-        for(int i=0;i<snapshot.master.size();++i)if(snapshot.master[i].channel==channel){samples.append(snapshot.master[i]);indices.append(i);}
+        for(int i=0;i<snapshot.master.size();++i){
+            const auto &sample=snapshot.master[i];
+            if(sample.channel!=channel || (cycle && sample.cause!=3))continue;
+            // An unchanged initial zero has no required transition log. Its actual
+            // samples remain archived; the fresh GI confirms the baseline instead.
+            if(cycle && sample.stage=="INIT" && !sample.value && sample.quality==0
+                && initializationChanges.contains(int(sample.ioa)) && !initializationChanges.value(int(sample.ioa)))continue;
+            samples.append(sample);indices.append(i);
+        }
         auto matched=verify(samples,currentEvents,snapshot.context.mappings,threshold,window,true);
-        QSet<int> observed,used;
+        QSet<QString> observed;QSet<int> used,optionalInitials;QHash<int,int> actionRows;
         for(auto &result:matched){
             result.channel=channel;
             if(result.masterEventIndex>=0)result.masterEventIndex=indices.value(result.masterEventIndex,-1);
             if(result.backendEventIndex>=0)used.insert(result.backendEventIndex);
-            observed.insert(result.ioa);results.append(result);
+            if(result.stage=="ACTION" && result.backendEventIndex>=0)actionRows[result.ioa]=result.backendEventIndex;
+            observed.insert(QString::number(result.ioa)+"/"+(cycle?result.stage:QString()));results.append(result);
         }
-        for(const auto &point:snapshot.context.mappings){
-            if(observed.contains(point.masterIoa))continue;
+        const QStringList required=cycle?QStringList{"ACTION","RESET"}:QStringList{QString()};
+        for(const auto &point:snapshot.context.mappings)for(const auto &stage:required){
+            if(observed.contains(QString::number(point.masterIoa)+"/"+stage))continue;
             BackendVerifyResult result;result.mappingId=point.id;result.ioa=point.masterIoa;result.name=point.masterPointName;
-            result.channel=channel;result.status="NOT_FOUND";result.note=QStringLiteral("本轮此主站点未收到网关机回传变位。");results.append(result);
+            result.channel=channel;result.stage=stage;result.status="NOT_FOUND";
+            result.note=QStringLiteral("本轮此主站点缺少 %1 阶段网关机回传变位。").arg(stage);results.append(result);
         }
         // Relevant unmatched backend events are visible as extra reports, rather than
         // disappearing when the 104 side has no corresponding event.
@@ -256,6 +298,18 @@ QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerif
             for(const auto &candidatePoint:snapshot.context.mappings)
                 if(nameScore(candidatePoint.masterPointName,events[i].object)>=threshold){point=&candidatePoint;break;}
             if(!point)continue;
+            // A receiver may log an unchanged initial zero even when 104 emits no
+            // spontaneous event. Consume at most one such pre-action observation;
+            // it cannot satisfy the required RESET after ACTION.
+            if(cycle && initializedIoas.contains(point->masterIoa) && actionRows.contains(point->masterIoa)
+                && !observed.contains(QString::number(point->masterIoa)+"/INIT")
+                && !optionalInitials.contains(point->masterIoa) && backendState(events[i])==QStringLiteral("分")){
+                const int action=actionRows.value(point->masterIoa);
+                const bool before=events[i].time<events[action].time || (events[i].time==events[action].time
+                    && (events[i].sourceLine>0 && events[action].sourceLine>0
+                        ?events[i].sourceLine<events[action].sourceLine:i<action));
+                if(before){optionalInitials.insert(point->masterIoa);continue;}
+            }
             bool inWindow=false;
             for(const auto &sample:snapshot.master){const auto time=sample.sourceTime.isValid()?sample.sourceTime:sample.receivedTime;
                 if(time.isValid() && events[i].time.isValid() && qAbs(time.msecsTo(events[i].time))<=qint64(window)*1000){inWindow=true;break;}}

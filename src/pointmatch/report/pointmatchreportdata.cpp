@@ -159,7 +159,9 @@ ReportData PointMatchReportBuilder::buildAutomatic(ReportData data,const Backend
         row.sent=point.sent;row.recv=point.received;row.status=point.status;row.reason=point.reason;
         row.backendStatus=point.backendStatus;row.testTime=point.time;
         row.acceptorName=snapshot.context.operatorName;row.channelResults=point.detail;
-        row.channelResults+=QStringLiteral("\n每点一次变位；后台日志核对为必需步骤。");
+        row.channelResults+=snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
+            ?QStringLiteral("\n输出 0→1→0：全点初始化及基线、逐点合分、全点终态均需通过；后台合分日志核对为必需步骤。")
+            :QStringLiteral("\n每点一次变位；后台日志核对为必需步骤。");
         ++data.total;++stat.total;
         if(point.status=="UNTESTED" || point.status=="PENDING" || point.status=="SENDING"){
             ++data.unexecuted;++stat.unexecuted;
@@ -307,7 +309,9 @@ void PointMatchReportBuilder::appendBackendLogEvidence(ReportData &data,const Ba
     data.backendLog=projection.soe;
     data.backendLog.status=snapshot.runId>0 && snapshot.state=="VERIFIED"?QStringLiteral("VERIFIED"):QStringLiteral("NOT_VERIFIED");
     if(snapshot.context.sourceKind=="STATION_AUTO_YX"){
-        data.backendLog.reason=QStringLiteral("按冻结主站点名及同一自动任务的逐通道实收遥信与后台日志核对；每点一次变位。");
+        data.backendLog.reason=snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
+            ?QStringLiteral("输出 0→1→0，初始化变位与合分日志按通道、状态、顺序一对一核对；基线/终态总召不代替动作复归证据。")
+            :QStringLiteral("按冻结主站点名及同一自动任务的逐通道实收遥信与后台日志核对；每点一次变位。");
         data.contextNotes.append(QStringLiteral("自动遥信任务 %1，后台核对状态 %2，日志：%3").arg(snapshot.context.sourceRunId,snapshot.state,snapshot.sourceFile));return;
     }
     data.backendLog.reason=QStringLiteral("普通名称、状态和候选时间窗核对；未关联验收批次，不属于严格 SOE 专项结论。");

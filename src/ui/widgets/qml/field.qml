@@ -4,12 +4,13 @@ import QtQuick.Controls as Controls
 Controls.TextField {
     id: control
     required property QtObject colors
+    property bool compact: false
     implicitWidth: 150
-    implicitHeight: 42
+    implicitHeight: compact ? 36 : 42
     leftPadding: 12
     rightPadding: 12
-    topPadding: 10
-    bottomPadding: 10
+    topPadding: compact ? 7 : 10
+    bottomPadding: compact ? 7 : 10
     font.pixelSize: 14
     color: colors.ink
     placeholderTextColor: colors.muted

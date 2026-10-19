@@ -46,86 +46,88 @@ ColumnLayout {
             }
         }
     }
-    Component.onCompleted: state.filter(type.currentIndex + 1, search.text, state.failuresOnly)
+    Component.onCompleted: state.filter(type.currentIndex + 1, displayTools.searchText, state.failuresOnly)
     spacing: 12
-    RowLayout {
+    Ui.WorkbenchToolbar {
         objectName: "bar_preacceptance_controls"
         Layout.fillWidth: true
-        spacing: 8
-        Ui.Segmented {
-            id: type
-            colors: panel.colors
-            objectName: "tab_preacceptance_type"
-            model: ["遥信", "遥测", "遥控", "遥调"]
-            Layout.preferredWidth: 276
-            currentIndex: 0
-            onActivated: index => panel.state.filter(index + 1, search.text, false)
-        }
-        Ui.Button {
-            colors: panel.colors
-            objectName: "btn_preacceptance_start"
-            text: "▷ 开始"
-            primary: true
-            enabled: panel.state.canStart
-            Accessible.name: "开始人工预验收"
-            onClicked: panel.state.start()
-            ToolTip.visible: hovered
-            ToolTip.text: "全部启用通道在线后开始，共同冻结主站点表与验收依据；接收和命令回执不自动判为通过。"
-        }
-        Ui.Button {
-            colors: panel.colors
-            objectName: "btn_preacceptance_finish"
-            text: panel.state.persistenceFailed ? "重试保存" : "□ 结束"
-            enabled: panel.state.active
-            Accessible.name: panel.state.persistenceFailed ? "重试保存验收记录" : "结束本轮人工预验收"
-            onClicked: panel.state.persistenceFailed ? panel.state.retrySave() : endRun.open()
-        }
-        Item { Layout.fillWidth: true }
-        Ui.Button {
-            colors: panel.colors
-            objectName: "btn_preacceptance_settings"
-            text: "模拟设置"
-            checkable: true; checked: panel.settingsExpanded
-            onClicked: panel.settingsExpanded = !panel.settingsExpanded
-            Accessible.description: "展开比对参数、继验批次、协议操作与工作台切换"
-        }
-        Ui.Combo {
-            objectName: "cmb_preacceptance_bay"; colors: panel.colors
-            Layout.preferredWidth: 160; Layout.minimumWidth: 120
-            model: panel.state.bayOptions; textRole: "name"; valueRole: "id"
-            currentIndex: {
-                for (let i=0; i<model.length; ++i) if (model[i].id === panel.state.selectedBay) return i
-                return 0
+        executionContent: RowLayout {
+            spacing: 16
+            Ui.Segmented {
+                id: type
+                colors: panel.colors
+                objectName: "tab_preacceptance_type"
+                model: ["遥信", "遥测", "遥控", "遥调"]
+                Layout.preferredWidth: 276
+                currentIndex: 0
+                onActivated: index => panel.state.filter(index + 1, displayTools.searchText, false)
             }
-            onActivated: panel.state.setBayFilter(currentValue)
-            ToolTip.visible: hovered; ToolTip.text: "按完整间隔归属筛选显示，执行范围和勾选保留。"
+            RowLayout {
+                spacing: 4
+                Ui.Button {
+                    colors: panel.colors; compact: true
+                    objectName: "btn_preacceptance_start"
+                    text: "▷ 开始"; primary: true
+                    enabled: panel.state.canStart
+                    Accessible.name: "开始人工预验收"
+                    toolTipText: "全部启用通道在线后开始，共同冻结主站点表与验收依据；接收和命令回执不自动判为通过。"
+                        + (panel.state.message.length ? "\n" + panel.state.message : "")
+                    onClicked: panel.state.start()
+                }
+                Ui.Button {
+                    colors: panel.colors; compact: true
+                    objectName: "btn_preacceptance_finish"
+                    text: panel.state.persistenceFailed ? "重试保存" : "□ 结束"
+                    enabled: panel.state.active
+                    Accessible.name: panel.state.persistenceFailed ? "重试保存验收记录" : "结束本轮人工预验收"
+                    toolTipText: panel.state.persistenceFailed ? "重试保存待提交的验收记录。" : "结束本轮人工预验收并保留已保存记录。"
+                    onClicked: panel.state.persistenceFailed ? panel.state.retrySave() : endRun.open()
+                }
+            }
+            Ui.Button {
+                colors: panel.colors; compact: true
+                objectName: "btn_preacceptance_settings"
+                text: "模拟设置"
+                checkable: true; checked: panel.settingsExpanded
+                onClicked: panel.settingsExpanded = !panel.settingsExpanded
+                toolTipText: "展开比对参数、继验批次、协议操作与工作台切换"
+            }
         }
-        Ui.Button { colors: panel.colors; objectName: "btn_preacceptance_bays"; text: "间隔归属"; onClicked: bayDialog.open() }
-        Ui.Field {
-            id: search
+        displayContent: Ui.DisplayTools {
+            id: displayTools
             colors: panel.colors
-            objectName: "le_preacceptance_search"
-            Layout.fillWidth: true; Layout.minimumWidth: 160
-            Layout.preferredWidth: 360; Layout.maximumWidth: 360
-            placeholderText: "搜索主站点名、确认人或说明"
-            Accessible.name: "搜索主站点名、确认人或说明"
-            onTextEdited: panel.state.filter(type.currentIndex + 1, text, panel.state.failuresOnly)
-        }
-        Ui.Button {
-            colors: panel.colors
-            objectName: "btn_preacceptance_clear"
-            text: "清空显示"
-            enabled: panel.state.canClearDisplay
-            toolTipText: "清空全部点的接收值、通道比对、人工结论显示和计数，并退出异常筛选。\n搜索、验收基准及已保存的批次、验收证据和报告保留。"
-            Accessible.description: toolTipText
-            onClicked: panel.state.clearDisplay()
-        }
-        Ui.DisplayFilter {
-            colors: panel.colors
-            objectName: "btn_preacceptance_filter"
+            Layout.fillWidth: true
+            searchObjectName: "le_preacceptance_search"
+            clearObjectName: "btn_preacceptance_clear"
+            filterObjectName: "btn_preacceptance_filter"
             exceptionActionObjectName: "act_preacceptance_filter_exceptions"
+            searchPlaceholder: "搜索主站点名、确认人或说明"
+            clearEnabled: panel.state.canClearDisplay
+            clearToolTipText: "清空全部点的接收值、通道比对、人工结论显示和计数，并退出异常筛选。\n搜索、验收基准及已保存的批次、验收证据和报告保留。"
             exceptionsOnly: panel.state.failuresOnly
-            onExceptionsToggled: enabled => panel.state.filter(type.currentIndex + 1, search.text, enabled)
+            onSearchEdited: text => panel.state.filter(type.currentIndex + 1, text, panel.state.failuresOnly)
+            onClearRequested: panel.state.clearDisplay()
+            onExceptionsToggled: enabled => panel.state.filter(type.currentIndex + 1, searchText, enabled)
+        }
+        contextContent: RowLayout {
+            spacing: 8
+            Ui.Combo {
+                objectName: "cmb_preacceptance_bay"; colors: panel.colors; compact: true
+                Layout.preferredWidth: 160; Layout.minimumWidth: 120
+                model: panel.state.bayOptions; textRole: "name"; valueRole: "id"
+                currentIndex: {
+                    for (let i=0; i<model.length; ++i) if (model[i].id === panel.state.selectedBay) return i
+                    return 0
+                }
+                onActivated: panel.state.setBayFilter(currentValue)
+                Accessible.name: "按间隔筛选显示"
+                ToolTip.visible: hovered; ToolTip.text: "按完整间隔归属筛选显示，执行范围和勾选保留。"
+            }
+            Ui.Button {
+                colors: panel.colors; compact: true
+                objectName: "btn_preacceptance_bays"; text: "间隔归属"
+                onClicked: bayDialog.open()
+            }
         }
     }
     Rectangle {
