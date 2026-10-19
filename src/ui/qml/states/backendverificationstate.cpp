@@ -23,7 +23,7 @@ BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObj
     });
     connect(&m_worker,&QFutureWatcher<BackendVerificationCompletion>::finished,this,[this]{
         m_working=false;const auto result=m_worker.result();m_message=result.error.isEmpty()?result.message:result.error;
-        if(result.error.isEmpty())m_snapshot=result.snapshot;
+        if(result.error.isEmpty() || result.committed)m_snapshot=result.snapshot;
         else if(!result.snapshot.error.isEmpty()){m_snapshot=result.snapshot;m_snapshot.results.clear();}
         publish();
     });
@@ -68,6 +68,11 @@ QVariantMap BackendVerificationState::revisionSummary()const
 QString BackendVerificationState::summary()const
 {
     int pass=0,suspect=0,missing=0;for(const auto&r:m_snapshot.results){if(r.status=="PASS")++pass;else if(r.status=="SUSPECT")++suspect;else ++missing;}
+    if(m_snapshot.context.sourceKind=="STATION_AUTO_YX"){
+        const auto counts=QStringLiteral("104 实收 %1 条   后台日志 %2 条").arg(m_snapshot.master.size()).arg(m_snapshot.history.size());
+        return m_snapshot.state=="VERIFIED"?counts+QStringLiteral("   一致 %1   异常 %2").arg(pass).arg(suspect+missing)
+                                          :counts+QStringLiteral("   待核对");
+    }
     return QStringLiteral("任务遥信 %1   后台日志 %2   一致 %3   可疑 %4   未找到/未映射 %5").arg(m_snapshot.master.size()).arg(m_snapshot.history.size()).arg(pass).arg(suspect).arg(missing);
 }
 QString BackendVerificationState::source()const
@@ -194,7 +199,7 @@ void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteRes
     m_snapshot.master+=m_captureRequest.events;
     if(m_captureRequest.finish){
         m_finishPending=false;m_snapshot.state=m_captureRequest.completed?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
-        m_message=m_snapshot.master.isEmpty()&&!strictSoe()?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。")
+        m_message=m_snapshot.master.isEmpty()&&!strictSoe()&&m_snapshot.context.sourceKind!="STATION_AUTO_YX"?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。")
             :m_captureRequest.completed?QStringLiteral("采集证据已保存，请导入本轮后台日志核对。")
                                       :QStringLiteral("验收中断，采集证据已保存，不能形成专项通过结论。");
     }
@@ -260,6 +265,17 @@ void BackendVerificationState::verify(double threshold,int window)
     if (!m_imports->accounts()->check()) return;
     if(!canVerify())return;m_working=true;const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
     m_worker.setFuture(QtConcurrent::run([path,id,threshold,window,actor]{return BackendVerificationTask::verify(path,id,threshold,window,actor);}));emit changed();
+}
+void BackendVerificationState::importAndVerifyLog(const QUrl &url,double threshold,int window)
+{
+    if(!m_imports->accounts()->check() || url.isEmpty())return;
+    if(!canImport() || m_snapshot.context.sourceKind!="STATION_AUTO_YX"){
+        m_message=QStringLiteral("请等待本轮自动发送、104 检查及证据保存完成后导入日志。");emit changed();return;
+    }
+    if(!url.isLocalFile()){m_message=QStringLiteral("请选择本地日志文件。");emit changed();return;}
+    m_working=true;m_message=QStringLiteral("正在导入并核对本轮后台日志。");
+    const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
+    m_worker.setFuture(QtConcurrent::run([path,id,url,threshold,window,actor]{return BackendVerificationTask::importAndVerifyLog(path,id,url.toLocalFile(),threshold,window,actor);}));emit changed();
 }
 void BackendVerificationState::verifySoe(double threshold,int window,int tolerance)
 {

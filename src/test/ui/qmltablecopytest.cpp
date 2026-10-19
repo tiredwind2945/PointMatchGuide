@@ -196,6 +196,36 @@ private slots:
         rightClick(root.get(), view);
         QVERIFY(!menu->property("visible").toBool());
     }
+    void sharedTableShowsAutomaticVerificationStatus()
+    {
+        PointMatchTableModel model;
+        PointMatchTableRow point;
+        point.key = "master-1";
+        point.cells = {"测试遥信", "本轮结论"};
+        model.load({"主站点名", "结论"}, {point});
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("statusModel", &model);
+        auto root = window(engine, R"QML(
+            Ui.ValueTable {
+                anchors.fill: parent
+                tableModel: statusModel; colors: theme; statusColumn: 1
+            }
+        )QML");
+        QVERIFY(root);
+        QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *view = root->findChild<QQuickItem *>("tbv_mode_points"); QVERIFY(view);
+        QTRY_VERIFY(cell(view, 0) && cell(view, 1));
+        for (const auto &status : QVector<QPair<QString, QString>>{
+                 {"PASS", "success"}, {"FAIL", "failure"}, {"SKIP", "failure"},
+                 {"UNKNOWN", "warning"}, {"UNTESTED", ""}}) {
+            point.status = status.first;
+            model.apply(point);
+            QTRY_COMPARE(cell(view, 1)->property("tone").toString(), status.second);
+            QCOMPARE(cell(view, 0)->property("tone").toString(), QString());
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
     void nestedScrollBarsKeepIndependentMouseTargets()
     {
         PointMatchTableModel model;

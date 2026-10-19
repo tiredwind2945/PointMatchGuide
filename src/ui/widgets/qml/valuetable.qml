@@ -12,6 +12,7 @@ ColumnLayout {
     property int selectedRow: -1
     property real choicePopupWidth: 0
     property bool editable: false
+    property string emptyText: "暂无符合条件的点位"
     property var widths: []
     property int frozenColumnCount: 0
     property var defaultHiddenColumns: ({})
@@ -40,9 +41,9 @@ ColumnLayout {
     signal choiceSelected(int row, int choice)
     spacing: 0
     function statusTone(status) {
-        if (["UPDATED", "COMPLETED", "ACCEPTED"].includes(status)) return "success"
+        if (["UPDATED", "COMPLETED", "ACCEPTED", "PASS"].includes(status)) return "success"
         if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN"].includes(status)) return "warning"
-        if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED"].includes(status))
+        if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED", "FAIL", "SKIP"].includes(status))
             return "failure"
         return ""
     }
@@ -295,7 +296,7 @@ ColumnLayout {
             objectName: "lbl_mode_empty"
             anchors.centerIn: parent
             visible: table.rows === 0
-            text: "暂无符合条件的点位"
+            text: panel.emptyText
             color: panel.colors.muted
         }
     }

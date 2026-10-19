@@ -12,7 +12,7 @@
       key: 'station_remote_check', name: '站内远动校核',
       icon: 'workflow',
       description: '模拟 61850 装置与 104 主站，校核远动机转发数据，并比对后台日志。',
-      required: ['SCD', 'RCD'], optional: '主站点表用于后台核对',
+      required: ['SCD', 'RCD', '主站点表'], optional: '主站点表用于自动遥信与后台核对',
       requiresScd: true, diagram: 'stationremotecheck.svg'
     },
     {

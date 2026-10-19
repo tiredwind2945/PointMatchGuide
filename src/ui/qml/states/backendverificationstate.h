@@ -63,6 +63,7 @@ public:
     Q_INVOKABLE void reload();
     Q_INVOKABLE void selectRevision(int id);
     Q_INVOKABLE void importLog(const QUrl &source);
+    Q_INVOKABLE void importAndVerifyLog(const QUrl &source,double threshold=1.0,int windowSeconds=60);
     Q_INVOKABLE void verify(double threshold,int windowSeconds);
     Q_INVOKABLE void verifySoe(double threshold,int windowSeconds,int toleranceMs);
     Q_INVOKABLE void retryCaptureSave();

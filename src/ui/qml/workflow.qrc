@@ -72,6 +72,7 @@
 <file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/services.svg">../../resources/theme/services.svg</file>
 <file alias="assets/log.svg">../../resources/theme/log.svg</file>
+<file alias="assets/settings.svg">../../resources/theme/settings.svg</file>
 <file alias="assets/palette.svg">../../resources/theme/palette.svg</file>
 <file alias="assets/help.svg">../../resources/theme/help.svg</file>
 </qresource><qresource prefix="/">

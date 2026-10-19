@@ -111,9 +111,9 @@ QVariantList ProjectManagementState::modes()const{
     const QStringList descriptions={QStringLiteral("模拟 61850 装置与 104 主站，校核远动机转发数据，并比对后台日志。"),QStringLiteral("由继保仪或真实装置发点，本工具作为 104 主站接收与记录。"),QStringLiteral("接收主站侧 104 数据，依据点表映射更新 61850 模型并转发。"),QStringLiteral("按 RCD 遥信或遥测顺序更新 61850 数据，不执行 104 闭环验收。")};
     const QStringList images = {"stationremotecheck", "masterstationsimulation", "masterstationpointmatch", "sequenceforwarding"};
     const QStringList icons = {"workflow", "radiotower", "network", "listordered"};
-    const QList<QStringList> requiredFiles = {{"SCD", "RCD"}, {"主站点表"},
+    const QList<QStringList> requiredFiles = {{"SCD", "RCD", "主站点表"}, {"主站点表"},
                                              {"SCD", "RCD", "主站点表"}, {"SCD", "RCD", "主站点表"}};
-    const QStringList preparationNotes = {"主站点表用于后台核对", "SCD、RCD 可选，可无 SCD 创建",
+    const QStringList preparationNotes = {"主站点表用于自动遥信与后台核对", "SCD、RCD 可选，可无 SCD 创建",
                                           "104 对端为主站对点模块", "只建立 61850 通道，当前为手动批次"};
     QVariantList result;for(const auto mode:{ProjectMode::kStationRemoteCheck,ProjectMode::kMasterStationSimulation,ProjectMode::kMasterStationPointMatch,ProjectMode::kSequenceForwarding}){
         const QString key=QLatin1String(mode);const bool ready=key==QLatin1String(ProjectMode::kStationRemoteCheck);

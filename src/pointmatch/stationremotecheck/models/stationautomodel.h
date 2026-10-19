@@ -13,7 +13,7 @@ public:
     QVariant data(const QModelIndex &,int role=Qt::DisplayRole)const override;
     QVariant headerData(int,Qt::Orientation,int role=Qt::DisplayRole)const override;
     QHash<int,QByteArray> roleNames()const override;
-    void load(QVector<StationAutoRow> rows);
+    void load(QVector<StationAutoRow> rows,bool clearResults=false);
     void sending(int masterId,bool expected);
     const StationAutoRow &row(int index)const;
     QVariantMap statistics()const;
@@ -26,6 +26,7 @@ class StationAutoFilter final : public QSortFilterProxyModel
 public:
     explicit StationAutoFilter(QObject *parent=nullptr):QSortFilterProxyModel(parent){}
     void filter(const QString &search,bool problems){m_search=search.trimmed();m_problems=problems;invalidateFilter();}
+    bool problemsOnly()const{return m_problems;}
 protected:
     bool filterAcceptsRow(int,const QModelIndex &)const override;
 private:

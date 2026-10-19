@@ -23,6 +23,12 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     connect(backend,&BackendVerificationState::changed,this,[this]{
         refreshRows();
         if(!busy() && !m_backend->executing())m_lock.reset();
+        const auto &snapshot=m_backend->snapshot();
+        if(!hasCurrentRun() || snapshot.state!="CAPTURED" || !snapshot.sourceFile.isEmpty())m_logPromptPending=false;
+        if(hasCurrentRun() && snapshot.runId==m_liveRunId && snapshot.runId!=m_promptedRunId
+            && snapshot.state=="CAPTURED" && snapshot.sourceFile.isEmpty() && !busy() && !m_backend->executing()){
+            m_promptedRunId=snapshot.runId;m_logPromptPending=true;
+        }
         emit changed();
     });
     connect(&m_reader,&QFutureWatcher<StationRemoteCheckSnapshot>::finished,this,[this]{
@@ -32,7 +38,7 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         m_preparing=false;const auto snapshot=m_starter.result();
         if(!snapshot.error.isEmpty()){m_message=snapshot.error;m_lock.reset();emit changed();return;}
-        m_backend->beginAutomaticCapture(snapshot);
+        m_liveRunId=snapshot.runId;m_backend->beginAutomaticCapture(snapshot);
         if(m_startCancelled){m_message=QStringLiteral("任务创建期间已停止，尚未发送。");m_backend->finishAutomaticCapture(false,m_message);emit changed();return;}
         if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs)){
             m_backend->finishAutomaticCapture(false,QStringLiteral("自动发送参数或点集无效。"));
@@ -40,6 +46,11 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         emit changed();
     });
     connect(&m_saver,&QFutureWatcher<QString>::finished,this,&StationRemoteAutoState::completeSave);
+    connect(&m_settingsSaver,&QFutureWatcher<QString>::finished,this,[this]{
+        m_settingsSaving=false;const auto error=m_settingsSaver.result();
+        if(error.isEmpty())m_snapshot.parameters.sendIntervalMs=m_pendingInterval;
+        m_message=error.isEmpty()?QStringLiteral("发送间隔已保存。"):error;emit changed();
+    });
     connect(&m_engine,&StationAutoYx::changed,this,&StationRemoteAutoState::changed);
     connect(&m_engine,&StationAutoYx::dispatched,this,[this](int id,bool,bool expected){m_backend->markAutomaticDispatch(id);m_dispatched[id]=expected;m_model.sending(id,expected);emit changed();});
     connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
@@ -51,7 +62,7 @@ StationRemoteAutoState::~StationRemoteAutoState(){waitForWrites();m_reader.waitF
 void StationRemoteAutoState::reload()
 {
     if(busy())return;
-    ++m_generation;m_snapshot={};m_detail.clear();
+    ++m_generation;m_snapshot={};m_detail.clear();m_liveRunId=0;m_promptedRunId=0;m_logPromptPending=false;m_displayCleared=false;
     if(m_loading)return;
     if(!m_imports->hasProject() || m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck)){refreshRows();emit changed();return;}
     m_loading=true;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
@@ -60,6 +71,30 @@ void StationRemoteAutoState::reload()
 bool StationRemoteAutoState::canStart()const
 {
     return startHint().isEmpty();
+}
+int StationRemoteAutoState::intervalMs()const
+{
+    const int interval=m_snapshot.parameters.sendIntervalMs;
+    return interval>=10 && interval<=300000?interval:200;
+}
+bool StationRemoteAutoState::canConfigure()const
+{
+    return m_imports->projectModeId()==QLatin1String(ProjectMode::kStationRemoteCheck)
+        && ready() && m_imports->accounts()->canOperate() && !m_imports->accounts()->locked()
+        && !busy() && !m_backend->busy() && !m_backend->executing() && !m_imports->busy()
+        && !m_imports->pointMatchBusy() && !qobject_cast<ReportPageState*>(m_imports->report())->exporting();
+}
+bool StationRemoteAutoState::needsLogVerification()const
+{
+    return hasCurrentRun() && m_backend->snapshot().state=="CAPTURED";
+}
+void StationRemoteAutoState::saveInterval(int interval)
+{
+    if(!m_imports->accounts()->check() || !canConfigure())return;
+    if(interval<10 || interval>300000){m_message=QStringLiteral("发送间隔须为 10～300000 ms。");emit changed();return;}
+    m_pendingInterval=interval;m_settingsSaving=true;m_message=QStringLiteral("正在保存发送间隔。");
+    const auto directory=m_snapshot.directory;
+    m_settingsSaver.setFuture(QtConcurrent::run([directory,interval]{return StationAutoRepository::saveInterval(directory,interval);}));emit changed();
 }
 QString StationRemoteAutoState::startHint()const
 {
@@ -103,8 +138,10 @@ bool StationRemoteAutoState::hasCurrentRun()const
 QString StationRemoteAutoState::phase()const
 {
     if(m_saveFailed)return QStringLiteral("结果保存失败 · 请重试保存");
+    if(m_settingsSaving)return QStringLiteral("正在保存校核设置");
     if(m_preparing)return QStringLiteral("正在创建本轮任务");
     if(running())return paused()?QStringLiteral("已暂停后续发送 · 仍记录在途反馈"):QStringLiteral("正在自动发送并接收遥信");
+    if(m_backend->executing() && hasCurrentRun() && m_backend->snapshot().state!="RUNNING")return QStringLiteral("正在处理后台日志");
     if(busy() || m_backend->executing())return QStringLiteral("正在保存本轮证据");
     const auto &snapshot=m_backend->snapshot();
     if(!hasCurrentRun())return QStringLiteral("待开始自动校核");
@@ -115,14 +152,17 @@ QString StationRemoteAutoState::phase()const
 void StationRemoteAutoState::refreshRows()
 {
     auto snapshot=m_backend->snapshot();
+    if(snapshot.runId!=m_clearedRunId || snapshot.historyRevisionId!=m_clearedHistoryRevisionId
+        || snapshot.checkRevisionId!=m_clearedCheckRevisionId)m_displayCleared=false;
     if(!hasCurrentRun()){
         snapshot={};snapshot.context.mappings=m_snapshot.masterRows;
     }
-    m_model.load(StationAutoSummary::rows(snapshot));
+    m_model.load(StationAutoSummary::rows(snapshot),m_displayCleared);
     for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.sending(it.key(),it.value());
 }
 void StationRemoteAutoState::start(int interval)
 {
+    if(interval==0)interval=intervalMs();
     if(!canStart()){m_message=startHint();emit changed();return;}
     if(interval<10 || interval>300000){m_message=QStringLiteral("发送间隔须为 10～300000 ms。");emit changed();return;}
     if(!m_imports->accounts()->authorize(this,"START_STATION_AUTO_YX",
@@ -149,7 +189,7 @@ void StationRemoteAutoState::start(int interval)
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
     context.basis["commonAddress"]=m_transport->commonAddress();
     context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());
-    m_interval=interval;m_preparing=true;m_startCancelled=false;m_pending.clear();m_writing.clear();m_dispatched.clear();m_message.clear();
+    m_interval=interval;m_preparing=true;m_startCancelled=false;m_logPromptPending=false;m_displayCleared=false;m_pending.clear();m_writing.clear();m_dispatched.clear();m_message.clear();
     refreshRows();
     const auto path=m_snapshot.directory;
     m_starter.setFuture(QtConcurrent::run([path,context]{int id=-1;BackendVerificationSnapshot snapshot;
@@ -182,6 +222,13 @@ void StationRemoteAutoState::finishCapture()
     m_finishPending=false;m_backend->finishAutomaticCapture(m_finishCompleted,m_finishReason);emit changed();
 }
 void StationRemoteAutoState::retrySave(){if(!m_imports->accounts()->check() || !m_saveFailed)return;m_saveFailed=false;flushResults();}
+void StationRemoteAutoState::clear()
+{
+    if(!canConfigure() || !m_imports->accounts()->check())return;
+    const auto &snapshot=m_backend->snapshot();
+    m_clearedRunId=snapshot.runId;m_clearedHistoryRevisionId=snapshot.historyRevisionId;m_clearedCheckRevisionId=snapshot.checkRevisionId;
+    m_displayCleared=true;m_detail.clear();refreshRows();emit changed();
+}
 void StationRemoteAutoState::resume(){if(m_imports->accounts()->check())m_engine.resume();}
 void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing)m_startCancelled=true;m_engine.stop();}
 void StationRemoteAutoState::showDetails(int row)
@@ -191,6 +238,7 @@ void StationRemoteAutoState::showDetails(int row)
 void StationRemoteAutoState::waitForWrites()
 {
     disconnect(&m_starter,nullptr,this,nullptr);disconnect(&m_saver,nullptr,this,nullptr);
+    disconnect(&m_settingsSaver,nullptr,this,nullptr);m_settingsSaver.waitForFinished();
     if(m_preparing){m_starter.waitForFinished();const auto snapshot=m_starter.result();m_preparing=false;
         if(snapshot.error.isEmpty()){m_backend->beginAutomaticCapture(snapshot);m_finishPending=true;m_finishCompleted=false;m_finishReason=QStringLiteral("任务创建期间退出，尚未发送。");}}
     m_engine.prepareForTeardown();

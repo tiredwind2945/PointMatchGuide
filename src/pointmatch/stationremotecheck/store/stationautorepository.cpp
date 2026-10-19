@@ -4,6 +4,9 @@
 #include <QJsonDocument>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QLockFile>
+#include <QDir>
+#include "store/configuration/pointmatchconfigstore.h"
 
 QString StationAutoRepository::begin(const QString &directory, const BackendVerificationContext &context, int &runId)
 {
@@ -23,6 +26,23 @@ QString StationAutoRepository::resultJson(const StationAutoYxResult &result)
 {
     return QString::fromUtf8(QJsonDocument(QJsonObject{{"masterId", result.masterId}, {"status", result.status},
         {"sent", result.sent}, {"received", result.received}, {"reason", result.reason}}).toJson(QJsonDocument::Compact));
+}
+QString StationAutoRepository::saveInterval(const QString &directory,int intervalMs)
+{
+    if(intervalMs<10 || intervalMs>300000)return QStringLiteral("发送间隔须为 10～300000 ms。");
+    QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));lock.setStaleLockTime(0);
+    if(!lock.tryLock(0))return QStringLiteral("工程正在执行其他任务，发送间隔未保存。");
+    ProjectDatabase connection(directory,false);
+    if(!connection.error().isEmpty())return connection.error();
+    auto db=connection.database();QSqlQuery begin(db);
+    if(!begin.exec("BEGIN IMMEDIATE"))return begin.lastError().text();
+    PointMatchConfigStore store;store.setDatabase(db);QString error;
+    auto config=store.load(1,&error);
+    if(!error.isEmpty()){db.rollback();return error;}
+    config.sendIntervalMs=intervalMs;
+    if(!store.save(1,config)){db.rollback();return QStringLiteral("发送间隔保存失败，原参数已保留。");}
+    if(!db.commit())return db.lastError().text();
+    return {};
 }
 QString StationAutoRepository::saveResults(const QString &directory, int runId,
     const QVector<StationAutoYxResult> &results, const QString &actor)

@@ -20,6 +20,11 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY changed)
     Q_PROPERTY(bool completed READ completed NOTIFY changed)
     Q_PROPERTY(bool hasCurrentRun READ hasCurrentRun NOTIFY changed)
+    Q_PROPERTY(bool canConfigure READ canConfigure NOTIFY changed)
+    Q_PROPERTY(bool problemsOnly READ problemsOnly NOTIFY changed)
+    Q_PROPERTY(int intervalMs READ intervalMs NOTIFY changed)
+    Q_PROPERTY(bool needsLogVerification READ needsLogVerification NOTIFY changed)
+    Q_PROPERTY(bool logPromptPending READ logPromptPending NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
@@ -30,7 +35,7 @@ public:
     ~StationRemoteAutoState()override;
     QAbstractItemModel *table(){return &m_filter;}
     bool ready()const{return !m_loading && m_snapshot.error.isEmpty() && !m_snapshot.masterRows.isEmpty();}
-    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending;}
+    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving;}
     bool running()const{return m_engine.active();}
     bool paused()const{return m_engine.paused();}
     bool canStart()const;
@@ -38,16 +43,24 @@ public:
     bool completed()const;
     bool hasCurrentRun()const;
     bool hasData()const{return ready();}
+    bool canConfigure()const;
+    bool problemsOnly()const{return m_filter.problemsOnly();}
+    int intervalMs()const;
+    bool needsLogVerification()const;
+    bool logPromptPending()const{return m_logPromptPending;}
     QString message()const;
     QString startHint()const;
     QString phase()const;
     QVariantMap statistics()const{return m_model.statistics();}
     QString detail()const{return m_detail;}
-    Q_INVOKABLE void start(int intervalMs=200);
+    Q_INVOKABLE void start(int intervalMs=0);
+    Q_INVOKABLE void saveInterval(int intervalMs);
+    Q_INVOKABLE void dismissLogPrompt(){if(m_logPromptPending){m_logPromptPending=false;emit changed();}}
     Q_INVOKABLE void pause(){m_engine.pause();}
     Q_INVOKABLE void resume();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void retrySave();
+    Q_INVOKABLE void clear();
     Q_INVOKABLE void filter(const QString &search,bool problemsOnly){m_filter.filter(search,problemsOnly);emit changed();}
     Q_INVOKABLE void showDetails(int row);
     void reload();
@@ -69,6 +82,7 @@ private:
     QFutureWatcher<StationRemoteCheckSnapshot> m_reader;
     QFutureWatcher<BackendVerificationSnapshot> m_starter;
     QFutureWatcher<QString> m_saver;
+    QFutureWatcher<QString> m_settingsSaver;
     QVector<StationAutoYxPoint> m_prepared;
     QVector<StationAutoYxResult> m_pending, m_writing;
     QHash<int,bool> m_dispatched;
@@ -76,6 +90,10 @@ private:
     QString m_message,m_detail,m_finishReason;
     quint64 m_generation=0,m_readGeneration=0;
     int m_interval=200;
+    int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;
     bool m_loading=false,m_preparing=false,m_saving=false,m_saveFailed=false,m_finishPending=false,m_finishCompleted=false;
     bool m_startCancelled=false;
+    bool m_settingsSaving=false,m_logPromptPending=false;
+    bool m_displayCleared=false;
+    int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;
 };

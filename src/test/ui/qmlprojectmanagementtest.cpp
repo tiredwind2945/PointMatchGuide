@@ -781,7 +781,7 @@ private slots:
         QVERIFY(picker); QVERIFY(communication); QVERIFY(close);
         const auto capture = qEnvironmentVariable("PMG_QML_CREATION_CAPTURE_DIR");
         if (!capture.isEmpty()) QVERIFY(QDir().mkpath(capture));
-        const QList<QStringList> required = {{"SCD", "RCD"}, {"主站点表"}, {"SCD", "RCD", "主站点表"}, {"SCD", "RCD", "主站点表"}};
+        const QList<QStringList> required = {{"SCD", "RCD", "主站点表"}, {"主站点表"}, {"SCD", "RCD", "主站点表"}, {"SCD", "RCD", "主站点表"}};
         for (int index = 0; index < 4; ++index) {
             QSignalSpy rendered(window, &QQuickWindow::frameSwapped);
             window->requestUpdate();

@@ -41,7 +41,12 @@ bool read(const QString &directory,int id,BackendVerificationCompletion &out)
 BackendVerificationCompletion BackendVerificationTask::importLog(const QString &directory,int id,const QString &source,const QString &operatorName)
 {
     BackendVerificationCompletion out;QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));
-    if(!acquire(lock,out)||!read(directory,id,out))return out;
+    if(!acquire(lock,out))return out;
+    return importLogLocked(directory,id,source,operatorName);
+}
+BackendVerificationCompletion BackendVerificationTask::importLogLocked(const QString &directory,int id,const QString &source,const QString &operatorName)
+{
+    BackendVerificationCompletion out;if(!read(directory,id,out))return out;
     const QString folder=QDir(directory).filePath("files/backend");
     if(!QDir().mkpath(folder)){out.error=QStringLiteral("无法创建后台日志目录。");return out;}
     QTemporaryDir staging(folder+"/import-XXXXXX");
@@ -64,6 +69,7 @@ BackendVerificationCompletion BackendVerificationTask::importLog(const QString &
         out.error=QStringLiteral("无法将后台日志证据副本设置为只读，旧修订已保留。");return out;}
     out.error=BackendVerificationRepository::replaceHistory(directory,id,records,file,digest,operatorName);
     if(!out.error.isEmpty())return out;
+    out.committed=true;
     staging.setAutoRemove(false);
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
     out.message=QStringLiteral("已追加 %1 条日志的新修订（%2）；旧日志和核对修订保留，当前核对失效。").arg(records.size()).arg(parser.encoding());
@@ -79,9 +85,15 @@ BackendVerificationCompletion BackendVerificationTask::importLog(const QString &
 }
 BackendVerificationCompletion BackendVerificationTask::verify(const QString &directory,int id,double threshold,int window,const QString &operatorName)
 {
+    BackendVerificationCompletion out;QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));
+    if(!acquire(lock,out))return out;
+    return verifyLocked(directory,id,threshold,window,operatorName);
+}
+BackendVerificationCompletion BackendVerificationTask::verifyLocked(const QString &directory,int id,double threshold,int window,const QString &operatorName)
+{
     BackendVerificationCompletion out;
     if(!std::isfinite(threshold)||threshold<0||threshold>1||window<1||window>3600){out.error=QStringLiteral("名称阈值应为 0–1，时间窗应为 1–3600 秒。");return out;}
-    QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));if(!acquire(lock,out)||!read(directory,id,out))return out;
+    if(!read(directory,id,out))return out;
     if(out.snapshot.checkKind=="SOE"){out.error=QStringLiteral("该轮次必须使用严格 SOE 时标核对。");return out;}
     if(out.snapshot.history.isEmpty()){out.error=QStringLiteral("请先导入本轮后台日志。");return out;}
     if(!verifySource(out.snapshot,out.error))return out;
@@ -92,8 +104,29 @@ BackendVerificationCompletion BackendVerificationTask::verify(const QString &dir
         :BackendVerifier::verify(out.snapshot.master,events,out.snapshot.mappings,threshold,window);
     out.error=BackendVerificationRepository::replaceResults(directory,id,results,QStringLiteral("LOG"),threshold,window,0,operatorName);
     if(!out.error.isEmpty())return out;
+    out.committed=true;
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
     out.message=QStringLiteral("比对完成，结果已保存。");return out;
+}
+BackendVerificationCompletion BackendVerificationTask::importAndVerifyLog(const QString &directory,int id,const QString &source,double threshold,int window,const QString &operatorName)
+{
+    BackendVerificationCompletion out;
+    if(!std::isfinite(threshold)||threshold<0||threshold>1||window<1||window>3600){out.error=QStringLiteral("名称阈值应为 0–1，时间窗应为 1–3600 秒。");return out;}
+    QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));
+    if(!acquire(lock,out)||!read(directory,id,out))return out;
+    if(out.snapshot.context.sourceKind!="STATION_AUTO_YX"){
+        out.error=QStringLiteral("只有当前站内自动任务支持导入后自动核对。");return out;
+    }
+    auto imported=importLogLocked(directory,id,source,operatorName);
+    if(!imported.error.isEmpty())return imported;
+    auto checked=verifyLocked(directory,id,threshold,window,operatorName);
+    // Import and check are separate revisions. A check failure must still publish
+    // the committed import so a former VERIFIED projection cannot remain visible.
+    checked.committed=checked.committed||imported.committed;
+    if(checked.snapshot.runId<=0)checked.snapshot=imported.snapshot;
+    if(checked.error.isEmpty())checked.message=imported.message+"\n"+checked.message;
+    else checked.error+=QStringLiteral("\n日志已导入，核对尚未完成，可重试核对。");
+    return checked;
 }
 BackendVerificationCompletion BackendVerificationTask::exportResults(const QString &directory,int id,const QString &destination)
 {
