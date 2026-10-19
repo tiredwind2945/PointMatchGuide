@@ -165,14 +165,16 @@ docker build -f packaging/ciimage.dockerfile \
 
 准备镜像需要访问 Ubuntu 软件源。已有其他完整 Qt 6 Runner 时可在 GitLab CI/CD Variables 覆盖 `BUILD_RUNNER_TAG`、`BUILD_IMAGE`、`QT_ROOT` 与 `QT_VERSION`；SDK 必须具备前置条件中的模块和工具，且 SDK 与程序均须满足 Ubuntu 20.04 x86_64 / glibc 2.31 基线。高版本 glibc 编译的 Qt 库不能通过仅打包 C++ 运行库兼容旧系统，须使用低基线 SDK 重新编译。
 
-`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，仅检出 Core 与 Foundation，并在 GitLab 支持时按需下载文件内容。`main` 推送时先拉取 `POWERCOMM_FRAMEWORK_MAIN_REF` 指向的 `codex/qt6-legacy` 分支最新提交，再配置、编译和打包；构建日志记录实际检出的提交 SHA。正式版本标签仍使用 `POWERCOMM_FRAMEWORK_REF` 固定提交 `bb2a37ada500439c87c26f0f1df5dd12d4d8f4e1`，避免标签发布依赖随分支变动。该提交包含产品所需的日志批次订阅及存储状态接口、大型 SCD 解析内存优化及 IEC 61850 异步更新的工作线程分派修复。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。仅显式构建 `pointmatchguide`；默认按 Runner 可用 CPU 数并行编译。安装 ccache 的构建镜像会通过 GitLab Cache 复用编译结果，缓存按 Qt 版本和 GCC 10 隔离；ccache 根据源码和编译器内容校验命中，不会复用已改变依赖的旧对象。首次构建仍需填充缓存。旧镜像缺少 ccache 时构建会继续执行并提示重建镜像。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
+`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，仅检出 Core 与 Foundation，并在 GitLab 支持时按需下载文件内容。`main` 推送时先拉取 `POWERCOMM_FRAMEWORK_MAIN_REF` 指向的框架 `main` 分支最新提交，再配置、编译和打包；构建日志记录实际检出的提交 SHA。正式版本标签仍使用 `POWERCOMM_FRAMEWORK_REF` 固定提交 `5245703eaf05ee72c8adc520247323c260e00636`，避免标签发布依赖随分支变动。该提交包含产品所需的日志批次订阅及存储状态接口、大型 SCD 解析内存优化、IEC 61850 异步更新的工作线程分派修复，以及后台历史事件源证据和非变位计数接口。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。仅显式构建 `pointmatchguide`；默认按 Runner 可用 CPU 数并行编译。安装 ccache 的构建镜像会通过 GitLab Cache 复用编译结果，缓存按 Qt 版本和 GCC 10 隔离；ccache 根据源码和编译器内容校验命中，不会复用已改变依赖的旧对象。首次构建仍需填充缓存。旧镜像缺少 ccache 时构建会继续执行并提示重建镜像。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
+
+新增框架公共接口时，须先将实现、测试和契约推送到框架 `main`，再发布调用这些接口的产品代码。
 
 GitLab 的 **Settings → CI/CD → Variables** 沿用原有配置：
 
 | 变量 | 用途 |
 | --- | --- |
 | `GITLAB_DEPENDENCY_USER`、`GITLAB_DEPENDENCY_PASSWORD` | 成对配置，用于读取同 GitLab 的 PowerCommFramework；密码设置为 Masked，不能写入仓库 |
-| `POWERCOMM_FRAMEWORK_MAIN_REF` | `main` 构建时拉取的 PowerCommFramework 分支，默认 `refs/heads/codex/qt6-legacy` |
+| `POWERCOMM_FRAMEWORK_MAIN_REF` | `main` 构建时拉取的 PowerCommFramework 分支，默认 `refs/heads/main` |
 | `POWERCOMM_FRAMEWORK_REF` | 正式版本标签使用的固定 PowerCommFramework 提交 |
 | `NEXTCLOUD_PASSWORD` | 原 Nextcloud 用户的应用密码，设置为 Masked |
 | `NEXTCLOUD_USER`、`NEXTCLOUD_DAV_URL` | 已保留旧默认用户及“07 产品发布/对点/厂站侧”DAV 目录，可按实际环境覆盖 |

@@ -16,9 +16,9 @@ variables:
   CCACHE_COMPRESS: "true"
   CCACHE_COMPRESSLEVEL: "1"
   CCACHE_MAXSIZE: "2G"
-  # Release tags retain the verified dependency commit; main follows the Qt 6 branch.
-  POWERCOMM_FRAMEWORK_REF: "bb2a37ada500439c87c26f0f1df5dd12d4d8f4e1"
-  POWERCOMM_FRAMEWORK_MAIN_REF: "refs/heads/codex/qt6-legacy"
+  # Release tags retain the verified dependency commit; main follows framework main.
+  POWERCOMM_FRAMEWORK_REF: "5245703eaf05ee72c8adc520247323c260e00636"
+  POWERCOMM_FRAMEWORK_MAIN_REF: "refs/heads/main"
   NEXTCLOUD_USER: "1"
   NEXTCLOUD_DAV_URL: "http://172.18.87.100/remote.php/dav/files/1/07%20%E4%BA%A7%E5%93%81%E5%8F%91%E5%B8%83/%E5%AF%B9%E7%82%B9/%E5%8E%82%E7%AB%99%E4%BE%A7"
 

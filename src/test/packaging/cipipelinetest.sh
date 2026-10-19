@@ -187,7 +187,7 @@ export QT_VERSION=6.10.3
 # Each case selects its own branch/tag context instead of inheriting the Runner's.
 export CI_SERVER_URL='https://gitlab.invalid' CI_JOB_TOKEN='fixture-job-token' CI_COMMIT_TAG='' CI_COMMIT_BRANCH=''
 export POWERCOMM_FRAMEWORK_REF='release/framework-fixture' BUILD_JOBS=3
-export CI_DEFAULT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF='refs/heads/codex/qt6-legacy'
+export CI_DEFAULT_BRANCH=main POWERCOMM_FRAMEWORK_MAIN_REF='refs/heads/main'
 export NEXTCLOUD_USER='fixture-user' NEXTCLOUD_PASSWORD='fixture-password'
 export NEXTCLOUD_DAV_URL='https://nextcloud.invalid/remote.php/dav/files/fixture-user/releases/'
 BUILD_SCRIPT="$FIXTURE_REPO/packaging/cibuild.sh"
@@ -452,9 +452,9 @@ configure_index = next(index for index, call in enumerate(calls)
                        if call['tool'] == 'cmake' and '-S' in call['args'])
 build_index = next(index for index, call in enumerate(calls)
                    if call['tool'] == 'cmake' and '--build' in call['args'])
-assert calls[fetch_index]['args'][-1] == 'refs/heads/codex/qt6-legacy', 'main fetches the latest dependency branch'
+assert calls[fetch_index]['args'][-1] == 'refs/heads/main', 'main fetches the latest dependency branch'
 assert fetch_index < configure_index < build_index, 'dependency fetch precedes configure and compile'
-assert 'PowerCommFramework：refs/heads/codex/qt6-legacy -> 0123456789abcdef0123456789abcdef01234567' in pathlib.Path(sys.argv[2]).read_text(), 'main logs resolved dependency commit'
+assert 'PowerCommFramework：refs/heads/main -> 0123456789abcdef0123456789abcdef01234567' in pathlib.Path(sys.argv[2]).read_text(), 'main logs resolved dependency commit'
 CHECK
 echo 'PASS: main 推送先拉取依赖分支，再配置和编译'
 reset_calls
