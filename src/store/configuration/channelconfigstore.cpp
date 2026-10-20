@@ -232,9 +232,10 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
 }
 
 
-Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId, QString *error)
+Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId, QString *error, bool *found)
 {
     if (error) error->clear();
+    if (found) *found = false;
     Protocol61850Config cfg;
     cfg.projectId = projectId;
     QSqlQuery query(m_db);
@@ -251,6 +252,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId, Q
     query.addBindValue(projectId);
 
     if (query.exec() && query.next()) {
+        if (found) *found = true;
         cfg.version       = query.value(0).toString();
         cfg.mmsPort       = query.value(1).toInt();
         cfg.timeSync      = query.value(2).toString();

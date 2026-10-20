@@ -17,6 +17,8 @@ QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自�
 `qt6coretests.cmake` 的规则目标通过 `pmg_add_qt6_rule_test` 以 Qt Core/Test 为基础依赖，并链接 `qml.cmake` 中所属模块的共享实现；`pointtype`、`mmsreferenceindex`、`projectmode`、`pointmatchselection`、`stationremotecheckpolicy`、`simu104commandpolicy` 和 `powerpointmatching` 无需构建通用业务支撑库。包含 Store、导入或协议交互的回归继续复用 `pmg_qt6core_test_support`。
 `networkdhcpconfiguration`、`iec61850dualnetworkpolicy`、`iec61850networkvalidation` 和 `iec61850receiverconfig` 复用网络规则模块；网络规则额外链接 Qt Network，测试使用虚拟配置或注入的命令执行器，不修改实际网卡。`reportintegrity` 仅依赖 Qt Core/Test，以临时文件验证无覆盖发布、只读属性与失败撤回。
 
+`qmlnetwork` 覆盖站内模式未配置通道时默认启用 SNTP、保留已保存的开关、其他模式默认值不变，以及对时参数默认展开、手动收起和重载恢复；打开页面不写库、不启动服务。`channelconfigstoredualnetwork` 同时覆盖区分配置缺失、已保存及读取失败的结果。
+
 目录整理前的独立 UI 构建缓存记录 `src/test/ui/qmlshell` 入口。保留这些产物，并为新入口配置新的构建目录；以下示例使用 `.build/qmltests`。
 
 独立配置与按需验证：

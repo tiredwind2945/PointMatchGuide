@@ -444,6 +444,8 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     setLoadMessage(snapshot.error);
     if (!snapshot.error.isEmpty()) return;
     m_config = snapshot;
+    if (!snapshot.serverConfigured && projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck))
+        m_config.server.timeSync = Iec61850TimeSyncConfigPolicy::modeName(true);
     // These settings are fixed in the QML workflow, including saved configurations.
     m_config.server.mmsPort = 102;
     m_config.server.netType = QStringLiteral("A");
@@ -490,7 +492,7 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
         }
         setField("netcard", selected.value("name"));
     }
-    m_timeSyncStatus = Iec61850TimeSyncConfigPolicy::isEnabledMode(snapshot.server.timeSync)
+    m_timeSyncStatus = Iec61850TimeSyncConfigPolicy::isEnabledMode(m_config.server.timeSync)
         ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
 }
 QVariantMap NetworkPageState::fields() const

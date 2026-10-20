@@ -73,6 +73,7 @@ struct NetworkInputPage
         if (!network || !QTest::qWaitFor([&] { return network->ready() && !imports.busy(); })) return false;
         if (network->channel104Supported()) network->setChannel(0, true, "");
         if (network->serverSupported()) {
+            network->setField("sync", false);
             network->setField("ip", "192.0.2.10"); network->setField("mask", "255.255.255.0");
             network->setField("ipB", "198.51.100.10"); network->setField("maskB", "255.255.255.0");
             network->setField("sntpIp", "");

@@ -18,6 +18,9 @@ ColumnLayout {
     readonly property var enabledChannels: network.channels.slice(0, network.max104Channels).filter(channel => channel.enabled)
     readonly property var channelDiagnostics: network.channelDiagnostics || []
     readonly property string detailsProjectMode: network.projectMode
+    readonly property bool configurationReady: network.ready
+    onConfigurationReadyChanged: if (configurationReady && sntpSettings)
+        sntpSettings.expanded = network.projectMode === "station_remote_check"
     function diagnosticText(value) {
         return value === undefined || value === null || String(value).length === 0 ? "—" : String(value)
     }
@@ -107,6 +110,7 @@ ColumnLayout {
             && (validationRequested || (!activeFocus && text.length > 0))
             ? page.network.addressInputError(addressKind, text) : ""
         colors: page.colors
+        compact: true; implicitHeight: 34
         // Keep a loaded overlong value visible until the user repairs it.
         maximumLength: addressKind.length > 0
             ? Math.max(15, editedLength >= 0 ? editedLength : configuredAddress.length) : 32767
@@ -160,6 +164,7 @@ ColumnLayout {
         id: fieldControl
         property bool onCard: false
         colors: page.colors
+        compact: true; implicitHeight: 34
         background: Rectangle {
             radius: 6
             color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
@@ -176,15 +181,15 @@ ColumnLayout {
         default property alias actions: headingRow.data
         signal clicked()
         Layout.fillWidth: true
-        Layout.minimumHeight: 34; Layout.preferredHeight: 34; Layout.maximumHeight: 34
-        implicitHeight: 34
+        Layout.minimumHeight: implicitHeight; Layout.preferredHeight: implicitHeight; Layout.maximumHeight: implicitHeight
+        implicitHeight: Math.max(34, headingRow.implicitHeight)
         onClicked: if (collapsible) expanded = !expanded
         RowLayout {
             id: headingRow
             anchors.fill: parent; spacing: 8
             Label {
                 text: heading.title
-                font.pixelSize: 13; font.bold: true; color: page.colors.ink
+                font.pixelSize: 16; font.bold: true; color: page.colors.ink
                 Layout.fillWidth: true
             }
             Image {
@@ -257,9 +262,9 @@ ColumnLayout {
         property bool expanded: false
         property bool secondary: false
         leftPadding: 0; rightPadding: 0; padding: 0
-        Layout.fillWidth: true; implicitHeight: secondary ? 24 : 60
+        Layout.fillWidth: true; implicitHeight: Math.max(secondary ? 24 : 28, contentItem.implicitHeight)
         contentItem: RowLayout {
-            Label { text: sectionToggle.text; color: sectionToggle.secondary ? page.colors.muted : page.colors.ink; font.bold: !sectionToggle.secondary; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Label { text: sectionToggle.text; color: sectionToggle.secondary ? page.colors.muted : page.colors.ink; font.bold: !sectionToggle.secondary; font.pixelSize: sectionToggle.secondary ? 13 : 16; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Image { source: page.colors.dark ? "qrc:/qml/assets/chevrondowndark.svg" : "qrc:/qml/assets/chevrondown.svg"; Layout.preferredWidth: 12; Layout.preferredHeight: 8; sourceSize: Qt.size(24, 16); rotation: sectionToggle.expanded ? 180 : 0 }
         }
         background: Item {}
@@ -382,15 +387,8 @@ ColumnLayout {
                                 GridLayout {
                                     visible: protocol.expanded
                                     enabled: page.edit104
-                                    Layout.topMargin: 12; Layout.bottomMargin: 12
+                                    Layout.topMargin: 8; Layout.bottomMargin: 12
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
-                                    Label {
-                                        objectName: "lbl_network_104_shared"
-                                        visible: page.network.max104Channels > 1
-                                        Layout.columnSpan: 2; Layout.fillWidth: true
-                                        text: "以下协议参数由全部 104 通道共用。"
-                                        color: page.colors.muted; wrapMode: Text.Wrap
-                                    }
                                     Entry { objectName: "grp_network_104_port"; label: page.remoteRole + "端口"; field: "port104"; numeric: true }
                                     Entry { objectName: "grp_network_104_asdu"; label: "公共地址（CA）"; field: "asdu"; numeric: true }
                                     Label {
@@ -422,10 +420,10 @@ ColumnLayout {
                             }
                             Divider { visible: protocol.expanded }
                             ColumnLayout {
-                                Layout.fillWidth: true; Layout.margins: 24; spacing: 16
+                                Layout.fillWidth: true; Layout.margins: 24; spacing: 8
                                 Layout.topMargin: 12
                                 RowLayout {
-                                    Label { text: page.remoteRole + "地址"; font.bold: true; color: page.colors.ink }
+                                    Label { text: page.remoteRole + "地址"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
                                     Item { Layout.fillWidth: true }
                                 }
                                 GridLayout {
@@ -504,7 +502,7 @@ ColumnLayout {
                                 }
                                 ColumnLayout {
                                     objectName: "grp_network_active"
-                                    Layout.fillWidth: true; spacing: 16
+                                    Layout.fillWidth: true; spacing: 8
                                     visible: page.network.max104Channels > 1 && page.enabledChannels.length > 1
                                     Label {
                                         objectName: "lbl_network_active_role"
@@ -569,7 +567,7 @@ ColumnLayout {
                                 spacing: 0
                                 ColumnLayout {
                                     Layout.fillWidth: true; Layout.fillHeight: false; Layout.margins: 24
-                                    Layout.topMargin: 16; spacing: 12
+                                    Layout.topMargin: 16; Layout.bottomMargin: 16; spacing: 8
                                     Layout.alignment: Qt.AlignTop
                                     SectionHeading {
                                         title: "本机网络"
@@ -641,20 +639,33 @@ ColumnLayout {
                                     Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡与地址。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider {}
                                     RowLayout {
-                                        Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 8
+                                        Layout.fillWidth: true; Layout.topMargin: 4
                                         SectionToggle {
                                             id: details; objectName: "btn_network_ieds"
                                             text: "模拟 IED · " + (page.f.dual ? "双网" : "单网")
-                                            implicitHeight: 34
-                                        }
-                                        Label {
-                                            id: iedCount; objectName: "lbl_network_ied_count"
-                                            text: page.f.selectedCount + " 台"
-                                            color: page.colors.muted; font.pixelSize: 13
-                                            Accessible.description: "已选 " + page.f.selectedCount + " / " + page.network.ieds.length + " 台 IED"
-                                            ToolTip.visible: iedCountHover.hovered
-                                            ToolTip.text: Accessible.description
-                                            HoverHandler { id: iedCountHover }
+                                            contentItem: RowLayout {
+                                                spacing: 8
+                                                Label {
+                                                    text: details.text; color: page.colors.ink
+                                                    font.pixelSize: 16; font.bold: true
+                                                    Layout.minimumWidth: 0; elide: Text.ElideRight
+                                                }
+                                                Label {
+                                                    id: iedCount; objectName: "lbl_network_ied_count"
+                                                    text: page.f.selectedCount + " 台"
+                                                    color: page.colors.muted; font.pixelSize: 13
+                                                    Accessible.description: "已选 " + page.f.selectedCount + " / " + page.network.ieds.length + " 台 IED"
+                                                    ToolTip.visible: iedCountHover.hovered
+                                                    ToolTip.text: Accessible.description
+                                                    HoverHandler { id: iedCountHover }
+                                                }
+                                                Item { Layout.fillWidth: true }
+                                                Image {
+                                                    source: page.colors.dark ? "qrc:/qml/assets/chevrondowndark.svg" : "qrc:/qml/assets/chevrondown.svg"
+                                                    Layout.preferredWidth: 12; Layout.preferredHeight: 8
+                                                    sourceSize: Qt.size(24, 16); rotation: details.expanded ? 180 : 0
+                                                }
+                                            }
                                         }
                                         Action {
                                             id: restoreIeds; objectName: "btn_network_restore_ieds"
@@ -666,7 +677,7 @@ ColumnLayout {
                                     }
                                     ColumnLayout {
                                         visible: details.expanded
-                                        Layout.fillWidth: true; spacing: 12
+                                        Layout.fillWidth: true; spacing: 8
                                         RowLayout {
                                             NetInput {
                                                 id: iedSearch; objectName: "le_network_ied_search"
@@ -675,8 +686,8 @@ ColumnLayout {
                                             Ui.CheckBox {
                                                 objectName: "btn_network_ied_all"
                                                 colors: page.colors
-                                                Layout.preferredWidth: 42; Layout.preferredHeight: 42
-                                                implicitWidth: 42; implicitHeight: 42; padding: 11
+                                                Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                                                implicitWidth: 34; implicitHeight: 34; padding: 7
                                                 enabled: page.editServer && page.network.ieds.length > 0
                                                 checkState: page.f.selectedCount === 0 ? Qt.Unchecked
                                                     : page.f.selectedCount === page.network.ieds.length ? Qt.Checked : Qt.PartiallyChecked
@@ -760,8 +771,8 @@ ColumnLayout {
                                     }
                                 }
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.margins: 24; Layout.topMargin: 0; spacing: 12
-                                    SectionToggle { id: serverProtocol; objectName: "btn_network_server_protocol"; text: "协议参数 · MMS 102"; implicitHeight: 34 }
+                                    Layout.fillWidth: true; Layout.margins: 24; Layout.topMargin: 0; Layout.bottomMargin: 16; spacing: 8
+                                    SectionToggle { id: serverProtocol; objectName: "btn_network_server_protocol"; text: "协议参数 · MMS 102" }
                                     GridLayout {
                                         visible: serverProtocol.expanded
                                         Layout.fillWidth: true; columns: serverCard.width >= 700 ? 2 : 1; columnSpacing: 12
@@ -770,6 +781,7 @@ ColumnLayout {
                                             Label { text: "MMS 端口（固定）"; color: page.colors.muted }
                                             Ui.Field {
                                                 objectName: "le_network_port"; colors: page.colors
+                                                compact: true; implicitHeight: 34
                                                 Layout.fillWidth: true; text: String(page.f.port)
                                                 readOnly: true
                                             }
@@ -780,25 +792,27 @@ ColumnLayout {
                                 }
                                 Divider {}
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.fillHeight: false; Layout.margins: 24; spacing: 14
+                                    Layout.fillWidth: true; Layout.fillHeight: false; Layout.margins: 24
+                                    Layout.topMargin: 16; Layout.bottomMargin: 16; spacing: 8
                                     SectionToggle {
                                         id: sntpSettings; objectName: "btn_network_sntp"
-                                        text: "对时设置 · " + (page.f.sync ? (page.f.sntpIp || "待填写地址") : "未启用"); implicitHeight: 34
+                                        expanded: page.network.projectMode === "station_remote_check"
+                                        text: "对时设置 · " + (page.f.sync ? (page.f.sntpIp || "待填写地址") : "未启用")
                                     }
                                     ColumnLayout {
                                         objectName: "grp_network_sntp_details"
-                                        Layout.fillWidth: true; spacing: 14
+                                        Layout.fillWidth: true; spacing: 8
                                         visible: sntpSettings.expanded
                                         RowLayout {
                                             Label { text: "随服务端启动对时"; color: page.colors.muted }
                                             Item { Layout.fillWidth: true }
-                                            Ui.CheckBox { colors: page.colors; text: "启用"; enabled: page.editServer; checked: page.f.sync; onClicked: page.network.setField("sync", checked) }
+                                            Ui.CheckBox { objectName: "chk_network_sntp"; colors: page.colors; text: "启用"; enabled: page.editServer; checked: page.f.sync; onClicked: page.network.setField("sync", checked) }
                                         }
                                         GridLayout {
                                             Layout.fillWidth: true; columns: 2; columnSpacing: 12
                                             enabled: page.editServer && page.f.sync
-                                            Entry { Layout.preferredWidth: 1; label: "对时 IP"; field: "sntpIp" }
-                                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; Label { text: "对时网卡"; color: page.colors.muted } CardSelect { field: "sntpCard" } }
+                                            Entry { Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "对时 IP"; field: "sntpIp" }
+                                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Label { text: "对时网卡"; color: page.colors.muted } CardSelect { field: "sntpCard" } }
                                         }
                                         Label { Layout.fillWidth: true; text: page.network.timeSyncStatus; color: page.colors.muted; wrapMode: Text.Wrap }
                                     }
@@ -808,17 +822,10 @@ ColumnLayout {
                             Rectangle { visible: serverCard.width >= 700; Layout.preferredWidth: 1; Layout.fillHeight: true; color: page.colors.edge }
                             ColumnLayout {
                                 Layout.fillWidth: true; Layout.preferredWidth: serverCard.width >= 700 ? (serverGrid.width - 1) * 1.1 / 2.1 - 48 : serverGrid.width - 48; Layout.alignment: Qt.AlignTop; Layout.margins: 24; Layout.minimumWidth: 0
-                                Layout.topMargin: 16; spacing: 12
+                                Layout.topMargin: 16; spacing: 8
                                 SectionHeading {
                                     title: "接入方案配置"
                                     Label { text: page.network.receivers.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
-                                }
-                                Label {
-                                    objectName: "lbl_network_receiver_hint"
-                                    Layout.fillWidth: true; text: page.network.projectMode === "station_remote_check"
-                                        ? "填写接收 61850 数据的设备 IP；同一台远动机也使用 104 时，可与左侧地址一致。"
-                                        : "填写接收 61850 数据的设备 IP。"
-                                    color: page.colors.muted; wrapMode: Text.Wrap
                                 }
                                 Repeater {
                                     model: page.network.receivers.length
@@ -871,7 +878,7 @@ ColumnLayout {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: page.f.dual ? 2 : 1
                                                     Label { text: "设备类型"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetCombo { onCard: true; implicitHeight: 34; Layout.fillWidth: true; implicitWidth: 100; model: ["远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
+                                                    NetCombo { onCard: true; Layout.fillWidth: true; implicitWidth: 100; model: ["远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
@@ -879,7 +886,7 @@ ColumnLayout {
                                                     NetInput {
                                                         id: receiverInputA
                                                         objectName: "le_network_receiver_a_" + index
-                                                        onCard: true; implicitHeight: 34
+                                                        onCard: true
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ip
@@ -896,7 +903,7 @@ ColumnLayout {
                                                     NetInput {
                                                         id: receiverInputB
                                                         objectName: "le_network_receiver_b_" + index
-                                                        onCard: true; implicitHeight: 34
+                                                        onCard: true
                                                         Layout.fillWidth: true; implicitWidth: 100
                                                         addressKind: "receiver"
                                                         configuredAddress: receiver.ipB

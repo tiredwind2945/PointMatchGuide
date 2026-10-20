@@ -26,7 +26,7 @@ ChannelConfigSnapshot ChannelConfigRepository::read(const QString &directory)
             projects.readProjectMetadata(&result.error);
             ChannelConfigStore configs; configs.setDatabase(db);
             if (result.error.isEmpty()) result.client = configs.loadIec104Config(1, &result.error);
-            if (result.error.isEmpty()) result.server = configs.loadProtocol61850Config(1, &result.error);
+            if (result.error.isEmpty()) result.server = configs.loadProtocol61850Config(1, &result.error, &result.serverConfigured);
             IedStore ieds; ieds.setDatabase(db);
             if (result.error.isEmpty()) result.ieds = ieds.loadIeds(&result.error);
             if (result.error.isEmpty()) {

@@ -19,7 +19,9 @@ public:
     Iec104Config loadIec104Config(int projectId, QString *error = nullptr);
 
     bool saveProtocol61850Config(int projectId, const Protocol61850Config &cfg, QString *error = nullptr);
-    Protocol61850Config loadProtocol61850Config(int projectId, QString *error = nullptr);
+    // found 区分已保存配置与尚未配置时返回的默认值。
+    Protocol61850Config loadProtocol61850Config(int projectId, QString *error = nullptr,
+                                               bool *found = nullptr);
 
 private:
     QSqlDatabase m_db;

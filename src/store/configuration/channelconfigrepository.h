@@ -8,6 +8,7 @@ struct ChannelConfigSnapshot
     Protocol61850Config server;
     QVector<QVariantMap> ieds;
     QString directory, error;
+    bool serverConfigured = false;
 };
 class ChannelConfigRepository
 {

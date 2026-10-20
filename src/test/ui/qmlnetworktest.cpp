@@ -69,6 +69,56 @@ class QmlNetworkTest : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
+    void timeSyncModeDefaults_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<int>("savedSync"); QTest::addColumn<bool>("expectedSync");
+        QTest::newRow("station-new") << QString("station_remote_check") << -1 << true;
+        QTest::newRow("station-saved-disabled") << QString("station_remote_check") << 0 << false;
+        QTest::newRow("station-saved-enabled") << QString("station_remote_check") << 1 << true;
+        QTest::newRow("master-match") << QString("master_station_point_match") << -1 << false;
+        QTest::newRow("sequence") << QString("sequence_forwarding") << -1 << false;
+        QTest::newRow("master-simulation") << QString("master_station_simulation") << -1 << false;
+    }
+    void timeSyncModeDefaults()
+    {
+        QFETCH(QString, mode); QFETCH(int, savedSync); QFETCH(bool, expectedSync);
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); query.prepare("UPDATE project SET point_match_mode=?");
+        query.addBindValue(mode); QVERIFY(query.exec());
+        if (savedSync >= 0) {
+            auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+            saved.server.timeSync = Iec61850TimeSyncConfigPolicy::modeName(savedSync != 0);
+            saved.server.sntpServer = "192.0.2.100"; saved.server.sntpInterface = "eth0";
+            QVERIFY(ChannelConfigRepository::save(fixture.directory.path(), saved.client, saved.server, true).isEmpty());
+        }
+        const auto before = fixture.rows("SELECT * FROM protocol_61850_config");
+        ImportPageState imports; WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        QCOMPARE(n->fields().value("sync").toBool(), expectedSync);
+        QCOMPARE(n->timeSyncStatus(), expectedSync ? QString("已启用 · 随服务端启动对时") : QString("未启用 · 使用本地时钟"));
+        workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *toggle = find(window->contentItem(), "btn_network_sntp");
+        auto *details = find(window->contentItem(), "grp_network_sntp_details");
+        auto *enabled = find(window->contentItem(), "chk_network_sntp"); QVERIFY(toggle && details && enabled);
+        const bool expanded = mode == "station_remote_check";
+        QCOMPARE(toggle->property("expanded").toBool(), expanded);
+        QCOMPARE(details->isVisible(), expanded); QCOMPARE(enabled->property("checked").toBool(), expectedSync);
+        QVERIFY(QMetaObject::invokeMethod(toggle, "clicked"));
+        QCOMPARE(toggle->property("expanded").toBool(), !expanded);
+        n->setField("sntpIp", "192.0.2.101");
+        QCOMPARE(toggle->property("expanded").toBool(), !expanded);
+        imports.refresh(); QTRY_VERIFY(!imports.busy() && n->ready());
+        QCOMPARE(n->fields().value("sync").toBool(), expectedSync);
+        QCOMPARE(toggle->property("expanded").toBool(), expanded);
+        QCOMPARE(details->isVisible(), expanded);
+        QCOMPARE(fixture.rows("SELECT * FROM protocol_61850_config"), before);
+        QVERIFY(!n->activeServer()); QVERIFY(!n->active104()); QVERIFY(warnings.isEmpty());
+    }
     void interfaceSelectionPolicy()
     {
         QVector<NetworkInterfaceInfo> input;
@@ -549,13 +599,13 @@ private slots:
             auto *timeout = find(window->contentItem(), "grp_network_104_timeout"); QVERIFY(timeout);
             auto *timeoutHelp = find(window->contentItem(), "lbl_network_104_timeout_help"); QVERIFY(timeoutHelp);
             auto *asduHelp = find(window->contentItem(), "lbl_network_104_asdu_help"); QVERIFY(asduHelp);
-            auto *shared = find(window->contentItem(), "lbl_network_104_shared"); QVERIFY(shared);
+            QVERIFY(!find(window->contentItem(), "lbl_network_104_shared"));
             QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
-            QVERIFY(!asduHelp->isVisible()); QVERIFY(!shared->isVisible());
+            QVERIFY(!asduHelp->isVisible());
             QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
             QTRY_VERIFY(protocol->property("expanded").toBool());
             QTRY_VERIFY(port->isVisible()); QTRY_VERIFY(asdu->isVisible());
-            QTRY_VERIFY(asduHelp->isVisible()); QTRY_COMPARE(shared->isVisible(), !masterMatch);
+            QTRY_VERIFY(asduHelp->isVisible());
             QCOMPARE(timeout->property("label").toString(), QString("命令确认超时（ms）"));
             QTRY_COMPARE(timeout->isVisible(), !masterMatch);
             QTRY_COMPARE(timeoutHelp->isVisible(), !masterMatch);
@@ -563,7 +613,6 @@ private slots:
             QCOMPARE(asduHelp->property("text").toString(), masterMatch
                 ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
                 : QString("公共地址（CA）应与远动机配置一致。"));
-            QCOMPARE(shared->property("text").toString(), QString("以下协议参数由全部 104 通道共用。"));
             auto *scope = find(window->contentItem(), "lbl_network_104_channel_scope"); QVERIFY(scope);
             QTRY_VERIFY(scope->isVisible());
             const auto scopeText = scope->property("text").toString();
@@ -584,7 +633,7 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
             QTRY_VERIFY(!protocol->property("expanded").toBool());
             QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
-            QVERIFY(!asduHelp->isVisible()); QVERIFY(!shared->isVisible());
+            QVERIFY(!asduHelp->isVisible());
             QVERIFY(scope->isVisible());
             auto *channel = find(window->contentItem(), "chk_network_104_0"); QVERIFY(channel);
             QCOMPARE(channel->property("text").toString(), remoteName + " 1");
@@ -2011,9 +2060,11 @@ private slots:
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
         auto *sntp = find(window->contentItem(), "btn_network_sntp"); QVERIFY(sntp);
         auto *sntpDetails = find(window->contentItem(), "grp_network_sntp_details"); QVERIFY(sntpDetails);
-        QVERIFY(!sntp->property("expanded").toBool()); QVERIFY(!sntpDetails->isVisible());
-        QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(sntpDetails->isVisible());
+        QVERIFY(sntp->property("expanded").toBool()); QVERIFY(sntpDetails->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(!sntpDetails->isVisible());
         n->setField("sync", true);
+        QVERIFY(!sntpDetails->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(sntpDetails->isVisible());
         QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(!sntpDetails->isVisible());
         QVERIFY(n->fields().value("sync").toBool());
         n->setField("sync", false);

@@ -36,6 +36,10 @@ int main(int argc, char *argv[])
         ChannelConfigStore store;
         store.setDatabase(database);
         store.createTables();
+        bool found = true;
+        QString configError;
+        store.loadProtocol61850Config(1, &configError, &found);
+        CHECK(configError.isEmpty() && !found, "missing server config must report defaults");
 
         // 监控后台现为入站 MMS Client，不再维护本工具主动连接的独立通道表。
         QSqlQuery legacyTableQuery(database);
@@ -97,7 +101,8 @@ int main(int argc, char *argv[])
         config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
         CHECK(store.saveProtocol61850Config(1, config), "save dual network config");
 
-        const Protocol61850Config loaded = store.loadProtocol61850Config(1);
+        const Protocol61850Config loaded = store.loadProtocol61850Config(1, &configError, &found);
+        CHECK(configError.isEmpty() && found, "saved server config must report a persisted row");
         CHECK(loaded.receiverNetworkJson == config.receiverNetworkJson,
               "network plan and all three receivers must round trip");
         Iec61850ReceiverConfig decoded;
@@ -129,6 +134,11 @@ int main(int argc, char *argv[])
                   && loaded.sntpInterface == "eth0",
               "load SNTP mode, server and interface configuration");
 
+        legacyTableQuery.finish();
+        iec104CountQuery.finish();
+        CHECK(setup.exec("DROP TABLE protocol_61850_config"), "drop server config table for read failure");
+        store.loadProtocol61850Config(1, &configError, &found);
+        CHECK(!configError.isEmpty() && !found, "failed server config reads must not report a persisted row");
         database.close();
     }
     QSqlDatabase::removeDatabase(connectionName);
