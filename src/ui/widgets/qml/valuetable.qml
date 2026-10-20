@@ -66,7 +66,7 @@ ColumnLayout {
         return ""
     }
     function statusIconSource(status) {
-        const icons = {BLOCKED: "circleslash", UNTESTED: "circledashed", SENDING: "loadercircle",
+        const icons = {BLOCKED: "circlex", UNTESTED: "circledashed", SENDING: "loadercircle",
                        PASS: "circlecheck", FAIL: "trianglealert"}
         return icons[status] ? "qrc:/qml/assets/mode/icons/" + icons[status] + ".svg" : ""
     }

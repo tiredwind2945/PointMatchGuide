@@ -10,7 +10,7 @@ Ui.Button {
     property string filterDescription: "仅筛选显示，不改变执行、接收或报告"
     readonly property color contentColor: primary ? "white" : colors.accent
     signal exceptionsToggled(bool enabled)
-    text: "筛选"
+    text: exceptionsOnly ? "筛选·异常" : "筛选"
     outlined: exceptionsOnly
     contentItem: Item {
         implicitWidth: caption.implicitWidth + 10 + chevron.width
@@ -46,8 +46,7 @@ Ui.Button {
     Accessible.name: exceptionsOnly ? "筛选，已启用异常分类" : "筛选"
     Accessible.description: filterDescription
     onClicked: { control.forceActiveFocus(); filterMenu.open() }
-    ToolTip.visible: hovered
-    ToolTip.text: filterDescription
+    toolTipText: filterMenu.visible ? "" : filterDescription
     Ui.Menu {
         id: filterMenu
         colors: control.colors

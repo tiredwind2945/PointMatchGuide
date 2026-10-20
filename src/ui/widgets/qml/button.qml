@@ -35,10 +35,10 @@ Controls.Button {
     }
     Controls.ToolTip {
         objectName: "tip_" + control.objectName
-        parent: control.parent
-        x: control.x + (control.width - width) / 2
-        y: control.y + control.height + 8
-        visible: control.visible && control.toolTipText.length > 0 && (control.activeFocus
+        parent: control
+        x: (control.width - width) / 2
+        y: control.height + 8
+        visible: control.visible && control.toolTipText.length > 0 && (control.visualFocus
             || (tipHover.hovered && control.contains(control.mapFromItem(tipHover.parent, tipHover.point.position))))
         text: control.toolTipText
         delay: 500

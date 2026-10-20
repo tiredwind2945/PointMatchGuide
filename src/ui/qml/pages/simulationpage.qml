@@ -29,6 +29,12 @@ Ui.WorkbenchViewport {
         }
         logs.open()
     }
+    function validateLogParameters() {
+        if (threshold.acceptableInput) return true
+        advanced.visible = true
+        threshold.forceActiveFocus()
+        return false
+    }
     Component.onCompleted: Qt.callLater(showLogPrompt)
     onVisibleChanged: Qt.callLater(showLogPrompt)
     Connections {
@@ -149,7 +155,18 @@ Column {
                 color: page.colors.edge; Accessible.ignored: true
             }
             IconAction { objectName: "btn_simulation_settings"; text: "校核设置"; icon.source: "qrc:/qml/assets/settings.svg"; enabled: page.automatic.canConfigure; onClicked: settings.open() }
-            IconAction { objectName: "btn_backend_import"; text: "后台日志核对"; icon.source: "qrc:/qml/assets/log.svg"; primary: page.automatic.needsLogVerification; enabled: page.automatic.hasCurrentRun && page.backend.canImport; onClicked: viewport.openLogs() }
+            IconAction {
+                objectName: "btn_backend_import"; text: "后台日志核对"; icon.source: "qrc:/qml/assets/log.svg"
+                primary: page.automatic.needsLogVerification
+                enabled: page.automatic.hasCurrentRun && page.backend.canImport
+                toolTipText: enabled ? text
+                    : page.automatic.saveFailed || page.backend.persistenceFailed ? "证据保存失败，请先在状态栏重试保存。"
+                    : page.automatic.running ? "请等待本轮自动校核结束并保存证据，再核对后台日志。"
+                    : page.automatic.busy || page.backend.busy ? "正在处理本轮校核证据或后台日志，请稍候。"
+                    : !page.automatic.hasCurrentRun ? "请先完成本轮自动校核，再导入后台日志。"
+                    : "本轮暂不可核对，请检查操作权限及校核证据状态。"
+                onClicked: viewport.openLogs()
+            }
         }
         displayContent: Ui.DisplayTools {
             id: displayTools
@@ -255,8 +272,8 @@ Column {
                 }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
-                    Action { objectName: "btn_backend_choose_file"; text: "选择日志并核对"; primary: true; enabled: page.backend.canImport; toolTipText: fileHelp.text; onClicked: importLog.open() }
-                    Action { objectName: "btn_backend_verify"; text: "重新核对"; enabled: page.backend.canVerify; onClicked: page.backend.verify(Number(threshold.text), windowSeconds.value) }
+                    Action { objectName: "btn_backend_choose_file"; text: "选择日志并核对"; primary: true; enabled: page.backend.canImport && threshold.acceptableInput; toolTipText: threshold.acceptableInput ? fileHelp.text : thresholdError.text; onClicked: if (viewport.validateLogParameters()) importLog.open() }
+                    Action { objectName: "btn_backend_verify"; text: "重新核对"; enabled: page.backend.canVerify && threshold.acceptableInput; toolTipText: threshold.acceptableInput ? "" : thresholdError.text; onClicked: if (viewport.validateLogParameters()) page.backend.verify(Number(threshold.text), windowSeconds.value) }
                     Action { objectName: "btn_backend_export"; text: "导出核对明细"; enabled: page.backend.canExport; onClicked: exportLog.open() }
                 }
                 Label {
@@ -280,7 +297,14 @@ Column {
                 ColumnLayout {
                     id: advanced; visible: false; Layout.fillWidth: true; spacing: 8
                     Label { text: "名称匹配阈值（0～1）"; color: page.colors.ink }
-                    Ui.Field { id: threshold; objectName: "le_backend_name_threshold"; colors: page.colors; text: "1.0"; enabled: !page.backend.busy; Accessible.name: "主站点名与后台对象名称匹配阈值，1表示完全匹配"; validator: DoubleValidator { bottom: 0; top: 1; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" } }
+                    Ui.Field { id: threshold; objectName: "le_backend_name_threshold"; colors: page.colors; text: "1.0"; enabled: !page.backend.busy; Accessible.name: "主站点名与后台对象名称匹配阈值，1表示完全匹配"; Accessible.description: acceptableInput ? "" : thresholdError.text; validator: DoubleValidator { bottom: 0; top: 1; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" } }
+                    Label {
+                        id: thresholdError; objectName: "lbl_backend_name_threshold_error"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        visible: !threshold.acceptableInput
+                        text: "请输入 0～1 范围内的有效名称匹配阈值，不能留空。"
+                        color: "#cc5353"
+                    }
                     Label { text: "配对时间窗（秒）"; color: page.colors.ink }
                     Ui.SpinBox { id: windowSeconds; objectName: "spb_backend_window"; colors: page.colors; from: 1; to: 3600; value: 60; editable: true; enabled: !page.backend.busy }
                     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "默认按完整主站点名匹配，时间窗用于寻找候选，同名歧义不判通过。修改规则后须重新核对。" }
@@ -290,7 +314,7 @@ Column {
             }
         }
     }
-    FileDialog { id: importLog; title: "导入本轮监控后台遥信日志"; fileMode: FileDialog.OpenFile; nameFilters: ["遥信日志 (*.csv *.txt *.xlsx)", "所有文件 (*)"]; onAccepted: page.backend.importAndVerifyLog(selectedFile, Number(threshold.text), windowSeconds.value) }
+    FileDialog { id: importLog; objectName: "dlg_simulation_import_log"; title: "导入本轮监控后台遥信日志"; fileMode: FileDialog.OpenFile; nameFilters: ["遥信日志 (*.csv *.txt *.xlsx)", "所有文件 (*)"]; onAccepted: if (viewport.validateLogParameters()) page.backend.importAndVerifyLog(selectedFile, Number(threshold.text), windowSeconds.value) }
     FileDialog { id: exportLog; title: "导出本轮后台日志核对明细"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel (*.xlsx)"]; onAccepted: page.backend.exportResults(selectedFile) }
     Ui.ThemedDialog {
         id: details; objectName: "dlg_simulation_point_details"; parent: Overlay.overlay; colors: page.colors; anchors.centerIn: parent; modal: true

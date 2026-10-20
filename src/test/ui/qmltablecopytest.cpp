@@ -72,6 +72,96 @@ class QmlTableCopyTest : public QObject
     }
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Basic"); }
+    void buttonToolTipFollowsPointerAndKeyboardFocus()
+    {
+        QQmlEngine engine;
+        auto root=window(engine,R"QML(
+            Ui.Button { objectName: "btn_first"; x: 100; y: 100; colors: theme; text: "清空显示"; toolTipText: "清空当前显示" }
+            Ui.Button { objectName: "btn_second"; x: 300; y: 100; colors: theme; text: "下一项"; toolTipText: "下一项说明" }
+        )QML");
+        QVERIFY(root);QVERIFY(QTest::qWaitForWindowExposed(root.get()));root->requestActivate();
+        auto *first=root->findChild<QQuickItem*>("btn_first");QVERIFY(first);
+        auto *second=root->findChild<QQuickItem*>("btn_second");QVERIFY(second);
+        auto *firstTip=root->findChild<QObject*>("tip_btn_first");QVERIFY(firstTip);
+        auto *secondTip=root->findChild<QObject*>("tip_btn_second");QVERIFY(secondTip);
+        const auto position=first->mapToScene(QPointF(first->width()/2,first->height()/2)).toPoint();
+        QTest::mouseMove(root.get(),position);QTRY_VERIFY(firstTip->property("visible").toBool());
+        QTest::mouseClick(root.get(),Qt::LeftButton,Qt::NoModifier,position);QTRY_VERIFY(first->hasActiveFocus());
+        QTest::mouseMove(root.get(),QPoint(600,400));QTRY_VERIFY(!firstTip->property("visible").toBool());
+        QTest::keyClick(root.get(),Qt::Key_Tab);QTRY_VERIFY(second->hasActiveFocus());
+        QTRY_VERIFY(secondTip->property("visible").toBool());
+        QTest::keyClick(root.get(),Qt::Key_Backtab);QTRY_VERIFY(first->hasActiveFocus());
+        QTRY_VERIFY(firstTip->property("visible").toBool());QTRY_VERIFY(!secondTip->property("visible").toBool());
+        QTest::keyClick(root.get(),Qt::Key_Tab);QTRY_VERIFY(!firstTip->property("visible").toBool());
+    }
+    void displayFilterExplainsActiveConditionAndHidesTipForMenu()
+    {
+        QQmlEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        auto root=window(engine,R"QML(
+            Ui.DisplayTools {
+                x: 100; y: 100; width: 680; colors: theme
+                filterObjectName: "btn_test_filter"
+                exceptionActionObjectName: "act_test_exceptions"
+                onExceptionsToggled: enabled => exceptionsOnly = enabled
+            }
+        )QML");
+        QVERIFY(root);QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *filter=root->findChild<QQuickItem*>("btn_test_filter");QVERIFY(filter);
+        auto *tip=root->findChild<QObject*>("tip_btn_test_filter");QVERIFY(tip);
+        auto *menu=root->findChild<QObject*>("btn_test_filter_menu");QVERIFY(menu);
+        auto *exception=root->findChild<QQuickItem*>("act_test_exceptions");QVERIFY(exception);
+        const auto middle=[](QQuickItem *item){return item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint();};
+        QCOMPARE(filter->property("text").toString(),QString("筛选"));
+        for(bool only:{true,false}){
+            QTest::mouseMove(root.get(),middle(filter));QTRY_VERIFY(tip->property("visible").toBool());
+            QTest::mouseClick(root.get(),Qt::LeftButton,Qt::NoModifier,middle(filter));
+            QTRY_VERIFY(menu->property("opened").toBool());QTRY_VERIFY(!tip->property("visible").toBool());
+            QTest::mouseClick(root.get(),Qt::LeftButton,Qt::NoModifier,middle(exception));
+            QTRY_VERIFY(!menu->property("visible").toBool());
+            QCOMPARE(filter->property("exceptionsOnly").toBool(),only);
+            QCOMPARE(filter->property("text").toString(),only?QString("筛选·异常"):QString("筛选"));
+        }
+        QCOMPARE(warnings.size(),0);
+    }
+    void clearToolTipStaysNearItsButton()
+    {
+        QQmlEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        auto root=window(engine,R"QML(
+            Item {
+                x: 120; y: 100; width: parent.width - 144; height: 36
+                Ui.DisplayTools {
+                    anchors.fill: parent; colors: theme
+                    clearObjectName: "btn_test_clear"
+                    filterObjectName: "btn_test_filter"
+                    clearToolTipText: "清空全部点的校核结果显示和计数。\n点表、搜索、筛选条件及已保存证据和报告保留。"
+                }
+            }
+        )QML");
+        QVERIFY(root);QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *clear=root->findChild<QQuickItem*>("btn_test_clear");QVERIFY(clear);
+        auto *tip=root->findChild<QObject*>("tip_btn_test_clear");QVERIFY(tip);
+        const auto capture=qEnvironmentVariable("PMG_CLEAR_TOOLTIP_CAPTURE_DIR");
+        for(const auto &size:{QSize(1440,900),QSize(820,600),QSize(600,420)}){
+            root->resize(size);QTest::qWait(50);
+            for(bool enabled:{true,false}){
+                QVERIFY(clear->setProperty("enabled",enabled));
+                QTest::mouseMove(root.get(),QPoint(1,1));QTRY_VERIFY(!tip->property("visible").toBool());
+                const auto buttonBounds=QRectF(clear->mapToScene(QPointF()),clear->size());
+                QTest::mouseMove(root.get(),buttonBounds.center().toPoint());
+                QTRY_VERIFY(tip->property("visible").toBool());
+                auto *text=tip->property("contentItem").value<QQuickItem*>();QVERIFY(text && text->parentItem());
+                auto *popup=text->parentItem();
+                const auto tooltipBounds=QRectF(popup->mapToScene(QPointF()),popup->size());
+                if(!capture.isEmpty())QVERIFY(root->grabWindow().save(capture+QString("/clear-%1-%2.png").arg(size.width()).arg(enabled)));
+                QVERIFY(tooltipBounds.left()<=buttonBounds.center().x());
+                QVERIFY(tooltipBounds.right()>=buttonBounds.center().x());
+                QVERIFY(tooltipBounds.top()>=buttonBounds.bottom());
+                QVERIFY(tooltipBounds.top()<buttonBounds.bottom()+clear->height());
+                QVERIFY(QRectF(QPointF(),QSizeF(size)).contains(tooltipBounds));
+            }
+        }
+        QCOMPARE(warnings.size(),0);
+    }
     void bayOptionsOnlyInvalidateForMetadata()
     {
         PointMatchTableModel model;PointMatchTableFilter filter;filter.setSourceModel(&model);

@@ -271,7 +271,28 @@ private slots:
                     QCOMPARE(bounds(search).top(), bounds(start).top());
                 else if (size.width() == 820)
                     QVERIFY(bounds(search).top() >= bounds(start).bottom());
+                QVERIFY(filter->setProperty("exceptionsOnly",true));QTest::qWait(50);
+                QCOMPARE(filter->property("text").toString(),QString("筛选·异常"));
+                for(auto *item:controls)QVERIFY2(windowBounds.contains(bounds(item)),qPrintable(item->objectName()));
+                QVERIFY(!bounds(clear).intersects(bounds(filter)) && !bounds(search).intersects(bounds(clear)));
+                if(station)QCOMPARE(bounds(search).top(),bounds(start).top());
+                QVERIFY(filter->setProperty("exceptionsOnly",false));QTest::qWait(50);
                 const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
+                if(station && theme==0){
+                    QTest::mouseMove(window, bounds(clear).center().toPoint());
+                    auto *clearTip=window->findChild<QObject*>("tip_"+clear->objectName());QVERIFY(clearTip);
+                    QTRY_VERIFY(clearTip->property("visible").toBool());
+                    auto *tipText=clearTip->property("contentItem").value<QQuickItem*>();QVERIFY(tipText);
+                    auto *popup=tipText->parentItem();QVERIFY(popup);
+                    const auto tooltipBounds=bounds(popup);
+                    QVERIFY(tooltipBounds.left()<=bounds(clear).center().x());
+                    QVERIFY(tooltipBounds.right()>=bounds(clear).center().x());
+                    QVERIFY(tooltipBounds.top()>=bounds(clear).bottom());
+                    QVERIFY(tooltipBounds.top()<bounds(clear).bottom()+clear->height());
+                    QVERIFY(windowBounds.contains(tooltipBounds));
+                    if(!capture.isEmpty())QVERIFY(window->grabWindow().save(QDir(capture).filePath(QString("clear-tooltip-%1.png").arg(size.width()))));
+                    QTest::mouseMove(window,QPoint(1,1));QTRY_VERIFY(!clearTip->property("visible").toBool());
+                }
                 if (!capture.isEmpty())
                     QVERIFY(window->grabWindow().save(QDir(capture).filePath(
                         QString("uniform-%1-%2-%3.png").arg(mode).arg(theme).arg(size.width()))));

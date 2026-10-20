@@ -1355,6 +1355,60 @@ private slots:
         }else QCOMPARE(summary.value("historyTimeRange").toString(),QString("无有效日志时标"));
         backend.finishAutomaticCapture(false,"summary test");QTRY_VERIFY(!backend.executing());
     }
+    void backendLogParametersRejectIncompleteInput_data(){
+        QTest::addColumn<QString>("text");QTest::addColumn<bool>("valid");
+        QTest::newRow("empty")<<QString()<<false;
+        QTest::newRow("decimal-only")<<QString(".")<<false;
+        QTest::newRow("above-maximum")<<QString("2.0")<<false;
+        QTest::newRow("below-minimum")<<QString("-0.1")<<false;
+        QTest::newRow("minimum")<<QString("0")<<true;
+        QTest::newRow("maximum")<<QString("1")<<true;
+        QTest::newRow("fraction")<<QString("0.875")<<true;
+    }
+    void backendLogParametersRejectIncompleteInput(){
+        QFETCH(QString,text);QFETCH(bool,valid);
+        ProjectFixture fixture;QVERIFY(configure(fixture));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());
+        auto *automatic=simulation->automaticState();auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        QTRY_VERIFY(automatic->canStart());automatic->start(10);QTRY_VERIFY(backend->canImport());automatic->dismissLogPrompt();
+        const auto source=QUrl::fromLocalFile(fixture.write("parameter-history.csv",historyCsv(snapshot,transport.samples).toUtf8()));
+        backend->importAndVerifyLog(source);QTRY_VERIFY(backend->canExport());
+        workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        window->resize(1440,900);window->requestActivate();QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *open=find(window->contentItem(),"btn_backend_import");QVERIFY(open && open->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(open,"clicked"));
+        auto *logs=window->findChild<QObject*>("dlg_simulation_backend_log");QVERIFY(logs);QTRY_VERIFY(logs->property("opened").toBool());
+        auto *advanced=find(window->contentItem(),"btn_backend_advanced");QVERIFY(advanced);QVERIFY(QMetaObject::invokeMethod(advanced,"clicked"));
+        auto *threshold=find(window->contentItem(),"le_backend_name_threshold");QVERIFY(threshold && threshold->isVisible());
+        threshold->forceActiveFocus();QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);QTest::keyClick(window,Qt::Key_Backspace);
+        QTRY_COMPARE(threshold->property("text").toString(),QString());
+        QVERIFY(threshold->setProperty("text",text));QCOMPARE(threshold->property("acceptableInput").toBool(),valid);
+        auto *verify=find(window->contentItem(),"btn_backend_verify");QVERIFY(verify);
+        auto *choose=find(window->contentItem(),"btn_backend_choose_file");QVERIFY(choose);
+        auto *error=find(window->contentItem(),"lbl_backend_name_threshold_error");QVERIFY(error);
+        QCOMPARE(verify->isEnabled(),valid);QCOMPARE(choose->isEnabled(),valid);QCOMPARE(error->isVisible(),!valid);
+        const auto captures=qEnvironmentVariable("PMG_STATION_AUTO_CAPTURE_DIR");
+        if(!captures.isEmpty() && text.isEmpty())QVERIFY(window->grabWindow().save(captures+"/backend-invalid-threshold.png"));
+        int check=backend->snapshot().checkRevisionId;const int history=backend->snapshot().historyRevisionId;
+        // Exercise the handlers too: a disabled button alone must not be the only validation gate.
+        QVERIFY(QMetaObject::invokeMethod(verify,"clicked"));
+        if(valid){QTRY_VERIFY(!backend->busy());QVERIFY(backend->snapshot().checkRevisionId!=check);QCOMPARE(backend->snapshot().nameThreshold,text.toDouble());}
+        else{QVERIFY(!backend->busy());QCOMPARE(backend->snapshot().checkRevisionId,check);QCOMPARE(backend->snapshot().nameThreshold,1.0);}
+        check=backend->snapshot().checkRevisionId;
+        auto *file=window->findChild<QObject*>("dlg_simulation_import_log");QVERIFY(file);
+        QVERIFY(file->setProperty("selectedFile",source));QVERIFY(QMetaObject::invokeMethod(file,"accepted"));
+        if(valid){QTRY_VERIFY(!backend->busy());QVERIFY(backend->snapshot().historyRevisionId!=history);QVERIFY(backend->snapshot().checkRevisionId!=check);QCOMPARE(backend->snapshot().nameThreshold,text.toDouble());}
+        else{QVERIFY(!backend->busy());QCOMPARE(backend->snapshot().historyRevisionId,history);QCOMPARE(backend->snapshot().checkRevisionId,check);}
+        QCOMPARE(warnings.size(),0);
+    }
     void backendNextActionAndLogContext_data(){
         QTest::addColumn<bool>("unmapped");
         QTest::newRow("completed-with-exceptions")<<true;
@@ -1376,12 +1430,16 @@ private slots:
         engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
         auto *next=find(window->contentItem(),"btn_workflow_report");QVERIFY(next && !next->isEnabled());
+        auto *logAction=find(window->contentItem(),"btn_backend_import");QVERIFY(logAction && !logAction->isEnabled());
+        QVERIFY(logAction->property("toolTipText").toString().contains("请先完成本轮自动校核"));
         transport.ack=false;automatic->start(10);QTRY_COMPARE(transport.updates,1);
+        QVERIFY(logAction->property("toolTipText").toString().contains("请等待本轮自动校核结束"));
         QCOMPARE(next->property("text").toString(),QString("等待自动校核"));QVERIFY(!next->isEnabled());
         transport.ack=true;transport.values[transport.sentReferences.last()]=transport.sentValues.last();
         emit transport.updateFinished(transport.requests.last(),PointMatchTransport::UpdateResult::Updated);
         QTRY_VERIFY2(backend->canImport(),qPrintable(automatic->message()+" / "+automatic->phase()+" / "+backend->message()+" / "+backend->snapshot().error+" / "+backend->snapshot().state));
         QTRY_COMPARE(next->property("text").toString(),QString("导入后台日志"));QVERIFY(next->isEnabled());
+        QTRY_VERIFY(logAction->isEnabled());QCOMPARE(logAction->property("toolTipText").toString(),QString("后台日志核对"));
         QVERIFY(automatic->phase().contains("自动阶段已结束"));
         const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
         QVERIFY(saved.error.isEmpty());QVERIFY(saved.startedAt.isValid());QVERIFY(saved.finishedAt.isValid());
@@ -1413,6 +1471,7 @@ private slots:
         QVERIFY(query.exec("CREATE TRIGGER reject_context_check BEFORE INSERT ON backend_check_revision BEGIN SELECT RAISE(ABORT,'check failure'); END"));
         const auto source=QUrl::fromLocalFile(fixture.write("current-history.csv",historyCsv(snapshot,transport.samples).toUtf8()));
         backend->importAndVerifyLog(source);QVERIFY(backend->busy());
+        QVERIFY(!logAction->isEnabled());QVERIFY(logAction->property("toolTipText").toString().contains("正在处理"));
         QCOMPARE(next->property("text").toString(),QString("处理中"));QVERIFY(!next->isEnabled());
         QTRY_VERIFY(!backend->busy());QVERIFY(!automatic->completed());
         QCOMPARE(next->property("text").toString(),QString("继续核对"));QVERIFY(next->isEnabled());
@@ -1601,11 +1660,11 @@ QtObject {
         auto *settingsButton=find(window->contentItem(),"btn_simulation_settings");QVERIFY(settingsButton);QTRY_VERIFY(settingsButton->isEnabled());
         auto *backendButton=find(window->contentItem(),"btn_backend_import");QVERIFY(backendButton);
         for(auto *button:{settingsButton,backendButton}){
-            const auto name=button==settingsButton?QString("校核设置"):QString("后台日志核对");
-            QCOMPARE(button->property("toolTipText").toString(),name);
+            const auto description=button==settingsButton?QString("校核设置"):QString("请先完成本轮自动校核，再导入后台日志。");
+            QCOMPARE(button->property("toolTipText").toString(),description);
             auto *tip=window->findChild<QObject*>("tip_"+button->objectName());QVERIFY(tip);
             QTest::mouseMove(window,button->mapToScene(QPointF(button->width()/2,button->height()/2)).toPoint());
-            QTRY_VERIFY(tip->property("visible").toBool());QCOMPARE(tip->property("text").toString(),name);
+            QTRY_VERIFY(tip->property("visible").toBool());QCOMPARE(tip->property("text").toString(),description);
             QTest::mouseMove(window,QPoint(1,1));QTRY_VERIFY(!tip->property("visible").toBool());
         }
         auto *settings=window->findChild<QObject*>("dlg_simulation_settings");QVERIFY(settings);
