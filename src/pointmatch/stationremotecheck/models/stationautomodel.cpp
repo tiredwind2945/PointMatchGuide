@@ -68,7 +68,8 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
     case MasterNo:return m.masterPointNo;case MasterName:return m.masterPointName;
     case RcdNo:return m.rcdPointId>0?QVariant(m.rcdPointNo):QVariant(QStringLiteral("—"));
     case RcdName:return m.rcdPointId>0?m.rcdPointName:QStringLiteral("未关联");
-    case Child:return r.childName.isEmpty()?QStringLiteral("—"):r.childName;
+    case Child:return !r.childName.isEmpty()?r.childName
+        :r.choices.isEmpty()?QStringLiteral("无子信号"):QStringLiteral("未选择");
     case Mapping:return r.mappingStatus;
     case Automatic:return automaticText(r);
     case Backend:return r.backendSummary;

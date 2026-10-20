@@ -810,7 +810,7 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->ready());
         QCOMPARE(state->table()->rowCount(), 5);
-        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QStringLiteral("—"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QStringLiteral("无子信号"));
         QCOMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待执行"));
         QCOMPARE(state->table()->data(state->table()->index(4, 10)).toString(), QStringLiteral("待执行"));
         QCOMPARE(state->table()->data(state->table()->index(2, 8)).toString(), scd.first().reference);
@@ -1430,6 +1430,7 @@ private slots:
         QCOMPARE(table->columnCount(), 13);
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("RCD → SCD 已关联"));
         QVERIFY(table->data(table->index(0, 7), Qt::UserRole + 1).toList().isEmpty());
+        QCOMPARE(table->data(table->index(0, 7)).toString(), QStringLiteral("无子信号"));
         QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), -1);
 
         QSqlQuery query(f.db);

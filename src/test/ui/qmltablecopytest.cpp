@@ -357,13 +357,31 @@ private slots:
         QTRY_COMPARE(cell(view, 1)->property("choice").toInt(), -1);
         rightClick(root.get(), cell(view, 1));
         QTRY_VERIFY(menu->property("visible").toBool());
-        QCOMPARE(menu->property("cellText").toString(), QString());
+        QCOMPARE(cell(view, 1)->property("currentChoiceText").toString(), QStringLiteral("未选择"));
+        QCOMPARE(menu->property("cellText").toString(), QStringLiteral("未选择"));
         copy = menu->findChild<QObject *>("menu_table_copy_cell"); QVERIFY(copy);
         QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
-        QCOMPARE(QGuiApplication::clipboard()->text(), QString());
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("未选择"));
         copy = menu->findChild<QObject *>("menu_table_copy_row"); QVERIFY(copy);
         QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
-        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("新行\t\t隐藏 Reference\t尾列"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("新行\t未选择\t隐藏 Reference\t尾列"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        unselected.choices.clear();
+        unselected.choiceEnabled = false;
+        unselected.cells[1] = "无子信号";
+        model.apply(unselected);
+        QTRY_VERIFY(!choiceControl->property("visible").toBool());
+        bool placeholderVisible = false;
+        for (auto *item : cell(view, 1)->findChildren<QQuickItem *>())
+            if (item->isVisible() && item->property("text").toString() == QStringLiteral("无子信号"))
+                placeholderVisible = true;
+        QVERIFY(placeholderVisible);
+        rightClick(root.get(), cell(view, 1));
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QCOMPARE(menu->property("cellText").toString(), QStringLiteral("无子信号"));
+        copy = menu->findChild<QObject *>("menu_table_copy_row"); QVERIFY(copy);
+        QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("新行\t无子信号\t隐藏 Reference\t尾列"));
         QVERIFY(QMetaObject::invokeMethod(menu, "close"));
         QTest::mouseClick(root.get(), Qt::LeftButton, Qt::NoModifier,
             cell(view, 0)->mapToScene(QPointF(20, 20)).toPoint());

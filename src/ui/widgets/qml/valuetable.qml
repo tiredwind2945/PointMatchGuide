@@ -185,7 +185,7 @@ ColumnLayout {
                 ? blocked && ["UNMAPPED", "UNAVAILABLE"].includes(pointStatus) ? "warning" : panel.statusTone(pointStatus) : ""
             readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
             readonly property bool selected: highlighted && row === panel.selectedRow
-            readonly property string currentChoiceText: choiceControl.currentText
+            readonly property string currentChoiceText: choiceControl.displayText
             HoverHandler {
                 id: choiceHover
                 enabled: column === panel.choiceColumn && choices.length > 0
@@ -203,7 +203,7 @@ ColumnLayout {
                         const choiceView = panel.choiceColumn < panel.frozenColumnCount ? frozenTable : table
                         const choiceCell = choiceView.itemAtCell(Qt.point(panel.choiceColumn, row))
                         cells[panel.choiceColumn] = choiceCell ? choiceCell.currentChoiceText
-                            : choice >= 0 && choice < choices.length ? choices[choice].text : ""
+                            : choice >= 0 && choice < choices.length ? choices[choice].text : "未选择"
                     }
                     tableCopyMenu.openCell(parent, eventPoint.position, cells[column], cells)
                 }
@@ -293,6 +293,8 @@ ColumnLayout {
                 enabled: panel.editable && choiceEnabled
                 popupPreferredWidth: panel.choicePopupWidth > 0 ? panel.choicePopupWidth : width
                 model: choices; textRole: "text"; currentIndex: choice
+                displayText: currentIndex >= 0 && currentIndex < count ? currentText : "未选择"
+                Accessible.name: displayText
                 onActivated: panel.choiceSelected(row,currentIndex)
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: panel.colors.edge }

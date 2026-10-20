@@ -402,7 +402,8 @@ void SequenceManualState::populate()
                     - (type == PointType::YX ? m_snapshot.offsets.yxOffset : m_snapshot.offsets.ycOffset)),
                 mp.name, p.id ? QString::number(p.pointNo) : QStringLiteral("—"), p.name, "",
                 code.isEmpty() ? QStringLiteral("可执行") : QStringLiteral("不可执行"), "",
-                row.choice >= 0 ? row.choices[row.choice].toMap().value("text").toString() : QString(),
+                row.choice >= 0 ? row.choices[row.choice].toMap().value("text").toString()
+                    : row.choices.isEmpty() ? QStringLiteral("无子信号") : QStringLiteral("未选择"),
                 m.iedName, mappingStatusText(type, p, m, m_scdIndex),
                 SequenceForwardingPolicy::executabilityReason(code), m.scdReference, ""
             };

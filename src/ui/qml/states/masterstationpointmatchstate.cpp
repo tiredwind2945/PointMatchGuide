@@ -527,7 +527,8 @@ void MasterStationPointMatchState::populate()
             && (candidates.isEmpty() || (candidates.size() == 1
                 && (route.isChild() || m.rcdComposite)));
         const auto selectedText = row.choice >= 0
-            ? row.choices[row.choice].toMap().value("text").toString() : QStringLiteral("—");
+            ? row.choices[row.choice].toMap().value("text").toString()
+            : row.choices.isEmpty() ? QStringLiteral("无子信号") : QStringLiteral("未选择");
         row.cells = { QString::number(p.masterPointNo), p.name,
             displayRcd.id ? QString::number(displayRcd.pointNo) : QStringLiteral("—"),
             displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedText,

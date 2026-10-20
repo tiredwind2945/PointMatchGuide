@@ -205,6 +205,11 @@ private slots:
             headers.append(model.headerData(column,Qt::Horizontal).toString());
         QVERIFY(!headers.contains("104 IOA"));QVERIFY(headers.contains("最近执行时间"));
         QCOMPARE(model.data(model.index(0,StationAutoModel::Time)).toString(),row.time);
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Child)).toString(),QStringLiteral("无子信号"));
+        row.choices={QVariantMap{{"text","子信号 A"}}};model.load({row});
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Child)).toString(),QStringLiteral("未选择"));
+        row.childName="子信号 A";model.load({row});
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Child)).toString(),row.childName);
     }
     void availabilitySeparatesMappingConditionsFromResults(){
         BackendVerificationSnapshot snapshot;snapshot.context.mappings={point(1),point(2)};
