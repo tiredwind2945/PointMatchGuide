@@ -4,6 +4,7 @@
 #include "platform/network/common/qmlnetworkoperation.h"
 #include "platform/network/common/managednetworkrecovery.h"
 #include "platform/network/common/networkinterfacequery.h"
+#include "ui/qml/models/networkiedmodel.h"
 #include <powercomm/iec104/iec104client.h>
 #include <powercomm/iec61850/iec61850server.h>
 #include <QFutureWatcher>
@@ -12,6 +13,7 @@
 #include <array>
 #include <QMap>
 #include <QHash>
+#include <QSortFilterProxyModel>
 
 class ImportPageState;
 class NetworkPageState final : public QObject
@@ -36,14 +38,16 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(QString startupStatus READ startupStatus NOTIFY changed)
     Q_PROPERTY(QString startupDetail READ startupDetail NOTIFY changed)
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
-    Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
+    Q_PROPERTY(QVariantMap fields READ fields NOTIFY fieldsChanged)
     Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
     Q_PROPERTY(int max104Channels READ max104Channels NOTIFY changed)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
     Q_PROPERTY(QVariantList channelDiagnostics READ channelDiagnostics NOTIFY channelDiagnosticsChanged)
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
-    Q_PROPERTY(QVariantList ieds READ ieds NOTIFY changed)
-    Q_PROPERTY(QVariantList receivers READ receivers NOTIFY changed)
+    Q_PROPERTY(QVariantList ieds READ ieds NOTIFY iedsChanged)
+    Q_PROPERTY(int iedCount READ iedCount NOTIFY iedsChanged)
+    Q_PROPERTY(QAbstractItemModel* iedModel READ iedModel CONSTANT)
+    Q_PROPERTY(QVariantList receivers READ receivers NOTIFY receiversChanged)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString clientMessage READ clientMessage NOTIFY changed)
     Q_PROPERTY(QString serverMessage READ serverMessage NOTIFY changed)
@@ -85,7 +89,9 @@ public:
     QVariantList channels() const;
     QVariantList channelDiagnostics() const;
     QVariantList interfaces() const { return m_interfaces; }
-    QVariantList ieds() const;
+    QVariantList ieds() const { return m_iedModel.snapshot(); }
+    int iedCount() const { return m_iedModel.rowCount(); }
+    QAbstractItemModel *iedModel() { return &m_iedFilter; }
     QVariantList receivers() const;
     QString message() const { return m_message; }
     QString clientMessage() const { return m_clientMessage; }
@@ -110,6 +116,7 @@ public:
     Q_INVOKABLE void removeReceiver(int index);
     Q_INVOKABLE void selectIed(const QString &name, bool enabled);
     Q_INVOKABLE void toggleAllIeds();
+    Q_INVOKABLE void filterIeds(const QString &text, bool dualNetwork);
     Q_INVOKABLE void refreshInterfaces();
     Q_INVOKABLE void refreshRecovery();
     Q_INVOKABLE void connect104();
@@ -147,6 +154,9 @@ signals:
     void currentYx(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void currentYc(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void changed();
+    void fieldsChanged();
+    void iedsChanged();
+    void receiversChanged();
     void currentSample(const PowerComm::Iec104::PointSample &sample);
     void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
                                   const QDateTime &receivedAt);
@@ -154,6 +164,7 @@ private:
     void updateField(const QString &key, const QVariant &value, bool notify);
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
+    void refreshIedRows();
     void scheduleChannelDiagnostics();
     void reload();
     void save(bool serverSection, bool startupAuthorized = false);
@@ -169,6 +180,8 @@ private:
     void setMessage(bool serverSection, const QString &message);
     void setLoadMessage(const QString &message);
     ImportPageState *m_imports;
+    NetworkIedModel m_iedModel;
+    QSortFilterProxyModel m_iedFilter;
     ChannelConfigSnapshot m_config;
     Iec61850ReceiverConfig m_receivers;
     ReceiverNetworkPlan m_plan;

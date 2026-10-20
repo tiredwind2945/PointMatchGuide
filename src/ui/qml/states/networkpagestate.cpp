@@ -41,10 +41,14 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
 
 NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader,
                                  QmlNetworkOperation::Launcher launcher, InterfaceReader interfaceReader)
-    : QObject(imports), m_imports(imports), m_network(this, std::move(launcher)),
+    : QObject(imports), m_imports(imports), m_iedModel(this), m_iedFilter(this), m_network(this, std::move(launcher)),
       m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read)),
       m_interfaceReader(interfaceReader ? std::move(interfaceReader) : InterfaceReader(readNetworkInterfaces))
 {
+    m_iedFilter.setSourceModel(&m_iedModel);
+    m_iedFilter.setFilterRole(NetworkIedModel::SearchARole);
+    m_iedFilter.setFilterCaseSensitivity(Qt::CaseInsensitive);
+    connect(this, &NetworkPageState::changed, this, &NetworkPageState::fieldsChanged);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::advanceStartup, Qt::QueuedConnection);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::channelDiagnosticsChanged);
@@ -74,7 +78,11 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         m_loading = false;
         if (m_loadGeneration != m_generation) { reload(); return; }
         const auto snapshot = m_loader.result();
-        if (snapshot.directory == m_imports->projectDirectory()) applySnapshot(snapshot);
+        if (snapshot.directory == m_imports->projectDirectory()) {
+            applySnapshot(snapshot);
+            refreshIedRows();
+            emit receiversChanged();
+        }
         emit changed();
     });
     connect(&m_saver, &QFutureWatcher<QString>::finished, this, [this] {
@@ -433,6 +441,8 @@ void NetworkPageState::reload()
     m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
     m_receivers = Iec61850ReceiverConfigPolicy::defaults(
         !ProjectMode::uiPolicy(projectMode()).masterStationPointMatch);
+    refreshIedRows();
+    emit receiversChanged();
     if (!m_imports->hasProject()) { emit changed(); return; }
     m_loading = true; m_loadGeneration = m_generation;
     const auto path = m_imports->projectDirectory();
@@ -550,12 +560,10 @@ void NetworkPageState::scheduleChannelDiagnostics()
         emit channelDiagnosticsChanged();
     });
 }
-QVariantList NetworkPageState::ieds() const
+void NetworkPageState::refreshIedRows()
 {
-    QVariantList rows;
-    for (const auto &ied : m_config.ieds) rows.append(QVariantMap{{"name", ied.value("name")}, {"ip", ied.value("ip")},
-        {"ipB", ied.value("ip_b")}, {"selected", m_selectedIeds.contains(ied.value("name").toString())}});
-    return rows;
+    m_iedModel.replace(m_config.ieds, m_selectedIeds);
+    emit iedsChanged();
 }
 QVariantList NetworkPageState::receivers() const
 {
@@ -714,34 +722,46 @@ void NetworkPageState::updateReceiver(int index, const QString &key, const QStri
     else if (key == "ipB") row.ipB = value.trimmed();
     else if (key == "enabled") row.enabled = value == "true";
     else return;
-    if (notify) emit changed();
+    if (notify) { emit receiversChanged(); emit changed(); }
 }
 void NetworkPageState::addReceiver()
 {
-    if (!editable(true) || receivers().size() >= 32) return;
+    if (!editable(true) || m_receivers.receivers.size() >= 32) return;
     int id = 1; QString name; QSet<QString> names;
     for (const auto &r : m_receivers.receivers) names.insert(r.name);
     do { name = QStringLiteral("接收方 %1").arg(id++); } while (names.contains(name));
-    m_receivers.receivers.append({name, "remote", {}, {}, {}, true}); emit changed();
+    m_receivers.receivers.append({name, "remote", {}, {}, {}, true}); emit receiversChanged(); emit changed();
 }
 void NetworkPageState::removeReceiver(int index)
 {
-    if (!editable(true) || index < 0 || index >= receivers().size()) return;
-    m_receivers.receivers.removeAt(index); emit changed();
+    if (!editable(true) || index < 0 || index >= m_receivers.receivers.size()) return;
+    m_receivers.receivers.removeAt(index); emit receiversChanged(); emit changed();
 }
 void NetworkPageState::selectIed(const QString &name, bool enabled)
 {
     if (!editable(true)) return;
-    bool found = false; for (const auto &ied : m_config.ieds) found |= ied.value("name").toString() == name;
-    if (!found) return;
-    m_selectedIeds.removeAll(name); if (enabled) m_selectedIeds.append(name); emit changed();
+    const int row = m_iedModel.rowForName(name);
+    if (row < 0 || m_iedModel.isSelected(row) == enabled) return;
+    m_selectedIeds.removeAll(name);
+    if (enabled) m_selectedIeds.append(name);
+    m_iedModel.setSelected(row, enabled);
+    emit iedsChanged();
+    emit fieldsChanged();
 }
 void NetworkPageState::toggleAllIeds()
 {
-    if (!editable(true)) return;
-    if (m_selectedIeds.size() == m_config.ieds.size()) m_selectedIeds.clear();
-    else { m_selectedIeds.clear(); for (const auto &ied : m_config.ieds) m_selectedIeds << ied.value("name").toString(); }
-    emit changed();
+    if (!editable(true) || m_iedModel.rowCount() == 0) return;
+    const bool selectAll = m_selectedIeds.size() != m_iedModel.rowCount();
+    m_selectedIeds.clear();
+    if (selectAll) for (const auto &ied : m_config.ieds) m_selectedIeds << ied.value("name").toString();
+    m_iedModel.setAllSelected(selectAll);
+    emit iedsChanged();
+    emit fieldsChanged();
+}
+void NetworkPageState::filterIeds(const QString &text, bool dualNetwork)
+{
+    m_iedFilter.setFilterRole(dualNetwork ? NetworkIedModel::SearchBRole : NetworkIedModel::SearchARole);
+    m_iedFilter.setFilterFixedString(text.trimmed());
 }
 QString NetworkPageState::validate104() const
 {

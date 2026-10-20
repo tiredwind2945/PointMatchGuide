@@ -10,6 +10,10 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QPointer>
+#include <QMetaProperty>
+#include <QAbstractItemModel>
+#include <QAbstractItemModelTester>
 #include <QScopeGuard>
 #include <QStandardPaths>
 
@@ -581,6 +585,142 @@ private slots:
         QVERIFY(page.network->ieds().last().toMap().value("selected").toBool());
         QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
         QVERIFY(page.capture(QString(".ieds.%1").arg(width))); QVERIFY(page.warnings.isEmpty());
+    }
+
+    void iedModelSelectionUpdatesOnlyChangedRows()
+    {
+        NetworkIedModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QCOMPARE(model.rowCount(), 0); QVERIFY(model.snapshot().isEmpty());
+        QVERIFY(!model.data({}, NetworkIedModel::NameRole).isValid());
+        QVERIFY(!model.setSelected(0, true)); QVERIFY(!model.setAllSelected(true));
+        model.replace({QVariantMap{{"name", "IED1"}, {"ip", "192.0.2.1"}, {"ip_b", "198.51.100.1"}},
+                       QVariantMap{{"name", "IED2"}, {"ip", "192.0.2.2"}},
+                       QVariantMap{{"name", "IED3"}, {"ip", "192.0.2.3"}}}, {"IED2"});
+        QCOMPARE(model.rowCount(), 3); QCOMPARE(model.rowCount(model.index(0)), 0);
+        QCOMPARE(model.rowForName("IED2"), 1); QCOMPARE(model.rowForName("missing"), -1);
+        QVERIFY(model.isSelected(1)); QVERIFY(!model.isSelected(-1));
+        QVERIFY(!model.snapshot()[0].toMap().value("selected").toBool());
+        QCOMPARE(model.data(model.index(0), NetworkIedModel::IpBRole).toString(), QString("198.51.100.1"));
+        QVERIFY(!model.data(model.index(0), -1).isValid());
+        QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        QVERIFY(model.setSelected(0, true)); QCOMPARE(changes.size(), 1);
+        QVERIFY(model.snapshot()[0].toMap().value("selected").toBool());
+        QCOMPARE(changes.first()[0].value<QModelIndex>(), model.index(0));
+        QCOMPARE(changes.first()[1].value<QModelIndex>(), model.index(0));
+        QCOMPARE(changes.first()[2].value<QList<int>>(), QList<int>{NetworkIedModel::SelectedRole});
+        QVERIFY(!model.setSelected(0, true)); QVERIFY(!model.setSelected(-1, true));
+        QVERIFY(!model.setSelected(3, true)); QCOMPARE(changes.size(), 1);
+        QVERIFY(model.setAllSelected(true)); QCOMPARE(changes.size(), 2);
+        QVERIFY(!model.setAllSelected(true)); QCOMPARE(changes.size(), 2);
+        QVERIFY(model.setAllSelected(false)); QCOMPARE(changes.size(), 3);
+        QCOMPARE(resets.size(), 0);
+        for (const auto &row : model.snapshot()) QVERIFY(!row.toMap().value("selected").toBool());
+        model.replace({}, {}); QCOMPARE(resets.size(), 1);
+        QCOMPARE(model.rowCount(), 0); QCOMPARE(model.rowForName("IED1"), -1);
+        QVERIFY(!model.setSelected(0, true)); QVERIFY(!model.setAllSelected(false));
+    }
+
+    void iedSelectionAvoidsCommunicationRefresh()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", 1800, 1000, {}, 50));
+        QVERIFY(page.click(page.item("btn_network_ieds")));
+        QTRY_VERIFY(page.item("chk_network_ied_0"));
+        const QPointer<QQuickItem> first = page.item("chk_network_ied_0");
+        auto *automatic = page.imports.simulation()->property("automatic").value<QObject *>(); QVERIFY(automatic);
+        auto *table = automatic->property("table").value<QAbstractItemModel *>(); QVERIFY(table);
+        QSignalSpy resets(table, &QAbstractItemModel::modelReset);
+        QSignalSpy communication(page.network, &NetworkPageState::changed);
+        QSignalSpy navigation(&page.imports, &ImportPageState::workflowNavigationChanged);
+        auto *iedModel = page.network->iedModel();
+        QSignalSpy iedResets(iedModel, &QAbstractItemModel::modelReset);
+        QSignalSpy rowChanges(iedModel, &QAbstractItemModel::dataChanged);
+        QVERIFY(page.click(first));
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 49);
+        QVERIFY(!page.network->ieds().first().toMap().value("selected").toBool());
+        QCOMPARE(communication.size(), 0);
+        QCOMPARE(navigation.size(), 0);
+        QCOMPARE(resets.size(), 0);
+        QCOMPARE(iedResets.size(), 0); QCOMPARE(rowChanges.size(), 1);
+        QCOMPARE(rowChanges.first()[0].value<QModelIndex>(), iedModel->index(0, 0));
+        QCOMPARE(rowChanges.first()[1].value<QModelIndex>(), iedModel->index(0, 0));
+        QCOMPARE(rowChanges.first()[2].value<QList<int>>(), QList<int>{NetworkIedModel::SelectedRole});
+        QVERIFY(first); QCOMPARE(page.item("chk_network_ied_0"), first.data());
+        QVERIFY(!first->property("checked").toBool());
+        page.network->selectIed("missing", true);
+        page.network->selectIed(page.network->ieds().first().toMap().value("name").toString(), false);
+        QCOMPARE(rowChanges.size(), 1);
+
+        const auto last = page.network->ieds().last().toMap();
+        QVERIFY(page.type(page.item("le_network_ied_search"), " " + last.value("name").toString().toLower() + " "));
+        QTRY_COMPARE(iedModel->rowCount(), 1);
+        QTRY_VERIFY(page.item("chk_network_ied_49"));
+        const QPointer<QQuickItem> filtered = page.item("chk_network_ied_49"); QVERIFY(filtered);
+        rowChanges.clear();
+        QVERIFY(page.click(filtered));
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 48);
+        QCOMPARE(rowChanges.size(), 1);
+        QCOMPARE(rowChanges.first()[0].value<QModelIndex>(), iedModel->index(0, 0));
+        QCOMPARE(rowChanges.first()[1].value<QModelIndex>(), iedModel->index(0, 0));
+        QVERIFY(!filtered->property("checked").toBool());
+        QVERIFY(page.click(page.item("btn_network_ied_all")));
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 50);
+        QVERIFY(filtered->property("checked").toBool());
+        QVERIFY(page.click(page.item("btn_network_ied_all")));
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 0);
+        for (const auto &row : page.network->ieds()) QVERIFY(!row.toMap().value("selected").toBool());
+        QVERIFY(page.click(page.item("btn_network_restore_ieds")));
+        QCOMPARE(page.network->fields().value("selectedCount").toInt(), 50);
+        QVERIFY(filtered); QVERIFY(filtered->property("checked").toBool());
+        QCOMPARE(iedModel->rowCount(), 1);
+        QCOMPARE(iedResets.size(), 0); QCOMPARE(resets.size(), 0);
+        QCOMPARE(communication.size(), 0); QCOMPARE(navigation.size(), 0);
+        QVERIFY(page.type(page.item("le_network_ied_search"), ""));
+        QTRY_COMPARE(iedModel->rowCount(), 50);
+        QCOMPARE(page.network->iedCount(), 50);
+        QVERIFY(page.warnings.isEmpty());
+    }
+
+    void configurationEditsPreserveIedList()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", 1800, 1000, {}, 50));
+        QVERIFY(page.click(page.item("btn_network_ieds")));
+        QTRY_VERIFY(page.item("chk_network_ied_0"));
+        const QPointer<QQuickItem> firstIed = page.item("chk_network_ied_0");
+        const auto scope = page.network->ieds();
+        auto receivers = page.network->receivers();
+        const auto *meta = page.network->metaObject();
+        QSignalSpy iedNotifications(page.network, meta->property(meta->indexOfProperty("ieds")).notifySignal());
+        QSignalSpy receiverNotifications(page.network, meta->property(meta->indexOfProperty("receivers")).notifySignal());
+        QVERIFY(iedNotifications.isValid()); QVERIFY(receiverNotifications.isValid());
+        // Keep one large project open while exercising successive edits, including removal to zero receivers.
+        for (const auto &action : {QString("sync-on"), QString("sync-off"), QString("remove-first"), QString("remove-last")}) {
+            iedNotifications.clear(); receiverNotifications.clear();
+            if (action.startsWith("sync-")) {
+                QVERIFY(page.click(page.item("chk_network_sntp")));
+                QCOMPARE(page.network->fields().value("sync").toBool(), action == "sync-on");
+                QCOMPARE(page.network->receivers(), receivers);
+                QCOMPARE(receiverNotifications.size(), 0);
+            } else {
+                const int index = action == "remove-first" ? 0 : receivers.size() - 1;
+                QVERIFY(page.click(page.item(QString("btn_network_remove_receiver_%1").arg(index))));
+                receivers.removeAt(index);
+                QCOMPARE(page.network->receivers(), receivers);
+                QCOMPARE(receiverNotifications.size(), 1);
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+            // Unrelated edits must not invalidate the potentially large IED snapshot.
+            QCOMPARE(iedNotifications.size(), 0);
+            QVERIFY2(firstIed, qPrintable(action));
+            QCOMPARE(page.item("chk_network_ied_0"), firstIed.data());
+            QCOMPARE(page.network->ieds(), scope);
+        }
+        QVERIFY(page.network->receivers().isEmpty());
+        page.imports.closeProject();
+        QVERIFY(page.network->ieds().isEmpty());
+        QVERIFY(page.warnings.isEmpty());
     }
 
     void iedSearchFindsLastRow()

@@ -12,6 +12,9 @@ ColumnLayout {
     required property QtObject colors
     signal helpRequested()
     readonly property var f: network.fields
+    readonly property var receiverRows: network.receivers
+    readonly property bool dualNetwork: f.dual
+    onDualNetworkChanged: if (iedSearch) network.filterIeds(iedSearch.text, dualNetwork)
     readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.active104 && !network.preview
     readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.activeServer && !network.preview
     readonly property bool wide: page.width >= 1052
@@ -76,7 +79,7 @@ ColumnLayout {
         if (!page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
         if (page.f.dual && (!page.f.netcardB || page.f.netcard === page.f.netcardB)) { revealInput(findInput(page, "cmb_network_card_b")); return }
         if (page.f.selectedCount === 0 || page.network.serverMessage.includes("IED")) {
-            revealInput(page.f.selectedCount === 0 && page.network.ieds.length > 0 ? restoreIeds : iedCount); return
+            revealInput(page.f.selectedCount === 0 && page.network.iedCount > 0 ? restoreIeds : iedCount); return
         }
         const names = ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
         for (const name of names) {
@@ -85,7 +88,7 @@ ColumnLayout {
                 revealInput(findInput(page, "le_network_" + name)); return
             }
         }
-        const receivers = page.network.receivers
+        const receivers = page.receiverRows
         for (let i = 0; i < receivers.length; ++i) {
             if (!receivers[i].enabled) continue
             for (const side of page.f.dual ? ["a", "b"] : ["a"]) {
@@ -95,7 +98,10 @@ ColumnLayout {
             }
         }
     }
-    Component.onCompleted: network.refreshRecovery()
+    Component.onCompleted: {
+        network.filterIeds(iedSearch.text, dualNetwork)
+        network.refreshRecovery()
+    }
     spacing: 10
     component NetInput: Ui.Field {
         id: fieldControl
@@ -669,7 +675,7 @@ ColumnLayout {
                                                     id: iedCount; objectName: "lbl_network_ied_count"
                                                     text: page.f.selectedCount + " 台"
                                                     color: page.colors.muted; font.pixelSize: 13
-                                                    Accessible.description: "已选 " + page.f.selectedCount + " / " + page.network.ieds.length + " 台 IED"
+                                                    Accessible.description: "已选 " + page.f.selectedCount + " / " + page.network.iedCount + " 台 IED"
                                                     ToolTip.visible: iedCountHover.hovered
                                                     ToolTip.text: Accessible.description
                                                     HoverHandler { id: iedCountHover }
@@ -685,7 +691,7 @@ ColumnLayout {
                                         Action {
                                             id: restoreIeds; objectName: "btn_network_restore_ieds"
                                             text: "恢复工程范围"; flat: true; implicitHeight: 32; font.pixelSize: 12
-                                            visible: page.f.selectedCount === 0 && page.network.ieds.length > 0
+                                            visible: page.f.selectedCount === 0 && page.network.iedCount > 0
                                             enabled: page.editServer
                                             onClicked: page.network.toggleAllIeds()
                                         }
@@ -696,6 +702,7 @@ ColumnLayout {
                                         RowLayout {
                                             NetInput {
                                                 id: iedSearch; objectName: "le_network_ied_search"
+                                                onTextChanged: page.network.filterIeds(text, page.dualNetwork)
                                                 Layout.fillWidth: true; placeholderText: "搜索 IED 或 IP"
                                             }
                                             Ui.CheckBox {
@@ -703,9 +710,9 @@ ColumnLayout {
                                                 colors: page.colors
                                                 Layout.preferredWidth: 34; Layout.preferredHeight: 34
                                                 implicitWidth: 34; implicitHeight: 34; padding: 7
-                                                enabled: page.editServer && page.network.ieds.length > 0
+                                                enabled: page.editServer && page.network.iedCount > 0
                                                 checkState: page.f.selectedCount === 0 ? Qt.Unchecked
-                                                    : page.f.selectedCount === page.network.ieds.length ? Qt.Checked : Qt.PartiallyChecked
+                                                    : page.f.selectedCount === page.network.iedCount ? Qt.Checked : Qt.PartiallyChecked
                                                 nextCheckState: function() { return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked }
                                                 Accessible.name: checkState === Qt.Checked ? "取消全部 IED" : "全选 IED"
                                                 Accessible.description: "对全部已导入 IED 操作，不受搜索筛选影响"
@@ -733,45 +740,41 @@ ColumnLayout {
                                                 Math.max(0, width - 16) * (page.f.dual ? 0.18 : 0.24))
                                             Layout.fillWidth: true; Layout.preferredHeight: Math.min(240, contentHeight); clip: true
                                             visible: count > 0
-                                            // Filter the model so matches outside the current viewport remain reachable.
-                                            model: {
-                                                const ieds = page.network.ieds
-                                                const search = iedSearch.text.trim().toLowerCase()
-                                                return ieds.map((ied, index) => index).filter(index => {
-                                                    const ied = ieds[index]
-                                                    return (ied.name + " " + (ied.ip || "") + (page.f.dual ? " " + (ied.ipB || "") : "")).toLowerCase().includes(search)
-                                                })
-                                            }
+                                            model: page.network.iedModel
                                             ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                                             delegate: Ui.CheckBox {
                                                 id: iedControl
-                                                colors: page.colors; required property int modelData
-                                                readonly property var ied: page.network.ieds[modelData]
-                                                objectName: "chk_network_ied_" + modelData
+                                                colors: page.colors
+                                                required property string iedName
+                                                required property string ip
+                                                required property string ipB
+                                                required property bool selected
+                                                required property int sourceIndex
+                                                objectName: "chk_network_ied_" + sourceIndex
                                                 width: Math.max(0, ListView.view.width - 16)
                                                 enabled: page.editServer
-                                                text: ied.name + " A 网 " + (ied.ip || "—") + (page.f.dual ? " B 网 " + (ied.ipB || "—") : "")
-                                                checked: ied.selected
-                                                onClicked: page.network.selectIed(ied.name, checked)
+                                                text: iedName + " A 网 " + (ip || "—") + (page.f.dual ? " B 网 " + (ipB || "—") : "")
+                                                checked: selected
+                                                onClicked: page.network.selectIed(iedName, checked)
                                                 contentItem: RowLayout {
                                                     spacing: 8
                                                     Item { Layout.preferredWidth: iedControl.indicator.width + iedControl.spacing }
                                                     Label {
                                                         Layout.preferredWidth: iedList.nameColumnWidth
                                                         Layout.minimumWidth: 0
-                                                        text: iedControl.ied.name; textFormat: Text.PlainText
+                                                        text: iedControl.iedName; textFormat: Text.PlainText
                                                         color: page.colors.ink; font.pixelSize: 13; wrapMode: Text.WrapAnywhere
                                                     }
                                                     Label {
-                                                        objectName: "lbl_network_ied_a_" + iedControl.modelData
+                                                        objectName: "lbl_network_ied_a_" + iedControl.sourceIndex
                                                         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-                                                        text: page.f.dual ? (iedControl.ied.ip || "—") : "A 网 " + (iedControl.ied.ip || "—")
+                                                        text: page.f.dual ? (iedControl.ip || "—") : "A 网 " + (iedControl.ip || "—")
                                                         color: page.colors.muted; font.pixelSize: page.f.dual ? 13 : 12; wrapMode: Text.WrapAnywhere
                                                     }
                                                     Label {
-                                                        objectName: "lbl_network_ied_b_" + iedControl.modelData
+                                                        objectName: "lbl_network_ied_b_" + iedControl.sourceIndex
                                                         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-                                                        visible: page.f.dual; text: iedControl.ied.ipB || "—"
+                                                        visible: page.f.dual; text: iedControl.ipB || "—"
                                                         color: page.colors.muted; font.pixelSize: 13; wrapMode: Text.WrapAnywhere
                                                     }
                                                 }
@@ -780,7 +783,7 @@ ColumnLayout {
                                         Label {
                                             objectName: "lbl_network_ied_empty"
                                             Layout.fillWidth: true; visible: iedList.count === 0
-                                            text: page.network.ieds.length === 0 ? "当前工程没有 IED，请先导入 SCD。" : "没有匹配的 IED，请调整搜索条件。"
+                                            text: page.network.iedCount === 0 ? "当前工程没有 IED，请先导入 SCD。" : "没有匹配的 IED，请调整搜索条件。"
                                             color: page.colors.muted; wrapMode: Text.Wrap
                                         }
                                     }
@@ -840,13 +843,13 @@ ColumnLayout {
                                 Layout.topMargin: 16; spacing: 8
                                 SectionHeading {
                                     title: "接入方案配置"
-                                    Label { text: page.network.receivers.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
+                                    Label { text: page.receiverRows.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
                                 }
                                 Repeater {
-                                    model: page.network.receivers.length
+                                    model: page.receiverRows.length
                                     delegate: Rectangle {
                                         required property int index
-                                        readonly property var receiver: page.network.receivers[index]
+                                        readonly property var receiver: page.receiverRows[index]
                                         Layout.fillWidth: true
                                         implicitHeight: receiverFields.implicitHeight + 20
                                         color: page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23"); radius: 7; border.color: page.colors.edge

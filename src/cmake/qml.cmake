@@ -264,6 +264,8 @@ function(pmg_configure_qml_workflow target)
 
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/networkiedmodel.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/networkiedmodel.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkhelper.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkhelper.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/qmlnetworkoperation.h
