@@ -17,13 +17,18 @@ BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObj
     connect(&m_reader,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         m_reading=false;
         if(m_readGeneration!=m_generation){if(m_reloadPending)reload();return;}
-        m_snapshot=m_reader.result();m_message=m_snapshot.error;
+        m_snapshot=m_reader.result();m_message=m_snapshot.error;m_operationFailed=!m_snapshot.error.isEmpty();m_importNotice.clear();
         if(m_message.isEmpty()&&m_snapshot.state=="RUNNING")m_message=QStringLiteral("最近一轮采集未正常结束，请重新执行遥信任务。");
         publish();
     });
     connect(&m_worker,&QFutureWatcher<BackendVerificationCompletion>::finished,this,[this]{
         m_working=false;const auto result=m_worker.result();m_message=result.error.isEmpty()?result.message:result.error;
-        if(result.error.isEmpty() || result.committed)m_snapshot=result.snapshot;
+        m_operationFailed=!result.error.isEmpty();
+        if(result.error.isEmpty() || result.committed){
+            if(result.snapshot.runId!=m_snapshot.runId || result.snapshot.historyRevisionId!=m_snapshot.historyRevisionId)
+                m_importNotice=result.importNotice;
+            m_snapshot=result.snapshot;
+        }
         else if(!result.snapshot.error.isEmpty()){m_snapshot=result.snapshot;m_snapshot.results.clear();}
         publish();
     });
@@ -87,6 +92,14 @@ QVariantMap BackendVerificationState::logImportSummary()const
         {"historyTimeRange",first.isValid()?localTime(first)+QStringLiteral(" ～ ")+localTime(last)
                                           :QStringLiteral("无有效日志时标")}};
 }
+QVariantMap BackendVerificationState::resultSummary()const
+{
+    int pass=0,exceptions=0;
+    for(const auto &result:m_snapshot.results){if(result.status=="PASS")++pass;else ++exceptions;}
+    return {{"verified",m_snapshot.state=="VERIFIED"},{"passCount",pass},{"exceptionCount",exceptions},
+        {"masterEventCount",m_snapshot.master.size()},{"historyEventCount",m_snapshot.history.size()},
+        {"failed",m_operationFailed},{"exported",m_exporting&&!busy()&&!m_operationFailed},{"importNotice",m_importNotice}};
+}
 QString BackendVerificationState::summary()const
 {
     int pass=0,suspect=0,missing=0;for(const auto&r:m_snapshot.results){if(r.status=="PASS")++pass;else if(r.status=="SUSPECT")++suspect;else ++missing;}
@@ -103,7 +116,9 @@ void BackendVerificationState::publish(){m_model.setSnapshot(m_snapshot);emit sn
 void BackendVerificationState::reload()
 {
     if(executing())return;
-    ++m_generation;m_reloadPending=true;m_selectedRevision=0;m_snapshot={};m_detail.clear();m_captureFailed=false;
+    ++m_generation;m_reloadPending=true;m_selectedRevision=0;m_snapshot={};m_detail.clear();m_captureFailed=false;m_operationFailed=false;m_exporting=false;
+    m_importNotice.clear();
+    m_message=QStringLiteral("正在读取后台核对记录。");
     if(m_reading){publish();return;}
     if(!m_imports->hasProject()){m_reloadPending=false;m_message=QStringLiteral("请先打开工程。");publish();return;}
     m_reading=true;m_reloadPending=false;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
@@ -114,7 +129,9 @@ void BackendVerificationState::selectRevision(int id)
     if(id<0 || id==m_selectedRevision || busy() || executing() || m_imports->accounts()->locked() || m_snapshot.runId<=0)return;
     bool exists=id==0;for(const auto &revision:m_snapshot.checkRevisions)exists|=revision.id==id;
     if(!exists){m_message=QStringLiteral("所选核对修订不存在。");emit changed();return;}
-    ++m_generation;m_readGeneration=m_generation;m_reading=true;m_selectedRevision=id;m_detail.clear();
+    ++m_generation;m_readGeneration=m_generation;m_reading=true;m_selectedRevision=id;m_detail.clear();m_operationFailed=false;m_exporting=false;
+    m_importNotice.clear();
+    m_message=QStringLiteral("正在读取核对修订。");
     const auto path=m_snapshot.directory;const int run=m_snapshot.runId;
     m_reader.setFuture(QtConcurrent::run([path,run,id]{return id>0?BackendVerificationRepository::readRevision(path,run,id):BackendVerificationRepository::read(path,run);}));emit changed();
 }
@@ -142,8 +159,9 @@ QString BackendVerificationState::beginSoeCapture(const BackendVerificationConte
     const auto directory=m_imports->projectDirectory();
     const auto error=BackendVerificationRepository::beginCapture(directory,context,runId);
     if(!error.isEmpty())return error;
-    ++m_generation;m_reloadPending=false;m_selectedRevision=0;
+    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_exporting=false;m_importNotice.clear();
     m_snapshot=BackendVerificationRepository::read(directory,runId);
+    m_operationFailed=!m_snapshot.error.isEmpty();
     if(!m_snapshot.error.isEmpty())return m_snapshot.error;
     m_captureChannels=QSet<int>(context.channels.cbegin(),context.channels.cend());
     m_captureIoas=QSet<quint32>(context.expectedIoas.cbegin(),context.expectedIoas.cend());
@@ -185,7 +203,8 @@ void BackendVerificationState::appendSample(const PointMatchSoeSample &sample,co
 }
 void BackendVerificationState::beginAutomaticCapture(const BackendVerificationSnapshot &snapshot)
 {
-    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_snapshot=snapshot;
+    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_snapshot=snapshot;m_operationFailed=false;m_exporting=false;
+    m_importNotice.clear();
     m_captureChannels=QSet<int>(snapshot.context.channels.cbegin(),snapshot.context.channels.cend());
     m_captureIoas=QSet<quint32>(snapshot.context.expectedIoas.cbegin(),snapshot.context.expectedIoas.cend());
     m_captureStartedAt=QDateTime::currentDateTimeUtc();m_capturing=true;m_captureFailed=false;
@@ -263,7 +282,8 @@ void BackendVerificationState::retryCaptureSave()
 }
 void BackendVerificationState::beginCapture()
 {
-    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_capturing=true;m_captureFailed=false;
+    ++m_generation;m_reloadPending=false;m_selectedRevision=0;m_capturing=true;m_captureFailed=false;m_operationFailed=false;m_exporting=false;
+    m_importNotice.clear();
     m_snapshot={};m_snapshot.directory=m_imports->projectDirectory();m_snapshot.state="RUNNING";
     m_pendingEvents.clear();m_finishPending=false;
     m_message=QStringLiteral("正在采集正式任务遥信；本轮结束后导入后台日志。");m_detail.clear();publish();
@@ -295,40 +315,48 @@ void BackendVerificationState::finishSoeCapture(bool completed,const QString &re
 void BackendVerificationState::importLog(const QUrl&url)
 {
     if (!m_imports->accounts()->check()) return;
-    if(url.isEmpty())return;if(!canImport()){m_message=QStringLiteral("请先完成站内遥信对点，再导入本轮后台日志。");emit changed();return;}
-    if(!url.isLocalFile()){m_message=QStringLiteral("请选择本地日志文件。");emit changed();return;}
-    m_working=true;const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
+    if(url.isEmpty())return;
+    m_exporting=false;
+    if(!canImport()){m_operationFailed=true;m_message=QStringLiteral("请先完成站内遥信对点，再导入本轮后台日志。");emit changed();return;}
+    if(!url.isLocalFile()){m_operationFailed=true;m_message=QStringLiteral("请选择本地日志文件。");emit changed();return;}
+    m_working=true;m_operationFailed=false;m_message=QStringLiteral("正在导入本轮后台日志。");
+    const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
     m_worker.setFuture(QtConcurrent::run([path,id,url,actor]{return BackendVerificationTask::importLog(path,id,url.toLocalFile(),actor);}));emit changed();
 }
 void BackendVerificationState::verify(double threshold,int window)
 {
-    if(strictSoe()){m_message=QStringLiteral("本轮需要按完整源时标进行 SOE 专项核对，请填写毫秒容差。");emit changed();return;}
+    if(strictSoe()){m_exporting=false;m_operationFailed=true;m_message=QStringLiteral("本轮需要按完整源时标进行 SOE 专项核对，请填写毫秒容差。");emit changed();return;}
     if (!m_imports->accounts()->check()) return;
-    if(!canVerify())return;m_working=true;const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
+    if(!canVerify())return;m_working=true;m_operationFailed=false;m_exporting=false;m_message=QStringLiteral("正在核对本轮后台日志。");
+    const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
     m_worker.setFuture(QtConcurrent::run([path,id,threshold,window,actor]{return BackendVerificationTask::verify(path,id,threshold,window,actor);}));emit changed();
 }
 void BackendVerificationState::importAndVerifyLog(const QUrl &url,double threshold,int window)
 {
     if(!m_imports->accounts()->check() || url.isEmpty())return;
+    m_exporting=false;
     if(!canImport() || m_snapshot.context.sourceKind!="STATION_AUTO_YX"){
-        m_message=QStringLiteral("请等待本轮自动发送、104 检查及证据保存完成后导入日志。");emit changed();return;
+        m_operationFailed=true;m_message=QStringLiteral("请等待本轮自动发送、104 检查及证据保存完成后导入日志。");emit changed();return;
     }
-    if(!url.isLocalFile()){m_message=QStringLiteral("请选择本地日志文件。");emit changed();return;}
-    m_working=true;m_message=QStringLiteral("正在导入并核对本轮后台日志。");
+    if(!url.isLocalFile()){m_operationFailed=true;m_message=QStringLiteral("请选择本地日志文件。");emit changed();return;}
+    m_working=true;m_operationFailed=false;m_message=QStringLiteral("正在导入并核对本轮后台日志。");
     const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
     m_worker.setFuture(QtConcurrent::run([path,id,url,threshold,window,actor]{return BackendVerificationTask::importAndVerifyLog(path,id,url.toLocalFile(),threshold,window,actor);}));emit changed();
 }
 void BackendVerificationState::verifySoe(double threshold,int window,int tolerance)
 {
     if(!m_imports->accounts()->check() || !canVerify() || !strictSoe())return;
-    m_working=true;const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
+    m_working=true;m_operationFailed=false;m_exporting=false;m_message=QStringLiteral("正在进行严格 SOE 核对。");
+    const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();
     m_worker.setFuture(QtConcurrent::run([path,id,threshold,window,tolerance,actor]{return BackendVerificationTask::verifySoe(path,id,threshold,window,tolerance,actor);}));emit changed();
 }
 void BackendVerificationState::exportResults(const QUrl&url)
 {
     if (!m_imports->accounts()->check()) return;
-    if(url.isEmpty()||!canExport())return;if(!url.isLocalFile()){m_message=QStringLiteral("请选择本地保存位置。");emit changed();return;}
-    m_working=true;const auto path=m_snapshot.directory;const int id=m_snapshot.runId,revision=m_selectedRevision;
+    if(url.isEmpty()||!canExport())return;
+    if(!url.isLocalFile()){m_exporting=false;m_operationFailed=true;m_message=QStringLiteral("请选择本地保存位置。");emit changed();return;}
+    m_working=true;m_operationFailed=false;m_exporting=true;m_message=QStringLiteral("正在导出核对明细。");
+    const auto path=m_snapshot.directory;const int id=m_snapshot.runId,revision=m_selectedRevision;
     m_worker.setFuture(QtConcurrent::run([path,id,revision,url]{return revision>0?BackendVerificationTask::exportRevision(path,id,revision,url.toLocalFile()):BackendVerificationTask::exportResults(path,id,url.toLocalFile());}));emit changed();
 }
 void BackendVerificationState::filter(int view,const QString&search,bool problems){m_model.setView(view,search,problems);emit changed();}

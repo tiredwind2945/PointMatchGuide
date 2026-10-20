@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <cmath>
 #include <QCryptographicHash>
+#include <QStringList>
 
 namespace {
 QString sourceHash(const QString &path,QString &error)
@@ -42,7 +43,9 @@ BackendVerificationCompletion BackendVerificationTask::importLog(const QString &
 {
     BackendVerificationCompletion out;QLockFile lock(QDir(directory).filePath(".qmlimport.lock"));
     if(!acquire(lock,out))return out;
-    return importLogLocked(directory,id,source,operatorName);
+    out=importLogLocked(directory,id,source,operatorName);
+    if(out.error.isEmpty())out.message+=QStringLiteral("\n当前核对已失效，请重新核对本轮日志。");
+    return out;
 }
 BackendVerificationCompletion BackendVerificationTask::importLogLocked(const QString &directory,int id,const QString &source,const QString &operatorName)
 {
@@ -72,15 +75,24 @@ BackendVerificationCompletion BackendVerificationTask::importLogLocked(const QSt
     out.committed=true;
     staging.setAutoRemove(false);
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;
-    out.message=QStringLiteral("已追加 %1 条日志的新修订（%2）；旧日志和核对修订保留，当前核对失效。").arg(records.size()).arg(parser.encoding());
-    if(parser.ignoredRows())out.message+=QStringLiteral("\n已排除 %1 条非遥信变位记录。").arg(parser.ignoredRows());
+    out.message=QStringLiteral("已追加 %1 条日志的新修订（%2）；旧日志和核对修订已保留。").arg(records.size()).arg(parser.encoding());
+    QStringList notices;
+    if(parser.ignoredRows()){
+        notices.append(QStringLiteral("已排除 %1 条非遥信变位记录").arg(parser.ignoredRows()));
+        out.message+=QStringLiteral("\n已排除 %1 条非遥信变位记录。").arg(parser.ignoredRows());
+    }
     int invalidRecorded=0;
     for(const auto &record:records)if(record.evidence.contains("recordedTimeIssue"))++invalidRecorded;
-    if(invalidRecorded)out.message+=QStringLiteral("\n%1 条后台记录时间无效，已保留原值并使用各自的有效源时标，未修补记录时间。").arg(invalidRecorded);
+    if(invalidRecorded){
+        notices.append(QStringLiteral("%1 条记录时间无效，使用有效源时标").arg(invalidRecorded));
+        out.message+=QStringLiteral("\n%1 条后台记录时间无效，已保留原值并使用各自的有效源时标，未修补记录时间。").arg(invalidRecorded);
+    }
     if(!parser.issues().isEmpty()){
+        notices.append(QStringLiteral("已跳过 %1 条异常记录").arg(parser.issues().size()));
         out.message+=QStringLiteral("\n跳过 %1 条异常记录：").arg(parser.issues().size());
         for(int i=0;i<qMin(20,int(parser.issues().size()));++i){const auto&issue=parser.issues()[i];out.message+=QStringLiteral("\n第 %1 行：%2").arg(issue.lineNumber).arg(issue.message);}
     }
+    if(!notices.isEmpty())out.importNotice=notices.join(QStringLiteral("；"))+QStringLiteral("。");
     return out;
 }
 BackendVerificationCompletion BackendVerificationTask::verify(const QString &directory,int id,double threshold,int window,const QString &operatorName)
@@ -120,12 +132,13 @@ BackendVerificationCompletion BackendVerificationTask::importAndVerifyLog(const 
     auto imported=importLogLocked(directory,id,source,operatorName);
     if(!imported.error.isEmpty())return imported;
     auto checked=verifyLocked(directory,id,threshold,window,operatorName);
+    checked.importNotice=imported.importNotice;
     // Import and check are separate revisions. A check failure must still publish
     // the committed import so a former VERIFIED projection cannot remain visible.
     checked.committed=checked.committed||imported.committed;
     if(checked.snapshot.runId<=0)checked.snapshot=imported.snapshot;
-    if(checked.error.isEmpty())checked.message=imported.message+"\n"+checked.message;
-    else checked.error+=QStringLiteral("\n日志已导入，核对尚未完成，可重试核对。");
+    if(checked.error.isEmpty())checked.message=checked.message+"\n"+imported.message;
+    else checked.error+=QStringLiteral("\n日志已导入，核对尚未完成，可重试核对。\n")+imported.message;
     return checked;
 }
 BackendVerificationCompletion BackendVerificationTask::exportResults(const QString &directory,int id,const QString &destination)

@@ -239,78 +239,279 @@ Column {
     Ui.ThemedDialog {
         id: logs; objectName: "dlg_simulation_backend_log"; parent: Overlay.overlay; colors: page.colors
         property string runKey: ""
-        anchors.centerIn: parent; modal: true; closePolicy: Popup.CloseOnEscape
-        title: "本轮后台日志核对"; width: Math.min(720, viewport.width - 24); height: Math.min(620, viewport.height - 24)
+        readonly property var hostWindow: parent ? parent.Window.window : null
+        readonly property int titleBarHeight: hostWindow && hostWindow.customChrome ? 46 : 0
+        readonly property var verificationResult: page.backend.resultSummary
+        readonly property bool hasLog: page.backend.logImportSummary.hasLog
+        readonly property bool invalidParameters: !threshold.acceptableInput
+        readonly property bool parametersPending: verificationResult.verified && (!threshold.acceptableInput
+            || Number(threshold.text) !== Number(page.backend.revisionSummary.nameThreshold)
+            || windowSeconds.value !== page.backend.revisionSummary.windowSeconds)
+        readonly property color warningInk: page.colors.themeColor("#ffd082", "#a86200", "#ffca75")
+        readonly property color successInk: page.colors.themeColor("#70e0ac", "#16845b", "#70d4a0")
+        readonly property color errorInk: page.colors.themeColor("#ff96a6", "#c52b43", "#ff889c")
+        readonly property bool showError: !page.backend.busy && (verificationResult.failed || invalidParameters)
+        readonly property bool warning: !page.backend.busy && verificationResult.verified && verificationResult.exceptionCount > 0
+        readonly property string fileInstructions: "支持 CSV、TXT、XLSX。请导出覆盖本轮时间的后台遥信日志；东方电子选择“历史事项表”（可无扩展名），操作记录不作为变位证据。"
+        readonly property string ruleDescription: {
+            const revision = page.backend.revisionSummary
+            const value = verificationResult.verified ? revision.nameThreshold : threshold.text
+            const name = !verificationResult.verified && invalidParameters ? "名称阈值待修正"
+                : Number(value) === 1 ? "完整点名匹配" : "名称阈值 " + value
+            return (verificationResult.verified ? "" : "待应用：") + name + " · 时间窗 "
+                + (verificationResult.verified ? revision.windowSeconds : windowSeconds.value) + " 秒"
+        }
+        modal: true; closePolicy: Popup.CloseOnEscape
+        title: "本轮后台日志核对"
+        width: Math.min(720, parent.width - 32); height: Math.min(620, parent.height - titleBarHeight - 32)
+        x: (parent.width - width) / 2
+        y: titleBarHeight + (parent.height - titleBarHeight - height) / 2
         standardButtons: Dialog.Close
+        onOpened: backToTable.forceActiveFocus()
         onClosed: Qt.callLater(viewport.showLogPrompt)
-        contentItem: ScrollView {
-            objectName: "scv_backend_log_content"
-            contentWidth: availableWidth; contentHeight: logContent.implicitHeight; clip: true
+        header: Item {
+            width: logs.width; implicitHeight: 76
             ColumnLayout {
-                id: logContent; width: parent.width; spacing: 8
+                anchors.left: parent.left; anchors.leftMargin: 24
+                anchors.right: logClose.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Label { text: logs.title; color: page.colors.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+                Label { text: "站内远动校核"; color: page.colors.muted; font.pixelSize: 13 }
+            }
+            Action {
+                id: logClose; objectName: "btn_backend_close"; text: "关闭"; flat: true
+                anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                width: 36; height: 36; leftPadding: 8; rightPadding: 8
+                display: AbstractButton.IconOnly; icon.source: "qrc:/qml/assets/windowclose.svg"; icon.color: page.colors.muted
+                Accessible.name: text; toolTipText: text; onClicked: logs.close()
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: statusContent.implicitHeight + 24; radius: 8
+                color: page.backend.busy ? page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
+                    : logs.showError ? page.colors.themeColor("#743b55", "#fff0f1", "#472a34")
+                    : logs.warning ? page.colors.themeColor("#493a25", "#fff6e5", "#493a25")
+                    : logs.verificationResult.verified ? page.colors.themeColor("#163f40", "#edf8f2", "#1b3b30")
+                    : page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
                 RowLayout {
-                    Layout.fillWidth: true
-                    Label { Layout.fillWidth: true; text: "本轮执行时间（本地时间）"; font.bold: true; color: page.colors.ink }
+                    id: statusContent
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 16; spacing: 12
                     Action {
-                        objectName: "btn_backend_copy_run_time"; text: "复制时间范围"
-                        enabled: page.backend.logImportSummary.canCopyRunTime
-                        toolTipText: "复制本轮起止时间，便于在监控后台导出覆盖本轮的遥信日志。"
-                        onClicked: timeClipboard.copyCell(page.backend.logImportSummary.runTimeRange)
+                        enabled: false; opacity: 1; flat: true; implicitWidth: 32; implicitHeight: 32
+                        leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
+                        icon.width: 30; icon.height: 30
+                        icon.source: page.backend.busy ? "qrc:/qml/assets/mode/icons/loadercircle.svg"
+                            : logs.showError ? "qrc:/qml/assets/mode/icons/circlex.svg"
+                            : logs.warning ? "qrc:/qml/assets/mode/icons/trianglealert.svg"
+                            : logs.verificationResult.verified ? "qrc:/qml/assets/mode/icons/circlecheck.svg" : "qrc:/qml/assets/info.svg"
+                        icon.color: page.backend.busy ? page.colors.accent : logs.showError ? logs.errorInk : logs.warning ? logs.warningInk
+                            : logs.verificationResult.verified ? logs.successInk : page.colors.accent
+                        background: Item {}
+                        Accessible.ignored: true
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label {
+                            objectName: "lbl_backend_status_title"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 16; font.weight: Font.DemiBold
+                            color: page.backend.busy ? page.colors.ink : logs.showError ? logs.errorInk : logs.warning ? logs.warningInk
+                                : logs.verificationResult.verified ? logs.successInk : page.colors.ink
+                            text: page.backend.busy ? "正在处理本轮后台日志"
+                                : logs.invalidParameters ? "核对参数需要修正"
+                                : logs.verificationResult.failed ? (logs.verificationResult.verified ? "本次操作失败，保留上次核对结果" : logs.hasLog ? "日志已导入，核对失败" : "日志导入失败")
+                                : logs.verificationResult.verified ? (logs.verificationResult.exceptionCount > 0 ? "核对完成，存在 " + logs.verificationResult.exceptionCount + " 项异常" : "核对完成，全部通过")
+                                : logs.hasLog ? "后台日志待核对" : "待导入本轮后台日志"
+                        }
+                        Label {
+                            id: statusDetail; objectName: "lbl_backend_status_detail"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            color: logs.showError ? logs.errorInk : logs.warning ? logs.warningInk : page.colors.muted
+                            text: page.backend.busy ? page.backend.message : logs.invalidParameters ? thresholdError.text
+                                : logs.verificationResult.failed || logs.verificationResult.exported ? page.backend.message
+                                : logs.verificationResult.verified ? "结果已保存，可返回点表查看具体原因。"
+                                : logs.hasLog ? "日志已保存，请重新核对后查看本轮结果。" : "请导入覆盖本轮时间的后台遥信日志，导入后自动核对。"
+                            HoverHandler { id: statusHover }
+                            ToolTip.visible: statusHover.hovered && statusDetail.truncated
+                            ToolTip.text: text
+                            Accessible.description: text
+                        }
                     }
                 }
-                Label {
-                    objectName: "lbl_backend_run_time"
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
-                    text: page.backend.logImportSummary.runTimeRange
-                }
-                Label {
-                    id: fileHelp
-                    objectName: "lbl_backend_file_help"
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
-                    visible: !page.backend.logImportSummary.hasLog
-                    text: "支持 CSV、TXT、XLSX。请从监控后台导出覆盖上述时间范围的本轮遥信日志；东方电子请选择“历史事项表”（可无扩展名），操作记录表不作为变位证据。"
-                }
-                Flow {
-                    Layout.fillWidth: true; spacing: 8
-                    Action { objectName: "btn_backend_choose_file"; text: "选择日志并核对"; primary: true; enabled: page.backend.canImport && threshold.acceptableInput; toolTipText: threshold.acceptableInput ? fileHelp.text : thresholdError.text; onClicked: if (viewport.validateLogParameters()) importLog.open() }
-                    Action { objectName: "btn_backend_verify"; text: "重新核对"; enabled: page.backend.canVerify && threshold.acceptableInput; toolTipText: threshold.acceptableInput ? "" : thresholdError.text; onClicked: if (viewport.validateLogParameters()) page.backend.verify(Number(threshold.text), windowSeconds.value) }
-                    Action { objectName: "btn_backend_export"; text: "导出核对明细"; enabled: page.backend.canExport; onClicked: exportLog.open() }
-                }
-                Label {
-                    objectName: "lbl_backend_log_file"
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
-                    visible: page.backend.logImportSummary.hasLog
-                    text: "已导入：" + page.backend.logImportSummary.fileName
-                }
-                Label {
-                    objectName: "lbl_backend_log_range"
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
-                    visible: page.backend.logImportSummary.hasLog
-                    text: "识别日志 " + page.backend.logImportSummary.eventCount + " 条 · 时间范围（本地）："
-                        + page.backend.logImportSummary.historyTimeRange
-                        + (page.backend.logImportSummary.untimedEventCount > 0
-                            ? "\n其中 " + page.backend.logImportSummary.untimedEventCount + " 条无有效时标。" : "")
-                }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.accent; text: page.backend.message }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: page.backend.summary }
-                Action { objectName: "btn_backend_advanced"; text: "高级核对设置与证据"; checkable: true; checked: advanced.visible; enabled: !page.backend.busy; onClicked: advanced.visible = !advanced.visible }
+            }
+            ScrollView {
+                id: logScroll; objectName: "scv_backend_log_content"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                contentWidth: availableWidth; contentHeight: logContent.implicitHeight; clip: true
                 ColumnLayout {
-                    id: advanced; visible: false; Layout.fillWidth: true; spacing: 8
-                    Label { text: "名称匹配阈值（0～1）"; color: page.colors.ink }
-                    Ui.Field { id: threshold; objectName: "le_backend_name_threshold"; colors: page.colors; text: "1.0"; enabled: !page.backend.busy; Accessible.name: "主站点名与后台对象名称匹配阈值，1表示完全匹配"; Accessible.description: acceptableInput ? "" : thresholdError.text; validator: DoubleValidator { bottom: 0; top: 1; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" } }
+                    id: logContent; width: logScroll.availableWidth; spacing: 8
+                    Label { text: "核对结果"; font.pixelSize: 16; font.weight: Font.DemiBold; color: page.colors.ink }
+                    RowLayout {
+                        objectName: "lbl_backend_result_counts"
+                        readonly property string text: logs.verificationResult.verified ? "一致 " + logs.verificationResult.passCount + " 项，异常 " + logs.verificationResult.exceptionCount + " 项" : "一致 — 项，异常 — 项，待核对"
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        Layout.fillWidth: true; Layout.topMargin: 4; spacing: 12
+                        Image { visible: logs.verificationResult.verified; source: "qrc:/qml/assets/mode/icons/circlecheck.svg"; sourceSize.width: 28; sourceSize.height: 28; Accessible.ignored: true }
+                        Label { text: "一致"; color: page.colors.ink; font.pixelSize: 16; Accessible.ignored: true }
+                        Label { text: (logs.verificationResult.verified ? logs.verificationResult.passCount : "—") + " 项"; color: page.colors.accent; font.pixelSize: 18; font.weight: Font.DemiBold; Accessible.ignored: true }
+                        Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 24; color: page.colors.edge; Accessible.ignored: true }
+                        Action {
+                            visible: logs.verificationResult.verified; enabled: false; opacity: 1; flat: true
+                            implicitWidth: 28; implicitHeight: 28; leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
+                            icon.width: 26; icon.height: 26; icon.source: "qrc:/qml/assets/mode/icons/trianglealert.svg"
+                            icon.color: logs.verificationResult.exceptionCount > 0 ? logs.warningInk : page.colors.muted
+                            background: Item {}
+                            Accessible.ignored: true
+                        }
+                        Label { text: "异常"; color: page.colors.ink; font.pixelSize: 16; Accessible.ignored: true }
+                        Label { text: (logs.verificationResult.verified ? logs.verificationResult.exceptionCount : "—") + " 项"; color: page.colors.accent; font.pixelSize: 18; font.weight: Font.DemiBold; Accessible.ignored: true }
+                        Item { Layout.fillWidth: true }
+                    }
+                    Label {
+                        objectName: "lbl_backend_evidence_counts"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 13; color: page.colors.muted
+                        text: "原始证据：104 实收 " + logs.verificationResult.masterEventCount + " 条（含总召） · 后台日志 " + logs.verificationResult.historyEventCount + " 条"
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 8; implicitHeight: 1; color: page.colors.edge }
+                    Label { text: "日志文件"; font.pixelSize: 16; font.weight: Font.DemiBold; color: page.colors.ink }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 12
+                        Image { source: "qrc:/qml/assets/document.svg"; sourceSize.width: 40; sourceSize.height: 40; Accessible.ignored: true }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 2
+                            Label {
+                                objectName: "lbl_backend_log_file"
+                                Layout.fillWidth: true; elide: Text.ElideMiddle; color: page.colors.ink; font.weight: Font.DemiBold
+                                text: logs.hasLog ? page.backend.logImportSummary.fileName : "尚未选择日志文件"
+                            }
+                            Label {
+                                Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 13
+                                text: logs.hasLog ? "已识别 " + page.backend.logImportSummary.eventCount + " 条遥信日志" : "支持 CSV、TXT、XLSX"
+                            }
+                        }
+                        Action {
+                            objectName: "btn_backend_choose_file"; text: logs.hasLog ? "更换日志" : "选择日志并核对"; primary: !logs.hasLog
+                            enabled: page.backend.canImport && threshold.acceptableInput
+                            toolTipText: threshold.acceptableInput ? logs.fileInstructions : thresholdError.text
+                            onClicked: if (viewport.validateLogParameters()) importLog.open()
+                        }
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true; columns: 3; columnSpacing: 12; rowSpacing: 4
+                        Label { visible: logs.hasLog; Layout.preferredWidth: 96; text: "日志时间"; color: page.colors.muted; font.pixelSize: 13 }
+                        Label {
+                            objectName: "lbl_backend_log_range"; visible: logs.hasLog
+                            Layout.fillWidth: true; Layout.columnSpan: 2; wrapMode: Text.Wrap; font.pixelSize: 13; color: page.colors.ink
+                            text: page.backend.logImportSummary.historyTimeRange
+                            Accessible.name: "识别日志 " + page.backend.logImportSummary.eventCount + " 条；日志时间 " + text
+                        }
+                        Label { Layout.preferredWidth: 96; text: "本轮时间"; color: page.colors.muted; font.pixelSize: 13 }
+                        Label {
+                            objectName: "lbl_backend_run_time"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 13; color: page.colors.ink
+                            text: page.backend.logImportSummary.runTimeRange
+                        }
+                        Action {
+                            objectName: "btn_backend_copy_run_time"; text: "复制"; flat: true; implicitWidth: 48
+                            leftPadding: 4; rightPadding: 4; implicitHeight: 28
+                            enabled: page.backend.logImportSummary.canCopyRunTime
+                            toolTipText: "复制本轮起止时间，便于在监控后台导出覆盖本轮的遥信日志。"
+                            onClicked: timeClipboard.copyCell(page.backend.logImportSummary.runTimeRange)
+                        }
+                    }
+                    Label {
+                        id: fileHelp; objectName: "lbl_backend_file_help"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: page.colors.muted
+                        text: logs.hasLog ? "均为本地时间。"
+                            + (page.backend.logImportSummary.untimedEventCount > 0 ? "其中 " + page.backend.logImportSummary.untimedEventCount + " 条日志无有效时标。" : "")
+                            : "请导出覆盖本轮时间的后台遥信日志。东方电子选择“历史事项表”（可无扩展名）；操作记录不作为变位证据。"
+                    }
+                    Label {
+                        objectName: "lbl_backend_import_notice"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; visible: (logs.verificationResult.importNotice || "").length > 0
+                        text: logs.verificationResult.importNotice || ""; color: logs.warningInk; font.pixelSize: 13
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 4; implicitHeight: 1; color: page.colors.edge }
+                    Action {
+                        objectName: "btn_backend_advanced"; Layout.fillWidth: true; implicitHeight: 40
+                        text: "核对规则与证据"; checkable: true; checked: advanced.visible; enabled: !page.backend.busy
+                        flat: true; leftPadding: 0; rightPadding: 0
+                        Accessible.description: advanced.visible ? "已展开" : "已折叠"
+                        onClicked: advanced.visible = !advanced.visible
+                        contentItem: RowLayout {
+                            spacing: 10
+                            Label { text: "核对规则与证据"; color: page.colors.ink; font.weight: Font.DemiBold }
+                            Label {
+                                objectName: "lbl_backend_rules_summary"; Layout.fillWidth: true; elide: Text.ElideRight
+                                text: logs.ruleDescription; color: page.colors.muted; font.pixelSize: 13
+                            }
+                            Image {
+                                source: "qrc:/qml/assets/chevrondown.svg"; sourceSize.width: 12; sourceSize.height: 8
+                                rotation: advanced.visible ? 0 : -90; Accessible.ignored: true
+                            }
+                        }
+                    }
+                    Label {
+                        objectName: "lbl_backend_parameters_pending"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; visible: logs.parametersPending
+                        text: "规则已修改，尚未应用；当前结果仍使用“" + logs.ruleDescription + "”。"; color: logs.warningInk; font.pixelSize: 13
+                    }
                     Label {
                         id: thresholdError; objectName: "lbl_backend_name_threshold_error"
-                        Layout.fillWidth: true; wrapMode: Text.Wrap
-                        visible: !threshold.acceptableInput
-                        text: "请输入 0～1 范围内的有效名称匹配阈值，不能留空。"
-                        color: "#cc5353"
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; visible: !threshold.acceptableInput
+                        text: "请输入 0～1 范围内的有效名称匹配阈值，不能留空。"; color: logs.errorInk
                     }
-                    Label { text: "配对时间窗（秒）"; color: page.colors.ink }
-                    Ui.SpinBox { id: windowSeconds; objectName: "spb_backend_window"; colors: page.colors; from: 1; to: 3600; value: 60; editable: true; enabled: !page.backend.busy }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "默认按完整主站点名匹配，时间窗用于寻找候选，同名歧义不判通过。修改规则后须重新核对。" }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "本轮任务：" + (page.backend.revisionSummary.sourceRunId || "尚未开始") + "\n日志 SHA-256：" + (page.backend.revisionSummary.sourceSha256 || "尚未导入") }
+                    ColumnLayout {
+                        id: advanced; visible: false; Layout.fillWidth: true; spacing: 8
+                        GridLayout {
+                            Layout.fillWidth: true; columns: width < 500 ? 1 : 2; columnSpacing: 20; rowSpacing: 4
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: "名称匹配阈值（0～1）"; color: page.colors.ink }
+                                Ui.Field {
+                                    id: threshold; objectName: "le_backend_name_threshold"; colors: page.colors; text: "1.0"
+                                    Layout.fillWidth: true; compact: true; enabled: !page.backend.busy
+                                    Accessible.name: "主站点名与后台对象名称匹配阈值，1表示完全匹配"
+                                    Accessible.description: acceptableInput ? "" : thresholdError.text
+                                    validator: DoubleValidator { bottom: 0; top: 1; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: "配对时间窗（秒）"; color: page.colors.ink }
+                                Ui.SpinBox {
+                                    id: windowSeconds; objectName: "spb_backend_window"; colors: page.colors
+                                    Layout.fillWidth: true; from: 1; to: 3600; value: 60; editable: true; enabled: !page.backend.busy
+                                    Accessible.name: "配对时间窗，秒"
+                                }
+                            }
+                        }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 13; text: "1 表示完整点名匹配；时间窗用于寻找候选，同名歧义不判通过。修改规则后须重新核对。" }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12; text: "本轮任务：" + (page.backend.revisionSummary.sourceRunId || "尚未开始") + "\n日志 SHA-256：" + (page.backend.revisionSummary.sourceSha256 || "尚未导入") }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12; text: page.backend.message }
+                    }
                 }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "导入成功后自动核对，结果回填主站点表。时间范围用于辅助选择文件，最终结论以逐条核对结果为准。" }
+            }
+        }
+        footer: Item {
+            implicitHeight: 64
+            Rectangle { width: parent.width; height: 1; color: page.colors.edge }
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 20; spacing: 10
+                Action {
+                    objectName: "btn_backend_verify"; text: "重新核对"; flat: true
+                    enabled: page.backend.canVerify && threshold.acceptableInput
+                    toolTipText: threshold.acceptableInput ? "使用当前规则重新核对已导入日志。" : thresholdError.text
+                    onClicked: if (viewport.validateLogParameters()) page.backend.verify(Number(threshold.text), windowSeconds.value)
+                }
+                Item { Layout.fillWidth: true }
+                Action { objectName: "btn_backend_export"; text: "导出明细"; enabled: page.backend.canExport; onClicked: exportLog.open() }
+                Action {
+                    id: backToTable; objectName: "btn_backend_back_to_table"
+                    text: "返回点表"; primary: logs.verificationResult.verified; onClicked: logs.close()
+                }
             }
         }
     }

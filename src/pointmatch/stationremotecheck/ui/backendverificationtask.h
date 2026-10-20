@@ -2,7 +2,7 @@
 #include "pointmatch/stationremotecheck/store/backendverificationrepository.h"
 struct BackendVerificationCompletion {
     BackendVerificationSnapshot snapshot;
-    QString error, message;
+    QString error, message, importNotice;
     bool committed = false;
 };
 class BackendVerificationTask

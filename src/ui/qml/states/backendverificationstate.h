@@ -30,6 +30,7 @@ class BackendVerificationState final : public QObject
     Q_PROPERTY(bool historical READ historical NOTIFY changed)
     Q_PROPERTY(QVariantMap revisionSummary READ revisionSummary NOTIFY changed)
     Q_PROPERTY(QVariantMap logImportSummary READ logImportSummary NOTIFY changed)
+    Q_PROPERTY(QVariantMap resultSummary READ resultSummary NOTIFY changed)
 public:
     explicit BackendVerificationState(ImportPageState *imports,QObject *parent);
     ~BackendVerificationState()override;
@@ -55,6 +56,7 @@ public:
     QVariantList revisions()const;
     QVariantMap revisionSummary()const;
     QVariantMap logImportSummary()const;
+    QVariantMap resultSummary()const;
     int selectedRevision()const{return m_selectedRevision;}
     bool historical()const{return m_selectedRevision>0;}
     void attachEngine(StationRemoteCheckEngine *engine);
@@ -102,9 +104,9 @@ private:
     QHash<int,quint32> m_automaticMasterIoas;
     QHash<quint32,QDateTime> m_automaticDispatchTimes;
     bool m_captureWriting=false;
-    QString m_message,m_detail;
+    QString m_message,m_detail,m_importNotice;
     quint64 m_generation=0,m_readGeneration=0;
-    bool m_working=false,m_reading=false,m_reloadPending=false,m_capturing=false,m_captureFailed=false;
+    bool m_working=false,m_reading=false,m_reloadPending=false,m_capturing=false,m_captureFailed=false,m_operationFailed=false,m_exporting=false;
     QString m_stage,m_finishReason;
     QDateTime m_captureStartedAt;
     QVector<MasterStationYxEvent> m_pendingEvents;
