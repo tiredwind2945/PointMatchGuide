@@ -27,7 +27,7 @@ class MasterStationPointMatchState final : public QObject
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
     Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
-    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY changed)
+    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY bayOptionsChanged)
     Q_PROPERTY(int selectedBay READ selectedBay NOTIFY changed)
     Q_PROPERTY(QVariantList resumableRuns READ resumableRuns NOTIFY changed)
     Q_PROPERTY(QString taskSummary READ taskSummary NOTIFY changed)
@@ -80,6 +80,7 @@ public:
     int firstIoa() const { return m_firstIoa; }
     int lastIoa() const { return m_lastIoa; }
 signals:
+    void bayOptionsChanged();
     void changed();
     void pointReceived(int masterPointId);
     void resultsSaved();

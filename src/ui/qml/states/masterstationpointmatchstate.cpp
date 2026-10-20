@@ -73,6 +73,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
 {
     m_model.setStatusPresentation(PointMatchTableModel::StatusPresentation::ModelUpdate, statusColumn, reasonColumn);
     m_filter.setSourceModel(&m_model);
+    connect(&m_model, &PointMatchTableModel::bayOptionsChanged, this, &MasterStationPointMatchState::bayOptionsChanged);
     m_filter.setSearchColumns({1, 3, 4, 7, 8});
     connect(imports, &ImportPageState::projectChanged, this, &MasterStationPointMatchState::reload);
     connect(imports->accounts(), &AccountState::changed, this, &MasterStationPointMatchState::changed);

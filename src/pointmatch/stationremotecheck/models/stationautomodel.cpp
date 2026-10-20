@@ -1,5 +1,12 @@
 #include "stationautomodel.h"
+#include <algorithm>
 namespace {
+void clearResult(StationAutoRow &row){
+    row.localStatus=row.status="UNTESTED";row.sent.clear();row.received.clear();row.backendStatus.clear();
+    row.backendSummary.clear();row.automaticSummary.clear();row.time.clear();row.reason=row.mappingReason;
+    row.detail=QStringLiteral("主站点号：%1\n主站点名：%2\n104 IOA：%3\n61850 Reference：%4\n本点结果显示已清空，已保存记录和报告保留。")
+        .arg(row.mapping.masterPointNo).arg(row.mapping.masterPointName).arg(row.mapping.masterIoa).arg(row.mapping.scdReference);
+}
 QString statusText(const QString &status){
     if(status=="PASS")return QStringLiteral("通过");if(status=="FAIL")return QStringLiteral("失败");
     if(status=="TIMEOUT")return QStringLiteral("超时");if(status=="SKIP")return QStringLiteral("未完成");
@@ -84,20 +91,39 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
 }
 void StationAutoModel::load(QVector<StationAutoRow> rows,bool clearResults)
 {
-    if(clearResults)for(auto &row:rows){
-        row.localStatus=row.status="UNTESTED";row.sent.clear();row.received.clear();row.backendStatus.clear();
-        row.backendSummary.clear();row.automaticSummary.clear();row.time.clear();row.reason=row.mappingReason;
-        row.detail=QStringLiteral("主站点号：%1\n主站点名：%2\n104 IOA：%3\n61850 Reference：%4\n本点结果显示已清空，已保存记录和报告保留。")
-            .arg(row.mapping.masterPointNo).arg(row.mapping.masterPointName).arg(row.mapping.masterIoa).arg(row.mapping.scdReference);
+    if(clearResults)for(auto &row:rows)clearResult(row);
+    beginResetModel();m_rows=std::move(rows);m_indexes.clear();m_passed=m_failed=m_received=0;
+    for(int i=0;i<m_rows.size();++i){m_indexes.insert(m_rows[i].mapping.masterPointId,i);count(m_rows[i],1);}
+    endResetModel();
+}
+void StationAutoModel::count(const StationAutoRow &row,int delta)
+{
+    m_passed+=delta*(row.status=="PASS");m_received+=delta*(row.localStatus=="PASS");
+    m_failed+=delta*(row.status=="FAIL" || row.status=="SKIP" || row.status=="TIMEOUT" || row.status=="UNKNOWN");
+}
+void StationAutoModel::updateRows(QVector<StationAutoRow> rows,bool clearResults)
+{
+    QVector<int> changed;
+    for(auto &row:rows){
+        const int i=m_indexes.value(row.mapping.masterPointId,-1);if(i<0)continue;
+        if(clearResults)clearResult(row);
+        count(m_rows[i],-1);m_rows[i]=std::move(row);count(m_rows[i],1);changed.append(i);
     }
-    beginResetModel();m_rows=std::move(rows);endResetModel();
+    std::sort(changed.begin(),changed.end());
+    for(int n=0;n<changed.size();){
+        const int first=changed[n];int last=first;
+        while(++n<changed.size() && changed[n]<=last+1)last=changed[n];
+        emit dataChanged(index(first,0),index(last,columnCount()-1));
+    }
 }
 void StationAutoModel::checking(int id,const QString &stage)
 {
-    for(int i=0;i<m_rows.size();++i)if(m_rows[i].mapping.masterPointId==id){
+    const int i=m_indexes.value(id,-1);if(i>=0){
         auto &row=m_rows[i];
         if(row.localStatus=="FAIL" || row.localStatus=="TIMEOUT" || row.localStatus=="SKIP" || row.localStatus=="UNKNOWN")return;
+        count(row,-1);
         row.localStatus=row.status="SENDING";
+        count(row,1);
         row.automaticSummary=stage=="INIT"?QStringLiteral("初始分位置分中")
             :stage=="BASELINE"?QStringLiteral("初始分位总召中"):stage=="ACTION"?QStringLiteral("合位校核中")
             :stage=="RESET"?QStringLiteral("分位校核中"):stage=="FINAL"?QStringLiteral("终态分位校核中"):QStringLiteral("执行中");
@@ -106,11 +132,8 @@ void StationAutoModel::checking(int id,const QString &stage)
 }
 QVariantMap StationAutoModel::statistics()const
 {
-    int pass=0,fail=0,pending=0,received=0;
-    for(const auto &row:m_rows){pass+=row.status=="PASS";received+=row.localStatus=="PASS";
-        if(row.status=="PASS")continue;
-        if(row.status=="FAIL" || row.status=="SKIP" || row.status=="TIMEOUT" || row.status=="UNKNOWN")++fail;else ++pending;}
-    return {{"total",m_rows.size()},{"passed",pass},{"exceptions",fail},{"pending",pending},{"received",received}};
+    return {{"total",m_rows.size()},{"passed",m_passed},{"exceptions",m_failed},
+        {"pending",m_rows.size()-m_passed-m_failed},{"received",m_received}};
 }
 bool StationAutoFilter::filterAcceptsRow(int row,const QModelIndex &)const
 {

@@ -196,6 +196,17 @@ ColumnLayout {
                     required property string quality
                     required property string timestamp
                     required property double updates
+                    function cellText(column) {
+                        switch (column) {
+                        case 0: return pointType
+                        case 1: return String(ioa)
+                        case 2: return pointName
+                        case 3: return pointValue
+                        case 4: return quality
+                        case 5: return timestamp
+                        default: return String(updates)
+                        }
+                    }
                     function copyTexts() { return [pointType, String(ioa), pointName, pointValue, quality, timestamp, String(updates)] }
                     width: list.width; height: 44
                     color: index%2 ? page.colors.surface : page.colors.color
@@ -211,8 +222,8 @@ ColumnLayout {
                     }
                     RowLayout {
                         anchors.fill: parent
-                        Repeater { model: [pointType, String(ioa), pointName, pointValue, quality, timestamp, String(updates)]
-                            Label { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: index===5 ? 280 : index===2 ? 220 : 85; text: modelData; color: page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                        Repeater { model: 7
+                            Label { objectName: "lbl_master_monitor_cell_" + pointRow.index + "_" + index; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: index===5 ? 280 : index===2 ? 220 : 85; text: pointRow.cellText(index); color: page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
                                 Ui.TableCopyHandler { copyMenu: monitorCopyMenu; cellText: parent.text; rowProvider: () => pointRow.copyTexts() }
                             }
                         }

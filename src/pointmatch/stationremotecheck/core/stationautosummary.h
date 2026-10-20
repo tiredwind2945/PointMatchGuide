@@ -1,6 +1,7 @@
 #pragma once
 #include "backendverificationtypes.h"
 #include <QVariantList>
+#include <QHash>
 
 struct StationAutoRow {
     PointMappingRecord mapping;
@@ -15,5 +16,8 @@ struct StationAutoRow {
 };
 namespace StationAutoSummary {
 QVector<StationAutoRow> rows(const BackendVerificationSnapshot &snapshot);
+QHash<int,QString> mappingErrors(const BackendVerificationContext &context);
+// Partial projections must retain ambiguity diagnostics from the entire run.
+QVector<StationAutoRow> rows(const BackendVerificationSnapshot &snapshot, const QHash<int,QString> &mappingErrors);
 bool completed(const BackendVerificationSnapshot &snapshot);
 }

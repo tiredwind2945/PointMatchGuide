@@ -17,11 +17,15 @@ public:
     QVariant headerData(int,Qt::Orientation,int role=Qt::DisplayRole)const override;
     QHash<int,QByteArray> roleNames()const override;
     void load(QVector<StationAutoRow> rows,bool clearResults=false);
+    void updateRows(QVector<StationAutoRow> rows,bool clearResults=false);
     void checking(int masterId,const QString &stage);
     const StationAutoRow &row(int index)const;
     QVariantMap statistics()const;
 private:
+    void count(const StationAutoRow &row,int delta);
     QVector<StationAutoRow> m_rows;
+    QHash<int,int> m_indexes;
+    int m_passed=0,m_failed=0,m_received=0;
 };
 class StationAutoFilter final : public QSortFilterProxyModel
 {

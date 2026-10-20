@@ -1,4 +1,5 @@
 #pragma once
+#include "pointmatch/stationremotecheck/core/stationautoprojection.h"
 #include "pointmatch/stationremotecheck/models/stationautomodel.h"
 #include "pointmatch/stationremotecheck/store/stationremotecheckrepository.h"
 #include "pointmatch/stationremotecheck/core/stationautoyx.h"
@@ -75,6 +76,10 @@ signals:
     void changed();
 private:
     void refreshRows();
+    bool matchesCurrentRun() const;
+    void updateRows(QVector<StationAutoRow> rows);
+    void updateReadiness(QVector<StationAutoRow> &rows) const;
+    void refreshReadiness();
     void flushResults();
     void completeSave();
     void finishCapture();
@@ -84,6 +89,7 @@ private:
     StationAutoYx m_engine;
     StationAutoModel m_model;
     StationAutoFilter m_filter;
+    StationAutoProjection m_projection;
     StationRemoteCheckSnapshot m_snapshot;
     QFutureWatcher<StationRemoteCheckSnapshot> m_reader;
     QFutureWatcher<BackendVerificationSnapshot> m_starter;
@@ -102,5 +108,6 @@ private:
     bool m_startCancelled=false;
     bool m_settingsSaving=false,m_childSaving=false,m_logPromptPending=false;
     bool m_displayCleared=false;
+    bool m_hasCurrentRun=false,m_hasExecutableMapping=false;
     int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;
 };

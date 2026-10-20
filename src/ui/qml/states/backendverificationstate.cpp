@@ -77,7 +77,7 @@ QString BackendVerificationState::summary()const
 }
 QString BackendVerificationState::source()const
 {return m_snapshot.sourceFile.isEmpty()?QStringLiteral("等待导入本轮后台日志"):QFileInfo(m_snapshot.sourceFile).fileName();}
-void BackendVerificationState::publish(){m_model.setSnapshot(m_snapshot);emit changed();}
+void BackendVerificationState::publish(){m_model.setSnapshot(m_snapshot);emit snapshotChanged();emit changed();}
 void BackendVerificationState::reload()
 {
     if(executing())return;
@@ -178,9 +178,11 @@ void BackendVerificationState::markAutomaticDispatch(int masterId)
 }
 void BackendVerificationState::applyAutomaticResults(const QVector<StationAutoYxResult> &results)
 {
+    QVector<BackendLifecycleEvent> events;
     for(const auto &result:results){BackendLifecycleEvent event;event.action="AUTO_RESULT";event.state="RUNNING";
         event.timestamp=QDateTime::currentDateTimeUtc();event.reason=StationAutoRepository::resultJson(result);
-        m_snapshot.lifecycle.append(event);}
+        m_snapshot.lifecycle.append(event);events.append(event);}
+    emit automaticResultsApplied(events);
     emit changed();
 }
 void BackendVerificationState::finishAutomaticCapture(bool completed,const QString &reason)
@@ -218,6 +220,7 @@ void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteRes
                                       :QStringLiteral("验收中断，采集证据已保存，不能形成专项通过结论。");
     }
     m_model.appendCapture(m_snapshot,m_captureRequest.events);
+    emit captureAppended(m_captureRequest.events);
     m_captureRequest={};
     if(!m_captureFailed)savePendingCapture();
     emit changed();

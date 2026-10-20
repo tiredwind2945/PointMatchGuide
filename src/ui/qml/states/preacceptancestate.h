@@ -30,7 +30,7 @@ class PreAcceptanceState final : public QObject
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(int exceptionCount READ exceptionCount NOTIFY changed)
     Q_PROPERTY(bool failuresOnly READ failuresOnly NOTIFY changed)
-    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY changed)
+    Q_PROPERTY(QVariantList bayOptions READ bayOptions NOTIFY bayOptionsChanged)
     Q_PROPERTY(int selectedBay READ selectedBay NOTIFY changed)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
@@ -75,6 +75,7 @@ public:
     void commandObserved(
         int type, quint32 ioa, const QString& value, bool success, const QString& description);
 signals:
+    void bayOptionsChanged();
     void changed();
 
 private:

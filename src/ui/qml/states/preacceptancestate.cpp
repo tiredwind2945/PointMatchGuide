@@ -32,6 +32,7 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
 {
     m_model.setStatusPresentation(PointMatchTableModel::StatusPresentation::ManualConfirmation, 11, 12);
     m_filter.setSourceModel(&m_model);
+    connect(&m_model, &PointMatchTableModel::bayOptionsChanged, this, &PreAcceptanceState::bayOptionsChanged);
     m_filter.setSearchColumns({2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
     m_comparisonTimer.setSingleShot(true);
     connect(&m_comparisonTimer, &QTimer::timeout, this, &PreAcceptanceState::checkComparisons);

@@ -21,12 +21,19 @@ QStringList BackendVerificationModel::cells(int row)const
     if(m_view==2){const auto&r=m_snapshot.history[row];return {timeText(r.time),r.level,r.station,r.bay,r.device,r.object,r.action,QString::number(r.seq),QString::number(r.sourceLine),QString::fromUtf8(QJsonDocument(r.evidence).toJson(QJsonDocument::Indented))};}
     const auto&r=m_snapshot.results[row];return {statusText(r.status),r.name,QString::number(r.ioa),r.sent,timeText(r.sourceTime),timeText(r.receivedTime),timeText(r.backendTime),r.backendStation,r.backendBay,r.backendDevice,r.backendObject,r.backendAction,r.note,QString::number(r.channel+1),r.hasDelta?QString::number(r.deltaMs):QStringLiteral("—"),r.timeQuality,r.stage,QString::number(r.mappingId),QString::number(r.masterEventIndex),QString::number(r.backendEventIndex)};
 }
-void BackendVerificationModel::setSnapshot(const BackendVerificationSnapshot&s){beginResetModel();m_snapshot=s;rebuild();endResetModel();}
+void BackendVerificationModel::setSnapshot(const BackendVerificationSnapshot&s)
+{
+    beginResetModel();m_snapshot=s;
+    // Lifecycle is consumed by the automatic summary, not this evidence table.
+    // Retaining it would copy the producer's full vector at the next append.
+    m_snapshot.lifecycle.clear();rebuild();endResetModel();
+}
 void BackendVerificationModel::appendCapture(const BackendVerificationSnapshot &metadata,const QVector<MasterStationYxEvent> &events)
 {
     // Keep our event storage independent from the producer so append never detaches its entire history.
     auto master=std::move(m_snapshot.master);
     m_snapshot=metadata;
+    m_snapshot.lifecycle.clear();
     m_snapshot.master=std::move(master);
     const int first=m_snapshot.master.size();
     m_snapshot.master+=events;

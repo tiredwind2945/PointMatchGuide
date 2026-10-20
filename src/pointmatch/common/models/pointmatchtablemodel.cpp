@@ -114,11 +114,16 @@ void PointMatchTableModel::load(const QStringList& headers, QVector<PointMatchTa
     m_index.clear();
     for (int i = 0; i < m_rows.size(); ++i)
         m_index.insert(m_rows[i].key, i);
+    m_bayOptionsDirty = true;
     endResetModel();
+    emit bayOptionsChanged();
 }
 void PointMatchTableModel::apply(const PointMatchTableRow& r)
 {
     const int i = m_index.value(r.key, -1);
+    const bool baysChanged = i < 0 ? r.bayId > 0
+        : m_rows[i].bayId != r.bayId || m_rows[i].bayName != r.bayName;
+    if (baysChanged) m_bayOptionsDirty = true;
     if (i < 0)
     {
         const int n = m_rows.size();
@@ -132,6 +137,17 @@ void PointMatchTableModel::apply(const PointMatchTableRow& r)
         m_rows[i] = r;
         emit dataChanged(index(i, 0), index(i, m_headers.size() - 1));
     }
+    if (baysChanged) emit bayOptionsChanged();
+}
+QVariantList PointMatchTableModel::bayOptions() const
+{
+    if (m_bayOptionsDirty) {
+        QMap<int, QString> bays;
+        for (const auto &row : m_rows) if (row.bayId > 0) bays[row.bayId] = row.bayName;
+        m_bayOptions = PointMatchTableFilter::bayOptions(bays);
+        m_bayOptionsDirty = false;
+    }
+    return m_bayOptions;
 }
 PointMatchTableRow PointMatchTableModel::row(const QString& key) const
 {
@@ -174,10 +190,9 @@ QVariantList PointMatchTableFilter::bayOptions(const QMap<int,QString> &bays)
 }
 QVariantList PointMatchTableFilter::bayOptions() const
 {
-    QMap<int,QString> bays;
     if(auto *model=qobject_cast<PointMatchTableModel*>(sourceModel()))
-        for(const auto &row:model->rows())if(row.bayId>0)bays[row.bayId]=row.bayName;
-    return bayOptions(bays);
+        return model->bayOptions();
+    return bayOptions({});
 }
 void PointMatchTableFilter::setSearchColumns(const QVector<int>& columns)
 {

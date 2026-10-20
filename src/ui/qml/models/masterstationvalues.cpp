@@ -32,7 +32,8 @@ bool MasterStationValues::receive(int type, quint32 ioa, const QString &value, q
     auto it = m_indexes.constFind(key);
     if (it != m_indexes.cend()) {
         auto &r = m_rows[*it]; r.value = value; r.quality = quality; r.timestamp = timestamp; ++r.updates;
-        emit dataChanged(index(*it), index(*it));
+        emit dataChanged(index(*it), index(*it),
+            {Qt::UserRole+3, Qt::UserRole+4, Qt::UserRole+5, Qt::UserRole+6});
     } else {
         if (m_rows.size() >= 10000) return false;
         const int row = m_rows.size(); beginInsertRows({}, row, row);

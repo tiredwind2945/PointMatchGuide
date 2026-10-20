@@ -72,6 +72,28 @@ class QmlTableCopyTest : public QObject
     }
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Basic"); }
+    void bayOptionsOnlyInvalidateForMetadata()
+    {
+        PointMatchTableModel model;PointMatchTableFilter filter;filter.setSourceModel(&model);
+        QSignalSpy changed(&model,&PointMatchTableModel::bayOptionsChanged);
+        auto first=row("first","a");first.bayId=10;first.bayName="B";
+        auto second=row("second","b");second.bayId=20;second.bayName="A";
+        model.load({"名称"},{first,second});QCOMPARE(changed.size(),1);
+        const auto original=filter.bayOptions();QCOMPARE(original.size(),4);
+        QCOMPARE(original[2].toMap().value("id").toInt(),20);
+        for(int i=0;i<100;++i){first.status="PASS";first.cells={QString::number(i)};model.apply(first);
+            QCOMPARE(filter.bayOptions(),original);}
+        QCOMPARE(changed.size(),1);
+        auto duplicate=row("third","c");duplicate.bayId=10;duplicate.bayName="C";model.apply(duplicate);
+        QCOMPARE(changed.size(),2);QCOMPARE(filter.bayOptions().last().toMap().value("name").toString(),QString("C"));
+        duplicate.bayId=0;duplicate.bayName.clear();model.apply(duplicate);
+        QCOMPARE(changed.size(),3);QCOMPARE(filter.bayOptions().last().toMap().value("name").toString(),QString("B"));
+        second.bayName="Z";model.apply(second);QCOMPARE(changed.size(),4);
+        QCOMPARE(filter.bayOptions().last().toMap().value("id").toInt(),20);
+        first.bayId=0;model.apply(first);QCOMPARE(filter.bayOptions().size(),3);
+        model.load({"名称"},{});QCOMPARE(filter.bayOptions().size(),2);QCOMPARE(filter.rowCount(),0);
+        PointMatchTableFilter empty;QCOMPARE(empty.bayOptions(),filter.bayOptions());
+    }
     void sharedStatusPresentation_data()
     {
         QTest::addColumn<QString>("status"); QTest::addColumn<QString>("availability");

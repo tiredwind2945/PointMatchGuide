@@ -37,9 +37,15 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     m_filter.setSourceModel(&m_model);
     connect(imports,&ImportPageState::projectChanged,this,&StationRemoteAutoState::reload);
     connect(imports,&ImportPageState::busyChanged,this,&StationRemoteAutoState::changed);
-    connect(transport,&PointMatchTransport::channelStateChanged,this,[this]{refreshRows();emit changed();});
+    connect(transport,&PointMatchTransport::channelStateChanged,this,[this]{refreshReadiness();emit changed();});
+    connect(backend,&BackendVerificationState::snapshotChanged,this,&StationRemoteAutoState::refreshRows);
+    connect(backend,&BackendVerificationState::automaticResultsApplied,this,[this](const auto &events){
+        if(hasCurrentRun())updateRows(m_projection.appendResults(events));
+    });
+    connect(backend,&BackendVerificationState::captureAppended,this,[this](const auto &events){
+        if(hasCurrentRun())updateRows(m_projection.appendCapture(events,m_backend->snapshot().state));
+    });
     connect(backend,&BackendVerificationState::changed,this,[this]{
-        refreshRows();
         if(!busy() && !m_backend->executing())m_lock.reset();
         const auto &snapshot=m_backend->snapshot();
         if(!hasCurrentRun() || snapshot.state!="CAPTURED" || !snapshot.sourceFile.isEmpty())m_logPromptPending=false;
@@ -51,11 +57,14 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     });
     connect(&m_reader,&QFutureWatcher<StationRemoteCheckSnapshot>::finished,this,[this]{
         m_loading=false;if(m_readGeneration!=m_generation){reload();return;}
-        m_snapshot=m_reader.result();m_message=m_snapshot.error;refreshRows();emit changed();
+        m_snapshot=m_reader.result();m_message=m_snapshot.error;
+        const auto prepared=StationAutoYx::prepare(m_snapshot.masterRows,nullptr,m_snapshot.selectedChildren);
+        m_hasExecutableMapping=std::any_of(prepared.cbegin(),prepared.cend(),[](const auto &point){return point.error.isEmpty();});
+        refreshRows();emit changed();
     });
     connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         m_preparing=false;const auto snapshot=m_starter.result();
-        if(!snapshot.error.isEmpty()){m_message=snapshot.error;m_lock.reset();emit changed();return;}
+        if(!snapshot.error.isEmpty()){m_message=snapshot.error;m_lock.reset();refreshRows();emit changed();return;}
         m_liveRunId=snapshot.runId;m_backend->beginAutomaticCapture(snapshot);
         if(m_startCancelled){m_message=QStringLiteral("任务创建期间已停止，尚未发送。");m_backend->finishAutomaticCapture(false,m_message);emit changed();return;}
         if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs)){
@@ -87,6 +96,7 @@ void StationRemoteAutoState::reload()
 {
     if(busy())return;
     ++m_generation;m_snapshot={};m_detail.clear();m_liveRunId=0;m_promptedRunId=0;m_logPromptPending=false;m_displayCleared=false;
+    m_hasCurrentRun=false;m_hasExecutableMapping=false;
     if(m_loading)return;
     if(!m_imports->hasProject() || m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck)){refreshRows();emit changed();return;}
     m_loading=true;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
@@ -139,9 +149,7 @@ QString StationRemoteAutoState::startHint()const
     if(!m_transport->is61850ServerRunning())missing.append(QStringLiteral("61850 服务未启动"));
     else if(!m_transport->hasRequiredReportReceivers())missing.append(QStringLiteral("61850 接收方未接入"));
     if(!missing.isEmpty())return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
-    bool mapped=false;
-    for(const auto &point:StationAutoYx::prepare(m_snapshot.masterRows,nullptr,m_snapshot.selectedChildren))mapped|=point.error.isEmpty();
-    if(!mapped)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
+    if(!m_hasExecutableMapping)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
     return {};
 }
 bool StationRemoteAutoState::completed()const
@@ -154,6 +162,10 @@ QString StationRemoteAutoState::message()const
     return m_message;
 }
 bool StationRemoteAutoState::hasCurrentRun()const
+{
+    return !m_preparing && m_hasCurrentRun;
+}
+bool StationRemoteAutoState::matchesCurrentRun()const
 {
     if(m_preparing)return false;
     const auto &snapshot=m_backend->snapshot();QJsonArray files;
@@ -181,6 +193,7 @@ QString StationRemoteAutoState::phase()const
 }
 void StationRemoteAutoState::refreshRows()
 {
+    m_hasCurrentRun=matchesCurrentRun();
     auto snapshot=m_backend->snapshot();
     if(snapshot.runId!=m_clearedRunId || snapshot.historyRevisionId!=m_clearedHistoryRevisionId
         || snapshot.checkRevisionId!=m_clearedCheckRevisionId)m_displayCleared=false;
@@ -188,7 +201,15 @@ void StationRemoteAutoState::refreshRows()
         snapshot={};snapshot.context.mappings=m_snapshot.masterRows;
         snapshot.context.basis["points"]=targetPlans(m_snapshot);
     }
-    auto rows=StationAutoSummary::rows(snapshot);
+    m_projection.reset(snapshot);
+    auto rows=m_projection.rows();
+    updateReadiness(rows);
+    m_model.load(std::move(rows),m_displayCleared);
+    for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.checking(it.key(),it.value());
+}
+void StationRemoteAutoState::updateReadiness(QVector<StationAutoRow> &rows) const
+{
+    for(auto &row:rows)row.readinessReason.clear();
     if(m_transport->is61850ServerRunning() && m_transport->hasRequiredReportReceivers()){
         // The table consumes the cached readiness snapshot; execution performs
         // its existing live value checks when the user starts a task.
@@ -196,8 +217,30 @@ void StationRemoteAutoState::refreshRows()
             && m_transport->asyncPointReadiness(row.mapping.scdReference,PointType::YX)!=PointMatchReadiness::Ready)
             row.readinessReason=QStringLiteral("目标 IED 未接入或 Reference 暂不可用。");
     }
-    m_model.load(std::move(rows),m_displayCleared);
-    for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.checking(it.key(),it.value());
+}
+void StationRemoteAutoState::updateRows(QVector<StationAutoRow> rows)
+{
+    updateReadiness(rows);
+    QVector<QPair<int,QString>> checking;
+    for(const auto &row:rows){
+        const auto stage=m_dispatched.constFind(row.mapping.masterPointId);
+        if(stage!=m_dispatched.cend())checking.append({stage.key(),stage.value()});
+    }
+    m_model.updateRows(std::move(rows),m_displayCleared);
+    for(const auto &point:checking)m_model.checking(point.first,point.second);
+}
+void StationRemoteAutoState::refreshReadiness()
+{
+    QVector<StationAutoRow> changed;
+    const bool online=m_transport->is61850ServerRunning() && m_transport->hasRequiredReportReceivers();
+    for(int i=0;i<m_model.rowCount();++i){
+        const auto &row=m_model.row(i);
+        const auto reason=online && row.mappingReason.isEmpty()
+            && m_transport->asyncPointReadiness(row.mapping.scdReference,PointType::YX)!=PointMatchReadiness::Ready
+            ?QStringLiteral("目标 IED 未接入或 Reference 暂不可用。"):QString();
+        if(reason!=row.readinessReason){auto updated=row;updated.readinessReason=reason;changed.append(std::move(updated));}
+    }
+    m_model.updateRows(std::move(changed));
 }
 void StationRemoteAutoState::start(int interval)
 {

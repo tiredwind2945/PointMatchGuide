@@ -37,6 +37,10 @@ public:
     void setStatusPresentation(StatusPresentation presentation, int statusColumn, int reasonColumn);
     PointMatchTableRow row(const QString& key) const;
     const QVector<PointMatchTableRow>& rows() const { return m_rows; }
+    QVariantList bayOptions() const;
+
+signals:
+    void bayOptionsChanged();
 
 private:
     QString presentationStatus(const PointMatchTableRow& row) const;
@@ -48,6 +52,8 @@ private:
     QStringList m_headers;
     QVector<PointMatchTableRow> m_rows;
     QHash<QString, int> m_index;
+    mutable QVariantList m_bayOptions;
+    mutable bool m_bayOptionsDirty = true;
 };
 class PointMatchTableFilter final : public QSortFilterProxyModel
 {

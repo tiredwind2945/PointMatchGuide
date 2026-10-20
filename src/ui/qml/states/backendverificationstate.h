@@ -73,6 +73,9 @@ public:
     Q_INVOKABLE void showDetails(int row);
 signals:
     void changed();
+    void snapshotChanged();
+    void automaticResultsApplied(const QVector<BackendLifecycleEvent> &events);
+    void captureAppended(const QVector<MasterStationYxEvent> &events);
     void captureFailed();
 private:
     void beginCapture();

@@ -28,6 +28,22 @@ QString failureText(const QString &stage, const QString &status)
 
 QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapshot &snapshot)
 {
+    return rows(snapshot,mappingErrors(snapshot.context));
+}
+QHash<int,QString> StationAutoSummary::mappingErrors(const BackendVerificationContext &context)
+{
+    QHash<int,int> children;
+    for(const auto &value:context.basis.value("points").toArray()){
+        const auto plan=value.toObject();children[plan.value("masterId").toInt()]=plan.value("childId").toInt();
+    }
+    QHash<int,QString> errors;
+    for(const auto &point:StationAutoYx::prepare(context.mappings,nullptr,children))
+        errors[point.mapping.masterPointId]=point.error;
+    return errors;
+}
+QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapshot &snapshot,
+    const QHash<int,QString> &mappingErrors)
+{
     QVector<StationAutoRow> rows;
     const bool cycle=snapshot.context.basis.value("outputSequence").toString()=="0-1-0";
     QHash<int,QJsonObject> outcomes, plans;
@@ -47,11 +63,6 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
     for(const auto &v:snapshot.context.basis.value("points").toArray()){
         const auto plan=v.toObject();plans[plan.value("masterId").toInt()]=plan;
     }
-    QHash<int,int> children;
-    for(auto it=plans.cbegin();it!=plans.cend();++it)children[it.key()]=it.value().value("childId").toInt();
-    QHash<int,QString> mappingErrors;
-    for(const auto &point:StationAutoYx::prepare(snapshot.context.mappings,nullptr,children))
-        mappingErrors[point.mapping.masterPointId]=point.error;
     for(const auto &mapping:snapshot.context.mappings){
         if(mapping.masterPointType!=PointType::YX)continue;
         StationAutoRow row;row.mapping=mapping;

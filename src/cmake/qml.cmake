@@ -205,6 +205,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationautoyx.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationautosummary.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationautosummary.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationautoprojection.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationautoprojection.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/models/stationautomodel.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/models/stationautomodel.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationautorepository.cpp

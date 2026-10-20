@@ -3,6 +3,9 @@
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/networkpagestate.h"
 #include "ui/qml/states/workflowstate.h"
+#include "ui/qml/states/masterstationmonitor.h"
+#include "ui/qml/states/preacceptancestate.h"
+#include "ui/qml/states/masterstationpointmatchstate.h"
 #include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
@@ -192,6 +195,44 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Basic");
+    }
+
+    void monitorUpdatesReuseCellsAndBayNotifications()
+    {
+        for(const auto *meta:{&PreAcceptanceState::staticMetaObject,&MasterStationPointMatchState::staticMetaObject}){
+            const auto property=meta->property(meta->indexOfProperty("bayOptions"));
+            QCOMPARE(property.notifySignal().name(),QByteArray("bayOptionsChanged"));
+        }
+        NetworkInputPage page;QVERIFY(page.open("master_station_simulation"));
+        auto *monitor=qobject_cast<MasterStationMonitor*>(page.imports.masterMonitor());QVERIFY(monitor);
+        QTRY_VERIFY(!monitor->loading());
+        auto *filter=qobject_cast<QSortFilterProxyModel*>(monitor->table());QVERIFY(filter);
+        auto *types=qobject_cast<QSortFilterProxyModel*>(filter->sourceModel());QVERIFY(types);
+        auto *values=dynamic_cast<MasterStationValues*>(types->sourceModel());QVERIFY(values);
+        values->replace({{1,7,"测试遥信"}});
+        page.workflow.setCurrentPage(3);
+        QTRY_VERIFY(page.item("page_master_monitor"));
+        QVERIFY(page.item("page_master_monitor")->setProperty("acceptanceView",false));
+        QTRY_VERIFY(page.item("lbl_master_monitor_cell_0_0"));
+        QPointer<QQuickItem> typeCell=page.item("lbl_master_monitor_cell_0_0");
+        QPointer<QQuickItem> valueCell=page.item("lbl_master_monitor_cell_0_3");QVERIFY(valueCell);
+        QSignalSpy changed(values,&QAbstractItemModel::dataChanged),reset(values,&QAbstractItemModel::modelReset);
+        const auto time=QDateTime::currentDateTimeUtc();
+        for(int i=0;i<5;++i){
+            QVERIFY(values->receive(1,7,QString::number(i),quint8(i),time));
+            QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            QVERIFY(typeCell);QVERIFY(valueCell);
+            QCOMPARE(typeCell->property("text").toString(),QString("遥信"));
+            QCOMPARE(valueCell->property("text").toString(),QString::number(i));
+            QCOMPARE(page.item("lbl_master_monitor_cell_0_4")->property("text").toString(),QString("0X0%1").arg(i));
+            QCOMPARE(page.item("lbl_master_monitor_cell_0_5")->property("text").toString(),time.toString(Qt::ISODateWithMs));
+            QCOMPARE(page.item("lbl_master_monitor_cell_0_6")->property("text").toString(),QString::number(i+1));
+        }
+        QCOMPARE(changed.size(),5);QCOMPARE(reset.size(),0);
+        QCOMPARE(qvariant_cast<QList<int>>(changed.last()[2]),QList<int>({Qt::UserRole+3,Qt::UserRole+4,Qt::UserRole+5,Qt::UserRole+6}));
+        monitor->filter(1,"测试遥信");QCOMPARE(monitor->table()->rowCount(),1);
+        QVERIFY(values->receive(2,8,"1.25",0,{}));QCOMPARE(monitor->table()->rowCount(),1);
+        monitor->filter(2,{});QCOMPARE(monitor->table()->rowCount(),1);
     }
 
     void addressSemantics_data()
