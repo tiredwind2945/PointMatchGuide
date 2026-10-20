@@ -36,11 +36,13 @@ class StationAutoYx final : public QObject
 {
     Q_OBJECT
 public:
+    static constexpr int DefaultInterrogationTimeoutMs = 30000;
     explicit StationAutoYx(PointMatchTransport *transport, QObject *parent = nullptr);
     // A null transport validates static routing without reading live model values.
     static QVector<StationAutoYxPoint> prepare(const QVector<PointMappingRecord> &, PointMatchTransport *,
                                               const QHash<int, int> &childMembers = {});
-    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs);
+    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs,
+               int interrogationTimeoutMs = DefaultInterrogationTimeoutMs);
     bool active() const { return m_active; }
     bool paused() const { return m_paused; }
     bool pausing() const { return m_pauseRequested && !m_paused && !m_finishing && m_active; }
@@ -62,6 +64,7 @@ signals:
 private:
     enum class Phase { Initializing, Baseline, Action, Reset, Final };
     QString stageName() const;
+    bool channelsReady() const;
     void advance();
     void schedule(int delayMs);
     void write(int index, bool output);
@@ -82,6 +85,7 @@ private:
     QHash<quint32, int> m_byIoa;
     QHash<int, QString> m_stages;
     QHash<int, QDateTime> m_stageTimes;
+    QHash<int, QDateTime> m_earlierSourceTimes;
     QHash<int, quint64> m_interrogations;
     QHash<int, QHash<int, bool>> m_giValues;
     QTimer m_dispatchTimer, m_deadlineTimer;
@@ -93,6 +97,7 @@ private:
     int m_nextInit = 0, m_nextPoint = 0, m_current = -1;
     int m_processed = 0;
     int m_interval = 200, m_timeout = 5000;
+    int m_interrogationTimeout = DefaultInterrogationTimeoutMs;
     bool m_active = false, m_paused = false, m_stopping = false, m_finishing = false;
     bool m_pauseRequested = false, m_atBoundary = true, m_updateAccepted = false;
 };

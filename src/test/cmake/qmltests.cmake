@@ -176,6 +176,12 @@ add_test(NAME stationbackendlogworkflow COMMAND pmg_stationremoteauto_test
     statusBarProgressAndSingleRowToolbar unifiedQmlAndSmallWindow)
 set_tests_properties(stationbackendlogworkflow PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_test(NAME stationremotecommunication COMMAND pmg_stationremoteauto_test
+    sourceClockMismatchIsNotReportedAsMissingFeedback freshFeedbackCanFollowEarlierMatchingTimestamp
+    interrogationWaitIsIndependentOfFeedbackDeadline interrogationDeadlineStillRejectsMissingTerminal
+    disconnectedTransportCannotStartOrDispatch communicationLossDuringTaskCreationNeverDispatches)
+set_tests_properties(stationremotecommunication PROPERTIES TIMEOUT 60 LABELS "pointmatch;communication;ui;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
 target_link_libraries(pmg_stationremotecheckengine_test PRIVATE Qt6::Test)
 add_test(NAME stationremotecheckengine COMMAND pmg_stationremotecheckengine_test)

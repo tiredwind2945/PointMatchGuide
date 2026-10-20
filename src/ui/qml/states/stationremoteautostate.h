@@ -84,6 +84,7 @@ private:
     void updateRows(QVector<StationAutoRow> rows);
     void updateReadiness(QVector<StationAutoRow> &rows) const;
     void refreshReadiness();
+    QString pendingStartError() const;
     void flushResults();
     void completeSave();
     void finishCapture();
@@ -101,10 +102,11 @@ private:
     QFutureWatcher<QString> m_settingsSaver;
     QFutureWatcher<QString> m_childSaver;
     QVector<StationAutoYxPoint> m_prepared;
+    QVector<int> m_startChannels;
     QVector<StationAutoYxResult> m_pending, m_writing;
     QHash<int,QString> m_dispatched;
     std::unique_ptr<QLockFile> m_lock;
-    QString m_message,m_detail,m_finishReason;
+    QString m_message,m_detail,m_finishReason,m_startCancelReason;
     quint64 m_generation=0,m_readGeneration=0;
     int m_interval=200;
     int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;

@@ -9,6 +9,7 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
     m_dispatchTimer.setSingleShot(true);
     m_dispatchTimer.setTimerType(Qt::PreciseTimer);
     m_deadlineTimer.setSingleShot(true);
+    m_deadlineTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_dispatchTimer, &QTimer::timeout, this, &StationAutoYx::advance);
     connect(&m_deadlineTimer, &QTimer::timeout, this, &StationAutoYx::checkDeadline);
     connect(transport, &PointMatchTransport::soeSampleReceived, this, &StationAutoYx::receive);
@@ -49,15 +50,20 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
         });
     connect(transport, &PointMatchTransport::channelStateChanged, this, [this] {
         if (!m_active) return;
-        QSet<int> online;
-        for (const auto &value : m_transport->acceptanceChannels()) {
-            const auto channel = value.toMap();
-            if (channel.value("connected").toBool()) online.insert(channel.value("channel").toInt());
-        }
-        if (!m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()
-            || !std::all_of(m_channels.cbegin(), m_channels.cend(), [&](int c) { return online.contains(c); }))
+        if (!channelsReady())
             interrupt(QStringLiteral("参与通道或 61850 服务断开。"));
     });
+}
+
+bool StationAutoYx::channelsReady() const
+{
+    if (!m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()) return false;
+    QSet<int> online;
+    for (const auto &value : m_transport->acceptanceChannels()) {
+        const auto channel = value.toMap();
+        if (channel.value("connected").toBool()) online.insert(channel.value("channel").toInt());
+    }
+    return std::all_of(m_channels.cbegin(), m_channels.cend(), [&](int c) { return online.contains(c); });
 }
 
 QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRecord> &rows, PointMatchTransport *transport,
@@ -106,10 +112,12 @@ QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRec
     return points;
 }
 
-bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout)
+bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout,
+                          int interrogationTimeout)
 {
     if (m_active || points.isEmpty() || points.size() > 10000 || channels.isEmpty()
-        || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000) return false;
+        || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000
+        || interrogationTimeout < 1 || interrogationTimeout > 600000) return false;
     QSet<int> ids; QHash<quint32, int> byIoa;
     for (int i = 0; i < points.size(); ++i) {
         const auto &point = points[i];
@@ -125,7 +133,8 @@ bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVect
     if (participating.size() != channels.size()) return false;
     for (int channel : participating) if (channel < 0 || channel > 3) return false;
     m_points = points; m_channels = participating; m_byIoa = byIoa;
-    m_interval = interval; m_timeout = timeout;
+    if (!channelsReady()) return false;
+    m_interval = interval; m_timeout = timeout; m_interrogationTimeout = interrogationTimeout;
     m_initialized.clear(); m_stages.clear(); m_stageTimes.clear(); m_seen.clear();
     m_interrogations.clear(); m_request = 0; m_current = -1; m_nextInit = m_nextPoint = 0;
     m_processed = 0;
@@ -184,6 +193,7 @@ void StationAutoYx::schedule(int delayMs)
 void StationAutoYx::advance()
 {
     if (!m_active || m_paused || m_stopping || m_request || !m_interrogations.isEmpty()) return;
+    if (!channelsReady()) { interrupt(QStringLiteral("派发前参与通道或 61850 服务未就绪。")); return; }
     if (m_phase == Phase::Initializing) {
         if (m_finishing) { skipRemaining(); complete(true); return; }
         while (m_nextInit < m_points.size() && !m_points[m_nextInit].error.isEmpty()) {
@@ -214,7 +224,7 @@ void StationAutoYx::write(int index, bool output)
         interrupt(QStringLiteral("目标 IED 或遥信引用未就绪。")); return;
     }
     m_current = index; m_atBoundary = false; m_updateAccepted = false;
-    m_seen.clear(); m_error.clear(); m_startedAt = QDateTime::currentDateTimeUtc(); m_stageElapsed.start();
+    m_seen.clear(); m_earlierSourceTimes.clear(); m_error.clear(); m_startedAt = QDateTime::currentDateTimeUtc(); m_stageElapsed.start();
     m_stages[index] = stageName(); m_stageTimes[index] = m_startedAt;
     const bool input = output != point.input;
     m_deadlineTimer.start(m_timeout);
@@ -232,6 +242,11 @@ void StationAutoYx::receive(const PointMatchSoeSample &sample)
     // Retain late evidence, but never let an earlier stage satisfy this stage.
     const bool late = sample.sourceTime.isValid() && sample.sourceTime < m_stageTimes.value(index);
     emit sampleCaptured(sample, late ? QStringLiteral("LATE") : m_stages.value(index));
+    // Source clock offset and delayed buffered events cannot be distinguished here.
+    // Keep waiting for fresh evidence, but do not report a received matching state as missing.
+    if (late && index == m_current && (m_phase == Phase::Action || m_phase == Phase::Reset)
+        && sample.quality == 0 && sample.value == (m_phase == Phase::Action))
+        m_earlierSourceTimes[sample.channel] = sample.sourceTime;
     if (late || index != m_current || (m_phase != Phase::Action && m_phase != Phase::Reset)
         || m_seen.contains(sample.channel)) return;
     m_seen.insert(sample.channel);
@@ -276,7 +291,7 @@ void StationAutoYx::beginInterrogation(Phase phase)
 {
     m_phase = phase; m_current = -1; m_atBoundary = false;
     m_giValues.clear(); m_giDone.clear(); m_giSuccessful.clear();
-    m_startedAt = QDateTime::currentDateTimeUtc(); m_deadlineTimer.start(m_timeout);
+    m_startedAt = QDateTime::currentDateTimeUtc(); m_deadlineTimer.start(m_interrogationTimeout);
     for (int index : m_initialized) emit stageStarted(m_points[index].mapping.masterPointId, stageName());
     for (int channel : m_channels) {
         const auto request = m_transport->requestInterrogation(channel);
@@ -317,9 +332,18 @@ void StationAutoYx::checkDeadline()
     if (m_request) { interrupt(QStringLiteral("61850 更新回执超时，等待实际终态。")); return; }
     if (!m_interrogations.isEmpty()) { settleInterrogation(true); return; }
     if (m_current >= 0) {
-        QStringList missing;
-        for(int channel:m_channels)if(!m_seen.contains(channel))missing.append(QString::number(channel+1));
-        settleWrite("TIMEOUT",m_error+QStringLiteral("通道 %1 未在期限内回传本阶段变位。").arg(missing.join(QStringLiteral("、"))));
+        QStringList missing, timestampIssues;
+        for (int channel : m_channels) {
+            if (m_seen.contains(channel)) continue;
+            if (m_earlierSourceTimes.contains(channel))
+                timestampIssues.append(QStringLiteral("通道 %1 已收到状态相符的变位，但源时标早于本阶段派发 %2 ms，无法确认阶段归属，请检查校时或迟到缓存。")
+                    .arg(channel + 1).arg(m_earlierSourceTimes.value(channel).msecsTo(m_startedAt)));
+            else missing.append(QString::number(channel + 1));
+        }
+        const auto missingReason = missing.isEmpty() ? QString()
+            : QStringLiteral("通道 %1 未在期限内回传本阶段变位。").arg(missing.join(QStringLiteral("、")));
+        settleWrite(timestampIssues.isEmpty() ? "TIMEOUT" : "FAIL",
+            m_error + timestampIssues.join(QStringLiteral("；")) + missingReason);
     }
 }
 void StationAutoYx::skipRemaining()

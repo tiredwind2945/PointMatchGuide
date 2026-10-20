@@ -37,7 +37,13 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     m_filter.setSourceModel(&m_model);
     connect(imports,&ImportPageState::projectChanged,this,&StationRemoteAutoState::reload);
     connect(imports,&ImportPageState::busyChanged,this,&StationRemoteAutoState::changed);
-    connect(transport,&PointMatchTransport::channelStateChanged,this,[this]{refreshReadiness();emit changed();});
+    connect(transport,&PointMatchTransport::channelStateChanged,this,[this]{
+        if(m_preparing && !m_startCancelled){
+            const auto error=pendingStartError();
+            if(!error.isEmpty()){m_startCancelled=true;m_startCancelReason=error;}
+        }
+        refreshReadiness();emit changed();
+    });
     connect(backend,&BackendVerificationState::snapshotChanged,this,&StationRemoteAutoState::refreshRows);
     connect(backend,&BackendVerificationState::automaticResultsApplied,this,[this](const auto &events){
         if(hasCurrentRun())updateRows(m_projection.appendResults(events));
@@ -63,10 +69,14 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         refreshRows();emit changed();
     });
     connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
+        const auto communicationError=pendingStartError();
         m_preparing=false;const auto snapshot=m_starter.result();
         if(!snapshot.error.isEmpty()){m_message=snapshot.error;m_lock.reset();refreshRows();emit changed();return;}
         m_liveRunId=snapshot.runId;m_backend->beginAutomaticCapture(snapshot);
-        if(m_startCancelled){m_message=QStringLiteral("任务创建期间已停止，尚未发送。");m_backend->finishAutomaticCapture(false,m_message);emit changed();return;}
+        if(m_startCancelled || !communicationError.isEmpty()){
+            m_message=m_startCancelled?m_startCancelReason:communicationError;
+            m_backend->finishAutomaticCapture(false,m_message);emit changed();return;
+        }
         if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs)){
             m_backend->finishAutomaticCapture(false,QStringLiteral("自动发送参数或点集无效。"));
         }
@@ -291,6 +301,21 @@ void StationRemoteAutoState::refreshReadiness()
     }
     m_model.updateRows(std::move(changed));
 }
+QString StationRemoteAutoState::pendingStartError() const
+{
+    QSet<int> connected;
+    for(const auto &value:m_transport->acceptanceChannels()){
+        const auto channel=value.toMap();
+        if(channel.value("connected").toBool())connected.insert(channel.value("channel").toInt());
+    }
+    if(!m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()
+        || !std::all_of(m_startChannels.cbegin(),m_startChannels.cend(),[&](int channel){return connected.contains(channel);}))
+        return QStringLiteral("任务创建期间通信未就绪，本轮中断，尚未发送。请检查通道后重新开始。");
+    for(const auto &point:m_prepared)if(point.error.isEmpty()
+        && !m_transport->is61850PointReady(point.mapping.scdReference,PointType::YX))
+        return QStringLiteral("任务创建期间目标 IED 或遥信引用未就绪，本轮中断，尚未发送。请检查后重新开始。");
+    return {};
+}
 void StationRemoteAutoState::start(int interval)
 {
     if(interval==0)interval=intervalMs();
@@ -322,10 +347,12 @@ void StationRemoteAutoState::start(int interval)
     }
     context.expectedIoas=ioas.values().toVector();std::sort(context.expectedIoas.begin(),context.expectedIoas.end());
     for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
-    context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},{"outputSequence","0-1-0"},{"sequenceVersion",2}};
+    context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},
+        {"interrogationTimeoutMs",StationAutoYx::DefaultInterrogationTimeoutMs},{"outputSequence","0-1-0"},{"sequenceVersion",2}};
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
     context.basis["commonAddress"]=m_transport->commonAddress();
     context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());
+    m_startChannels=context.channels;m_startCancelReason.clear();
     m_interval=interval;m_preparing=true;m_startCancelled=false;m_logPromptPending=false;m_displayCleared=false;m_pending.clear();m_writing.clear();m_dispatched.clear();m_message.clear();
     refreshRows();
     const auto path=m_snapshot.directory;
@@ -369,7 +396,7 @@ void StationRemoteAutoState::clear()
 }
 void StationRemoteAutoState::resume(){if(m_imports->accounts()->check())m_engine.resume();}
 void StationRemoteAutoState::finishSending(){m_imports->accounts()->invalidate(this);m_engine.finishSending();}
-void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing)m_startCancelled=true;m_engine.stop();}
+void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing){m_startCancelled=true;m_startCancelReason=QStringLiteral("任务创建期间已停止，尚未发送。");}m_engine.stop();}
 void StationRemoteAutoState::showDetails(int row)
 {
     const auto source=m_filter.mapToSource(m_filter.index(row,0));m_detail=m_model.row(source.row()).detail;emit changed();
