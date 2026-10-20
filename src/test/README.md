@@ -14,6 +14,7 @@ Qt 6.8+ 是唯一测试入口，测试源码按生产模块镜像组织：
 
 `cmake/qmltests.cmake` 注册 QML 回归并加载 `qt6coretests.cmake` 的共享业务回归；`packagingtests.cmake` 注册当前平台的打包回归。新增测试必须加入相应清单。
 QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自己的入口。安全开关开启和关闭使用独立构建目录，避免混用不同编译设置的工作流对象。
+`qmlapplicationicon`（目标 `pmg_qmlapplicationicon_test`）直接运行生产应用入口，在主窗口加载后验证应用图标可按任务栏常用尺寸渲染，且主窗口继承有效图标。
 `qt6coretests.cmake` 的规则目标通过 `pmg_add_qt6_rule_test` 以 Qt Core/Test 为基础依赖，并链接 `qml.cmake` 中所属模块的共享实现；`pointtype`、`mmsreferenceindex`、`projectmode`、`pointmatchselection`、`stationremotecheckpolicy`、`simu104commandpolicy` 和 `powerpointmatching` 无需构建通用业务支撑库。包含 Store、导入或协议交互的回归继续复用 `pmg_qt6core_test_support`。
 `networkdhcpconfiguration`、`iec61850dualnetworkpolicy`、`iec61850networkvalidation` 和 `iec61850receiverconfig` 复用网络规则模块；网络规则额外链接 Qt Network，测试使用虚拟配置或注入的命令执行器，不修改实际网卡。`reportintegrity` 仅依赖 Qt Core/Test，以临时文件验证无覆盖发布、只读属性与失败撤回。
 

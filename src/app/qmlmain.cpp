@@ -27,7 +27,7 @@ int main(int argc, char *argv[])
         return runReceiverNetworkHelper(helper.arguments().at(2));
     }
     QGuiApplication app(argc, argv);
-    app.setWindowIcon(QIcon(QStringLiteral("qrc:/qml/assets/appicon.svg")));
+    app.setWindowIcon(QIcon(QStringLiteral(":/qml/assets/appicon.svg")));
     QCoreApplication::setOrganizationName(QStringLiteral("Wiscom"));
     QCoreApplication::setApplicationName(QStringLiteral("PointMatchGuideQml"));
     QCoreApplication::setApplicationVersion(QString::fromLatin1(PMG_PRODUCT_VERSION));

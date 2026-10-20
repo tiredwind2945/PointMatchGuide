@@ -1,4 +1,14 @@
 # Shared by the independent Qt 6 tests and the Qt 6 application with BUILD_TESTING.
+add_executable(pmg_qmlapplicationicon_test
+    ${PMG_QML_APPLICATION_SOURCES}
+    ${PMG_SOURCE_ROOT}/test/ui/qmlapplicationicontest.cpp)
+target_compile_definitions(pmg_qmlapplicationicon_test PRIVATE PMG_PRODUCT_VERSION="test")
+pmg_add_qml_workflow(pmg_qmlapplicationicon_test)
+target_link_libraries(pmg_qmlapplicationicon_test PRIVATE Qt6::Test)
+add_test(NAME qmlapplicationicon COMMAND pmg_qmlapplicationicon_test)
+set_tests_properties(qmlapplicationicon PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
 add_executable(pmg_qmltablecopy_test ${PMG_SOURCE_ROOT}/test/ui/qmltablecopytest.cpp)
 pmg_add_qml_workflow(pmg_qmltablecopy_test)
 target_link_libraries(pmg_qmltablecopy_test PRIVATE Qt6::Test)
