@@ -10,6 +10,9 @@ ColumnLayout {
     readonly property string remoteRole: masterMatch ? "主站对点模块" : "远动机"
     required property QtObject network
     required property QtObject colors
+    required property var modes
+    property real previewTopMargin: 16
+    readonly property var currentMode: modes.find(mode => mode.key === network.projectMode) || ({})
     signal helpRequested()
     readonly property var f: network.fields
     readonly property var receiverRows: network.receivers
@@ -28,6 +31,9 @@ ColumnLayout {
         return value === undefined || value === null || String(value).length === 0 ? "—" : String(value)
     }
     function closeConnectionDetails() {
+        if (modePreviewDelay) modePreviewDelay.stop()
+        if (modePreviewClose) modePreviewClose.stop()
+        if (modePreview) modePreview.close()
         if (channelDetails) channelDetails.close()
         if (sessions) sessions.close()
     }
@@ -982,6 +988,40 @@ ColumnLayout {
                     id: protocolStatuses
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 4; anchors.bottomMargin: 4
                     spacing: 16
+                    Action {
+                        id: modePreviewButton
+                        objectName: "btn_network_data_flow"
+                        text: "数据流向"; flat: true; implicitHeight: 32
+                        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                        leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                        enabled: !!page.currentMode.key
+                        Accessible.description: "悬停查看当前模式的数据流向，点击固定展开，按 Esc 关闭"
+                        onHoveredChanged: {
+                            if (hovered) {
+                                modePreviewClose.stop()
+                                if (!modePreview.visible) modePreviewDelay.restart()
+                            } else {
+                                modePreviewDelay.stop()
+                                modePreview.scheduleClose()
+                            }
+                        }
+                        onClicked: {
+                            modePreviewDelay.stop()
+                            modePreviewClose.stop()
+                            if (modePreview.visible && modePreview.pinned) modePreview.close()
+                            else {
+                                modePreview.pinned = true
+                                modePreview.open()
+                                modePreview.forceActiveFocus()
+                            }
+                        }
+                    }
+                    Rectangle {
+                        objectName: "sep_network_data_flow"
+                        Layout.preferredWidth: 16; Layout.preferredHeight: 1
+                        color: page.colors.edge
+                        Accessible.ignored: true
+                    }
                     RowLayout {
                         id: clientStatusGroup
                         objectName: "grp_network_104_status"
@@ -1075,6 +1115,85 @@ ColumnLayout {
                     enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.parametersFrozen && !page.network.preview
                     onClicked: page.network.establishChannels()
                 }
+            }
+        }
+    }
+    Timer {
+        id: modePreviewDelay
+        interval: 300
+        onTriggered: if (page.visible && modePreviewButton.hovered && modePreviewButton.enabled) modePreview.open()
+    }
+    Timer {
+        id: modePreviewClose
+        interval: 250
+        onTriggered: if (!modePreview.pinned && !modePreviewButton.hovered && !modePreviewHover.hovered) modePreview.close()
+    }
+    Shortcut {
+        sequence: "Esc"
+        enabled: page.visible && modePreview.visible
+        onActivated: modePreview.close()
+    }
+    Popup {
+        id: modePreview
+        objectName: "popup_network_data_flow"
+        property bool pinned: false
+        property real availableAbove: 0
+        parent: modePreviewButton
+        modal: false; focus: pinned
+        padding: 12; margins: 16; topMargin: page.previewTopMargin
+        // Keep the complete illustration above the status bar and inside the window.
+        width: Math.min(1000, Overlay.overlay.width - 32, Math.max(0, availableAbove - 52) * 1.5)
+        height: width * 2 / 3 + 52
+        x: 0; y: -height - 8
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        function scheduleClose() {
+            if (!pinned && !modePreviewButton.hovered && !modePreviewHover.hovered) modePreviewClose.restart()
+        }
+        function updateAvailableSpace() {
+            availableAbove = modePreviewButton.mapToItem(Overlay.overlay, 0, 0).y - topMargin - 8
+        }
+        onAboutToShow: {
+            updateAvailableSpace()
+            modeDiagram.setSource("qrc:/qml/projectmodediagram.qml", {"mode": page.currentMode, "colors": page.colors})
+        }
+        Connections {
+            target: page
+            function onWidthChanged() { if (modePreview.visible) Qt.callLater(modePreview.updateAvailableSpace) }
+            function onHeightChanged() { if (modePreview.visible) Qt.callLater(modePreview.updateAvailableSpace) }
+        }
+        onClosed: {
+            modePreviewDelay.stop()
+            modePreviewClose.stop()
+            if (pinned && page.visible) modePreviewButton.forceActiveFocus(Qt.OtherFocusReason)
+            pinned = false
+        }
+        background: Rectangle {
+            radius: 10; color: page.colors.surface; border.color: page.colors.edge
+            HoverHandler {
+                id: modePreviewHover
+                onHoveredChanged: if (hovered) modePreviewClose.stop(); else modePreview.scheduleClose()
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    objectName: "lbl_network_data_flow_title"
+                    Layout.fillWidth: true
+                    text: (page.currentMode.name || "") + " · 数据流向"
+                    color: page.colors.ink; font.pixelSize: 14; font.bold: true
+                }
+                Label {
+                    text: modePreview.pinned ? "已固定 · Esc 关闭" : "点击标签可固定"
+                    color: page.colors.muted; font.pixelSize: 12
+                }
+            }
+            Loader {
+                id: modeDiagram
+                objectName: "grp_network_data_flow_diagram"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                active: modePreview.visible
             }
         }
     }

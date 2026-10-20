@@ -22,6 +22,8 @@ QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自�
 
 `qmlnetworkinput` 同时覆盖含多个 IED 时启停 SNTP 开关、删除首个/末个接收方不触发 IED 清单通知、保留已有 IED 控件及选择范围；SNTP 开关也不触发接收方清单通知。
 
+`qmlnetworkdataflow` 复用 `pmg_qmlnetworkinput_test --dataflow`，独立验证四模式数据流向图的悬停延迟、移入保持、离开关闭、点击固定、键盘操作、窗口缩放及页面/模式切换收起；未知模式不提供入口，查看不修改通道配置或启动服务。此组与 `qmlnetworkinput` 分别执行，保留各自的超时约束。
+
 `qmlsimulationupdates` 复用 `pmg_qmlnetworkinput_test`，专项验证连续实收保留监视单元格、动态角色及筛选结果正确，间隔选项使用独立通知；`qmltablecopy` 覆盖间隔缓存随元数据新增、改名、移除及空基准失效，值和状态更新不触发选项通知。`stationremoteauto` 比较增量投影与完整汇总的展示、统计和证据，覆盖冲突映射、未知/无效事件、终态及核对修订；`stationremoteautoworkflow` 验证执行期间结果与实收局部更新，普通状态、搜索和详情通知不重置自动表格。
 
 IED 模型用例覆盖空清单、非法索引、未知名称、重复选择无通知、单行及批量选择角色更新和清空。交互回归覆盖单项勾选、筛选后勾选、全选/取消与恢复范围，不发送通信/导航通知或重置 IED/自动对点模型；既有单/双网搜索、保存子集和冻结期间只读查看用例继续验证。

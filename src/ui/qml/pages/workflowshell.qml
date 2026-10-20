@@ -613,7 +613,8 @@ ApplicationWindow {
             Layout.fillHeight: true
             objectName: "page_network"
             visible: workflow.currentPage === 2
-            Component.onCompleted: setSource("qrc:/qml/networkpage.qml", {"network": window.imports.network, "colors": window})
+            Component.onCompleted: setSource("qrc:/qml/networkpage.qml", {"network": window.imports.network, "colors": window,
+                "modes": window.imports.projects.modes, "previewTopMargin": (window.customChrome ? 46 : 0) + 16})
             onLoaded: item.helpRequested.connect(function() { window.showPageHelp() })
         }
         Loader {

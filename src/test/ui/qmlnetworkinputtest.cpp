@@ -187,6 +187,138 @@ QString error(QQuickItem *input) { return input->property("validationError").toS
 QObject *errorTip(QQuickItem *input) { return input->findChild<QObject *>("tip_" + input->objectName() + "_error"); }
 }
 
+class QmlNetworkDataFlowTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Basic");
+    }
+
+    void dataFlowPreview_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("width");
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
+                                 QString("master_station_point_match"), QString("sequence_forwarding")}) {
+            for (const int width : {1800, 820})
+                QTest::newRow(qPrintable(mode + QString::number(width))) << mode << width;
+        }
+        QTest::newRow("unsupported") << QString("unknown_mode") << 820;
+    }
+
+    void dataFlowPreview()
+    {
+        QFETCH(QString, mode); QFETCH(int, width);
+        const bool supported = mode != "unknown_mode";
+        NetworkInputPage page; QVERIFY(page.open(supported ? mode : QString("station_remote_check"), width, width == 820 ? 720 : 1000));
+        if (!supported) {
+            QSqlQuery query(page.fixture.db);
+            QVERIFY(query.exec("UPDATE project SET point_match_mode='unknown_mode'"));
+            page.imports.refresh();
+            QTRY_COMPARE(page.network->projectMode(), mode);
+        }
+        auto *button = page.item("btn_network_data_flow"); QVERIFY(button);
+        auto *popup = page.window->findChild<QObject *>("popup_network_data_flow"); QVERIFY(popup);
+        QTRY_COMPARE(button->isVisible(), supported);
+        QTRY_COMPARE(button->isEnabled(), supported);
+        QVERIFY(!popup->property("visible").toBool());
+        if (!supported) return;
+        QTRY_VERIFY(page.reveal(button));
+        auto *separator = page.item("sep_network_data_flow"); QVERIFY(separator && separator->isVisible());
+        QVERIFY(separator->mapToScene({}).x() > button->mapToScene({}).x() + button->width());
+        const auto fields = page.network->fields();
+        const auto channels = page.network->channels();
+        const auto receivers = page.network->receivers();
+        const auto outside = QPoint(10, 150);
+        const auto buttonCenter = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        QTest::mouseMove(page.window, outside);
+        QTest::mouseMove(page.window, buttonCenter);
+        QTest::qWait(100);
+        QVERIFY(!popup->property("visible").toBool());
+        // A brief pass across the label must not leave a delayed preview behind.
+        QTest::mouseMove(page.window, outside);
+        QTest::qWait(350);
+        QVERIFY(!popup->property("visible").toBool());
+        QTest::mouseMove(page.window, buttonCenter);
+        QTRY_VERIFY(button->property("hovered").toBool());
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(!popup->property("pinned").toBool());
+        auto *loader = page.item("grp_network_data_flow_diagram"); QVERIFY(loader);
+        QTRY_VERIFY(loader->property("item").value<QObject *>());
+        auto *diagram = loader->property("item").value<QObject *>();
+        QCOMPARE(diagram->property("modeKey").toString(), mode);
+        QVERIFY(!diagram->property("mode").toMap().value("image").toString().isEmpty());
+        QTRY_VERIFY(page.item("img_project_mode_device"));
+        QTRY_COMPARE(page.item("img_project_mode_device")->property("status").toInt(), 1); // Image.Ready
+        auto *preview = page.item("lbl_network_data_flow_title")->parentItem()->parentItem();
+        const auto bounds = QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()));
+        QVERIFY(QRectF(0, 0, page.window->width(), page.window->height()).contains(bounds));
+        QVERIFY(bounds.top() >= page.item("frm_window_titlebar")->height());
+        QVERIFY(bounds.bottom() < button->mapToScene({}).y());
+        // Crossing the gap and reading the illustration keeps it open without stealing focus.
+        QVERIFY(!popup->property("activeFocus").toBool());
+        QTest::mouseMove(page.window, QPoint(buttonCenter.x(), button->mapToScene({}).y() - 4));
+        QTest::mouseMove(page.window, bounds.center().toPoint());
+        QTest::qWait(350);
+        QVERIFY(popup->property("visible").toBool());
+        QVERIFY(page.capture(QString(".dataflow.%1").arg(width)));
+        QTest::mouseMove(page.window, outside);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+
+        QVERIFY(page.click(button));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(popup->property("pinned").toBool());
+        QTest::mouseMove(page.window, outside);
+        QTest::qWait(350);
+        QVERIFY(popup->property("visible").toBool());
+        QTest::keyClick(page.window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QTRY_VERIFY(button->hasActiveFocus());
+        QTest::keyClick(page.window, Qt::Key_Space);
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(popup->property("pinned").toBool());
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier, outside);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(page.click(button));
+        QVERIFY(page.click(button));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(page.click(button));
+        page.workflow.setCurrentPage(0);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(page.network->fields(), fields);
+        QCOMPARE(page.network->channels(), channels);
+        QCOMPARE(page.network->receivers(), receivers);
+        QVERIFY(!page.network->active104()); QVERIFY(!page.network->activeServer());
+        if (mode == "station_remote_check" && width == 1800) {
+            page.workflow.setCurrentPage(2);
+            QTRY_VERIFY(button->isVisible());
+            QVERIFY(page.click(button));
+            page.window->resize(820, 600);
+            QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(button->mapToScene({}), QSizeF(button->width(), button->height()))));
+            QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()))));
+            QTRY_VERIFY(preview->mapToScene({}).y() >= page.item("frm_window_titlebar")->height());
+            QTRY_VERIFY(preview->mapToScene(QPointF(0, preview->height())).y() < button->mapToScene({}).y());
+            QTest::qWait(100);
+            QVERIFY(page.capture(".dataflow.resized"));
+            QSqlQuery query(page.fixture.db);
+            QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
+            page.imports.refresh();
+            QTRY_COMPARE(page.network->projectMode(), QString("sequence_forwarding"));
+            QTRY_VERIFY(!popup->property("visible").toBool());
+            QVERIFY(page.click(button));
+            QTRY_VERIFY(loader->property("item").value<QObject *>());
+            QCOMPARE(loader->property("item").value<QObject *>()->property("modeKey").toString(), QString("sequence_forwarding"));
+            page.imports.closeProject();
+            QTRY_VERIFY(!popup->property("visible").toBool());
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
+};
+
 class QmlNetworkInputTest : public QObject
 {
     Q_OBJECT
@@ -1003,5 +1135,15 @@ private slots:
     }
 };
 
-QTEST_MAIN(QmlNetworkInputTest)
+int main(int argc, char **argv)
+{
+    QGuiApplication application(argc, argv);
+    auto arguments = application.arguments();
+    if (arguments.removeAll("--dataflow") > 0) {
+        QmlNetworkDataFlowTest test;
+        return QTest::qExec(&test, arguments);
+    }
+    QmlNetworkInputTest test;
+    return QTest::qExec(&test, arguments);
+}
 #include "qmlnetworkinputtest.moc"

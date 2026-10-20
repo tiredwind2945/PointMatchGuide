@@ -118,6 +118,9 @@ add_executable(pmg_qmlnetworkinput_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworkinp
 pmg_add_qml_workflow(pmg_qmlnetworkinput_test)
 target_link_libraries(pmg_qmlnetworkinput_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetworkinput COMMAND pmg_qmlnetworkinput_test)
+add_test(NAME qmlnetworkdataflow COMMAND pmg_qmlnetworkinput_test --dataflow)
+set_tests_properties(qmlnetworkdataflow PROPERTIES TIMEOUT 60 LABELS "ui;network;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlsimulationupdates COMMAND pmg_qmlnetworkinput_test monitorUpdatesReuseCellsAndBayNotifications)
 set_tests_properties(qmlsimulationupdates PROPERTIES TIMEOUT 60 LABELS "ui;simulation;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
