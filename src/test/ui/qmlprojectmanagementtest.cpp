@@ -1253,7 +1253,13 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(confirmIeds, "clicked"));
         QTRY_VERIFY(!iedPicker->property("visible").toBool());
         QVERIFY(create->property("enabled").toBool());
-        if(!screenshot.isEmpty()) { QTest::qWait(50); QVERIFY(window->grabWindow().save(screenshot+".form.png")); }
+        if(!screenshot.isEmpty()) {
+            const int previousTheme = workflow.theme();
+            workflow.setTheme(1);
+            QTest::qWait(50);
+            QVERIFY(window->grabWindow().save(screenshot+".form.png"));
+            workflow.setTheme(previousTheme);
+        }
         QSignalSpy importSuccess(&imports, &ImportPageState::importSucceeded);
         nameField->setProperty("text","界面工程");mode->setProperty("currentIndex",1);QVERIFY(create->property("enabled").toBool());QVERIFY(QMetaObject::invokeMethod(create,"clicked"));QVERIFY(projects->creating());window->close();QVERIFY(window->isVisible());QTRY_COMPARE(imports.projectDirectory(),dir.filePath("界面工程"));QTRY_VERIFY(!projects->busy());QVERIFY(!dialog->property("visible").toBool());QCOMPARE(imports.projectMode(),QString("主站模拟预验收"));
         QTRY_COMPARE(importSuccess.size(), 1);

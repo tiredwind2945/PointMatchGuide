@@ -70,8 +70,7 @@ ColumnLayout {
                     text: "▷ 开始"; primary: true
                     enabled: panel.state.canStart
                     Accessible.name: "开始人工预验收"
-                    toolTipText: "全部启用通道在线后开始，共同冻结主站点表与验收依据；接收和命令回执不自动判为通过。"
-                        + (panel.state.message.length ? "\n" + panel.state.message : "")
+                    toolTipText: panel.state.startHint
                     onClicked: panel.state.start()
                 }
                 Ui.Button {
@@ -219,7 +218,9 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.fillHeight: true
         Layout.minimumHeight: 180
         frozenColumnCount: 3
-        availabilityColumn: 2
+        statusColumn: 11
+        statusIcons: true
+        availabilityIndicators: false
         widths: [80, 85, 240, 130, 120, 210, 90, 120, 260, 120, 210, 240, 600]
         onRowClicked: function (row, column) { panel.state.select(row) }
     }

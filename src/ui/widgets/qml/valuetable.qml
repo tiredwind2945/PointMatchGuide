@@ -9,6 +9,8 @@ ColumnLayout {
     property int choiceColumn: -1
     property int statusColumn: -1
     property int availabilityColumn: 1
+    property bool availabilityIndicators: true
+    property bool statusIcons: false
     property string highlightedKey: ""
     property int selectedRow: -1
     property real choicePopupWidth: 0
@@ -39,6 +41,7 @@ ColumnLayout {
         return count
     }
     readonly property int availabilityMarkerColumn: {
+        if (!availabilityIndicators) return -1
         if (availabilityColumn >= 0 && availabilityColumn < table.columns
                 && !isColumnHidden(availabilityColumn) && availabilityColumn !== choiceColumn
                 && (availabilityColumn < frozenColumnCount || table.rightColumn < 0
@@ -54,11 +57,18 @@ ColumnLayout {
     signal choiceSelected(int row, int choice)
     spacing: 0
     function statusTone(status) {
+        if (statusIcons && status === "BLOCKED") return "disabled"
+        if (statusIcons && status === "SENDING") return "progress"
         if (["UPDATED", "COMPLETED", "ACCEPTED", "PASS"].includes(status)) return "success"
         if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN", "UNAVAILABLE"].includes(status)) return "warning"
         if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED", "FAIL", "SKIP"].includes(status))
             return "failure"
         return ""
+    }
+    function statusIconSource(status) {
+        const icons = {BLOCKED: "circleslash", UNTESTED: "circledashed", SENDING: "loadercircle",
+                       PASS: "circlecheck", FAIL: "trianglealert"}
+        return icons[status] ? "qrc:/qml/assets/mode/icons/" + icons[status] + ".svg" : ""
     }
     function isColumnHidden(column) {
         return !alwaysVisibleColumns.includes(column) && !!hiddenColumns[column]
@@ -164,10 +174,13 @@ ColumnLayout {
             required property bool choiceEnabled
             required property string pointAvailability
             required property string availabilityReason
+            required property string pointStatusDetail
             readonly property bool blocked: pointAvailability === "BLOCKED"
             readonly property bool waiting: pointAvailability === "WAITING"
             readonly property string availabilityText: blocked ? "不可执行" : waiting ? "待就绪" : ""
             readonly property bool hasAvailabilityMark: (blocked || waiting) && column === panel.availabilityMarkerColumn
+            readonly property bool hasStatusIcon: panel.statusIcons && column === panel.statusColumn
+                && panel.statusIconSource(pointStatus).length > 0
             readonly property string tone: column === panel.statusColumn
                 ? blocked && ["UNMAPPED", "UNAVAILABLE"].includes(pointStatus) ? "warning" : panel.statusTone(pointStatus) : ""
             readonly property bool highlighted: panel.highlightedKey !== "" && pointKey === panel.highlightedKey
@@ -200,13 +213,30 @@ ColumnLayout {
             color: tone === "success" ? panel.colors.themeColor("#174d43", "#e9f7ef", "#183629")
                 : tone === "failure" ? panel.colors.themeColor("#5d2236", "#fdebec", "#452329")
                 : tone === "warning" ? panel.colors.themeColor("#54431c", "#fff4d8", "#42351a")
+                : tone === "disabled" ? panel.colors.themeColor("#2c3b50", "#eef1f5", "#272e36")
+                : tone === "progress" ? panel.colors.themeColor("#1c4777", "#eaf3ff", "#203950")
                 : selected ? panel.colors.themeColor("#20588f", "#c8e0ff", "#244b70")
                 : highlighted ? panel.colors.themeColor("#1b497e", "#e8f2ff", "#203851")
-                : blocked ? panel.colors.themeColor("#393521", "#fff9ed", "#302b20")
-                : waiting ? panel.colors.themeColor("#203454", "#f3f7fb", "#1c2630")
+                : panel.availabilityIndicators && blocked ? panel.colors.themeColor("#393521", "#fff9ed", "#302b20")
+                : panel.availabilityIndicators && waiting ? panel.colors.themeColor("#203454", "#f3f7fb", "#1c2630")
                 : row % 2 ? panel.colors.themeColor("#1a315f", "#f6f8fb", "#151c23") : panel.colors.surface
+            Image {
+                id: statusIcon
+                objectName: "img_mode_status_" + row
+                anchors.left: parent.left; anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18
+                visible: parent.hasStatusIcon
+                source: visible ? panel.statusIconSource(pointStatus) : ""
+                sourceSize.width: 18; sourceSize.height: 18
+                RotationAnimator on rotation {
+                    from: 0; to: 360; duration: 1200; loops: Animation.Infinite
+                    running: statusIcon.visible && panel.visible && pointStatus === "SENDING"
+                }
+            }
             Label {
                 anchors.fill: parent; anchors.margins: 8
+                anchors.leftMargin: parent.hasStatusIcon ? 36 : 8
                 anchors.rightMargin: parent.hasAvailabilityMark ? availabilityBadge.width + 16 : 8
                 visible: column !== panel.choiceColumn || choices.length === 0
                 text: display; elide: Text.ElideRight
@@ -214,9 +244,13 @@ ColumnLayout {
                 color: tone === "success" ? panel.colors.themeColor("#a6f0cc", "#176236", "#88d9ae")
                     : tone === "failure" ? panel.colors.themeColor("#ffc5ce", "#a3293b", "#ffb8c2")
                     : tone === "warning" ? panel.colors.themeColor("#ffe1a3", "#7a4a00", "#ffd17c")
+                    : tone === "disabled" ? panel.colors.muted
+                    : tone === "progress" ? panel.colors.themeColor("#b9d9ff", "#245da0", "#a9d1f6")
                     : panel.colors.ink
                 verticalAlignment: Text.AlignVCenter
-                Accessible.description: availabilityReason
+                Accessible.name: String(display)
+                Accessible.description: column === panel.statusColumn ? pointStatusDetail
+                    : panel.availabilityIndicators ? availabilityReason : ""
             }
             Rectangle {
                 id: availabilityBadge
@@ -246,8 +280,10 @@ ColumnLayout {
                 hoverEnabled: true
                 onClicked: panel.rowClicked(row,column)
                 onDoubleClicked: panel.rowDoubleClicked(row,column)
-                ToolTip.visible: containsMouse && (String(display).length > 0 || availabilityReason.length > 0)
-                ToolTip.text: String(display) + (availabilityReason.length ? "\n" + availabilityText + "：" + availabilityReason : "")
+                readonly property string condition: column === panel.statusColumn ? pointStatusDetail
+                    : panel.availabilityIndicators ? availabilityReason : ""
+                ToolTip.visible: containsMouse && (String(display).length > 0 || condition.length > 0)
+                ToolTip.text: String(display) + (condition.length ? "\n" + (panel.availabilityIndicators ? availabilityText + "：" : "") + condition : "")
             }
             Ui.Combo {
                 id: choiceControl

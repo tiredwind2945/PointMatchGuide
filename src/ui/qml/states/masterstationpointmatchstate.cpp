@@ -71,6 +71,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     , m_model(this)
     , m_filter(this)
 {
+    m_model.setStatusPresentation(PointMatchTableModel::StatusPresentation::ModelUpdate, statusColumn, reasonColumn);
     m_filter.setSourceModel(&m_model);
     m_filter.setSearchColumns({1, 3, 4, 7, 8});
     connect(imports, &ImportPageState::projectChanged, this, &MasterStationPointMatchState::reload);
@@ -354,8 +355,9 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (!m_transport->is61850ServerRunning()) missing.append(QStringLiteral("61850 服务未启动"));
     else if (!m_transport->hasRequiredReportReceivers()
         && !canStartWithDisabledCommunication(forResume))
-        missing.append(QStringLiteral("等待 61850 接收方接入"));
-    return missing.isEmpty() ? QString() : missing.join(QStringLiteral(" · ")) + QStringLiteral("；请前往通道配置。");
+        missing.append(QStringLiteral("61850 接收方未接入"));
+    return missing.isEmpty() ? QString()
+        : QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
 }
 QString MasterStationPointMatchState::startHint() const
 {

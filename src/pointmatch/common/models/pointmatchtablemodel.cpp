@@ -4,6 +4,54 @@ PointMatchTableModel::PointMatchTableModel(QObject* parent)
     : QAbstractTableModel(parent)
 {
 }
+void PointMatchTableModel::setStatusPresentation(StatusPresentation presentation, int statusColumn, int reasonColumn)
+{
+    beginResetModel();
+    m_statusPresentation = presentation;
+    m_statusColumn = statusColumn;
+    m_reasonColumn = reasonColumn;
+    endResetModel();
+}
+QString PointMatchTableModel::presentationStatus(const PointMatchTableRow& row) const
+{
+    const auto& status = row.status;
+    if (status == "PASS" || status == "UPDATED" || status == "COMPLETED" || status == "ACCEPTED") return "PASS";
+    if (status == "SENDING" || status == "IN_PROGRESS") return "SENDING";
+    if (status == "UNMAPPED" || status == "UNAVAILABLE" || status == "AMBIGUOUS" || status == "UNEXPECTED") return "BLOCKED";
+    if (status.isEmpty() || status == "PENDING" || status == "UNTESTED" || status == "PAUSED" || status == "OUT_OF_SCOPE") {
+        if (row.availability == "BLOCKED" || (row.availability == "WAITING"
+                && m_statusPresentation != StatusPresentation::ManualConfirmation)) return "BLOCKED";
+        return "UNTESTED";
+    }
+    return "FAIL";
+}
+QString PointMatchTableModel::presentationText(const PointMatchTableRow& row) const
+{
+    const auto status = presentationStatus(row);
+    const bool manual = m_statusPresentation == StatusPresentation::ManualConfirmation;
+    if (status == "BLOCKED") return manual ? QStringLiteral("不可校核") : QStringLiteral("不可执行");
+    if (status == "UNTESTED") return manual
+        ? row.availability == "WAITING" ? QStringLiteral("待接收") : QStringLiteral("待人工确认")
+        : QStringLiteral("待执行");
+    if (status == "SENDING") return QStringLiteral("执行中");
+    if (status == "PASS") return manual ? QStringLiteral("通过（人工确认）") : QStringLiteral("模型已更新");
+    return QStringLiteral("异常");
+}
+QString PointMatchTableModel::presentationReason(const PointMatchTableRow& row) const
+{
+    auto reason = row.cells.value(m_reasonColumn);
+    const auto original = row.cells.value(m_statusColumn);
+    const auto status = presentationStatus(row);
+    // Keep the detailed outcome when the status cell is reduced to one of five groups.
+    if (m_statusPresentation != StatusPresentation::ManualConfirmation
+        && (status == "PASS" || status == "FAIL" || row.status == "PAUSED" || row.status == "OUT_OF_SCOPE")
+        && presentationText(row) != original && !original.isEmpty() && !reason.contains(original))
+        reason = original + (reason.isEmpty() ? QString() : QStringLiteral("：") + reason);
+    if (!row.availabilityReason.isEmpty() && !reason.contains(row.availabilityReason)
+        && (status == "BLOCKED" || status == "UNTESTED"))
+        reason += (reason.isEmpty() ? QString() : QStringLiteral("；")) + row.availabilityReason;
+    return reason;
+}
 int PointMatchTableModel::rowCount(const QModelIndex& p) const
 {
     return p.isValid() ? 0 : m_rows.size();
@@ -17,7 +65,7 @@ QHash<int, QByteArray> PointMatchTableModel::roleNames() const
     return { { Qt::DisplayRole, "display" }, { Qt::UserRole, "pointKey" }, { Qt::UserRole + 1, "choices" },
         { Qt::UserRole + 2, "choice" }, { Qt::UserRole + 3, "choiceEnabled" },
         { Qt::UserRole + 4, "pointStatus" }, { Qt::UserRole + 5, "pointAvailability" },
-        { Qt::UserRole + 6, "availabilityReason" } };
+        { Qt::UserRole + 6, "availabilityReason" }, { Qt::UserRole + 7, "pointStatusDetail" } };
 }
 QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
 {
@@ -27,6 +75,10 @@ QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
     switch (role)
     {
     case Qt::DisplayRole:
+        if (m_statusPresentation != StatusPresentation::None) {
+            if (i.column() == m_statusColumn) return presentationText(r);
+            if (i.column() == m_reasonColumn) return presentationReason(r);
+        }
         return r.cells.value(i.column());
     case Qt::UserRole:
         return r.key;
@@ -37,11 +89,15 @@ QVariant PointMatchTableModel::data(const QModelIndex& i, int role) const
     case Qt::UserRole + 3:
         return r.choiceEnabled;
     case Qt::UserRole + 4:
+        if (m_statusPresentation != StatusPresentation::None && i.column() == m_statusColumn)
+            return presentationStatus(r);
         return r.status;
     case Qt::UserRole + 5:
         return r.availability;
     case Qt::UserRole + 6:
         return r.availabilityReason;
+    case Qt::UserRole + 7:
+        return m_statusPresentation == StatusPresentation::None ? r.availabilityReason : presentationReason(r);
     default:
         return { };
     }

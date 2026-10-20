@@ -72,6 +72,117 @@ class QmlTableCopyTest : public QObject
     }
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Basic"); }
+    void sharedStatusPresentation_data()
+    {
+        QTest::addColumn<QString>("status"); QTest::addColumn<QString>("availability");
+        QTest::addColumn<QString>("expectedStatus"); QTest::addColumn<QString>("expectedText");
+        QTest::addColumn<bool>("manual");
+        QTest::newRow("pending") << QString("PENDING") << QString("READY") << QString("UNTESTED") << QString("待执行") << false;
+        QTest::newRow("blocked") << QString("UNAVAILABLE") << QString("BLOCKED") << QString("BLOCKED") << QString("不可执行") << false;
+        QTest::newRow("waiting") << QString("PENDING") << QString("WAITING") << QString("BLOCKED") << QString("不可执行") << false;
+        for (const auto& status : QStringList{"IN_PROGRESS", "SENDING"})
+            QTest::newRow(qPrintable(status)) << status << QString("READY") << QString("SENDING") << QString("执行中") << false;
+        for (const auto& status : QStringList{"UPDATED", "COMPLETED", "ACCEPTED", "PASS"})
+            QTest::newRow(qPrintable(status)) << status << QString("WAITING") << QString("PASS") << QString("模型已更新") << false;
+        for (const auto& status : QStringList{"SEND_FAILED", "FAILED", "TIMEOUT", "UNKNOWN", "PARTIAL", "CANCELLED", "FAIL", "SKIP", "INVALID_STATE"})
+            QTest::newRow(qPrintable(status)) << status << QString("BLOCKED") << QString("FAIL") << QString("异常") << false;
+        for (const auto& status : QStringList{"PAUSED", "OUT_OF_SCOPE", "UNTESTED", ""})
+            QTest::newRow(qPrintable("pending-" + status)) << status << QString("READY") << QString("UNTESTED") << QString("待执行") << false;
+        for (const auto& status : QStringList{"UNMAPPED", "AMBIGUOUS", "UNEXPECTED"})
+            QTest::newRow(qPrintable(status)) << status << QString("BLOCKED") << QString("BLOCKED") << QString("不可执行") << false;
+        QTest::newRow("manual-await-sample") << QString("PENDING") << QString("WAITING") << QString("UNTESTED") << QString("待接收") << true;
+        QTest::newRow("manual-requires-confirmation") << QString("PENDING") << QString("READY") << QString("UNTESTED") << QString("待人工确认") << true;
+        QTest::newRow("manual-confirmed") << QString("PASS") << QString("READY") << QString("PASS") << QString("通过（人工确认）") << true;
+        QTest::newRow("manual-failed") << QString("FAIL") << QString("WAITING") << QString("FAIL") << QString("异常") << true;
+        QTest::newRow("manual-unexpected") << QString("UNEXPECTED") << QString("BLOCKED") << QString("BLOCKED") << QString("不可校核") << true;
+    }
+    void sharedStatusPresentation()
+    {
+        QFETCH(QString, status); QFETCH(QString, availability); QFETCH(QString, expectedStatus);
+        QFETCH(QString, expectedText); QFETCH(bool, manual);
+        PointMatchTableRow point;
+        point.key = "point"; point.status = status; point.availability = availability;
+        point.cells = {"原始点名", "原始阶段说明", "具体证据"};
+        if (availability != "READY") point.availabilityReason = "执行条件说明";
+        PointMatchTableModel model;
+        model.setStatusPresentation(manual ? PointMatchTableModel::StatusPresentation::ManualConfirmation
+            : PointMatchTableModel::StatusPresentation::ModelUpdate, 1, 2);
+        model.load({"名称", "状态", "问题说明"}, {point});
+        QCOMPARE(model.data(model.index(0, 0)).toString(), point.cells[0]);
+        QCOMPARE(model.data(model.index(0, 0), Qt::UserRole + 4).toString(), status);
+        QCOMPARE(model.data(model.index(0, 1), Qt::UserRole + 4).toString(), expectedStatus);
+        QCOMPARE(model.data(model.index(0, 1)).toString(), expectedText);
+        const auto detail = model.data(model.index(0, 2)).toString();
+        QVERIFY(detail.contains(point.cells[2]));
+        if (!manual && (expectedStatus == "PASS" || expectedStatus == "FAIL")) QVERIFY(detail.contains(point.cells[1]));
+        if ((expectedStatus == "BLOCKED" || expectedStatus == "UNTESTED") && !point.availabilityReason.isEmpty())
+            QVERIFY(detail.contains(point.availabilityReason));
+        QCOMPARE(model.data(model.index(0, 1), Qt::UserRole + 7).toString(), detail);
+        QCOMPARE(model.row(point.key).status, status);
+        QCOMPARE(model.row(point.key).cells, point.cells);
+        QVERIFY(!model.data(model.index(-1, 1)).isValid());
+    }
+    void statusIconsStayInTheirColumn()
+    {
+        PointMatchTableModel model;
+        QVector<PointMatchTableRow> rows;
+        const QStringList statuses{"BLOCKED", "UNTESTED", "SENDING", "PASS", "FAIL"};
+        const QStringList labels{"不可校核", "待校核", "合位校核中", "通过", "异常"};
+        const QStringList tones{"disabled", "", "progress", "success", "failure"};
+        for (int i = 0; i < statuses.size(); ++i) {
+            PointMatchTableRow point;
+            point.key = QString::number(i);
+            point.cells = {point.key, QString("主站点 %1").arg(i), "—", labels[i]};
+            point.status = statuses[i];
+            point.availability = i == 1 ? "READY" : "BLOCKED";
+            point.availabilityReason = "测试条件诊断";
+            rows.append(point);
+        }
+        model.load({"主站点号", "主站点名", "映射状态", "自动校核"}, rows);
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("statusModel", &model);
+        auto root = window(engine, R"QML(
+            Ui.ValueTable {
+                objectName: "status_table"; anchors.fill: parent
+                tableModel: statusModel; colors: theme
+                widths: [100, 260, 140, 220]; frozenColumnCount: 2
+                statusColumn: 3; statusIcons: true; availabilityIndicators: false
+            }
+        )QML");
+        QVERIFY(root); QVERIFY(QTest::qWaitForWindowExposed(root.get()));
+        auto *panel = root->findChild<QObject *>("status_table");
+        auto *view = root->findChild<QQuickItem *>("tbv_mode_points");
+        auto *frozen = root->findChild<QQuickItem *>("tbv_mode_frozen_points");
+        QVERIFY(panel && view && frozen);
+        for (int i = 0; i < statuses.size(); ++i) {
+            QTRY_VERIFY(cell(view, 3, i) && cell(frozen, 1, i));
+            auto *statusCell = cell(view, 3, i);
+            QCOMPARE(statusCell->property("tone").toString(), tones[i]);
+            QVERIFY(statusCell->property("hasStatusIcon").toBool());
+            auto *icon = statusCell->findChild<QQuickItem *>(QString("img_mode_status_%1").arg(i));
+            QVERIFY(icon && icon->isVisible());
+            QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready: also validates QRC packaging.
+            QCOMPARE(cell(frozen, 1, i)->property("display").toString(), rows[i].cells[1]);
+            QVERIFY(!cell(frozen, 1, i)->property("hasAvailabilityMark").toBool());
+            QVERIFY(!cell(frozen, 1, i)->property("hasStatusIcon").toBool());
+            QCOMPARE(cell(frozen, 1, i)->property("tone").toString(), QString());
+        }
+        const auto capture = qEnvironmentVariable("PMG_STATUS_COLUMN_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(root->grabWindow().save(capture));
+        QVERIFY(panel->setProperty("hiddenColumns", QVariantMap{{"3", true}}));
+        QTRY_VERIFY(!cell(view, 3, 0) || !cell(view, 3, 0)->isVisible());
+        QCOMPARE(panel->property("availabilityMarkerColumn").toInt(), -1);
+        QVERIFY(!cell(frozen, 1, 0)->property("hasAvailabilityMark").toBool());
+        QVERIFY(panel->setProperty("hiddenColumns", QVariantMap{}));
+        root->resize(420, 600);
+        QVERIFY(view->setProperty("contentX", 0));
+        QTRY_VERIFY(view->property("rightColumn").toInt() < 3);
+        QTRY_VERIFY(cell(frozen, 1, 0));
+        QCOMPARE(panel->property("availabilityMarkerColumn").toInt(), -1);
+        QVERIFY(!cell(frozen, 1, 0)->property("hasAvailabilityMark").toBool());
+        QCOMPARE(warnings.size(), 0);
+    }
     void rowAvailabilityKeepsResultsAndRepairActions()
     {
         PointMatchTableModel model;

@@ -177,6 +177,7 @@ struct NetworkInputPage
 };
 
 QString error(QQuickItem *input) { return input->property("validationError").toString(); }
+QObject *errorTip(QQuickItem *input) { return input->findChild<QObject *>("tip_" + input->objectName() + "_error"); }
 }
 
 class QmlNetworkInputTest : public QObject
@@ -300,7 +301,7 @@ private slots:
             names << "le_network_104_0";
             auto *input = page.item(names.first()); QVERIFY(input);
             QVERIFY(input->property("text").toString().isEmpty()); QVERIFY(error(input).isEmpty());
-            QVERIFY(!page.item("lbl_le_network_104_0_error")->isVisible());
+            QVERIFY(!page.item("lbl_le_network_104_0_error"));
             if (page.network->max104Channels() > 1) {
                 page.network->addChannel();
                 QTRY_VERIFY(page.item("le_network_104_1")); names << "le_network_104_1";
@@ -317,7 +318,8 @@ private slots:
         }
         for (const auto &name : names) {
             auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
-            auto *label = page.item("lbl_" + name + "_error"); QVERIFY(label);
+            auto *tip = errorTip(input); QVERIFY(tip);
+            QVERIFY(!page.item("lbl_" + name + "_error"));
             const auto kind = name.contains("receiver") ? QString("receiver") : name.contains("104") ? QString("104")
                 : name.contains("mask") ? QString("mask") : name.endsWith("sntpIp") ? QString("sntpIp") : QString("ip");
             QCOMPARE(input->property("addressKind").toString(), kind);
@@ -325,37 +327,46 @@ private slots:
             const auto invalid = kind == "mask" ? QString("255.0.255.0") : QString("192.0.2.999");
             const auto valid = kind == "mask" ? QString("255.255.255.0") : QString("192.0.2.23");
             QTRY_VERIFY(input->isVisible() && input->isEnabled() && input->width() > 0);
+            QVERIFY(page.focus(input));
+            const auto formHeight = input->parentItem()->height();
+            const auto inputHeight = input->height();
+            const auto inputHint = input->property("placeholderText").toString();
+            QVERIFY(!inputHint.isEmpty());
             const bool previouslyValidated = input->property("validationRequested").toBool();
             QVERIFY2(page.type(input, invalid), qPrintable(name));
             QCOMPARE(input->property("text").toString(), invalid); QCOMPARE(page.draft(input), invalid);
             QCOMPARE(error(input), previouslyValidated ? page.network->addressInputError(kind, invalid) : QString());
-            QCOMPARE(label->isVisible(), previouslyValidated);
+            QTRY_COMPARE(tip->property("visible").toBool(), previouslyValidated);
             QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
             QTRY_COMPARE(error(input), page.network->addressInputError(kind, invalid));
-            QVERIFY(!error(input).isEmpty()); QTRY_VERIFY(label->isVisible());
-            QCOMPARE(label->property("text").toString(), error(input));
-            QTRY_VERIFY(page.reveal(label));
-            QTRY_VERIFY2(label->mapToScene(QPointF()).y() >= input->mapToScene(QPointF(0, input->height())).y(),
-                         qPrintable(QString("%1: input bottom=%2, error top=%3, error size=%4x%5")
-                             .arg(name).arg(input->mapToScene(QPointF(0, input->height())).y())
-                             .arg(label->mapToScene(QPointF()).y()).arg(label->width()).arg(label->height())));
-            QTRY_VERIFY(label->property("contentWidth").toReal() <= label->width() + 1);
-            QTRY_VERIFY(label->property("contentHeight").toReal() <= label->height() + 1);
+            QVERIFY(!error(input).isEmpty());
+            QCOMPARE(tip->property("text").toString(), error(input));
+            if (name == names.first()) {
+                QTest::mouseMove(page.window, input->mapToScene(QPointF(input->width() / 2, input->height() / 2)).toPoint());
+                QTRY_VERIFY(tip->property("visible").toBool());
+            }
             QVERIFY(page.focus(input)); QVERIFY(!error(input).isEmpty());
+            QTRY_VERIFY(tip->property("visible").toBool());
+            QCOMPARE(input->property("text").toString(), invalid);
+            QTRY_COMPARE(input->parentItem()->height(), formHeight);
+            QCOMPARE(input->height(), inputHeight);
             QVERIFY(page.type(input, valid)); QCOMPARE(page.draft(input), valid);
-            QTRY_VERIFY(error(input).isEmpty()); QVERIFY(!label->isVisible());
+            QTRY_VERIFY(error(input).isEmpty()); QTRY_VERIFY(!tip->property("visible").toBool());
             QVERIFY(page.type(input, "192.0")); QCOMPARE(page.draft(input), QString("192.0"));
             QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
             QTRY_VERIFY(!error(input).isEmpty());
             QVERIFY(page.type(input, "")); QCOMPARE(page.draft(input), QString());
             QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
             QTRY_VERIFY(!error(input).isEmpty());
+            QCOMPARE(input->property("text").toString(), QString());
+            QCOMPARE(input->property("placeholderText").toString(), inputHint);
+            QTRY_COMPARE(input->parentItem()->height(), formHeight);
             QVERIFY(page.type(input, valid)); QTRY_VERIFY(error(input).isEmpty());
             QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
             if (name == "le_network_104_0" || name == "le_network_ip") {
                 QVERIFY(page.type(input, invalid));
                 QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
-                QTRY_VERIFY(page.reveal(label));
+                QTRY_VERIFY(page.reveal(input));
                 QVERIFY(page.capture(".input." + kind + "." + QString::number(width)));
                 QVERIFY(page.type(input, valid)); QTRY_VERIFY(error(input).isEmpty());
                 QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
@@ -371,13 +382,14 @@ private slots:
         auto *sntp = page.item("le_network_sntpIp"); auto *receiver = page.item("le_network_receiver_a_0");
         auto *channel = page.item("le_network_104_0");
         QVERIFY(ip); QVERIFY(ipB); QVERIFY(sntp); QVERIFY(receiver); QVERIFY(channel);
+        for (auto *input : {ip, ipB, sntp, receiver, channel}) QVERIFY(errorTip(input));
         QVERIFY(page.item("le_network_ip")->isVisible());
         page.network->setField("mask", "255.0.255.0");
         QVERIFY(!ip->isVisible()); QVERIFY(error(ip).isEmpty());
         QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
         QTRY_VERIFY(!error(ip).isEmpty());
         QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", false));
-        QTRY_VERIFY(error(ip).isEmpty()); QVERIFY(!page.item("lbl_le_network_mask_error")->isVisible());
+        QTRY_VERIFY(error(ip).isEmpty()); QTRY_VERIFY(!errorTip(ip)->property("visible").toBool());
         QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
         QTRY_VERIFY(!error(ip).isEmpty());
         page.network->setField("ipB", "198.51.100.999");
@@ -386,7 +398,7 @@ private slots:
         page.network->setField("dual", false); QTRY_VERIFY(error(ipB).isEmpty());
         page.network->setReceiver(0, "ip", "192.0.2.999"); QTRY_VERIFY(!error(receiver).isEmpty());
         page.network->setReceiver(0, "enabled", "false"); QTRY_VERIFY(!receiver->isEnabled());
-        QVERIFY(error(receiver).isEmpty()); QVERIFY(!page.item("lbl_le_network_receiver_a_0_error")->isVisible());
+        QVERIFY(error(receiver).isEmpty()); QTRY_VERIFY(!errorTip(receiver)->property("visible").toBool());
         page.network->setReceiver(0, "enabled", "true"); QTRY_VERIFY(!error(receiver).isEmpty());
         page.network->setField("sntpIp", "192.0.2.999");
         QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
@@ -395,7 +407,7 @@ private slots:
         page.network->setField("sync", false); QTRY_VERIFY(error(sntp).isEmpty());
         page.network->setChannel(0, true, "192.0.2.999"); QTRY_VERIFY(!error(channel).isEmpty());
         page.network->setChannel(0, false, "192.0.2.999"); QTRY_VERIFY(!channel->isEnabled());
-        QVERIFY(error(channel).isEmpty()); QVERIFY(!page.item("lbl_le_network_104_0_error")->isVisible());
+        QVERIFY(error(channel).isEmpty()); QTRY_VERIFY(!errorTip(channel)->property("visible").toBool());
         page.network->setChannel(0, true, "192.0.2.999"); QTRY_VERIFY(!error(channel).isEmpty());
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
@@ -410,6 +422,8 @@ private slots:
             QTRY_COMPARE(input->property("text").toString(), saved);
             QCOMPARE(input->property("maximumLength").toInt(), saved.size());
             QTRY_VERIFY(!error(input).isEmpty());
+            QVERIFY(page.focus(input)); QVERIFY(!error(input).isEmpty());
+            QVERIFY(errorTip(input)); QTRY_VERIFY(errorTip(input)->property("visible").toBool());
             QVERIFY(page.type(input, "192.0.2.10"));
             QCOMPARE(input->property("text").toString(), QString("192.0.2.10"));
             QCOMPARE(page.draft(input), QString("192.0.2.10"));

@@ -101,6 +101,7 @@ ColumnLayout {
         id: fieldControl
         property bool onCard: false
         property string addressKind: ""
+        property bool requiredInput: addressKind.length > 0
         property string configuredAddress: ""
         property int editedLength: -1
         property bool draftPending: false
@@ -109,8 +110,12 @@ ColumnLayout {
         readonly property string validationError: addressKind.length > 0 && enabled && visible
             && (validationRequested || (!activeFocus && text.length > 0))
             ? page.network.addressInputError(addressKind, text) : ""
+        readonly property bool requiredValueMissing: requiredInput && enabled && visible && !readOnly && text.trim().length === 0
         colors: page.colors
         compact: true; implicitHeight: 34
+        placeholderTextColor: validationError.length > 0 && text.length === 0
+            ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
+        Accessible.description: validationError
         // Keep a loaded overlong value visible until the user repairs it.
         maximumLength: addressKind.length > 0
             ? Math.max(15, editedLength >= 0 ? editedLength : configuredAddress.length) : 32767
@@ -121,7 +126,11 @@ ColumnLayout {
             regularExpression: /[0-9]{0,3}(\.[0-9]{0,3}){0,3}/
         }
         onActiveFocusChanged: {
-            if (activeFocus) wasFocused = true
+            if (activeFocus) {
+                wasFocused = true
+                if (addressKind.length > 0 && text.length > 0
+                    && page.network.addressInputError(addressKind, text).length > 0) validationRequested = true
+            }
             else if (wasFocused) validationRequested = true
         }
         onConfiguredAddressChanged: if (!activeFocus) { editedLength = -1; draftPending = false }
@@ -139,37 +148,40 @@ ColumnLayout {
                 fieldControl.draftPending = true
             }
         }
+        ToolTip {
+            objectName: "tip_" + fieldControl.objectName + "_error"
+            parent: fieldControl
+            visible: fieldControl.validationError.length > 0 && (fieldControl.hovered || fieldControl.activeFocus)
+            text: fieldControl.validationError
+            delay: fieldControl.activeFocus ? 0 : 300
+            width: Math.min(implicitWidth, 360)
+        }
         background: Rectangle {
             radius: 6
-            color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
+            color: fieldControl.requiredValueMissing && fieldControl.validationError.length === 0
+                ? page.colors.themeColor("#34394d", "#fff8e8", "#342c20")
+                : fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
             border.color: fieldControl.validationError.length > 0
                 ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                : fieldControl.activeFocus ? page.colors.accent : page.colors.edge
-            border.width: fieldControl.activeFocus ? 2 : 1
+                : fieldControl.activeFocus ? page.colors.accent
+                : fieldControl.requiredValueMissing ? page.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : page.colors.edge
+            border.width: fieldControl.activeFocus || fieldControl.requiredValueMissing ? 2 : 1
         }
-    }
-    component AddressError: Label {
-        property var input
-        objectName: "lbl_" + input.objectName + "_error"
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.preferredWidth: 0
-        visible: text.length > 0
-        text: input.validationError
-        color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-        font.pixelSize: 12
-        wrapMode: Text.Wrap
     }
     component NetCombo: Ui.Combo {
         id: fieldControl
         property bool onCard: false
+        property bool requiredSelection: false
+        readonly property bool requiredValueMissing: requiredSelection && enabled && visible && currentIndex < 0
         colors: page.colors
         compact: true; implicitHeight: 34
         background: Rectangle {
             radius: 6
-            color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
-            border.color: fieldControl.activeFocus ? page.colors.accent : page.colors.edge
-            border.width: fieldControl.activeFocus ? 2 : 1
+            color: fieldControl.requiredValueMissing ? page.colors.themeColor("#34394d", "#fff8e8", "#342c20")
+                : fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
+            border.color: fieldControl.activeFocus ? page.colors.accent
+                : fieldControl.requiredValueMissing ? page.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : page.colors.edge
+            border.width: fieldControl.activeFocus || fieldControl.requiredValueMissing ? 2 : 1
         }
     }
     component Action: Ui.Button { colors: page.colors }
@@ -281,6 +293,8 @@ ColumnLayout {
             id: entryInput
             objectName: "le_network_" + entry.field
             Layout.fillWidth: true
+            requiredInput: true
+            placeholderText: "填写" + entry.label
             addressKind: entry.field === "mask" || entry.field === "maskB" ? "mask"
                 : entry.field === "ip" || entry.field === "ipB" ? "ip"
                 : entry.field === "sntpIp" ? "sntpIp" : ""
@@ -291,11 +305,12 @@ ColumnLayout {
             onTextEdited: if (addressKind.length > 0) page.network.setFieldDraft(entry.field, text)
             onEditingFinished: { page.network.setField(entry.field, text); draftPending = false; editedLength = -1 }
         }
-        AddressError { input: entryInput }
     }
     component CardSelect: NetCombo {
         property string field
         Layout.fillWidth: true
+        // An empty time-sync interface falls back to the service network's carrier.
+        requiredSelection: field !== "sntpCard"
         model: page.network.interfaces
         textRole: "title"
         valueRole: "name"
@@ -489,7 +504,6 @@ ColumnLayout {
                                                 onTextEdited: page.network.setChannelDraft(index, channel.enabled, text)
                                                 onEditingFinished: { page.network.setChannel(index, channel.enabled, text); draftPending = false; editedLength = -1 }
                                             }
-                                            AddressError { input: channelInput }
                                         }
                                     }
                                 }
@@ -512,6 +526,7 @@ ColumnLayout {
                                     }
                                     NetCombo {
                                         objectName: "cmb_network_active"
+                                        requiredSelection: true
                                         Layout.maximumWidth: page.network.serverSupported ? page.width : 400
                                         Layout.fillWidth: true; enabled: page.edit104
                                         model: page.network.channels.slice(0, page.network.max104Channels).map((channel, i) => ({title: page.remoteRole + " " + (i + 1), channel: i, enabled: channel.enabled})).filter(channel => channel.enabled)
@@ -894,7 +909,6 @@ ColumnLayout {
                                                         onTextEdited: page.network.setReceiverDraft(index, "ip", text)
                                                         onEditingFinished: { page.network.setReceiver(index, "ip", text); draftPending = false; editedLength = -1 }
                                                     }
-                                                    AddressError { input: receiverInputA }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
@@ -911,7 +925,6 @@ ColumnLayout {
                                                         onTextEdited: page.network.setReceiverDraft(index, "ipB", text)
                                                         onEditingFinished: { page.network.setReceiver(index, "ipB", text); draftPending = false; editedLength = -1 }
                                                     }
-                                                    AddressError { input: receiverInputB }
                                                 }
                                             }
                                         }

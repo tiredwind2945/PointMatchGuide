@@ -20,6 +20,7 @@ class SequenceManualState final : public QObject
     Q_PROPERTY(bool executing READ executing NOTIFY changed)
     Q_PROPERTY(bool sending READ sending NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString counts READ counts NOTIFY changed)
     Q_PROPERTY(int pointCount READ pointCount NOTIFY changed)
@@ -39,6 +40,7 @@ public:
     bool active() const { return m_runId > 0; }
     bool sending() const { return m_writing || m_engine.isRunning(); }
     bool canStart() const;
+    QString startHint() const;
     bool hasData() const;
     QString message() const { return m_message; }
     QString counts() const;

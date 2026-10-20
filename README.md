@@ -16,7 +16,7 @@
 
 静态校验页汇总工程文件状态、单文件校验结果和跨文件一致性检查结果。
 
-自动对点工作区提供模式切换、执行参数、任务控制、逐点状态和通信服务状态。
+数据模拟页按工程模式显示工作台，提供任务控制、逐点状态、搜索及异常筛选；通信和任务反馈集中在底部状态栏。四模式状态列统一使用图标、文字及底色，主厂站和顺序的“模型已更新”表示本地更新成功，主站模拟须人工确认通过，站内最终结论还须后台日志核对。状态、清空显示和恢复操作见[使用说明书](docs/user/使用说明书.md#6-数据模拟与模式执行)及[各模式指南](docs/user/README.md)。
 
 验收报告页汇总任务数量、成功率、逐点动作/复归/验收时间、验收人和异常明细。
 当前 QML 的 Excel/PDF 导出默认以本地操作员署名；仅安全开关开启时复核当前用户口令。导出成功后生成 SHA-256 完整性清单并将报告设为只读。
@@ -228,7 +228,7 @@ ctest --test-dir .build/qmltests \
 
 按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内旧引擎流程回归分为 `qmlsimulation`、`qmlsimulationcontinuation`，异步持久化压力用例为 `qmlsimulationpersistence`，输入边界的全部 56 行按四种点类型分为 `qmlsimulationvalues1`～`qmlsimulationvalues4`；修改该流程时同时选择这七组，各组保留 120 秒超时及完整断言。当前主站基准自动流程由 `stationremoteauto` 和 `stationremoteautoworkflow` 分组覆盖，修改该流程时同时选择这两组，各组保留 60 秒超时及完整断言。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
 
-主厂站、顺序转发和模拟主站的完整交互回归由 `qmlpointmatchmodes`、`qmlpointmatchmodesmapping`、`qmlpointmatchmodesworkbench` 和 `qmlpointmatchmodesworkflow` 四组共同覆盖，需同时选择；每组保留 120 秒超时和原有断言。共享表格的行标记、隐藏列、横向滚动及复制行为由 `qmltablecopy` 覆盖。
+主厂站、顺序转发和模拟主站的完整交互回归由 `qmlpointmatchmodes`、`qmlpointmatchmodesmapping`、`qmlpointmatchmodesworkbench`、`qmlpointmatchmodesworkflow` 和 `qmlpointmatchstarthints` 五组共同覆盖，需同时选择；前四组保留 120 秒超时和原有断言，启动提示专项组保留 60 秒超时。共享表格的行标记、隐藏列、横向滚动及复制行为由 `qmltablecopy` 覆盖。
 
 Windows 原生部署、真实网卡/系统校时、现场闭环、大文件及目标发行版验收仍须完成；网页原型和离屏测试不代替这些验收。
 

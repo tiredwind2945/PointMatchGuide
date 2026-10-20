@@ -74,8 +74,7 @@ Ui.WorkbenchViewport {
                         text: "▷ 开始"; primary: true; enabled: page.state.canStart
                         onClicked: page.state.start()
                         Accessible.name: "开始顺序转发批次"
-                        toolTipText: "开始遥信、遥测共用的手动批次，再双击主站点名逐点发送。"
-                            + (page.state.message.length ? "\n" + page.state.message : "")
+                        toolTipText: page.state.startHint
                     }
                     Ui.Button {
                         colors: page.colors; objectName: "btn_sequence_manual_finish"; compact: true
@@ -130,6 +129,8 @@ Ui.WorkbenchViewport {
             defaultHiddenColumns: ({8: true, 11: true, 12: true})
             frozenColumnCount: 2
             choiceColumn: 7; statusColumn: 5; choicePopupWidth: 600
+            statusIcons: true
+            availabilityIndicators: false
             editable: !page.state.busy && page.imports.accounts.canOperate
             onRowDoubleClicked: function(row, column) { page.state.send(row, column) }
             onChoiceSelected: function(row, choice) { page.state.selectChild(row, choice) }

@@ -21,6 +21,11 @@
 <file alias="assets/mode/icons/radiotower.svg">../../resources/mode/icons/radiotower.svg</file>
 <file alias="assets/mode/icons/network.svg">../../resources/mode/icons/network.svg</file>
 <file alias="assets/mode/icons/listordered.svg">../../resources/mode/icons/listordered.svg</file>
+<file alias="assets/mode/icons/circleslash.svg">../../resources/mode/icons/circleslash.svg</file>
+<file alias="assets/mode/icons/circledashed.svg">../../resources/mode/icons/circledashed.svg</file>
+<file alias="assets/mode/icons/loadercircle.svg">../../resources/mode/icons/loadercircle.svg</file>
+<file alias="assets/mode/icons/circlecheck.svg">../../resources/mode/icons/circlecheck.svg</file>
+<file alias="assets/mode/icons/trianglealert.svg">../../resources/mode/icons/trianglealert.svg</file>
 <file alias="assets/mode/icons/lucidelicense.txt">../../resources/mode/icons/lucidelicense.txt</file>
 <file alias="assets/folder.svg">../../resources/import/folder.svg</file>
 <file alias="assets/folderopen.svg">../../resources/import/folderopen.svg</file>

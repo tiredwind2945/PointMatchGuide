@@ -130,7 +130,9 @@ add_executable(pmg_stationremoteauto_test ${PMG_SOURCE_ROOT}/test/ui/stationremo
 pmg_add_qml_workflow(pmg_stationremoteauto_test)
 target_link_libraries(pmg_stationremoteauto_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME stationremoteauto COMMAND pmg_stationremoteauto_test
-    tableColumnsKeepExecutionTimeAndOmitIoa availabilitySeparatesMappingConditionsFromResults executionTimeUsesStageCompletion
+    startHintListsAllMissingConnections
+    tableColumnsKeepExecutionTimeAndOmitIoa availabilitySeparatesMappingConditionsFromResults
+    automaticColumnKeepsLocalResultSeparateFromBackend executionTimeUsesStageCompletion
     searchMatchesNamesAndReferencesOnly prepareKeepsMasterRowsAndRejectsAmbiguity
     compositeDefaultsToFirstSourceMemberAndPersistsSelection invalidFirstChildDoesNotFallBack
     childRouteAcceptsCompatibleStateLeaf childTaskFreezesTargetAndRequiresActualOutput
@@ -283,6 +285,9 @@ add_test(NAME qmlpointmatchmodesworkflow COMMAND pmg_qmlpointmatchmodes_test
     reportEntryFollowsMode pagesAndModeChannels)
 set_tests_properties(qmlpointmatchmodes qmlpointmatchmodesmapping qmlpointmatchmodesworkbench qmlpointmatchmodesworkflow
     PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_test(NAME qmlpointmatchstarthints COMMAND pmg_qmlpointmatchmodes_test modeStartHintsFollowRequiredProtocols)
+set_tests_properties(qmlpointmatchstarthints PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_executable(pmg_qmlworkbenchlayout_test ${PMG_SOURCE_ROOT}/test/ui/qmlworkbenchlayouttest.cpp)
 pmg_add_qml_workflow(pmg_qmlworkbenchlayout_test)

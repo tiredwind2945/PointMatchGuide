@@ -180,6 +180,8 @@ QML 新建时可选择四种模式；顺序转发工作台只开放手动批次�
 
 `src/ui/qml/states` 的状态对象编排所属功能的 Core、ProjectData、Simulation、Store 或协议门面，管理异步任务、输入冻结和页面状态。QML 只展示状态、采集输入及触发用例；状态不得反向依赖 App 或 QML 对象。跨页面协作由持有状态的上层对象显式注入或连接信号。
 
+模式工作台的状态展示由 `StationAutoModel` 和共享 `PointMatchTableModel` 将业务快照投影为五种展示状态；QML `ValueTable` 只在对应状态列绘制图标和底色，说明保留详细原因。展示分组不改写业务结果、持久证据、报告统计或异常筛选；本地模型更新成功与人工确认、后台核对及外部验收分别解释，完整规则见[工作流契约](docs/development/workflow.md#页面状态与导航)。
+
 模式专属任务放在 `src/pointmatch/*/ui`，例如后台验证及主站点定义转换；这些文件不依赖 Qt Widgets。可复用规则和状态机归所属 Core，不持续堆入页面状态。Model 保存值快照并提供筛选、选择和展示，不直接访问数据库或协议栈。
 
 `simulation/MmsReferenceIndex` 只消费 IED 名和工程引用，装载时建立完整及剥 IED 前缀的 P6 兼容引用索引。`QmlPointMatchTransport` 用该索引将 MMS Write/控制回写定位到完整工程引用，不为单条通信事件扫描全量点表。索引不继承 Qt Model，不保存点值或界面状态；原独立模拟点值 Model 及快照类型已退役。

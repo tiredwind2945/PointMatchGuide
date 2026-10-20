@@ -51,7 +51,11 @@ public:
     QVariant pendingValue;
     QStringList requestedReferences;
     QSet<QString> unavailableReferences;
+    bool overrideChannels = false;
+    QVariantList channelOverrides;
     bool is104Connected() const override { return connected; }
+    QVariantList acceptanceChannels() const override
+    { return overrideChannels ? channelOverrides : PointMatchTransport::acceptanceChannels(); }
     int commonAddress() const override { return address; }
     bool is61850ServerRunning() const override { return server; }
     int clientCount() const override { return receiver ? 1 : 0; }
@@ -279,7 +283,7 @@ private slots:
             master->start(); QTRY_VERIFY(master->running());
             emit transport.yxReceived(500, true, 0, {});
             QTRY_COMPARE(transport.writes, 1);
-            QTRY_COMPARE(model->data(model->index(0, 10)).toString(), QString("SEND_FAILED"));
+            QTRY_COMPARE(model->data(model->index(0, 10)).toString(), QString("异常"));
         }
         const auto savedStatus = model->data(model->index(0, 0), Qt::UserRole + 4).toString();
         QCOMPARE(savedStatus, forwarding ? QString("FAILED") : QString("SEND_FAILED"));
@@ -409,10 +413,16 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->canStart());
         QVERIFY(state->startHint().contains("通信就绪"));
+        transport.server = false; transport.connected = false; emit transport.channelStateChanged();
+        QVERIFY(!state->canStart());
+        QVERIFY(state->startHint().contains("104 通道未连接"));
+        QVERIFY(state->startHint().contains("61850 服务未启动"));
+        QVERIFY(!state->startHint().contains("接收方未接入"));
+        transport.connected = true;
         transport.server = false; emit transport.channelStateChanged();
         QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("服务未启动"));
         transport.server = true; transport.receiver = false; emit transport.channelStateChanged();
-        QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("接收方接入"));
+        QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("接收方未接入"));
         transport.receiver = true; transport.connected = false; emit transport.channelStateChanged();
         QVERIFY(!state->canStart()); QVERIFY(state->startHint().contains("104 通道未连接"));
         WorkflowState workflow;
@@ -441,6 +451,63 @@ private slots:
         QTest::mouseMove(window, QPoint(1, 1));
         QTRY_VERIFY(!tip->property("visible").toBool());
         QCOMPARE(warnings.size(), 0);
+    }
+    void modeStartHintsFollowRequiredProtocols_data()
+    {
+        QTest::addColumn<QString>("mode");QTest::addColumn<bool>("connected");QTest::addColumn<bool>("server");
+        QTest::addColumn<bool>("receiver");QTest::addColumn<int>("channels");
+        QTest::addColumn<bool>("allowed");QTest::addColumn<QString>("expected");QTest::addColumn<QString>("absent");
+        const QString sequence = "sequence_forwarding", simulation = "master_station_simulation";
+        QTest::newRow("sequence-all-offline") << sequence << false << false << false << -1 << false << QString("61850 服务未启动") << QString("104");
+        QTest::newRow("sequence-no-receiver") << sequence << false << true << false << -1 << true << QString("接收方尚未接入") << QString("104");
+        QTest::newRow("sequence-ready-without-104") << sequence << false << true << true << -1 << true << QString("手动批次") << QString("104");
+        QTest::newRow("simulation-all-offline") << simulation << false << false << false << -1 << false << QString("104 通道未连接") << QString("61850");
+        QTest::newRow("simulation-ready-without-61850") << simulation << true << false << false << -1 << true << QString("全部启用通道在线") << QString("61850");
+        QTest::newRow("simulation-no-channels") << simulation << true << false << false << 0 << false << QString("未配置启用的 104") << QString("61850");
+        QTest::newRow("simulation-partial-channels") << simulation << true << false << false << 2 << false << QString("104 通道未全部连接") << QString("61850");
+    }
+    void modeStartHintsFollowRequiredProtocols()
+    {
+        QFETCH(QString,mode);QFETCH(bool,connected);QFETCH(bool,server);QFETCH(bool,receiver);
+        QFETCH(int,channels);QFETCH(bool,allowed);QFETCH(QString,expected);QFETCH(QString,absent);
+        ProjectFixture fixture;QVERIFY(configure(fixture,mode));ModeTransport transport;
+        ImportPageState imports(nullptr,&transport,&transport,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QObject* state = mode == "sequence_forwarding" ? imports.sequenceManual() : imports.preAcceptance();
+        QTRY_VERIFY(state->property("canStart").toBool());
+        transport.connected=connected;transport.server=server;transport.receiver=receiver;
+        if(channels>=0){
+            transport.overrideChannels=true;
+            for(int channel=0;channel<channels;++channel)
+                transport.channelOverrides.append(QVariantMap{{"channel",channel},{"endpoint",QString::number(channel)},{"connected",channel==0}});
+        }
+        emit transport.channelStateChanged();
+        QCOMPARE(state->property("canStart").toBool(),allowed);
+        QVERIFY(state->property("startHint").toString().contains(expected));
+        QVERIFY(!state->property("startHint").toString().contains(absent));
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        window->resize(1440,900);workflow.setCurrentPage(3);
+        QVERIFY(QTest::qWaitForWindowExposed(window));QTRY_VERIFY(window->property("workspaceReady").toBool());
+        const QString name=mode=="sequence_forwarding"?"btn_sequence_manual_start":"btn_preacceptance_start";
+        auto* start=findVisualItem(window->contentItem(),name);QVERIFY(start);
+        QTRY_VERIFY(start->isVisible() && start->width()>0);QCOMPARE(start->isEnabled(),allowed);
+        QCOMPARE(start->property("toolTipText").toString(),state->property("startHint").toString());
+        auto* tip=start->findChild<QObject*>("tip_"+name);QVERIFY(tip);
+        QTest::qWait(50);
+        QTest::mouseMove(window,start->mapToScene(QPointF(start->width()/2,start->height()/2)).toPoint());
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QCOMPARE(tip->property("text").toString(),state->property("startHint").toString());
+        if(!allowed){QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,start->mapToScene(QPointF(start->width()/2,start->height()/2)).toPoint());
+            QVERIFY(!state->property("executing").toBool());QCOMPARE(transport.writes,0);}
+        transport.server=true;transport.connected=true;transport.receiver=true;transport.overrideChannels=false;
+        emit transport.channelStateChanged();QTRY_VERIFY(start->isEnabled());
+        QCOMPARE(tip->property("text").toString(),state->property("startHint").toString());
+        QVERIFY(!tip->property("text").toString().contains("通信未就绪"));
+        QTest::mouseMove(window,QPoint(1,1));QTRY_VERIFY(!tip->property("visible").toBool());
+        QCOMPARE(warnings.size(),0);
     }
     void masterInitializationPersistenceAndReport()
     {
@@ -582,7 +649,7 @@ private slots:
         QCOMPARE(cell(0, 2), QString("9"));
         QCOMPARE(cell(0, 3), QStringLiteral("未映射引用"));
         QVERIFY(cell(0, 8).isEmpty());
-        QCOMPARE(cell(0, 10), QStringLiteral("不可转发"));
+        QCOMPARE(cell(0, 10), QStringLiteral("不可执行"));
         QCOMPARE(cell(0, 11), QStringLiteral("仅按点号找到 RCD；未建立转发映射"));
         state->filter(1, "RCD.Unmapped.Unique", false);
         QCOMPARE(model->rowCount(), 1);
@@ -591,7 +658,7 @@ private slots:
         QCOMPARE(model->rowCount(), 1);
         QCOMPARE(cell(0, 2), QStringLiteral("—"));
         QCOMPARE(cell(0, 3), QStringLiteral("未关联"));
-        QCOMPARE(cell(0, 10), QStringLiteral("不可转发"));
+        QCOMPARE(cell(0, 10), QStringLiteral("不可执行"));
         state->start();
         QTRY_VERIFY(state->running());
         const auto timestamp = QDateTime::currentDateTime();
@@ -650,7 +717,7 @@ private slots:
         QTRY_COMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 2 次"));
         transport.accept = false;
         emit transport.yxReceived(500, true, 0, { });
-        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("异常"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QTRY_COMPARE(state->table()->rowCount(), 2);
         state->stop();
@@ -658,28 +725,28 @@ private slots:
         state->reload();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 3 次"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("异常"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QSqlQuery query(f.db);
         QVERIFY(query.exec("CREATE TRIGGER reject_restart BEFORE INSERT ON master_station_point_match_run "
                            "BEGIN SELECT RAISE(ABORT,'injected');END"));
         state->start();
-        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待执行"));
         QTRY_VERIFY(!state->busy());
         QVERIFY(state->persistenceFailed());
-        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("SEND_FAILED"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("异常"));
         QVERIFY(!state->table()->data(state->table()->index(0, 11)).toString().isEmpty());
         QCOMPARE(state->counts(), QStringLiteral("已收到点数 1/2 · 点值接收 3 次"));
         QVERIFY(query.exec("DROP TRIGGER reject_restart"));
         state->start();
-        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 10)).toString(), QStringLiteral("待执行"));
         QCOMPARE(state->table()->data(state->table()->index(0, 11)).toString(), QString());
         QTRY_VERIFY(state->running());
         QCOMPARE(state->table()->rowCount(), 2);
         QCOMPARE(state->counts(), QStringLiteral("已收到点数 0/2 · 点值接收 0 次"));
         for (int row = 0; row < state->table()->rowCount(); ++row)
         {
-            QCOMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QStringLiteral("待接收"));
+            QCOMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QStringLiteral("待执行"));
             for (const int column : { 5, 6, 9, 11, 12 })
                 QVERIFY(state->table()->data(state->table()->index(row, column)).toString().isEmpty());
         }
@@ -744,8 +811,8 @@ private slots:
         QTRY_VERIFY(state->ready());
         QCOMPARE(state->table()->rowCount(), 5);
         QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QStringLiteral("—"));
-        QCOMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待接收"));
-        QCOMPARE(state->table()->data(state->table()->index(4, 10)).toString(), QStringLiteral("待接收"));
+        QCOMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待执行"));
+        QCOMPARE(state->table()->data(state->table()->index(4, 10)).toString(), QStringLiteral("待执行"));
         QCOMPARE(state->table()->data(state->table()->index(2, 8)).toString(), scd.first().reference);
         QCOMPARE(state->table()->data(state->table()->index(3, 0)).toString(), QStringLiteral("111"));
         QCOMPARE(state->table()->data(state->table()->index(3, 1)).toString(), QStringLiteral("子信号主站点"));
@@ -772,9 +839,9 @@ private slots:
         QCOMPARE(state->table()->data(state->table()->index(3, 2)).toString(), QString("30"));
         QCOMPARE(state->table()->data(state->table()->index(3, 3)).toString(), QStringLiteral("合成输出"));
         state->selectChild(2, 2);
-        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("不可转发"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("不可执行"));
         state->selectChild(2, 1);
-        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待接收"));
+        QTRY_COMPARE(state->table()->data(state->table()->index(2, 10)).toString(), QStringLiteral("待执行"));
         state->start();
         QTRY_VERIFY(state->running());
         emit transport.yxReceived(530, true, 0, {});
@@ -953,7 +1020,7 @@ private slots:
         QTRY_COMPARE(transport.writes, 2);
         QTRY_VERIFY(!state->sending());
         QVERIFY(!transport.current);
-        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 1);
         state->send(0, 1);
@@ -980,11 +1047,11 @@ private slots:
         state->start();
         QTRY_VERIFY(state->active());
         QTRY_VERIFY(!state->sending());
-        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 4);
         QTRY_VERIFY(!state->sending());
-        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         state->finish();
         QVERIFY(!state->confirmation().isEmpty());
         state->cancelConfirmation();
@@ -1002,7 +1069,7 @@ private slots:
         QVERIFY(!imports.hasProject());
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(state->canStart());
-        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
     }
     void sequenceCountsTrackLatestPointUpdate()
     {
@@ -1023,7 +1090,7 @@ private slots:
         QCOMPARE(state->table()->rowCount(), 2);
         QCOMPARE(state->table()->columnCount(), 13);
         QCOMPARE(state->table()->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
-        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("问题说明"));
         const QString yxMapping = state->table()->data(state->table()->index(0, 9)).toString();
         QCOMPARE(yxMapping, QString("RCD → SCD 已关联"));
         QVERIFY(yxMapping != state->table()->data(state->table()->index(0, 5)).toString());
@@ -1089,8 +1156,8 @@ private slots:
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 4);
         QVERIFY(state->sending());
-        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("发送中"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("IN_PROGRESS"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("执行中"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("SENDING"));
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), ycMapping);
         QCOMPARE(state->failedCount(), 1);
         QCOMPARE(state->succeededCount(), 0);
@@ -1153,7 +1220,7 @@ private slots:
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 2);
         QTRY_VERIFY(!state->sending());
-        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         state->filter(PointType::YC, "", false);
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 3);
@@ -1168,7 +1235,7 @@ private slots:
         state->filter(PointType::YC, "", true);
         state->clearDisplay();
         QVERIFY(state->failuresOnly());
-        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("IN_PROGRESS"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5), Qt::UserRole + 4).toString(), QString("SENDING"));
         transport.reply(transport.pending);
         QTRY_VERIFY(!state->sending());
         QCOMPARE(state->failedCount(), 1);
@@ -1188,7 +1255,7 @@ private slots:
         QCOMPARE(state->table()->rowCount(), 1);
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 0);
-        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("待执行"));
         for (int column : {6, 10, 12})
             QCOMPARE(state->table()->data(state->table()->index(0, column)).toString(), QString());
         state->filter(PointType::YX, "", false);
@@ -1202,7 +1269,7 @@ private slots:
         QCOMPARE(state->failedCount(), 0);
         QCOMPARE(state->exceptionCount(), 0);
         QCOMPARE(state->table()->data(state->table()->index(0, 4)).toString(), QString("8.2"));
-        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("待执行"));
         for (int column : {6, 10, 12})
             QCOMPARE(state->table()->data(state->table()->index(0, column)).toString(), QString());
         QCOMPARE(transport.writes, 4);
@@ -1217,7 +1284,7 @@ private slots:
         state->filter(PointType::YX, "", false);
         state->reload();
         QTRY_VERIFY(state->canStart());
-        QVERIFY(state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         QCOMPARE(state->table()->data(state->table()->index(1, 10)).toString(), unavailableReason);
         state->clearDisplay();
         transport.accept = true;
@@ -1410,7 +1477,7 @@ private slots:
         QCOMPARE(table->data(table->index(0, 11)).toString(), QString());
         state->selectChild(0, 0);
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
         QCOMPARE(table->data(table->index(0, 10)).toString(), QString());
         QCOMPARE(table->data(table->index(0, 0), Qt::UserRole + 5).toString(), QString("READY"));
@@ -1424,7 +1491,7 @@ private slots:
         QCOMPARE(ycChoices[0].toMap().value("text").toString(), yc.reference);
         QCOMPARE(table->data(table->index(0, 7), Qt::UserRole + 2).toInt(), 0);
         QCOMPARE(table->data(table->index(0, 11)).toString(), yc.reference);
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         QCOMPARE(table->data(table->index(0, 9)).toString(), QString("合成信号 → 子信号"));
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->busy());
@@ -1483,18 +1550,19 @@ private slots:
         QTRY_COMPARE(transport.writes, 2);
         QTRY_VERIFY(!state->sending());
         QCOMPARE(transport.requestedReferences, (QStringList { yx.reference, yx.reference }));
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("已验收（本地值覆盖）"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("模型已更新"));
+        QCOMPARE(table->data(table->index(0, 0), Qt::UserRole + 4).toString(), QString("ACCEPTED"));
         state->finish();
         QTRY_VERIFY(!state->busy());
 
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         QCOMPARE(table->data(table->index(0, 6)).toString(), QString());
         QCOMPARE(state->succeededCount(), 0);
         state->reload();
         QTRY_VERIFY(state->canStart());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         state->start();
         QTRY_VERIFY(state->active() && !state->sending());
         transport.current = true;
@@ -1506,7 +1574,7 @@ private slots:
         QVERIFY(!state->confirmation().isEmpty());
         state->finish(true);
         QTRY_VERIFY(!state->busy());
-        QVERIFY(table->data(table->index(0, 5)).toString() != QString("已验收（本地值覆盖）"));
+        QVERIFY(table->data(table->index(0, 0), Qt::UserRole + 4).toString() != QString("ACCEPTED"));
 
         SequenceForwardingStore store;
         store.setDatabase(f.db);
@@ -1519,13 +1587,14 @@ private slots:
         QVERIFY(!progress.value(other.reference).isAccepted(PointType::YX));
         state->selectChild(0, 0);
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("已验收（本地值覆盖）"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("模型已更新"));
+        QCOMPARE(table->data(table->index(0, 0), Qt::UserRole + 4).toString(), QString("ACCEPTED"));
         state->selectChild(0, 1);
         QTRY_VERIFY(!state->busy());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         state->reload();
         QTRY_VERIFY(state->ready());
-        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(table->data(table->index(0, 5)).toString(), QString("待执行"));
         QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 3);
     }
     void mergedSelectionAndOffsetAreDurable()
@@ -1631,7 +1700,7 @@ private slots:
         QCOMPARE(f.scalar("SELECT status FROM sequence_forwarding_result WHERE queue_index=1").toString(),
             QString("UNKNOWN"));
         QCOMPARE(f.scalar("SELECT count(*) FROM sequence_forwarding_attempt").toInt(), 0);
-        QVERIFY(!state->table()->data(state->table()->index(0, 5)).toString().contains("已验收"));
+        QVERIFY(!state->table()->data(state->table()->index(0, 10)).toString().contains("已验收"));
         QCOMPARE(state->table()->data(state->table()->index(0, 9)).toString(), QString("RCD → SCD 已关联"));
         QCOMPARE(state->succeededCount(), 0);
         QCOMPARE(state->failedCount(), 0); // A missing durable receipt is explicitly unknown.
@@ -1682,7 +1751,7 @@ private slots:
         state->filter(2, "", false);
         QCOMPARE(state->table()->rowCount(), 1);
         for (int row = 0; row < 1; ++row)
-            QTRY_COMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QString("AMBIGUOUS"));
+            QTRY_COMPARE(state->table()->data(state->table()->index(row, 10)).toString(), QString("不可执行"));
         emit transport.ycReceived(99, 1, 0, { });
         emit transport.ycReceived(99, 2, 0, { });
         QCOMPARE(state->table()->rowCount(), 1);
@@ -1963,6 +2032,14 @@ private slots:
         auto* clear = findVisualItem(window->contentItem(), "btn_preacceptance_clear");
         auto* model = state->table();
         QVERIFY(counter && search && start && clear);
+        auto* pointTable = findVisualItem(window->contentItem(), "tbv_preacceptance_points");
+        QVERIFY(pointTable);
+        QCOMPARE(pointTable->property("statusColumn").toInt(), 11);
+        QVERIFY(pointTable->property("statusIcons").toBool());
+        QVERIFY(!pointTable->property("availabilityIndicators").toBool());
+        QCOMPARE(model->headerData(7, Qt::Horizontal).toString(), QString("人工结论"));
+        QCOMPARE(model->headerData(11, Qt::Horizontal).toString(), QString("校核状态"));
+        QCOMPARE(model->data(model->index(0, 11)).toString(), QString("待接收"));
         const QString actionName = "act_preacceptance_filter_exceptions";
         auto* menu = window->findChild<QObject*>(counter->objectName() + "_menu");
         QVERIFY(menu);
@@ -2212,6 +2289,9 @@ private slots:
             panel = panel->parentItem();
         QVERIFY(panel);
         auto* model = mode == "sequence_forwarding" ? sequence->table() : master->table();
+        QVERIFY(panel->property("statusIcons").toBool());
+        QVERIFY(!panel->property("availabilityIndicators").toBool());
+        QCOMPARE(panel->property("availabilityMarkerColumn").toInt(), -1);
         const int pointNameColumn = mode == "sequence_forwarding" ? 3 : 1;
         const QString selectorName = mode == "sequence_forwarding"
             ? QString("tab_sequence_type") : QString("tab_master_station_type");
@@ -2288,7 +2368,7 @@ private slots:
         if (mode == "sequence_forwarding") {
             QCOMPARE(columnCount, 13);
             QCOMPARE(model->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
-            QCOMPARE(model->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+            QCOMPARE(model->headerData(10, Qt::Horizontal).toString(), QString("问题说明"));
             QTRY_VERIFY(cellAt(table, 9) && cellAt(table, 9)->isVisible());
         }
         const auto capture = [&](const QString& name) {
@@ -2507,7 +2587,7 @@ private slots:
         QVERIFY(table);
         const auto statusCell = [&] { return findVisualItem(table, "cell_mode_status_0"); };
         QTRY_VERIFY(statusCell());
-        QCOMPARE(statusCell()->property("pointStatus").toString(), QStringLiteral("PENDING"));
+        QCOMPARE(statusCell()->property("pointStatus").toString(), QStringLiteral("UNTESTED"));
         QCOMPARE(statusCell()->property("color").value<QColor>(), QColor("#ffffff"));
 
         state->start();
@@ -2521,14 +2601,15 @@ private slots:
         transport.accept = false;
         emit transport.yxReceived(500, false, 0, { });
         QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(),
-            QStringLiteral("SEND_FAILED"));
+            QStringLiteral("异常"));
         QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fdebec"));
 
         state->pause();
         emit transport.yxReceived(500, true, 0, { });
         QTRY_COMPARE(state->table()->data(state->table()->index(0, 10)).toString(),
-            QStringLiteral("暂停未转发"));
-        QTRY_COMPARE(statusCell()->property("color").value<QColor>(), QColor("#fff4d8"));
+            QStringLiteral("待执行"));
+        QVERIFY(state->table()->data(state->table()->index(0, 11)).toString().contains("暂停未转发"));
+        QTRY_COMPARE(statusCell()->property("tone").toString(), QString());
         state->stop();
         QTRY_VERIFY(!state->busy());
         QCOMPARE(warnings.size(), 0);
@@ -2603,10 +2684,10 @@ private slots:
         QCOMPARE(cell->property("color").value<QColor>(), QColor("#c8e0ff"));
         QTRY_VERIFY(findVisualItem(table, "cell_mode_status_30"));
         auto *unmappedStatus = findVisualItem(table, "cell_mode_status_30");
-        QCOMPARE(unmappedStatus->property("pointStatus").toString(), QString("UNMAPPED"));
+        QCOMPARE(unmappedStatus->property("pointStatus").toString(), QString("BLOCKED"));
         QCOMPARE(unmappedStatus->property("pointAvailability").toString(), QString("BLOCKED"));
-        QCOMPARE(unmappedStatus->property("tone").toString(), QString("warning"));
-        QCOMPARE(unmappedStatus->property("color").value<QColor>(), QColor("#fff4d8"));
+        QCOMPARE(unmappedStatus->property("tone").toString(), QString("disabled"));
+        QCOMPARE(unmappedStatus->property("color").value<QColor>(), QColor("#eef1f5"));
 
         QVERIFY(clickButton(window, follow));
         QTRY_VERIFY(!follow->property("checked").toBool());
@@ -3013,7 +3094,7 @@ private slots:
         QCOMPARE(panel->property("statusColumn").toInt(), 5);
         QCOMPARE(state->table()->columnCount(), 13);
         QCOMPARE(state->table()->headerData(9, Qt::Horizontal).toString(), QString("映射状态"));
-        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("不可执行原因"));
+        QCOMPARE(state->table()->headerData(10, Qt::Horizontal).toString(), QString("问题说明"));
         QCOMPARE(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(),
             (QVariantMap{{"8", true}, {"11", true}, {"12", true}}));
         QCOMPARE(panel->findChildren<QObject*>("menu_mode_columns").size(), 1);
@@ -3228,7 +3309,7 @@ private slots:
         QVERIFY(search->setProperty("text", QString()));
         QVERIFY(QMetaObject::invokeMethod(search, "textEdited"));
         QCOMPARE(state->table()->rowCount(), 1);
-        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("可执行"));
+        QCOMPARE(state->table()->data(state->table()->index(0, 5)).toString(), QString("待执行"));
         QVERIFY(clickButton(window, reportButton));
         QTRY_COMPARE(workflow.currentPage(), 4);
         QCOMPARE(warnings.size(), 0);

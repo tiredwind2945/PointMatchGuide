@@ -6,6 +6,32 @@ QString statusText(const QString &status){
     if(status=="UNKNOWN")return QStringLiteral("结果未知");if(status=="PENDING")return QStringLiteral("待后台核对");
     if(status=="SENDING")return QStringLiteral("执行中");return QStringLiteral("待执行");
 }
+QString automaticStatus(const StationAutoRow &row){
+    if(row.localStatus=="UNTESTED")return row.mappingReason.isEmpty() && row.readinessReason.isEmpty()
+        ?QStringLiteral("UNTESTED"):QStringLiteral("BLOCKED");
+    if(row.localStatus=="PASS" || row.localStatus=="SENDING")return row.localStatus;
+    return QStringLiteral("FAIL");
+}
+QString automaticText(const StationAutoRow &row){
+    const auto status=automaticStatus(row);
+    if(status=="BLOCKED")return QStringLiteral("不可校核");
+    if(status=="UNTESTED")return QStringLiteral("待校核");
+    if(status=="PASS")return QStringLiteral("通过");
+    if(status=="SENDING")return row.automaticSummary.isEmpty()?QStringLiteral("校核中"):row.automaticSummary;
+    return QStringLiteral("异常");
+}
+QString problemText(const StationAutoRow &row){
+    auto reason=row.reason;
+    if(row.localStatus=="UNTESTED"){
+        const auto condition=row.mappingReason.isEmpty()?row.readinessReason:row.mappingReason;
+        if(!condition.isEmpty() && !reason.contains(condition))
+            reason=condition+(reason.isEmpty()?QString():QStringLiteral("；")+reason);
+    }else if(automaticStatus(row)=="FAIL"){
+        const auto summary=row.automaticSummary.isEmpty()?statusText(row.localStatus):row.automaticSummary;
+        if(!reason.contains(summary))reason=summary+(reason.isEmpty()?QString():QStringLiteral("：")+reason);
+    }
+    return reason;
+}
 }
 QVariant StationAutoModel::headerData(int column,Qt::Orientation orientation,int role)const
 {
@@ -19,7 +45,8 @@ QHash<int,QByteArray> StationAutoModel::roleNames()const
     return {{Qt::DisplayRole,"display"},{Qt::UserRole,"resultStatus"},
         {Qt::UserRole+1,"pointKey"},{Qt::UserRole+2,"pointStatus"},
         {Qt::UserRole+3,"choices"},{Qt::UserRole+4,"choice"},{Qt::UserRole+5,"choiceEnabled"},
-        {Qt::UserRole+6,"pointAvailability"},{Qt::UserRole+7,"availabilityReason"}};
+        {Qt::UserRole+6,"pointAvailability"},{Qt::UserRole+7,"availabilityReason"},
+        {Qt::UserRole+8,"pointStatusDetail"}};
 }
 const StationAutoRow &StationAutoModel::row(int index)const{static const StationAutoRow empty;return index>=0 && index<m_rows.size()?m_rows[index]:empty;}
 QVariant StationAutoModel::data(const QModelIndex &index,int role)const
@@ -28,13 +55,14 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
     const auto &r=m_rows[index.row()];const auto &m=r.mapping;
     if(role==Qt::UserRole)return r.status;
     if(role==Qt::UserRole+1)return QString::number(m.masterPointId);
-    if(role==Qt::UserRole+2)return r.status;
+    if(role==Qt::UserRole+2)return index.column()==Automatic?automaticStatus(r):r.status;
     if(role==Qt::UserRole+3)return r.choices;
     if(role==Qt::UserRole+4)return r.choice;
     if(role==Qt::UserRole+5)return r.choiceEnabled;
     if(role==Qt::UserRole+6)return !r.mappingReason.isEmpty()?QStringLiteral("BLOCKED")
         :r.readinessReason.isEmpty()?QStringLiteral("READY"):QStringLiteral("WAITING");
     if(role==Qt::UserRole+7)return r.mappingReason.isEmpty()?r.readinessReason:r.mappingReason;
+    if(role==Qt::UserRole+8)return problemText(r);
     if(role!=Qt::DisplayRole)return {};
     switch(index.column()){
     case MasterNo:return m.masterPointNo;case MasterName:return m.masterPointName;
@@ -42,11 +70,10 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
     case RcdName:return m.rcdPointId>0?m.rcdPointName:QStringLiteral("未关联");
     case Child:return r.childName.isEmpty()?QStringLiteral("—"):r.childName;
     case Mapping:return r.mappingStatus;
-    case Automatic:return r.localStatus=="UNTESTED" && !r.mappingReason.isEmpty()?QStringLiteral("不可执行")
-        :r.automaticSummary.isEmpty()?statusText(r.localStatus):r.automaticSummary;
+    case Automatic:return automaticText(r);
     case Backend:return r.backendSummary;
-    case Result:return r.status=="UNTESTED" && !r.mappingReason.isEmpty()?QStringLiteral("不可执行"):statusText(r.status);
-    case Reason:return r.reason;
+    case Result:return r.status=="UNTESTED"?QStringLiteral("—"):statusText(r.status);
+    case Reason:return problemText(r);
     case Polarity:return r.childMemberId?QStringLiteral("子信号直写")
         :m.rcdNegative==0?QStringLiteral("正极性"):m.rcdNegative==1?QStringLiteral("取反"):QStringLiteral("无效");
     case InputSequence:return r.childMemberId || m.rcdNegative==0?QStringLiteral("0→1→0")

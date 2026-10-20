@@ -25,6 +25,7 @@ class PointMatchTableModel final : public QAbstractTableModel
 {
     Q_OBJECT
 public:
+    enum class StatusPresentation { None, ModelUpdate, ManualConfirmation };
     explicit PointMatchTableModel(QObject* parent = nullptr);
     int rowCount(const QModelIndex& parent = { }) const override;
     int columnCount(const QModelIndex& parent = { }) const override;
@@ -33,10 +34,17 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     void load(const QStringList& headers, QVector<PointMatchTableRow> rows);
     void apply(const PointMatchTableRow& row);
+    void setStatusPresentation(StatusPresentation presentation, int statusColumn, int reasonColumn);
     PointMatchTableRow row(const QString& key) const;
     const QVector<PointMatchTableRow>& rows() const { return m_rows; }
 
 private:
+    QString presentationStatus(const PointMatchTableRow& row) const;
+    QString presentationText(const PointMatchTableRow& row) const;
+    QString presentationReason(const PointMatchTableRow& row) const;
+    StatusPresentation m_statusPresentation = StatusPresentation::None;
+    int m_statusColumn = -1;
+    int m_reasonColumn = -1;
     QStringList m_headers;
     QVector<PointMatchTableRow> m_rows;
     QHash<QString, int> m_index;

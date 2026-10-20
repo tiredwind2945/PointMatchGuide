@@ -8,6 +8,7 @@
 #include "pointmatch/common/core/projectmode.h"
 #include <QtConcurrentRun>
 #include <QJsonArray>
+#include <QStringList>
 #include <QUuid>
 #include <QDir>
 #include <algorithm>
@@ -129,13 +130,15 @@ QString StationRemoteAutoState::startHint()const
     if(busy() || m_backend->busy() || m_backend->executing() || m_imports->busy()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())return QStringLiteral("请等待当前任务及证据保存完成。");
     if(m_backend->historical())return QStringLiteral("请返回当前核对修订后开始新任务。");
-    bool any=false;
-    for(const auto &value:m_transport->acceptanceChannels()){
-        const auto channel=value.toMap();any=true;
-        if(!channel.value("connected").toBool())return QStringLiteral("请连接全部启用的网关机 104 通道。");
-    }
-    if(!any || !m_transport->is104Connected() || !m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers())
-        return QStringLiteral("请建立网关机 104 和 61850 通道，等待接收方接入。");
+    const auto channels=m_transport->acceptanceChannels();int connected=0;
+    for(const auto &value:channels)connected+=value.toMap().value("connected").toBool();
+    QStringList missing;
+    if(channels.isEmpty())missing.append(QStringLiteral("未配置启用的网关机 104 通道"));
+    else if(connected!=channels.size() || !m_transport->is104Connected())
+        missing.append(connected>0?QStringLiteral("网关机 104 通道未全部连接"):QStringLiteral("网关机 104 通道未连接"));
+    if(!m_transport->is61850ServerRunning())missing.append(QStringLiteral("61850 服务未启动"));
+    else if(!m_transport->hasRequiredReportReceivers())missing.append(QStringLiteral("61850 接收方未接入"));
+    if(!missing.isEmpty())return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
     bool mapped=false;
     for(const auto &point:StationAutoYx::prepare(m_snapshot.masterRows,nullptr,m_snapshot.selectedChildren))mapped|=point.error.isEmpty();
     if(!mapped)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");

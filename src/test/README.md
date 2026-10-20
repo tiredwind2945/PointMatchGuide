@@ -36,7 +36,7 @@ ctest --test-dir .build/qmltests \
 
 四模式数据模拟工作台的跨主题与窄窗口布局由 `pmg_qmlworkbenchlayout_test` / `qmlsimulationlayout` 覆盖；`qmlpointmatchlayoutregression` 使用 `pmg_qmlpointmatchmodes_test` 的现有页面交互用例，站内自动流程使用 `pmg_stationremoteauto_test`，分为 `stationremoteauto`（执行、规则及子信号）和 `stationremoteautoworkflow`（持久化、工作流及表格交互），两组须同时运行，各自保留 60 秒超时及完整断言。新增用例须加入对应分组。该用例覆盖按输出 `0→1→0` 的全点初始化、基线/终态总召、正反极性及多通道合分、暂停/结束边界、分阶段持久化、后台日志有序配对和报告，以及子信号源顺序默认选择、无效首条不跳选、空闲切换持久化、任务目标冻结和主站输出判定；总召不能代替合分实收，复归通过不能覆盖动作失败。合并后的“自动校核”列覆盖阶段进度、全阶段通过及后台待核对、各阶段失败、超时、未知结果、未完成和详情证据保留。
 
-`pmg_qmlpointmatchmodes_test` 的完整用例分为 `qmlpointmatchmodes`（生命周期及执行条件）、`qmlpointmatchmodesmapping`（映射、持久化和筛选）、`qmlpointmatchmodesworkbench`（表格交互）和 `qmlpointmatchmodesworkflow`（工作台操作、通道及报告导航），四组共同覆盖全部用例，各自保留 120 秒超时及完整断言；新增用例须加入对应分组。行标记回归覆盖配置阻断、目标未就绪及恢复、清空显示保留静态原因、修复子信号后恢复，以及模拟主站不要求映射。`qmltablecopy` 同时验证隐藏列和横向滚动后标记可见、失败结果独立显示、复制和改选能力保留。
+`pmg_qmlpointmatchmodes_test` 的完整用例分为 `qmlpointmatchmodes`（生命周期及执行条件）、`qmlpointmatchmodesmapping`（映射、持久化和筛选）、`qmlpointmatchmodesworkbench`（表格交互）、`qmlpointmatchmodesworkflow`（工作台操作、通道及报告导航）和 `qmlpointmatchstarthints`（各模式所需协议、禁用按钮悬停及条件恢复），五组共同覆盖全部用例；前四组保留 120 秒超时，启动提示专项组保留 60 秒超时，全部保留完整断言；新增用例须加入对应分组。行标记回归覆盖配置阻断、目标未就绪及恢复、清空显示保留静态原因、修复子信号后恢复，以及模拟主站不要求映射。`qmltablecopy` 同时验证隐藏列和横向滚动后标记可见、失败结果独立显示、复制和改选能力保留。
 
 `qmlsimulationlayout` 的长点表用例使用 81 行主站遥信，验证普通列和固定列上的上下滚轮、垂直滚动条拖动、固定列同步，以及清空显示和空筛选恢复后的滚动范围。
 

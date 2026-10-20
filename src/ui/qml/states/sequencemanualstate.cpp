@@ -13,7 +13,7 @@
 namespace
 {
 const QStringList headers = { "主站点号", "主站点名", "RCD点号", "RCD点名", "下次发送值", "本地模型状态",
-    "已发送值", "子信号", "IED", "映射状态", "不可执行原因", "61850 Reference", "时间" };
+    "已发送值", "子信号", "IED", "映射状态", "问题说明", "61850 Reference", "时间" };
 QString mappingStatusText(int pointType, const RcdPointRecord& rcd, const PointMappingRecord& mapping,
     const SequenceForwardingMapping::ScdIndex& scd)
 {
@@ -101,6 +101,7 @@ SequenceManualState::SequenceManualState(ImportPageState* imports, PointMatchTra
     , m_model(this)
     , m_filter(this)
 {
+    m_model.setStatusPresentation(PointMatchTableModel::StatusPresentation::ModelUpdate, 5, 10);
     m_filter.setSourceModel(&m_model);
     m_filter.setSearchColumns({ 1, 3, 7, 8, 11 });
     m_filter.filter(PointType::YX, "", false);
@@ -239,6 +240,23 @@ bool SequenceManualState::hasData() const
             return true;
     }
     return false;
+}
+QString SequenceManualState::startHint() const
+{
+    if (!supported()) return QStringLiteral("请先打开有效的顺序转发工程。");
+    if (m_loading) return QStringLiteral("正在加载点表…");
+    if (!m_ready) return QStringLiteral("请先导入点表并检查关联。");
+    if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (busy() || m_imports->busy() || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
+        return QStringLiteral("请先结束当前任务并完成记录保存。");
+    const auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
+    if (network->busy() || !network->preview().isEmpty()) return QStringLiteral("请先完成当前通道操作或网络方案确认。");
+    if (!m_transport->is61850ServerRunning())
+        return QStringLiteral("通信未就绪：61850 服务未启动。请在“通道建立”页面启动服务。");
+    if (!canStart()) return QStringLiteral("没有可执行的点位，请检查 RCD、主站点表及映射。");
+    if (!m_transport->hasRequiredReportReceivers())
+        return QStringLiteral("61850 接收方尚未接入；可先开始手动批次，发送时检查目标连接。");
+    return QStringLiteral("开始遥信、遥测共用的手动批次，再双击主站点名逐点发送。");
 }
 
 QString SequenceManualState::counts() const

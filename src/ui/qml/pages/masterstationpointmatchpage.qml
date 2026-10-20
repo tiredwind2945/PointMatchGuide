@@ -202,6 +202,8 @@ ColumnLayout {
         defaultHiddenColumns: ({7: true, 8: true})
         choiceColumn: 4
         statusColumn: 10
+        statusIcons: true
+        availabilityIndicators: false
         highlightedKey: followReceived.checked && page.receivedPointId > 0
             ? String(page.receivedPointId) : ""
         choicePopupWidth: 600

@@ -22,6 +22,7 @@ class PreAcceptanceState final : public QObject
     Q_PROPERTY(bool executing READ executing NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(bool canConfirm READ canConfirm NOTIFY changed)
     Q_PROPERTY(bool canClearDisplay READ canClearDisplay NOTIFY changed)
     Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
@@ -41,6 +42,7 @@ public:
     bool busy() const { return m_loading || executing(); }
     bool executing() const { return active() || m_writing; }
     bool canStart() const;
+    QString startHint() const;
     bool hasData() const { return m_ready && !m_basis.points.isEmpty(); }
     bool canConfirm() const;
     bool canClearDisplay() const;

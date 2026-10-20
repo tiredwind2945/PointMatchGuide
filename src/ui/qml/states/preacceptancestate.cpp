@@ -30,6 +30,7 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
     , m_model(this)
     , m_filter(this)
 {
+    m_model.setStatusPresentation(PointMatchTableModel::StatusPresentation::ManualConfirmation, 11, 12);
     m_filter.setSourceModel(&m_model);
     m_filter.setSearchColumns({2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
     m_comparisonTimer.setSingleShot(true);
@@ -202,6 +203,30 @@ bool PreAcceptanceState::canStart() const
         && !m_imports->accounts()->locked() && m_transport->is104Connected() && channelsReady() && !network->busy()
         && network->preview().isEmpty() && !qobject_cast<ReportPageState*>(m_imports->report())->exporting();
 }
+QString PreAcceptanceState::startHint() const
+{
+    if (m_imports->projectModeId() != "master_station_simulation")
+        return QStringLiteral("请先打开有效的主站模拟工程。");
+    if (m_loading) return QStringLiteral("正在加载主站点表…");
+    if (!m_ready) return QStringLiteral("请先导入有效的主站点表。");
+    if (!m_imports->accounts()->canOperate() || m_imports->accounts()->locked())
+        return QStringLiteral("当前账号没有操作权限或已锁定。");
+    if (busy() || m_imports->busy() || m_imports->pointMatchBusy()
+        || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
+        return QStringLiteral("请先结束当前任务并完成记录保存。");
+    const auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
+    if (network->busy() || !network->preview().isEmpty()) return QStringLiteral("请先完成当前通道操作或网络方案确认。");
+    const auto channels = m_transport->acceptanceChannels();
+    if (channels.isEmpty())
+        return QStringLiteral("通信未就绪：未配置启用的 104 通道。请在“通道建立”页面完成配置。");
+    if (!m_transport->is104Connected() || !channelsReady()) {
+        int connected = 0;
+        for (const auto& channel : channels) connected += channel.toMap().value("connected").toBool();
+        return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。")
+            .arg(connected > 0 ? QStringLiteral("104 通道未全部连接") : QStringLiteral("104 通道未连接"));
+    }
+    return QStringLiteral("全部启用通道在线后开始，共同冻结主站点表与验收依据；接收和命令回执不自动判为通过。");
+}
 bool PreAcceptanceState::canConfirm() const
 {
     return active() && !m_stopping && !m_persistenceFailed && m_points.contains(m_selected)
@@ -325,7 +350,7 @@ void PreAcceptanceState::populate(const QVector<MasterPointRecord>& points)
         rows.append(r);
     }
     m_model.load({ "类型", "IOA", "主站点名", "104接收/命令值", "品质/回执", "协议时标", "接收次数",
-                     "人工结论", "现场说明", "确认人", "确认时间", "通道比对", "各通道样本" },
+                     "人工结论", "现场说明", "确认人", "确认时间", "校核状态", "各通道样本" },
         std::move(rows));
 }
 void PreAcceptanceState::update(quint64 key)

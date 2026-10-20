@@ -171,7 +171,9 @@ Column {
         choiceColumn: 4
         choicePopupWidth: 600
         editable: page.automatic.canConfigure
-        statusColumn: 8
+        statusColumn: 6
+        statusIcons: true
+        availabilityIndicators: false
         emptyText: page.automatic.ready ? "当前筛选没有匹配的主站遥信" : "请导入主站点表并检查遥信关联"
         onRowDoubleClicked: function(row, column) { page.automatic.showDetails(row); details.open() }
         onChoiceSelected: function(row, choice) { page.automatic.selectChild(row, choice) }
