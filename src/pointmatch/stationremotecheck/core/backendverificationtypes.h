@@ -110,6 +110,7 @@ struct BackendVerificationSnapshot {
     double nameThreshold = 0.5;
     int windowSeconds = 60;
     QString finishReason;
+    QDateTime startedAt, finishedAt;
     int historyRevisionId=0, checkRevisionId=0;
     QString sourceSha256;
     QVector<BackendHistoryRevision> historyRevisions;

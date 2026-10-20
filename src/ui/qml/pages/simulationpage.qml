@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import PointMatch.Clipboard 1.0
 import "controls" as Ui
 
 Ui.WorkbenchViewport {
@@ -10,6 +11,7 @@ Ui.WorkbenchViewport {
     required property QtObject imports
     required property QtObject workflow
     property bool backendView: false
+    TableClipboard { id: timeClipboard }
     property Component statusBarContent: footer
     implicitHeight: 0
     contentHeight: page.implicitHeight
@@ -87,23 +89,33 @@ Column {
                     ]
                 }
             }
-            Item { Layout.fillWidth: true }
             Label {
+                id: taskStatus
                 objectName: "lbl_simulation_status"; color: page.colors.accent
-                text: page.automatic.message.length > 0 && page.automatic.message !== page.automatic.startHint
-                    ? page.automatic.message : page.automatic.phase
+                text: page.automatic.running ? page.automatic.progressText
+                    : page.automatic.message.length > 0 && page.automatic.message !== page.automatic.startHint
+                        ? page.automatic.message : page.automatic.phase
                 visible: text.length > 0 && text !== "待开始自动校核"
-                elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.maximumWidth: 400
+                elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 0
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 12
+                readonly property string details: [text, page.automatic.phase, page.automatic.message]
+                    .filter((value, index, values) => value.length > 0 && values.indexOf(value) === index).join("\n")
+                Accessible.description: details
                 HoverHandler { id: statusHover }
                 ToolTip.visible: statusHover.hovered
-                ToolTip.text: text === page.automatic.phase ? text : page.automatic.phase + "\n" + text
+                ToolTip.text: details
             }
+            Item { Layout.fillWidth: true; visible: !taskStatus.visible }
+            Action { objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed; onClicked: page.automatic.retrySave() }
+            Action { objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed; onClicked: page.backend.retryCaptureSave() }
         }
     }
     Ui.WorkbenchToolbar {
         id: taskCard
         objectName: "grp_simulation_toolbar"
         width: page.width
+        singleRow: true
         executionContent: RowLayout {
             id: executionTools
             spacing: 4; Layout.alignment: Qt.AlignLeft
@@ -138,8 +150,6 @@ Column {
             }
             IconAction { objectName: "btn_simulation_settings"; text: "校核设置"; icon.source: "qrc:/qml/assets/settings.svg"; enabled: page.automatic.canConfigure; onClicked: settings.open() }
             IconAction { objectName: "btn_backend_import"; text: "后台日志核对"; icon.source: "qrc:/qml/assets/log.svg"; primary: page.automatic.needsLogVerification; enabled: page.automatic.hasCurrentRun && page.backend.canImport; onClicked: viewport.openLogs() }
-            Action { objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed; onClicked: page.automatic.retrySave() }
-            Action { objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed; onClicked: page.backend.retryCaptureSave() }
         }
         displayContent: Ui.DisplayTools {
             id: displayTools
@@ -166,7 +176,7 @@ Column {
         colors: page.colors; tableModel: page.automatic.table
         widths: [100,260,100,220,260,140,220,200,150,350,110,130,300,300,190]
         frozenColumnCount: 2
-        defaultHiddenColumns: ({10: true,11: true,12: true,13: true})
+        defaultHiddenColumns: ({9: true,10: true,11: true,12: true,13: true})
         alwaysVisibleColumns: [14]
         choiceColumn: 4
         choicePopupWidth: 600
@@ -206,7 +216,7 @@ Column {
             spacing: 12
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink; text: "自动发送与 104 接收检查已结束，证据已保存。请导入本轮后台遥信日志，完成本轮核对。" }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "主站遥信 " + page.automatic.statistics.total + " 点，104 通过 " + page.automatic.statistics.received + " 点。存在异常或未完成点时，仍需核对后台日志。" }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "选择稍后导入后，可通过页面的“后台日志核对”图标继续；核对完成后才能查看报告。" }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "选择稍后导入后，可通过状态栏右侧“导入后台日志”或工具栏日志图标继续；核对完成后才能查看报告。" }
         }
     }
     Ui.ThemedDialog {
@@ -217,15 +227,52 @@ Column {
         standardButtons: Dialog.Close
         onClosed: Qt.callLater(viewport.showLogPrompt)
         contentItem: ScrollView {
+            objectName: "scv_backend_log_content"
             contentWidth: availableWidth; contentHeight: logContent.implicitHeight; clip: true
             ColumnLayout {
-                id: logContent; width: parent.width; spacing: 12
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink; text: page.backend.source }
+                id: logContent; width: parent.width; spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { Layout.fillWidth: true; text: "本轮执行时间（本地时间）"; font.bold: true; color: page.colors.ink }
+                    Action {
+                        objectName: "btn_backend_copy_run_time"; text: "复制时间范围"
+                        enabled: page.backend.logImportSummary.canCopyRunTime
+                        toolTipText: "复制本轮起止时间，便于在监控后台导出覆盖本轮的遥信日志。"
+                        onClicked: timeClipboard.copyCell(page.backend.logImportSummary.runTimeRange)
+                    }
+                }
+                Label {
+                    objectName: "lbl_backend_run_time"
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
+                    text: page.backend.logImportSummary.runTimeRange
+                }
+                Label {
+                    id: fileHelp
+                    objectName: "lbl_backend_file_help"
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
+                    visible: !page.backend.logImportSummary.hasLog
+                    text: "支持 CSV、TXT、XLSX。请从监控后台导出覆盖上述时间范围的本轮遥信日志；东方电子请选择“历史事项表”（可无扩展名），操作记录表不作为变位证据。"
+                }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
-                    Action { objectName: "btn_backend_choose_file"; text: "选择日志并核对"; primary: true; enabled: page.backend.canImport; onClicked: importLog.open() }
+                    Action { objectName: "btn_backend_choose_file"; text: "选择日志并核对"; primary: true; enabled: page.backend.canImport; toolTipText: fileHelp.text; onClicked: importLog.open() }
                     Action { objectName: "btn_backend_verify"; text: "重新核对"; enabled: page.backend.canVerify; onClicked: page.backend.verify(Number(threshold.text), windowSeconds.value) }
                     Action { objectName: "btn_backend_export"; text: "导出核对明细"; enabled: page.backend.canExport; onClicked: exportLog.open() }
+                }
+                Label {
+                    objectName: "lbl_backend_log_file"
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
+                    visible: page.backend.logImportSummary.hasLog
+                    text: "已导入：" + page.backend.logImportSummary.fileName
+                }
+                Label {
+                    objectName: "lbl_backend_log_range"
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
+                    visible: page.backend.logImportSummary.hasLog
+                    text: "识别日志 " + page.backend.logImportSummary.eventCount + " 条 · 时间范围（本地）："
+                        + page.backend.logImportSummary.historyTimeRange
+                        + (page.backend.logImportSummary.untimedEventCount > 0
+                            ? "\n其中 " + page.backend.logImportSummary.untimedEventCount + " 条无有效时标。" : "")
                 }
                 Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.accent; text: page.backend.message }
                 Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: page.backend.summary }
@@ -239,7 +286,7 @@ Column {
                     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "默认按完整主站点名匹配，时间窗用于寻找候选，同名歧义不判通过。修改规则后须重新核对。" }
                     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "本轮任务：" + (page.backend.revisionSummary.sourceRunId || "尚未开始") + "\n日志 SHA-256：" + (page.backend.revisionSummary.sourceSha256 || "尚未导入") }
                 }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "请导入同一轮实际遥信日志。东方电子请选择“历史事项表”（可无扩展名），操作记录表不作为变位证据。导入成功后自动核对，结果回填主站点表。" }
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "导入成功后自动核对，结果回填主站点表。时间范围用于辅助选择文件，最终结论以逐条核对结果为准。" }
             }
         }
     }

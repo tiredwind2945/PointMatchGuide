@@ -267,7 +267,9 @@ private slots:
                     for (int j = 0; j < i; ++j)
                         QVERIFY2(!bounds(item).intersects(bounds(controls[j])), qPrintable(item->objectName()));
                 }
-                if (size.width() == 820)
+                if (station)
+                    QCOMPARE(bounds(search).top(), bounds(start).top());
+                else if (size.width() == 820)
                     QVERIFY(bounds(search).top() >= bounds(start).bottom());
                 const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
                 if (!capture.isEmpty())

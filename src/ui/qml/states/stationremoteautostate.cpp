@@ -188,8 +188,54 @@ QString StationRemoteAutoState::phase()const
     const auto &snapshot=m_backend->snapshot();
     if(!hasCurrentRun())return QStringLiteral("待开始自动校核");
     if(snapshot.state=="INTERRUPTED" || snapshot.state=="RUNNING")return QStringLiteral("本轮中断 · 请检查后开始新任务");
-    if(completed())return QStringLiteral("本轮流程已完成 · 请查看结论和报告");
-    return snapshot.sourceFile.isEmpty()?QStringLiteral("待导入本轮后台遥信日志"):QStringLiteral("待执行后台日志核对");
+    if(completed())return m_allPointsPassed?QStringLiteral("本轮核对已完成 · 全部通过")
+                                         :QStringLiteral("本轮核对已完成 · 存在异常，请查看报告");
+    return snapshot.sourceFile.isEmpty()?QStringLiteral("自动阶段已结束 · 待导入本轮后台日志")
+                                       :QStringLiteral("日志已保存 · 核对未完成");
+}
+QVariantMap StationRemoteAutoState::nextAction()const
+{
+    const auto action=[](const QString &text,const QString &kind,bool enabled,const QString &description){
+        return QVariantMap{{"text",text},{"kind",kind},{"enabled",enabled},{"description",description}};
+    };
+    if(m_saveFailed || m_backend->persistenceFailed())
+        return action(QStringLiteral("等待证据保存"),"waiting",false,QStringLiteral("请先重试保存本轮结果或证据。"));
+    if(m_preparing || running())
+        return action(QStringLiteral("等待自动校核"),"waiting",false,QStringLiteral("自动校核及证据保存完成后，继续核对本轮后台日志。"));
+    if(busy() || m_backend->capturing() || (m_backend->executing() && m_backend->snapshot().state=="RUNNING"))
+        return action(QStringLiteral("等待证据保存"),"waiting",false,QStringLiteral("本轮证据保存完成后才可导入日志。"));
+    if(m_backend->busy())return action(QStringLiteral("处理中"),"waiting",false,m_backend->message());
+    if(needsLogVerification()){
+        const bool imported=!m_backend->snapshot().sourceFile.isEmpty();
+        return action(imported?QStringLiteral("继续核对"):QStringLiteral("导入后台日志"),"logs",m_backend->canImport(),
+            imported?QStringLiteral("打开本轮日志核对，使用已导入日志继续处理。")
+                    :QStringLiteral("导入本轮监控后台遥信日志，完成核对后查看报告。"));
+    }
+    return action(QStringLiteral("查看执行报告"),"report",completed(),
+        completed()?QStringLiteral("查看本轮结论及完整报告；核对完成允许存在异常。")
+                   :QStringLiteral("完成本轮自动校核、证据保存及后台日志核对后可查看报告。"));
+}
+QString StationRemoteAutoState::progressText()const
+{
+    if(!running() || m_saveFailed)return phase();
+    const auto progress=m_engine.progress();
+    QString text;
+    if(progress.stage=="INIT")
+        text=QStringLiteral("全点置分 · %1/%2 点").arg(progress.initialized).arg(progress.total);
+    else if(progress.stage=="BASELINE")
+        text=QStringLiteral("分位基线总召 · %1 点").arg(progress.total);
+    else if(progress.stage=="FINAL")
+        text=QStringLiteral("最终分位总召 · 合分已处理 %1/%2 点").arg(progress.processed).arg(progress.total);
+    else
+        text=QStringLiteral("逐点合分 · 已处理 %1/%2 点 · %3")
+            .arg(progress.processed).arg(progress.total)
+            .arg(progress.stage=="ACTION"?QStringLiteral("置合"):QStringLiteral("置分"));
+    if(paused())text=QStringLiteral("已暂停 · ")+text;
+    else if(pausing())text=QStringLiteral("暂停中 · ")+text;
+    else if(finishing())text=QStringLiteral("收尾中 · ")+text;
+    if(!progress.currentPointName.isEmpty())
+        text+=QStringLiteral(" · 当前 %1 %2").arg(progress.currentPointNo).arg(progress.currentPointName);
+    return text;
 }
 void StationRemoteAutoState::refreshRows()
 {
@@ -203,6 +249,7 @@ void StationRemoteAutoState::refreshRows()
     }
     m_projection.reset(snapshot);
     auto rows=m_projection.rows();
+    m_allPointsPassed=!rows.isEmpty() && std::all_of(rows.cbegin(),rows.cend(),[](const auto &row){return row.status=="PASS";});
     updateReadiness(rows);
     m_model.load(std::move(rows),m_displayCleared);
     for(auto it=m_dispatched.cbegin();it!=m_dispatched.cend();++it)m_model.checking(it.key(),it.value());
@@ -228,6 +275,8 @@ void StationRemoteAutoState::updateRows(QVector<StationAutoRow> rows)
     }
     m_model.updateRows(std::move(rows),m_displayCleared);
     for(const auto &point:checking)m_model.checking(point.first,point.second);
+    const auto statistics=m_model.statistics();
+    m_allPointsPassed=statistics.value("total").toInt()>0 && statistics.value("passed")==statistics.value("total");
 }
 void StationRemoteAutoState::refreshReadiness()
 {

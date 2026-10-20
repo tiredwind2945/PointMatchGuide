@@ -722,13 +722,21 @@ ApplicationWindow {
             }
             Ui.Button {
                 colors: window; objectName: "btn_workflow_report"
+                readonly property bool stationMode: window.imports.projectModeId === "station_remote_check"
+                readonly property var nextAction: stationMode ? window.imports.simulation.automatic.nextAction : ({})
                 flat: true; implicitHeight: 32; font.pixelSize: 12
                 leftPadding: 8; rightPadding: 8
-                text: "查看执行报告"
+                text: stationMode ? nextAction.text : "查看执行报告"
                 visible: ["station_remote_check", "master_station_point_match", "sequence_forwarding", "master_station_simulation"].includes(window.imports.projectModeId) && window.workflow.currentPage === 3
-                enabled: window.workflow.navigation[4].available && !window.imports.accounts.busy && !window.imports.accounts.pending
-                Accessible.description: window.workflow.navigation[4].reason
-                onClicked: window.workflow.currentPage = 4
+                enabled: !window.imports.accounts.busy && !window.imports.accounts.pending
+                    && (stationMode ? nextAction.enabled && (nextAction.kind !== "report" || window.workflow.navigation[4].available)
+                                    : window.workflow.navigation[4].available)
+                toolTipText: stationMode ? nextAction.description : window.workflow.navigation[4].reason
+                onClicked: {
+                    if (stationMode && nextAction.kind === "logs") {
+                        if (simulationLoader.item) simulationLoader.item.openLogs()
+                    } else window.workflow.currentPage = 4
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ struct BackendCaptureWrite {
 struct BackendCaptureWriteResult {
     int runId=-1;
     QString error;
+    QDateTime startedAt, finishedAt;
 };
 
 // Every call owns a connection on the caller's thread; no schema creation or global project state.

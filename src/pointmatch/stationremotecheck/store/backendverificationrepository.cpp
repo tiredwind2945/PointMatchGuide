@@ -105,6 +105,12 @@ BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const Back
         if(request.finish && !store.finishCapture(selected,request.completed,request.reason,request.operatorName)){
             db.rollback();return QStringLiteral("SOE/后台采集终态保存失败。");
         }
+        result.startedAt=metadata.startedAt;
+        if(request.finish){
+            const auto finished=store.loadMetadata(selected,&error);
+            if(!error.isEmpty()){db.rollback();return error;}
+            result.finishedAt=finished.finishedAt;
+        }
         if(!db.commit())return db.lastError().text();return QString();
     });
     if(result.error.isEmpty())result.runId=selected;

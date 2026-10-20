@@ -6,7 +6,8 @@ ColumnLayout {
     property alias executionContent: executionSlot.data
     property alias displayContent: displaySlot.data
     property alias contextContent: contextSlot.data
-    readonly property bool stacked: width < executionSlot.implicitWidth + displaySlot.implicitWidth + groups.columnSpacing
+    property bool singleRow: false
+    readonly property bool stacked: !singleRow && width < executionSlot.implicitWidth + displaySlot.implicitWidth + groups.columnSpacing
     spacing: 8
 
     GridLayout {

@@ -326,12 +326,13 @@ BackendVerificationSnapshot BackendVerificationStore::loadMetadata(int runId,QSt
 {
     BackendVerificationSnapshot s;s.runId=runId;
     if(!validateSchema(m_db,&s.error)){if(error)*error=s.error;return s;}QSqlQuery q(m_db);
-    q.prepare("SELECT r.state,COALESCE(h.source_file,r.source_file),r.context_json,r.check_kind,COALESCE(c.name_threshold,r.name_threshold),COALESCE(c.window_seconds,r.window_seconds),COALESCE(c.tolerance_ms,r.tolerance_ms),r.finish_reason,r.current_history_id,r.current_check_id,h.sha256,h.id,c.id,c.history_revision_id FROM backend_verify_run r LEFT JOIN backend_history_revision h ON h.id=r.current_history_id AND h.run_id=r.id LEFT JOIN backend_check_revision c ON c.id=r.current_check_id AND c.run_id=r.id WHERE r.id=?");q.addBindValue(runId);
+    q.prepare("SELECT r.state,COALESCE(h.source_file,r.source_file),r.context_json,r.check_kind,COALESCE(c.name_threshold,r.name_threshold),COALESCE(c.window_seconds,r.window_seconds),COALESCE(c.tolerance_ms,r.tolerance_ms),r.finish_reason,r.current_history_id,r.current_check_id,h.sha256,h.id,c.id,c.history_revision_id,r.started_at,r.finished_at FROM backend_verify_run r LEFT JOIN backend_history_revision h ON h.id=r.current_history_id AND h.run_id=r.id LEFT JOIN backend_check_revision c ON c.id=r.current_check_id AND c.run_id=r.id WHERE r.id=?");q.addBindValue(runId);
     if(!q.exec())s.error=q.lastError().text();else if(!q.next())s.error=QStringLiteral("后台验证轮次不存在");
     else {
         s.state=q.value(0).toString();s.sourceFile=q.value(1).toString();s.checkKind=q.value(3).toString();
         s.nameThreshold=q.value(4).toDouble();s.windowSeconds=q.value(5).toInt();s.toleranceMs=q.value(6).toInt();s.finishReason=q.value(7).toString();
         s.historyRevisionId=q.value(8).toInt();s.checkRevisionId=q.value(9).toInt();s.sourceSha256=q.value(10).toString();
+        s.startedAt=dateValue(q.value(14));s.finishedAt=dateValue(q.value(15));
         if((s.historyRevisionId>0 && q.value(11).isNull()) || (s.checkRevisionId>0 && (q.value(12).isNull() || q.value(13).toInt()!=s.historyRevisionId)))
             s.error=QStringLiteral("后台当前修订投影引用了缺失或其他轮次的证据");
         QJsonParseError parse;const auto json=QJsonDocument::fromJson(q.value(2).toString().toUtf8(),&parse);

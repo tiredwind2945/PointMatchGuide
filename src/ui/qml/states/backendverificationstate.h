@@ -29,6 +29,7 @@ class BackendVerificationState final : public QObject
     Q_PROPERTY(int selectedRevision READ selectedRevision NOTIFY changed)
     Q_PROPERTY(bool historical READ historical NOTIFY changed)
     Q_PROPERTY(QVariantMap revisionSummary READ revisionSummary NOTIFY changed)
+    Q_PROPERTY(QVariantMap logImportSummary READ logImportSummary NOTIFY changed)
 public:
     explicit BackendVerificationState(ImportPageState *imports,QObject *parent);
     ~BackendVerificationState()override;
@@ -53,6 +54,7 @@ public:
     QString detail()const{return m_detail;}
     QVariantList revisions()const;
     QVariantMap revisionSummary()const;
+    QVariantMap logImportSummary()const;
     int selectedRevision()const{return m_selectedRevision;}
     bool historical()const{return m_selectedRevision>0;}
     void attachEngine(StationRemoteCheckEngine *engine);

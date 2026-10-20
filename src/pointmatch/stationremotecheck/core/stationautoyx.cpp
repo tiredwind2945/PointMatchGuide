@@ -128,6 +128,7 @@ bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVect
     m_interval = interval; m_timeout = timeout;
     m_initialized.clear(); m_stages.clear(); m_stageTimes.clear(); m_seen.clear();
     m_interrogations.clear(); m_request = 0; m_current = -1; m_nextInit = m_nextPoint = 0;
+    m_processed = 0;
     m_active = true; m_paused = m_stopping = m_finishing = m_pauseRequested = false;
     m_atBoundary = true; m_stopReason.clear(); m_phase = Phase::Initializing;
     m_dispatchTimer.start(0); emit changed(); return true;
@@ -157,6 +158,20 @@ QString StationAutoYx::phase() const
     case Phase::Final: return QStringLiteral("正在总召校核全点最终分位");
     }
     return {};
+}
+StationAutoYxProgress StationAutoYx::progress() const
+{
+    StationAutoYxProgress progress;
+    progress.stage = stageName();
+    progress.total = m_byIoa.size();
+    progress.initialized = m_initialized.size();
+    progress.processed = m_processed;
+    const int current = m_current >= 0 ? m_current : m_phase == Phase::Reset ? m_nextPoint : -1;
+    if (current >= 0 && current < m_points.size()) {
+        progress.currentPointNo = m_points[current].mapping.masterPointNo;
+        progress.currentPointName = m_points[current].mapping.masterPointName;
+    }
+    return progress;
 }
 void StationAutoYx::schedule(int delayMs)
 {
@@ -238,6 +253,9 @@ void StationAutoYx::settleWrite(const QString &status, const QString &reason)
 {
     m_deadlineTimer.stop();
     const int index = m_current; m_current = -1;
+    // A settled reset finishes processing a point, regardless of its verdict.
+    // Skipped points on early termination do not advance execution progress.
+    if (m_phase == Phase::Reset) ++m_processed;
     record(index, stageName(), status, reason, m_seen.size(), m_startedAt);
     if ((m_phase == Phase::Initializing || m_phase == Phase::Reset) && status == "FAIL" && !m_updateAccepted) {
         interrupt(QStringLiteral("初始化或复归更新失败，停止本轮。")); return;

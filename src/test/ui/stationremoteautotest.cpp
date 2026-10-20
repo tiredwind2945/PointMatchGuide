@@ -705,6 +705,40 @@ private slots:
         auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
         QVERIFY(!automatic->canStart());automatic->start(10);QCOMPARE(transport.updates,0);QVERIFY(!automatic->busy());
     }
+    void executionProgressTracksSettledPoints_data(){
+        QTest::addColumn<bool>("feedback");
+        QTest::newRow("normal-feedback")<<true;
+        QTest::newRow("feedback-timeout")<<false;
+    }
+    void executionProgressTracksSettledPoints(){
+        QFETCH(bool,feedback);
+        AutoTransport transport;transport.feedback=feedback;
+        transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
+        auto invalid=point(3);invalid.scdPointId=0;
+        StationAutoYx engine(&transport);QSignalSpy finished(&engine,&StationAutoYx::finished);
+        QCOMPARE(engine.progress().total,0);QCOMPARE(engine.progress().processed,0);
+        int cyclesStarted=0;
+        connect(&engine,&StationAutoYx::stageStarted,&engine,[&](int id,const QString &stage){
+            const auto progress=engine.progress();
+            QCOMPARE(progress.total,2);
+            if(stage=="INIT"){
+                QCOMPARE(progress.initialized,id-1);QCOMPARE(progress.processed,0);
+            }else if(stage=="ACTION" || stage=="RESET"){
+                QCOMPARE(progress.initialized,2);QCOMPARE(progress.processed,id-1);
+                QCOMPARE(progress.currentPointNo,id);QCOMPARE(progress.currentPointName,point(id).masterPointName);
+                ++cyclesStarted;
+            }else if(stage=="FINAL")QCOMPARE(progress.processed,2);
+        });
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2),invalid},&transport),{0},10,40));
+        QCOMPARE(engine.progress().total,2);QCOMPARE(engine.progress().processed,0);
+        QTRY_COMPARE(finished.size(),1);QCOMPARE(cyclesStarted,4);
+        QCOMPARE(engine.progress().processed,2);QCOMPARE(engine.progress().total,2);
+        QVERIFY(engine.progress().currentPointName.isEmpty());
+        QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},10,40));
+        QCOMPARE(engine.progress().initialized,0);QCOMPARE(engine.progress().processed,0);
+        engine.finishSending();QTRY_COMPARE(finished.size(),2);
+        QCOMPARE(engine.progress().processed,0);
+    }
     void outputCycleInitializesAllAndWaitsForBothEdges(){
         AutoTransport transport;transport.feedback=false;
         transport.addresses={{point(1).scdReference,1},{point(2).scdReference,2}};
@@ -735,6 +769,7 @@ private slots:
         connect(&engine,&StationAutoYx::dispatched,&engine,[&](int id,bool,bool,const QString &stage){if(id==1 && stage=="ACTION")engine.pause();});
         QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},20,200));
         QTRY_VERIFY(engine.paused());QCOMPARE(transport.updates,4);QVERIFY(!transport.values.value(point(1).scdReference));
+        QCOMPARE(engine.progress().processed,1);QCOMPARE(engine.progress().total,2);
         QTest::qWait(60);QCOMPARE(transport.updates,4);engine.resume();QTRY_COMPARE(finished.size(),1);QCOMPARE(transport.updates,6);
         transport.ack=false;QSignalSpy results(&engine,&StationAutoYx::resultReady);
         QVERIFY(engine.start(StationAutoYx::prepare({point(1)},&transport),{0},10,200));
@@ -775,6 +810,7 @@ private slots:
         });
         QVERIFY(engine.start(StationAutoYx::prepare({point(1),point(2)},&transport),{0},10,200));
         QTRY_COMPARE(finished.size(),1);QVERIFY(!finished[0][0].toBool());QCOMPARE(transport.updates,4);
+        QCOMPARE(engine.progress().processed,1);QCOMPARE(engine.progress().total,2);
         QVERIFY(transport.values.value(point(1).scdReference));QVERIFY(!transport.values.value(point(2).scdReference));
         bool failed=false;for(const auto &arguments:results){const auto result=qvariant_cast<StationAutoYxResult>(arguments[0]);
             failed|=result.stage=="RESET" && result.status=="FAIL";QVERIFY(result.masterId!=2 || result.stage!="ACTION");}QVERIFY(failed);
@@ -1049,10 +1085,14 @@ private slots:
     void deferredLogCanBeContinuedAfterReopeningProject(){
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
         bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        QString savedRange;
         {
             ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
             auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();QTRY_VERIFY(automatic->canStart());
             automatic->start(10);QTRY_VERIFY(automatic->needsLogVerification());automatic->dismissLogPrompt();
+            auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+            QTRY_VERIFY(backend->canImport());savedRange=backend->logImportSummary().value("runTimeRange").toString();
+            QVERIFY(backend->logImportSummary().value("canCopyRunTime").toBool());
             imports.closeProject();QTRY_VERIFY(!imports.hasProject());
         }
         const int sends=transport.updates;
@@ -1061,6 +1101,9 @@ private slots:
         auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
         QTRY_VERIFY(automatic->needsLogVerification());QVERIFY(!automatic->logPromptPending());QVERIFY(backend->canImport());
         QVERIFY(!automatic->completed());QCOMPARE(transport.updates,sends);
+        QCOMPARE(backend->logImportSummary().value("runTimeRange").toString(),savedRange);
+        QCOMPARE(automatic->nextAction().value("text").toString(),QString("导入后台日志"));
+        QVERIFY(automatic->nextAction().value("enabled").toBool());
     }
     void missingAndDuplicateBackendEventsCannotPass(){
         BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";snapshot.context.channels={0,1};
@@ -1098,6 +1141,8 @@ private slots:
         auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
         auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
         automatic->start(40);QTRY_VERIFY(automatic->saveFailed());QVERIFY(imports.pointMatchBusy());QVERIFY(!backend->canImport());
+        QCOMPARE(automatic->nextAction().value("text").toString(),QString("等待证据保存"));
+        QVERIFY(!automatic->nextAction().value("enabled").toBool());
         imports.closeProject();QVERIFY(imports.hasProject());const int sent=transport.updates;
         QVERIFY(query.exec("DROP TRIGGER reject_auto_result"));automatic->retrySave();
         QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,sent);
@@ -1154,6 +1199,135 @@ private slots:
         automatic->start(10);QVERIFY(automatic->busy());automatic->stop();
         QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,0);
         QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!automatic->completed());
+    }
+    void logImportSummaryHandlesTimeRanges_data(){
+        QTest::addColumn<QString>("start");QTest::addColumn<QString>("finish");
+        QTest::addColumn<bool>("copyable");QTest::addColumn<int>("historyKind");
+        const QString start="2026-10-20T10:00:00.123+08:00",finish="2026-10-20T10:05:00.456+08:00";
+        QTest::newRow("normal-and-unsorted-log")<<start<<finish<<true<<2;
+        QTest::newRow("instant-and-empty-log")<<start<<start<<true<<0;
+        QTest::newRow("missing-start-and-untimed-log")<<QString()<<finish<<false<<1;
+        QTest::newRow("missing-finish")<<start<<QString()<<false<<2;
+        QTest::newRow("reversed-range")<<finish<<start<<false<<2;
+        QTest::newRow("invalid-range")<<QString("invalid")<<QString("invalid")<<false<<2;
+    }
+    void logImportSummaryHandlesTimeRanges(){
+        QFETCH(QString,start);QFETCH(QString,finish);QFETCH(bool,copyable);QFETCH(int,historyKind);
+        ProjectFixture fixture;QVERIFY(configure(fixture));
+        BackendVerificationStore store;store.setDatabase(fixture.db);
+        BackendVerificationContext context;context.sourceKind="STATION_AUTO_YX";
+        const int run=store.beginRun(1,context);QVERIFY(run>0);
+        auto snapshot=store.loadSnapshot(run);snapshot.directory=fixture.directory.path();
+        snapshot.startedAt=QDateTime::fromString(start,Qt::ISODateWithMs);
+        snapshot.finishedAt=QDateTime::fromString(finish,Qt::ISODateWithMs);
+        const auto early=QDateTime::fromString("2026-10-20T02:00:01.123Z",Qt::ISODateWithMs);
+        const auto late=early.addSecs(15);
+        if(historyKind>0){
+            snapshot.sourceFile=fixture.source.filePath("current-history.csv");
+            BackendHistoryEventRecord event;snapshot.history.append(event);
+            if(historyKind==2){event.time=late;snapshot.history.append(event);event.time=early;snapshot.history.append(event);}
+        }
+        ImportPageState imports;BackendVerificationState backend(&imports,nullptr);
+        backend.beginAutomaticCapture(snapshot);
+        const auto summary=backend.logImportSummary();
+        QCOMPARE(summary.value("canCopyRunTime").toBool(),copyable);
+        if(copyable){
+            const auto expected=snapshot.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz")
+                +QStringLiteral(" ～ ")+snapshot.finishedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
+            QCOMPARE(summary.value("runTimeRange").toString(),expected);
+        }else QVERIFY(summary.value("runTimeRange").toString().contains("未"));
+        QCOMPARE(summary.value("hasLog").toBool(),historyKind>0);
+        QCOMPARE(summary.value("eventCount").toInt(),snapshot.history.size());
+        QCOMPARE(summary.value("untimedEventCount").toInt(),historyKind>0?1:0);
+        if(historyKind==2){
+            QCOMPARE(summary.value("fileName").toString(),QString("current-history.csv"));
+            QCOMPARE(summary.value("historyTimeRange").toString(),early.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz")
+                +QStringLiteral(" ～ ")+late.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz"));
+        }else QCOMPARE(summary.value("historyTimeRange").toString(),QString("无有效日志时标"));
+        backend.finishAutomaticCapture(false,"summary test");QTRY_VERIFY(!backend.executing());
+    }
+    void backendNextActionAndLogContext_data(){
+        QTest::addColumn<bool>("unmapped");
+        QTest::newRow("completed-with-exceptions")<<true;
+        QTest::newRow("all-points-passed")<<false;
+    }
+    void backendNextActionAndLogContext(){
+        QFETCH(bool,unmapped);
+        ProjectFixture fixture;QVERIFY(configure(fixture));QSqlQuery query(fixture.db);
+        if(!unmapped)QVERIFY(query.exec("DELETE FROM master_point WHERE master_point_no=99"));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        QTRY_VERIFY(automatic->canStart());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *next=find(window->contentItem(),"btn_workflow_report");QVERIFY(next && !next->isEnabled());
+        transport.ack=false;automatic->start(10);QTRY_COMPARE(transport.updates,1);
+        QCOMPARE(next->property("text").toString(),QString("等待自动校核"));QVERIFY(!next->isEnabled());
+        transport.ack=true;transport.values[transport.sentReferences.last()]=transport.sentValues.last();
+        emit transport.updateFinished(transport.requests.last(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY2(backend->canImport(),qPrintable(automatic->message()+" / "+automatic->phase()+" / "+backend->message()+" / "+backend->snapshot().error+" / "+backend->snapshot().state));
+        QTRY_COMPARE(next->property("text").toString(),QString("导入后台日志"));QVERIFY(next->isEnabled());
+        QVERIFY(automatic->phase().contains("自动阶段已结束"));
+        const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
+        QVERIFY(saved.error.isEmpty());QVERIFY(saved.startedAt.isValid());QVERIFY(saved.finishedAt.isValid());
+        QCOMPARE(backend->snapshot().startedAt,saved.startedAt);QCOMPARE(backend->snapshot().finishedAt,saved.finishedAt);
+        const QString range=backend->logImportSummary().value("runTimeRange").toString();
+        auto *prompt=window->findChild<QObject*>("dlg_simulation_log_prompt");QVERIFY(prompt);
+        QTRY_VERIFY(prompt->property("visible").toBool());QTest::keyClick(window,Qt::Key_Escape);
+        QTRY_VERIFY(!prompt->property("visible").toBool());
+        auto *logs=window->findChild<QObject*>("dlg_simulation_backend_log");QVERIFY(logs);
+        QVERIFY(QMetaObject::invokeMethod(next,"clicked"));QTRY_VERIFY(logs->property("opened").toBool());
+        auto *time=window->findChild<QQuickItem*>("lbl_backend_run_time");QVERIFY(time && time->isVisible());
+        QCOMPARE(time->property("text").toString(),range);
+        auto *copy=window->findChild<QQuickItem*>("btn_backend_copy_run_time");QVERIFY(copy && copy->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(copy,"clicked"));QCOMPARE(QGuiApplication::clipboard()->text(),range);
+        auto *help=window->findChild<QQuickItem*>("lbl_backend_file_help");QVERIFY(help);
+        QVERIFY(help->property("text").toString().contains("历史事项表"));
+        QVERIFY(time->mapToScene(QPointF()).y()<help->mapToScene(QPointF()).y());
+        QVERIFY(!window->findChild<QQuickItem*>("lbl_backend_log_range")->isVisible());
+        const auto captures=qEnvironmentVariable("PMG_STATION_AUTO_CAPTURE_DIR");
+        auto *content=window->findChild<QQuickItem*>("scv_backend_log_content");QVERIFY(content);
+        auto *choose=window->findChild<QQuickItem*>("btn_backend_choose_file");QVERIFY(choose);
+        for(const auto &size:{QSize(1440,900),QSize(820,600)}){
+            window->resize(size);QTest::qWait(50);
+            QVERIFY(QRectF(QPointF(),QSizeF(size)).contains(QRectF(copy->mapToScene(QPointF()),copy->size())));
+            QVERIFY(choose->mapToScene(QPointF(0,choose->height())).y()
+                <=content->mapToScene(QPointF(0,content->height())).y());
+            if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+QString("/backend-before-import-%1-%2.png").arg(size.width()).arg(unmapped)));
+        }
+        QVERIFY(query.exec("CREATE TRIGGER reject_context_check BEFORE INSERT ON backend_check_revision BEGIN SELECT RAISE(ABORT,'check failure'); END"));
+        const auto source=QUrl::fromLocalFile(fixture.write("current-history.csv",historyCsv(snapshot,transport.samples).toUtf8()));
+        backend->importAndVerifyLog(source);QVERIFY(backend->busy());
+        QCOMPARE(next->property("text").toString(),QString("处理中"));QVERIFY(!next->isEnabled());
+        QTRY_VERIFY(!backend->busy());QVERIFY(!automatic->completed());
+        QCOMPARE(next->property("text").toString(),QString("继续核对"));QVERIFY(next->isEnabled());
+        QVERIFY(automatic->phase().contains("日志已保存"));
+        auto *file=window->findChild<QQuickItem*>("lbl_backend_log_file");QVERIFY(file);
+        QVERIFY(file->property("text").toString().contains("current-history.csv"));
+        auto *history=window->findChild<QQuickItem*>("lbl_backend_log_range");QVERIFY(history && history->isVisible());
+        QCOMPARE(backend->logImportSummary().value("eventCount").toInt(),transport.samples.size());
+        QVERIFY(history->property("text").toString().contains("识别日志"));
+        QVERIFY(!history->property("text").toString().contains("无有效日志时标"));
+        QCOMPARE(backend->logImportSummary().value("runTimeRange").toString(),range);
+        QVERIFY(!imports.workflowNavigation()[4].toMap().value("available").toBool());
+        if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+QString("/backend-imported-%1.png").arg(unmapped)));
+        const int sends=transport.updates;QVERIFY(QMetaObject::invokeMethod(logs,"close"));
+        QVERIFY(QMetaObject::invokeMethod(next,"clicked"));QTRY_VERIFY(logs->property("opened").toBool());
+        QCOMPARE(transport.updates,sends);
+        QVERIFY(query.exec("DROP TRIGGER reject_context_check"));backend->verify(1,60);
+        QTRY_VERIFY(automatic->completed());QTRY_VERIFY(next->isEnabled());
+        QCOMPARE(next->property("text").toString(),QString("查看执行报告"));
+        QVERIFY(automatic->phase().contains(unmapped?"存在异常":"全部通过"));
+        automatic->clear();QVERIFY(automatic->phase().contains(unmapped?"存在异常":"全部通过"));
+        QVERIFY(QMetaObject::invokeMethod(logs,"close"));
+        QVERIFY(QMetaObject::invokeMethod(next,"clicked"));QTRY_COMPARE(workflow.currentPage(),4);
+        QCOMPARE(warnings.size(),0);
     }
     void connectionBadgesFollowEnabledChannels(){
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
@@ -1227,6 +1401,63 @@ QtObject {
             QTRY_VERIFY(QRectF(QPointF(),QSizeF(window->size())).contains(
                 QRectF(badge(protocol)->mapToScene(QPointF()),badge(protocol)->size())));
         }
+        QCOMPARE(warnings.size(),0);
+    }
+    void statusBarProgressAndSingleRowToolbar(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        QTRY_VERIFY(automatic->canStart());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *bar=find(window->contentItem(),"bar_workflow_status");QVERIFY(bar);
+        auto *status=find(bar,"lbl_simulation_status");QVERIFY(status);
+        auto *connections=find(bar,"grp_simulation_connections");QVERIFY(connections);
+        auto *help=find(bar,"btn_page_help");QVERIFY(help);
+        auto *toolbar=find(window->contentItem(),"grp_simulation_toolbar");QVERIFY(toolbar);
+        const auto bounds=[](QQuickItem *item){return QRectF(item->mapToScene(QPointF()),item->size());};
+        transport.ack=false;automatic->start(20);
+        QTRY_COMPARE(transport.updates,1);
+        QTRY_VERIFY(status->property("text").toString().contains("全点置分 · 0/2 点 · 当前 3"));
+        QCOMPARE(status->property("text").toString(),automatic->progressText());
+        const auto progress=automatic->progressText();
+        automatic->filter("没有匹配的点",true);QCOMPARE(automatic->table()->rowCount(),0);
+        QCOMPARE(automatic->progressText(),progress);
+        for(const auto &size:{QSize(1440,900),QSize(820,600)}){
+            window->resize(size);QTest::qWait(50);
+            QVERIFY(status->isVisible());QVERIFY(status->width()>100);
+            QVERIFY(bounds(status).left()>=bounds(connections).right());
+            QVERIFY(bounds(status).right()<=bounds(help).left());
+            QVERIFY(!toolbar->isAncestorOf(status));
+            QList<QQuickItem*> controls;
+            for(const auto &name:{"btn_simulation_start","btn_simulation_pause","btn_simulation_stop",
+                "btn_simulation_settings","btn_backend_import","le_simulation_search","btn_simulation_clear","btn_simulation_filter"}){
+                auto *control=find(toolbar,name);QVERIFY(control);controls.append(control);
+                QVERIFY(QRectF(QPointF(),QSizeF(size)).contains(bounds(control)));
+                QCOMPARE(bounds(control).top(),bounds(controls.first()).top());
+            }
+            for(int i=0;i<controls.size();++i)for(int j=0;j<i;++j)
+                QVERIFY(!bounds(controls[i]).intersects(bounds(controls[j])));
+            const auto captures=qEnvironmentVariable("PMG_STATION_AUTO_CAPTURE_DIR");
+            if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+QString("/automatic-progress-%1.png").arg(size.width())));
+        }
+        automatic->filter("",false);transport.ack=true;
+        transport.values[transport.sentReferences.last()]=transport.sentValues.last();
+        emit transport.updateFinished(transport.requests.last(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY(automatic->progressText().contains("逐点合分"));
+        automatic->pause();QTRY_VERIFY(automatic->paused());
+        QVERIFY(automatic->progressText().contains("已暂停"));
+        QVERIFY(automatic->progressText().contains("已处理 1/2 点"));
+        QCOMPARE(status->property("text").toString(),automatic->progressText());
+        automatic->finishSending();QTRY_VERIFY(!automatic->busy());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        QTRY_VERIFY(!backend->executing());QCOMPARE(backend->snapshot().state,QString("CAPTURED"));
+        QTRY_COMPARE(status->property("text").toString(),automatic->phase());
+        QVERIFY(status->property("text").toString().contains("待导入"));
         QCOMPARE(warnings.size(),0);
     }
     void unifiedQmlAndSmallWindow(){
@@ -1304,7 +1535,7 @@ QtObject {
         auto *scrollable=find(table,"tbv_mode_points");QVERIFY(scrollable);
         QCOMPARE(table->property("frozenColumnCount").toInt(),2);
         QTRY_VERIFY(cell(header,1) && cell(body,1));
-        QCOMPARE(table->property("visibleColumnCount").toInt(),11);
+        QCOMPARE(table->property("visibleColumnCount").toInt(),10);
         QCOMPARE(table->property("statusColumn").toInt(),int(StationAutoModel::Automatic));
         QVERIFY(table->property("statusIcons").toBool());
         QVERIFY(!table->property("availabilityIndicators").toBool());
@@ -1331,15 +1562,24 @@ QtObject {
         QCOMPARE(timeColumn->property("text").toString(),QString("最近执行时间"));
         QVERIFY(timeColumn->property("checked").toBool());QVERIFY(!timeColumn->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(timeColumn,"triggered"));
-        QCOMPARE(table->property("visibleColumnCount").toInt(),11);QVERIFY(timeColumn->property("checked").toBool());
+        QCOMPARE(table->property("visibleColumnCount").toInt(),10);QVERIFY(timeColumn->property("checked").toBool());
+        auto *reasonColumn=columns->findChild<QObject*>(QString("menu_mode_column_%1").arg(StationAutoModel::Reason));QVERIFY(reasonColumn);
+        QCOMPARE(reasonColumn->property("text").toString(),QString("问题说明"));
+        QVERIFY(!reasonColumn->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(reasonColumn,"triggered"));
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),11);
+        QVERIFY(reasonColumn->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(reasonColumn,"triggered"));
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),10);
+        QVERIFY(!reasonColumn->property("checked").toBool());
         auto *referenceColumn=columns->findChild<QObject*>(QString("menu_mode_column_%1").arg(StationAutoModel::ScdReference));QVERIFY(referenceColumn);
         QCOMPARE(referenceColumn->property("text").toString(),QString("SCD 61850 Reference"));
         QVERIFY(!referenceColumn->property("checked").toBool());
         QVERIFY(QMetaObject::invokeMethod(referenceColumn,"triggered"));
-        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),12);
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),11);
         auto *mappingColumn=columns->findChild<QObject*>("menu_mode_column_5");QVERIFY(mappingColumn);
         QVERIFY(QMetaObject::invokeMethod(mappingColumn,"triggered"));
-        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),11);
+        QTRY_COMPARE(table->property("visibleColumnCount").toInt(),10);
         QCOMPARE(automatic->table()->columnCount(),StationAutoModel::ColumnCount);QCOMPARE(automatic->table()->rowCount(),3);
         QVERIFY(QMetaObject::invokeMethod(columns,"close"));QTRY_VERIFY(!columns->property("visible").toBool());
         QTRY_VERIFY(!cell(scrollable,5) || !cell(scrollable,5)->isVisible());
@@ -1370,7 +1610,7 @@ QtObject {
         QVERIFY(timeColumn->property("checked").toBool());QVERIFY(!timeColumn->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(table,"toggleColumn",Q_ARG(QVariant,QVariant(int(StationAutoModel::Time)))));
         QCOMPARE(table->property("visibleColumnCount").toInt(),1);
-        QVERIFY(table->setProperty("hiddenColumns",QVariantMap{{"10",true},{"11",true},{"12",true},{"13",true}}));
+        QVERIFY(table->setProperty("hiddenColumns",QVariantMap{{"9",true},{"10",true},{"11",true},{"12",true},{"13",true}}));
         automatic->filter("no matching point",false);QTRY_COMPARE(body->property("rows").toInt(),0);
         QCOMPARE(find(table,"lbl_mode_empty")->property("text").toString(),QString("当前筛选没有匹配的主站遥信"));
         automatic->filter("",false);QTRY_COMPARE(body->property("rows").toInt(),3);

@@ -65,6 +65,28 @@ QVariantMap BackendVerificationState::revisionSummary()const
         {"sourceFile",m_snapshot.sourceFile},{"operatorName",QString()},{"createdAt",QString()},{"checkKind",m_snapshot.checkKind},
         {"nameThreshold",m_snapshot.nameThreshold},{"windowSeconds",m_snapshot.windowSeconds},{"toleranceMs",m_snapshot.toleranceMs}};
 }
+QVariantMap BackendVerificationState::logImportSummary()const
+{
+    const auto localTime=[](const QDateTime &time){return time.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz");};
+    const bool validRun=m_snapshot.startedAt.isValid() && m_snapshot.finishedAt.isValid()
+        && m_snapshot.startedAt<=m_snapshot.finishedAt;
+    QString runRange;
+    if(validRun)runRange=localTime(m_snapshot.startedAt)+QStringLiteral(" ～ ")+localTime(m_snapshot.finishedAt);
+    else if(m_snapshot.startedAt.isValid() && !m_snapshot.finishedAt.isValid())
+        runRange=localTime(m_snapshot.startedAt)+QStringLiteral(" ～ 结束时间未记录");
+    else runRange=QStringLiteral("未提供有效的执行时间范围");
+    QDateTime first,last;int untimed=0;
+    for(const auto &event:m_snapshot.history){
+        if(!event.time.isValid()){++untimed;continue;}
+        if(!first.isValid() || event.time<first)first=event.time;
+        if(!last.isValid() || event.time>last)last=event.time;
+    }
+    return {{"runTimeRange",runRange},{"canCopyRunTime",validRun},
+        {"hasLog",!m_snapshot.sourceFile.isEmpty()},{"fileName",QFileInfo(m_snapshot.sourceFile).fileName()},
+        {"eventCount",m_snapshot.history.size()},{"untimedEventCount",untimed},
+        {"historyTimeRange",first.isValid()?localTime(first)+QStringLiteral(" ～ ")+localTime(last)
+                                          :QStringLiteral("无有效日志时标")}};
+}
 QString BackendVerificationState::summary()const
 {
     int pass=0,suspect=0,missing=0;for(const auto&r:m_snapshot.results){if(r.status=="PASS")++pass;else if(r.status=="SUSPECT")++suspect;else ++missing;}
@@ -212,8 +234,10 @@ void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteRes
         failCapture(result.error);return;
     }
     m_snapshot.runId=result.runId;
+    if(result.startedAt.isValid())m_snapshot.startedAt=result.startedAt;
     m_snapshot.master+=m_captureRequest.events;
     if(m_captureRequest.finish){
+        m_snapshot.finishedAt=result.finishedAt;
         m_finishPending=false;m_snapshot.state=m_captureRequest.completed?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
         m_message=m_snapshot.master.isEmpty()&&!strictSoe()&&m_snapshot.context.sourceKind!="STATION_AUTO_YX"?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。")
             :m_captureRequest.completed?QStringLiteral("采集证据已保存，请导入本轮后台日志核对。")

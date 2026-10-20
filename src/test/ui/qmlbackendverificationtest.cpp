@@ -373,9 +373,11 @@ private slots:
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
         QVERIFY(q.exec("DROP TRIGGER reject_batch_middle"));
         request.finish=true;request.completed=true;
-        QVERIFY(BackendVerificationRepository::writeCapture(request).error.isEmpty());
+        const auto written=BackendVerificationRepository::writeCapture(request);
+        QVERIFY(written.error.isEmpty());QVERIFY(written.startedAt.isValid());QVERIFY(written.finishedAt.isValid());
         const auto snapshot=BackendVerificationRepository::readSoe(f.directory.path(),context.sourceKind,context.sourceRunId);
         QCOMPARE(snapshot.master.size(),256);QCOMPARE(snapshot.state,QString("CAPTURED"));
+        QCOMPARE(snapshot.startedAt,written.startedAt);QCOMPARE(snapshot.finishedAt,written.finishedAt);
         QVERIFY(!BackendVerificationRepository::writeCapture(request).error.isEmpty());
         QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),256);
     }

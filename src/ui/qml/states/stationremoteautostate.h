@@ -31,6 +31,8 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString startHint READ startHint NOTIFY changed)
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
+    Q_PROPERTY(QString progressText READ progressText NOTIFY changed)
+    Q_PROPERTY(QVariantMap nextAction READ nextAction NOTIFY changed)
     Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
 public:
@@ -56,6 +58,8 @@ public:
     QString message()const;
     QString startHint()const;
     QString phase()const;
+    QString progressText()const;
+    QVariantMap nextAction()const;
     QVariantMap statistics()const{return m_model.statistics();}
     QString detail()const{return m_detail;}
     Q_INVOKABLE void start(int intervalMs=0);
@@ -108,6 +112,7 @@ private:
     bool m_startCancelled=false;
     bool m_settingsSaving=false,m_childSaving=false,m_logPromptPending=false;
     bool m_displayCleared=false;
+    bool m_allPointsPassed=false;
     bool m_hasCurrentRun=false,m_hasExecutableMapping=false;
     int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;
 };

@@ -22,6 +22,8 @@ int main(int argc, char *argv[])
     QString schemaError;if(!store.createTables(&schemaError)){std::printf("schema: %s\n",qPrintable(schemaError));return 1;}
     const int runId = store.beginRun(1);
     if (runId <= 0) return 2;
+    const auto running=store.loadMetadata(runId);
+    if(!running.startedAt.isValid() || running.finishedAt.isValid())return 9;
 
     MasterStationYxEvent master;
     master.ioa = 101;
@@ -51,6 +53,9 @@ int main(int argc, char *argv[])
     repeated.status = QStringLiteral("NOT_FOUND");
     if (!store.replaceResults(runId, {first, repeated})) return 5;
     if (!store.finishRun(runId)) return 6;
+    const auto captured=store.loadMetadata(runId);
+    if(captured.startedAt!=running.startedAt || !captured.finishedAt.isValid()
+        || captured.finishedAt<captured.startedAt)return 10;
 
     const auto masters = store.loadMasterEvents(runId);
     const auto histories = store.loadHistoryEvents(runId);
@@ -83,6 +88,7 @@ int main(int argc, char *argv[])
     ok=ok && store.replaceResults(soe,{failing},"SOE",1.0,20,0,QStringLiteral("第二验收人"));
     const auto rechecked=store.loadSnapshot(soe,&error);
     ok=ok && error.isEmpty() && rechecked.checkRevisions.size()==2 && rechecked.checkRevisionId!=firstCheck
+        && rechecked.startedAt==frozen.startedAt && rechecked.finishedAt==frozen.finishedAt
         && rechecked.checkRevisions.first().results.first().status=="PASS"
         && rechecked.checkRevisions.last().operatorName==QStringLiteral("第二验收人")
         && rechecked.checkRevisions.last().toleranceMs==0;

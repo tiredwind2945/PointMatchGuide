@@ -23,6 +23,13 @@ struct StationAutoYxResult {
 };
 Q_DECLARE_METATYPE(StationAutoYxResult)
 
+struct StationAutoYxProgress {
+    QString stage;
+    int total = 0, initialized = 0, processed = 0;
+    int currentPointNo = 0;
+    QString currentPointName;
+};
+
 // Output sequence: initialize every executable point to 0, verify the baseline,
 // then perform each point's 1 -> 0 cycle and verify the final all-zero state.
 class StationAutoYx final : public QObject
@@ -39,6 +46,7 @@ public:
     bool pausing() const { return m_pauseRequested && !m_paused && !m_finishing && m_active; }
     bool finishing() const { return m_active && m_finishing && !m_stopping; }
     QString phase() const;
+    StationAutoYxProgress progress() const;
     void pause();
     void resume();
     void finishSending();
@@ -83,6 +91,7 @@ private:
     Phase m_phase = Phase::Initializing;
     quint64 m_request = 0;
     int m_nextInit = 0, m_nextPoint = 0, m_current = -1;
+    int m_processed = 0;
     int m_interval = 200, m_timeout = 5000;
     bool m_active = false, m_paused = false, m_stopping = false, m_finishing = false;
     bool m_pauseRequested = false, m_atBoundary = true, m_updateAccepted = false;
