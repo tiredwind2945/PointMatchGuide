@@ -767,14 +767,46 @@ private slots:
         auto *reportState=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(reportState->summary().value("stationAutomatic").toBool());
         QVERIFY(imports.workflowNavigation()[4].toMap().value("available").toBool());
         const auto captures=qEnvironmentVariable("PMG_STATION_AUTO_CAPTURE_DIR");
-        if(!captures.isEmpty()){
+        {
             automatic->filter("",false);
             WorkflowState workflow;workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
             QQmlApplicationEngine engine;engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
             engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
             auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1440,900);QTest::qWait(100);
-            QVERIFY(window->grabWindow().save(captures+"/automatic-completed.png"));
-            workflow.setCurrentPage(4);QTest::qWait(100);QVERIFY(window->grabWindow().save(captures+"/automatic-report.png"));
+            if(!captures.isEmpty()){
+                QVERIFY(QFile::copy(fixture.source.filePath("automatic-report.pdf"),captures+"/automatic-report.pdf"));
+                QVERIFY(QFile::copy(excel,captures+"/automatic-report.xlsx"));
+                QVERIFY(window->grabWindow().save(captures+"/automatic-completed.png"));
+            }
+            workflow.setCurrentPage(4);QTRY_COMPARE(workflow.currentPage(),4);QTest::qWait(100);
+            auto *events=find(window->contentItem(),"lbl_report_backend_events");QVERIFY(events);
+            QVERIFY(events->property("text").toString().contains("一致 4 条"));
+            QVERIFY(events->property("text").toString().contains("异常 2 条"));
+            if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+"/automatic-report.png"));
+            auto *failures=find(window->contentItem(),"btn_report_filter_failures");QVERIFY(failures);
+            QVERIFY(QMetaObject::invokeMethod(failures,"clicked"));QCOMPARE(reportState->table()->rowCount(),1);
+            QQuickItem *detailButton=nullptr;
+            QTRY_VERIFY((detailButton=find(window->contentItem(),"btn_report_details_0")) && detailButton->isVisible());
+            QVERIFY(detailButton->property("activeFocusOnTab").toBool());
+            auto *dialog=window->findChild<QObject*>("dlg_report_details");QVERIFY(dialog);
+            detailButton->forceActiveFocus();QTest::keyClick(window,Qt::Key_Space);
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QVERIFY(reportState->detail().contains("主站-未关联主站点"));
+            QVERIFY(reportState->detail().contains("【阶段与通道证据】"));
+            if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+"/automatic-details.png"));
+            auto *scroll=window->findChild<QObject*>("scv_report_details");QVERIFY(scroll);
+            QTRY_VERIFY(scroll->property("contentHeight").toReal()>scroll->property("availableHeight").toReal());
+            auto *flickable=scroll->property("contentItem").value<QObject*>();QVERIFY(flickable);
+            QVERIFY(flickable->setProperty("contentY",scroll->property("contentHeight").toReal()-scroll->property("availableHeight").toReal()));
+            QVERIFY(flickable->property("contentY").toReal()>0);
+            window->resize(820,600);QTest::qWait(50);
+            QVERIFY(dialog->property("x").toReal()>=0);QVERIFY(dialog->property("y").toReal()>=0);
+            QVERIFY(dialog->property("x").toReal()+dialog->property("width").toReal()<=window->width());
+            QVERIFY(dialog->property("y").toReal()+dialog->property("height").toReal()<=window->height());
+            if(!captures.isEmpty())QVERIFY(window->grabWindow().save(captures+"/automatic-details-narrow.png"));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"close"));QTRY_VERIFY(!dialog->property("visible").toBool());
+            auto *clear=find(window->contentItem(),"btn_report_clear");QVERIFY(clear);
+            QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));QCOMPARE(reportState->table()->rowCount(),3);
         }
         const auto frozen=BackendVerificationRepository::read(fixture.directory.path(),run);
         QCOMPARE(frozen.context.mappings[0].masterPointType,1);QVERIFY(!frozen.lifecycle.isEmpty());

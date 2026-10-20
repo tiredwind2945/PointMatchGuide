@@ -12,6 +12,8 @@
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/workflowstate.h"
 #include "report/reportintegrity.h"
+#include "report/reportpdfwriter.h"
+#include <QRegularExpression>
 #include <QAbstractItemModelTester>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -66,6 +68,79 @@ private slots:
         model.filter(1,"遥信","");QCOMPARE(model.rowCount(),1);QVERIFY(model.details(0).contains("远动机 2"));QVERIFY(model.details(0).contains("链路等待超时"));
         model.filter(2,"","");QCOMPARE(model.rowCount(),1);model.filter(0,"遥控","");QCOMPARE(model.rowCount(),0);model.filter(0,"","测试点 1");QCOMPARE(model.rowCount(),1);
         model.setReport({});QCOMPARE(model.rowCount(),0);QVERIFY(model.details(-1).isEmpty());
+    }
+    void stationReportScopeAndEventUnits_data(){
+        QTest::addColumn<bool>("automatic");
+        QTest::newRow("current-automatic-task")<<true;
+        QTest::newRow("legacy-recent-results")<<false;
+    }
+    void stationReportScopeAndEventUnits(){
+        QFETCH(bool,automatic);
+        auto report=data();
+        if(automatic){
+            report.title=QStringLiteral("站内自动遥信与后台日志校核报告");
+            report.backendLog.sourceKind="STATION_AUTO_YX";
+        }
+        QTemporaryDir directory;
+        const auto exported=PointMatchReportExport::write(report,directory.filePath("scope.xlsx"),directory.filePath("config.db"));
+        QVERIFY2(exported.error.isEmpty(),qPrintable(exported.error));
+        QXlsx::Document book(exported.path);QVERIFY(book.load());QVERIFY(book.selectSheet("报告总览"));
+        QCOMPARE(book.read(1,1).toString(),report.title+(automatic?QString():QStringLiteral("（最近结果汇总）")));
+        QMap<QString,QString> summary;
+        for(int row=3;row<40;++row)summary[book.read(row,1).toString()]=book.read(row,2).toString();
+        if(automatic){
+            QCOMPARE(summary.value("通过（点）"),QString("1"));
+            QCOMPARE(summary.value("异常（点）"),QString("1"));
+            QCOMPARE(summary.value("后台一致（条）"),QString("2"));
+            QCOMPARE(summary.value("后台可疑（条）"),QString("0"));
+            QCOMPARE(summary.value("后台缺报/多报等异常（条）"),QString("0"));
+            QVERIFY(summary.value("后台统计口径").contains("各通道、各变位阶段"));
+            QVERIFY(summary.value("统计范围").contains("同一任务"));
+        }else{
+            QCOMPARE(summary.value("通过"),QString("1"));
+            QVERIFY(summary.value("统计范围").contains("非单轮任务"));
+        }
+    }
+    void automaticDetailsKeepConclusionAndEvidence(){
+        auto report=data();report.backendLog.sourceKind="STATION_AUTO_YX";report.backendLog.sourceRunId="task-17";
+        report.rows[1].channelResults=QStringLiteral("自动执行阶段：\n合位 · TIMEOUT\n逐通道后台核对：\n通道 2 · 缺报\n104 实收事件：\n完整证据末尾");
+        PointMatchReportModel model;model.setReport(report);model.filter(1,"","");
+        const auto details=model.details(0);
+        QVERIFY(details.startsWith("【本点结论】"));QVERIFY(details.contains("问题说明：链路等待超时"));
+        QVERIFY(details.contains("【点位与任务】"));QVERIFY(details.contains("本轮任务：task-17"));
+        QVERIFY(details.contains("【阶段与通道证据】"));QVERIFY(details.contains("完整证据末尾"));
+        QVERIFY(!details.contains("测试点 1"));QVERIFY(model.details(-1).isEmpty());QVERIFY(model.details(1).isEmpty());
+    }
+    void stationPdfRetainsLongEvidenceAcrossPages(){
+        QTemporaryDir directory;QString error;
+        auto report=data();
+        report.rows[0].name=QStringLiteral("很长的主站遥信点名用于核对完整输出")+QString(80,'N')+"name-tail";
+        report.rows[0].ref=QString(240,'R')+"reference-tail";
+        report.rows[0].reason=QString(300,'E')+"reason-tail";
+        const auto normal=directory.filePath("normal.pdf");
+        QVERIFY2(ReportPdfWriter::write(report,normal,&error),qPrintable(error));
+        const auto pages=[](const QString &path){
+            QFile file(path);if(!file.open(QIODevice::ReadOnly))return 0;
+            auto matches=QRegularExpression("/Type\\s*/Page\\b").globalMatch(QString::fromLatin1(file.readAll()));
+            int count=0;while(matches.hasNext()){matches.next();++count;}return count;
+        };
+        const int normalPages=pages(normal);QVERIFY(normalPages>0);
+        for(int i=0;i<180;++i)report.rows[0].channelResults+=QStringLiteral("通道 2 · 合位阶段 · 完整过程证据 %1\n").arg(i);
+        report.rows[0].channelResults+="channel-evidence-tail";
+        report.rows[0].reason+=QString(12000,'Z')+"oversized-cell-tail";
+        const auto longEvidence=directory.filePath("long.pdf");
+        QVERIFY2(ReportPdfWriter::write(report,longEvidence,&error),qPrintable(error));
+        QVERIFY(pages(longEvidence)>normalPages+2);
+        auto point=report.rows[0];point.reason=QString(300,'E')+"reason-tail";report.rows.clear();
+        for(int i=0;i<45;++i){auto row=point;row.ioa=100+i;row.channelResults.clear();report.rows.append(row);}
+        const auto many=directory.filePath("many.pdf");
+        QVERIFY2(ReportPdfWriter::write(report,many,&error),qPrintable(error));QVERIFY(pages(many)>normalPages);
+        report.rows.clear();
+        QVERIFY2(ReportPdfWriter::write(report,directory.filePath("empty.pdf"),&error),qPrintable(error));
+        QVERIFY(pages(directory.filePath("empty.pdf"))>0);
+        const auto captures=qEnvironmentVariable("PMG_STATION_REPORT_CAPTURE_DIR");
+        if(!captures.isEmpty())for(const auto &name:{"normal.pdf","long.pdf","many.pdf","empty.pdf"})
+            QVERIFY(QFile::copy(directory.filePath(name),QDir(captures).filePath(name)));
     }
     void soeEvidenceKeepsExecutionSeparate(){
         auto report=data();const auto localPass=report.pass;auto snapshot=soeSnapshot();

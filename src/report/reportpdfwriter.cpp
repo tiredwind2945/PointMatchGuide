@@ -83,6 +83,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     const QFont tableFont("Microsoft YaHei", 8);
     const QFont smallFont("Microsoft YaHei", 7);
     const int usable = pdf.width() - 2 * kMargin;
+    const bool station = data.mode == QLatin1String(ReportModeText::kStationRemoteCheck);
+    const bool automatic = data.backendLog.sourceKind == QLatin1String("STATION_AUTO_YX");
 
     int y = kTop;
 
@@ -100,6 +102,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     auto sectionTitle = [&](const QString &s) {
         ensureSpace(32);
         painter.setFont(sectionFont);
+        if (station) painter.setPen(Qt::black);
         painter.drawText(kMargin, y + 14, s);
         y += 24;
         painter.setPen(QPen(Qt::darkGray, 1));
@@ -114,9 +117,92 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         painter.drawText(x + 4 + painter.fontMetrics().horizontalAdvance(k + "："),
                          y + 13, painter.fontMetrics().elidedText(v, Qt::ElideRight, vw));
     };
-    // 表头/表行（cells 与 widths 等长）
+    QVector<QStringList> stationHeaderLines;
+    QVector<int> stationHeaderWidths;
+    QFont stationHeaderFont;
+    // Station tables retain complete cell text, including rows longer than one page.
+    auto wrappedCells = [&](const QStringList &cells, const QVector<int> &widths, const QFont &font) {
+        QVector<QStringList> result;
+        for (int i = 0; i < cells.size(); ++i) {
+            QStringList lines;
+            for (const auto &paragraph : cells[i].split('\n')) {
+                QTextLayout layout(paragraph, font, painter.device());
+                QTextOption option;
+                option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+                layout.setTextOption(option);
+                layout.beginLayout();
+                while (true) {
+                    auto line = layout.createLine();
+                    if (!line.isValid()) break;
+                    line.setLineWidth(widths[i] - 6);
+                    lines.append(paragraph.mid(line.textStart(), line.textLength()));
+                }
+                layout.endLayout();
+                if (paragraph.isEmpty()) lines.append(QString());
+            }
+            result.append(lines);
+        }
+        return result;
+    };
+    auto lineCount = [](const QVector<QStringList> &cells) {
+        int count = 1;
+        for (const auto &cell : cells) count = qMax(count, int(cell.size()));
+        return count;
+    };
+    auto drawWrappedRow = [&](const QVector<QStringList> &cells, const QVector<int> &widths,
+                              const QFont &font, bool header, int offset, int count) {
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        const auto fm = painter.fontMetrics();
+        const int lineHeight = fm.height() + 2;
+        const int height = count * lineHeight + 6;
+        int x = kMargin;
+        for (int i = 0; i < cells.size(); ++i) {
+            if (header) painter.fillRect(x, y, widths[i], height, QColor(240, 242, 245));
+            painter.drawRect(x, y, widths[i], height);
+            // Keep short identity cells visible when a long cell continues on another page.
+            const int cellOffset = offset > 0 && cells[i].size() <= offset ? 0 : offset;
+            for (int j = 0; j < count; ++j)
+                painter.drawText(x + 3, y + 3 + j * lineHeight + fm.ascent(), cells[i].value(cellOffset + j));
+            x += widths[i];
+        }
+        y += height;
+    };
+    // 表头/表行（cells 与 widths 等长）；其它模式保持原紧凑表格。
     auto tableRow = [&](const QStringList &cells, const QVector<int> &widths,
                         const QFont &f, bool header) {
+        if (station) {
+            const auto lines = wrappedCells(cells, widths, f);
+            const int count = lineCount(lines);
+            painter.setFont(f);
+            const int lineHeight = painter.fontMetrics().height() + 2;
+            if (header) {
+                stationHeaderLines = lines; stationHeaderWidths = widths; stationHeaderFont = f;
+                ensureSpace(count * lineHeight + 6 + lineHeight + 6);
+                drawWrappedRow(lines, widths, f, true, 0, count);
+                return;
+            }
+            painter.setFont(stationHeaderFont);
+            const int headerHeight = lineCount(stationHeaderLines) * (painter.fontMetrics().height() + 2) + 6;
+            const auto tablePage = [&] {
+                newPage();
+                if (!stationHeaderLines.isEmpty())
+                    drawWrappedRow(stationHeaderLines, stationHeaderWidths, stationHeaderFont,
+                                   true, 0, lineCount(stationHeaderLines));
+            };
+            const int height = count * lineHeight + 6;
+            if (y + height > kBottom && height <= kBottom - kTop - headerHeight) tablePage();
+            int offset = 0;
+            while (offset < count) {
+                const int available = (kBottom - y - 6) / lineHeight;
+                if (available < 1) { tablePage(); continue; }
+                const int chunk = qMin(count - offset, available);
+                drawWrappedRow(lines, widths, f, false, offset, chunk);
+                offset += chunk;
+                if (offset < count) tablePage();
+            }
+            return;
+        }
         ensureSpace(20);
         const int h = 18;
         painter.setFont(f);
@@ -135,6 +221,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     // 完整任务证据不使用紧凑表格的省略显示；逐行分页保留长引用和审计说明。
     auto evidenceParagraph = [&](const QString &text) {
         painter.setFont(smallFont);
+        if (station) painter.setPen(Qt::black);
         for (const auto &paragraph : text.split('\n')) {
             QTextLayout layout(paragraph, smallFont);
             QTextOption option;
@@ -215,8 +302,6 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点统计 =================
     sectionTitle("二、对点统计");
-    const bool station = data.mode == QLatin1String(ReportModeText::kStationRemoteCheck);
-    const bool automatic = data.backendLog.sourceKind == QLatin1String("STATION_AUTO_YX");
     const bool masterStation = data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch);
     const bool masterSim = data.mode == QLatin1String(ReportModeText::kMasterStationSimulation);
     const QString totalLabel = masterStation ? QStringLiteral("任务点数")
@@ -253,10 +338,10 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         statValues = {QString::number(data.total),QString::number(data.executed),QString::number(data.pass),QString::number(data.fail),QString::number(data.unexecuted),data.executed?QString("%1%").arg(data.rate,0,'f',1):QStringLiteral("—")};
     }
     if (station) {
-        statHeaders = QStringList{QStringLiteral("可测试"), QStringLiteral("已执行"),
-                                  QStringLiteral("一致"), QStringLiteral("不一致"),
-                                  QStringLiteral("未执行"), automatic ? QStringLiteral("本批通过率") : QStringLiteral("已执行通过率"),
-                                  QStringLiteral("后台一致")};
+        statHeaders = QStringList{QStringLiteral("可测试(点)"), automatic ? QStringLiteral("已判定(点)") : QStringLiteral("已执行(点)"),
+                                  QStringLiteral("通过(点)"), QStringLiteral("异常(点)"),
+                                  QStringLiteral("未执行(点)"), automatic ? QStringLiteral("本批通过率") : QStringLiteral("已执行通过率"),
+                                  QStringLiteral("后台一致(条)")};
         statValues = QStringList{QString::number(data.total), QString::number(data.executed),
                                  QString::number(data.pass), QString::number(data.fail),
                                  QString::number(data.unexecuted),
@@ -279,11 +364,13 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     if (station) {
         sectionTitle(automatic?QStringLiteral("三、本轮必需后台日志核对统计"):QStringLiteral("三、普通日志核对统计（未关联验收批次）"));
         const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
-        tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
+        tableRow({"一致(条)", "可疑(条)", "缺报/多报等异常(条)"}, bkStatW, tableFont, true);
         tableRow({QString::number(data.backendPass),
                   QString::number(data.backendSuspect),
                   QString::number(data.backendNotFound)},
                  bkStatW, tableFont, false);
+        if (automatic)
+            evidenceParagraph(QStringLiteral("后台按事件计数；同一点的各通道、各变位阶段分别核对，一个点可能对应多条事件，事件条数不等于点数。"));
         y += 6;
     }
 
@@ -383,20 +470,18 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     }
 
     // ================= 对点明细（含后台验证结果） =================
-    sectionTitle(station ? "六、对点明细（含后台验证结果）" : "四、执行明细");
+    sectionTitle(station ? "六、逐点结果明细" : "四、执行明细");
     const QVector<int> detailW = masterStation
         ? calcWidths({0.08, 0.12, 0.06, 0.07, 0.09, 0.09, 0.07, 0.08,
                       0.14, 0.11, 0.09}, usable)
         : station
-        ? calcWidths({0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12,
-                      0.07, 0.09, 0.07, 0.11}, usable)
+        ? calcWidths({0.09, 0.22, 0.07, 0.08, 0.18, 0.36}, usable)
         : calcWidths({0.1, 0.18, 0.08, 0.16, 0.08, 0.1, 0.1, 0.2}, usable);
     tableRow(masterStation
         ? QStringList{"状态", "主站点名", "IOA", "类型", "104接收值", "61850转换值",
                       "104品质", "IED", "Reference", "处理原因", "点位时间"}
         : station
-        ? QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
-                      "原因", "后台结果", "后台对象", "后台动作", "后台时间"}
+        ? QStringList{"状态", "点名称", "IOA", "类型", "104 检查/实收", "问题说明"}
         : QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值", "原因"},
         detailW, smallFont, true);
     for (const auto &r : data.rows) {
@@ -406,11 +491,12 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                                 r.ioa > 0 ? QString::number(r.ioa) : "",
                                 r.type, r.recv, r.converted, r.quality, r.ied, r.ref,
                                 r.reason, r.testTime};
+        else if (station)
+            cells = QStringList{r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                                r.type, r.recv, r.reason};
         else
             cells = QStringList{r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
                                 r.ref, r.type, r.sent, r.recv, r.reason};
-        if (station)
-            cells << r.backendStatus << r.backendObject << r.backendAction << r.backendTime;
         tableRow(cells, detailW, smallFont, false);
     }
     if(masterSim){
@@ -459,7 +545,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         tableRow(masterStation
             ? QStringList{"（最近一次运行暂无正式点级处理记录）", "", "", "", "", "", "", "", "", "", ""}
             : station
-            ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
+            ? QStringList{"（暂无对点数据）", "", "", "", "", ""}
             : QStringList{"（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
 
@@ -500,20 +586,21 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     if (station) {
         y += 8;
-        sectionTitle("七、逐点验收签署与时序留痕");
-        const QVector<int> traceW = calcWidths(
-            {0.12, 0.16, 0.14, 0.14, 0.14, 0.12, 0.18}, usable);
-        tableRow({"IOA", "点名称", "动作时间", "复归时间", "验收时间",
-                  "验收人", "通道结果"}, traceW, smallFont, true);
+        sectionTitle("七、逐点完整证据与时序留痕");
         for (const auto &r : data.rows) {
-            tableRow({r.ioa > 0 ? QString::number(r.ioa) : QString(), r.name,
-                      r.actionTime, r.resetTime, r.acceptanceTime,
-                      r.acceptorName, r.channelResults},
-                     traceW, smallFont, false);
+            evidenceParagraph(r.type + QStringLiteral(" · IOA ") + QString::number(r.ioa) + QStringLiteral(" · ") + r.name);
+            evidenceParagraph(QStringLiteral("结论：") + r.status + QStringLiteral("；问题说明：") + r.reason);
+            evidenceParagraph(QStringLiteral("Reference：") + r.ref);
+            evidenceParagraph(QStringLiteral("预期/测试值：") + r.sent + QStringLiteral("；104 检查/实收：") + r.recv
+                + QStringLiteral("；判定时间：") + r.testTime);
+            evidenceParagraph(QStringLiteral("后台结果：") + r.backendStatus + QStringLiteral("；后台对象：") + r.backendObject
+                + QStringLiteral("；后台动作：") + r.backendAction + QStringLiteral("；后台时间：") + r.backendTime);
+            evidenceParagraph(QStringLiteral("动作时间：") + r.actionTime + QStringLiteral("；复归时间：") + r.resetTime
+                + QStringLiteral("；验收时间：") + r.acceptanceTime + QStringLiteral("；验收人：") + r.acceptorName);
+            evidenceParagraph(QStringLiteral("阶段与通道证据：\n") + r.channelResults);
         }
         if (data.rows.isEmpty())
-            tableRow({"（暂无逐点验收留痕）", "", "", "", "", "", ""},
-                     traceW, smallFont, false);
+            evidenceParagraph(QStringLiteral("暂无逐点验收留痕。"));
     }
 
     for (const auto& r : data.rows) if ((r.sent == QStringLiteral("0→1→0") || r.sent == QStringLiteral("延时自动复归") || r.sent == QStringLiteral("合成逻辑") || r.sent == QStringLiteral("通讯中断") || r.sent == QStringLiteral("遥测自动") || r.sent == QStringLiteral("全点遥信"))) {

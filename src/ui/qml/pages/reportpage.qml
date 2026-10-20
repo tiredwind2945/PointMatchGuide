@@ -93,14 +93,14 @@ ColumnLayout {
             }
         }
         Repeater {
-            model: [{label:page.preAcceptance ? "人工确认通过" : page.station ? "已通过" : "本地更新成功",value:page.report.summary.pass},{label:"异常",value:page.report.summary.fail},{label:"未执行",value:page.report.summary.unexecuted},{label:page.report.summary.stationAutomatic ? "通过率（本批全部）" : page.preAcceptance ? "人工通过率（已确认）" : page.station ? "通过率（已执行）" : "本地成功率（已处理）",value:page.report.summary.rate}]
+            model: [{label:page.preAcceptance ? "人工确认通过" : page.station ? "已通过（点）" : "本地更新成功",value:page.report.summary.pass},{label:page.station ? "异常（点）" : "异常",value:page.report.summary.fail},{label:page.station ? "未执行（点）" : "未执行",value:page.report.summary.unexecuted},{label:page.report.summary.stationAutomatic ? "通过率（本批全部）" : page.preAcceptance ? "人工通过率（已确认）" : page.station ? "通过率（已执行）" : "本地成功率（已处理）",value:page.report.summary.rate}]
             Rectangle {
                 required property var modelData
                 Layout.fillWidth: true; Layout.preferredWidth: page.width >= 1080 ? 145 : 130
                 implicitHeight: page.width >= 1080 ? overview.implicitHeight : 70; radius: 8; color: page.colors.surface; border.color: page.colors.edge
                 ColumnLayout { anchors.fill: parent; anchors.margins: 12; spacing: 2
                     Label { Layout.fillWidth: true; text: modelData.label; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
-                    Label { text: modelData.value; font.pixelSize: 23; font.bold: true; color: modelData.label === "异常" ? (page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : modelData.label === "已通过" ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : page.colors.ink }
+                    Label { text: modelData.value; font.pixelSize: 23; font.bold: true; color: modelData.label.startsWith("异常") ? (page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : modelData.label.startsWith("已通过") ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : page.colors.ink }
                 }
             }
         }
@@ -114,7 +114,8 @@ ColumnLayout {
             id: automaticLogContent; anchors.fill: parent; anchors.margins: 12; spacing: 6
             Label { text: "本轮后台日志核对 · 必需步骤"; font.bold: true; color: page.colors.ink }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "日志：" + (page.report.summary.backendLogSourceFile || "尚未导入"); color: page.colors.muted }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "一致 " + page.report.summary.backendPass + " · 可疑 " + page.report.summary.backendSuspect + " · 缺报/多报等异常 " + page.report.summary.backendMissing; color: page.colors.muted }
+            Label { objectName: "lbl_report_backend_events"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "按事件计数：一致 " + page.report.summary.backendPass + " 条 · 可疑 " + page.report.summary.backendSuspect + " 条 · 缺报/多报等异常 " + page.report.summary.backendMissing + " 条"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "同一点的各通道、各变位阶段分别核对，一个点可能对应多条事件；事件条数不等于上方点数。"; color: page.colors.muted; font.pixelSize: 12 }
         }
     }
     Rectangle {
@@ -168,7 +169,7 @@ ColumnLayout {
                 TableView {
                     id: table; objectName: "tbv_report_results"; Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: page.report.table
                     columnSpacing: 0; rowSpacing: 0
-                    columnWidthProvider: function(column) {return [90,Math.max(230,(table.width-767)/2),100,120,120,100,Math.max(250,(table.width-767)/2),230][column]}
+                    columnWidthProvider: function(column) {return [90,Math.max(200,(table.width-810)/2),80,110,120,110,Math.max(220,(table.width-810)/2),300][column]}
                     rowHeightProvider: function(row) {return 46}
                     ScrollBar.vertical: Ui.ScrollBar { colors: page.colors } ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
@@ -182,8 +183,18 @@ ColumnLayout {
                         implicitHeight: 46; implicitWidth: 180; color: cellHover.hovered ? (page.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : row%2 ? (page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : page.colors.surface
                         HoverHandler { id: cellHover }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
-                        Label { anchors.fill: parent; anchors.margins: 8; text: display; elide: Text.ElideRight; color: display==="通过" ? "#248360" : display==="异常" || display==="超时" ? "#cc5353" : page.colors.ink; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; onDoubleClicked: {page.report.showDetails(row);details.open()} }
+                        Label { anchors.fill: parent; anchors.margins: 8; anchors.rightMargin: column === 7 ? 112 : 8; text: display; elide: Text.ElideRight; color: display==="通过" ? "#248360" : display==="异常" || display==="超时" ? "#cc5353" : page.colors.ink; verticalAlignment: Text.AlignVCenter }
+                        Action {
+                            objectName: column === 7 ? "btn_report_details_" + row : ""
+                            visible: column === 7
+                            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                            text: "查看详情"; implicitHeight: 32
+                            activeFocusOnTab: true
+                            Accessible.name: "查看第 " + (row + 1) + " 条结果详情"
+                            Accessible.description: "查看完整问题说明、点位信息及阶段和通道证据"
+                            onClicked: {page.report.showDetails(row);details.open()}
+                        }
                     }
                     Column {
                         anchors.centerIn: parent; visible: table.rows === 0; spacing: 14
@@ -199,7 +210,17 @@ ColumnLayout {
     FileDialog { id: excelFile; objectName: "dlg_report_excel"; title: "导出完整 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile) }
     FileDialog { id: pdfFile; objectName: "dlg_report_pdf"; title: "导出完整 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile) }
     FileDialog { id: verifyFile; title: "校验已封存报告"; nameFilters: ["验收报告 (*.xlsx *.pdf)"]; onAccepted: page.report.verifyReport(selectedFile) }
-    Ui.ThemedDialog { id: details; colors: page.colors; title: "逐点验收详情"; anchors.centerIn: parent; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
+    Ui.ThemedDialog {
+        id: details; objectName: "dlg_report_details"; colors: page.colors; title: "逐点验收详情"
+        parent: Overlay.overlay
+        anchors.centerIn: parent; width: Math.min(900,viewport.availableWidth-32); height: Math.min(640,viewport.availableHeight-32)
+        modal: true; standardButtons: Dialog.Close
+        contentItem: ScrollView {
+            objectName: "scv_report_details"
+            clip: true; contentWidth: availableWidth
+            TextArea { objectName: "txb_report_details"; text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink; Accessible.name: "完整验收证据" }
+        }
+    }
 }
 
 }

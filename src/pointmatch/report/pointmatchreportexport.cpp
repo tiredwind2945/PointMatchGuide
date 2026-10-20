@@ -40,8 +40,9 @@ PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointM
     QTemporaryDir staging(target.absolutePath()+"/.report-XXXXXX");
     if(!staging.isValid()){out.error=QStringLiteral("无法创建报告临时目录。");return out;}
     data.reportId=QUuid::createUuid().toString(QUuid::WithoutBraces);data.signedBy=user.id>0?user.username:QStringLiteral("本地操作员");data.signedAt=QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
-    // The report is a saved engineering snapshot, not a synthetic current run.
-    if(data.mode==QLatin1String(ProjectMode::kStationRemoteCheck))data.title+=QStringLiteral("（最近结果汇总）");
+    // Only legacy point results can span several executions; automatic reports freeze one task.
+    if(data.mode==QLatin1String(ProjectMode::kStationRemoteCheck)
+        && data.backendLog.sourceKind!="STATION_AUTO_YX")data.title+=QStringLiteral("（最近结果汇总）");
     const auto temporary=staging.filePath(target.fileName());
     bool written=false;
     if(data.mode==QLatin1String(ProjectMode::kSequenceForwarding)) {

@@ -82,7 +82,7 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
                 const int rank=status=="UNKNOWN"?5:status=="FAIL"?4:status=="TIMEOUT"?3:status=="SKIP"?2:0;
                 if(rank>severity){severity=rank;failure=status;row.automaticSummary=failureText(stage,status);}
                 phaseDetails.append(QStringLiteral("%1 · %2 · %3 · %4 · %5 → %6")
-                    .arg(stage,status,result.value("received").toString(),result.value("reason").toString(),
+                    .arg(stageLabel(stage)+QStringLiteral(" / ")+stage,status,result.value("received").toString(),result.value("reason").toString(),
                          result.value("startedAt").toString(),result.value("finishedAt").toString()));
                 if(status!="PASS" && !result.value("reason").toString().isEmpty()){
                     if(!row.reason.isEmpty())row.reason+=QStringLiteral("；");
@@ -134,7 +134,8 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
         row.detail=QStringLiteral("主站点号：%1\n主站点名：%2\n104 IOA：%3\nRCD 点号：%4\n61850 Reference：%5\n来源任务：%6\n后台日志：%7\n")
             .arg(mapping.masterPointNo).arg(mapping.masterPointName).arg(mapping.masterIoa).arg(mapping.rcdPointNo)
             .arg(mapping.scdReference,snapshot.context.sourceRunId,snapshot.sourceFile);
-        row.detail+=phaseDetails.join('\n')+QStringLiteral("\n")+details.join('\n');
+        row.detail+=QStringLiteral("\n自动执行阶段：\n")+phaseDetails.join('\n')
+            +QStringLiteral("\n\n逐通道后台核对：\n")+details.join('\n');
         if(row.childMemberId>0)row.detail+=QStringLiteral("\n合成点子信号：%1\n子信号 ID：%2\n子信号原始引用：%3\n直接写入所选子信号，不叠加父点极性；通过仍以主站输出为准。")
             .arg(row.childName).arg(row.childMemberId).arg(plan.value("childReference").toString());
         row.detail+=QStringLiteral("\n预期状态：%1\n104 检查：%2 · %3\n后台核对：%4\n本轮结论：%5\n问题说明：%6")
@@ -146,6 +147,7 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
                 .arg(history.sourceLine).arg(history.time.toLocalTime().toString(Qt::ISODateWithMs),history.station,history.bay,history.device,history.object,history.action,
                     QString::fromUtf8(QJsonDocument(history.evidence).toJson(QJsonDocument::Indented)));
         }
+        row.detail+=QStringLiteral("\n\n104 实收事件：");
         for(const auto *entry:eventsByIoa.value(mapping.masterIoa)){const auto &event=*entry;
             row.detail+=QStringLiteral("\n104 通道 %1：%2 · 品质 %3 · 源时标 %4 · 接收 %5 · 阶段 %6")
                 .arg(event.channel+1).arg(event.value?QStringLiteral("合"):QStringLiteral("分")).arg(event.quality)
