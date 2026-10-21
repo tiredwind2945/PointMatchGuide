@@ -3415,11 +3415,12 @@ private slots:
                 displayCenterY = bounds.center().y();
                 displayPreviousRight = bounds.right();
             }
-            QCOMPARE(findVisualItem(page, "le_master_station_search")->width(), qreal(360));
+            const auto searchWidth = findVisualItem(page, "le_master_station_search")->width();
             if (size.width() == 820)
-                QVERIFY(displayCenterY > actionBounds.bottom());
+                QVERIFY(searchWidth > 0 && searchWidth < 360);
             else
-                QVERIFY(qAbs(displayCenterY - centerY) < 1);
+                QCOMPARE(searchWidth, qreal(360));
+            QVERIFY(qAbs(displayCenterY - centerY) < 1);
             const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
             if (!capture.isEmpty())
                 QVERIFY(window->grabWindow().save(QDir(capture).filePath(

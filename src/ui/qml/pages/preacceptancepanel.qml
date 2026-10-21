@@ -52,13 +52,17 @@ ColumnLayout {
         objectName: "bar_preacceptance_controls"
         Layout.fillWidth: true
         executionContent: RowLayout {
-            spacing: 16
+            Layout.fillWidth: true
+            spacing: 8
             Ui.Segmented {
                 id: type
                 colors: panel.colors
                 objectName: "tab_preacceptance_type"
                 model: ["遥信", "遥测", "遥控", "遥调"]
+                Layout.fillWidth: true
+                Layout.minimumWidth: count * 44 + 4
                 Layout.preferredWidth: 276
+                Layout.maximumWidth: 276
                 currentIndex: 0
                 onActivated: index => panel.state.filter(index + 1, displayTools.searchText, false)
             }

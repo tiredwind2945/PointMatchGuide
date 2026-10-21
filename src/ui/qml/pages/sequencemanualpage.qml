@@ -58,12 +58,22 @@ Ui.WorkbenchViewport {
             id: filters; objectName: "bar_sequence_filters"
             Layout.fillWidth: true
             executionContent: RowLayout {
-                Layout.fillWidth: false; Layout.alignment: Qt.AlignLeft
-                spacing: 16
+                Layout.fillWidth: true; Layout.alignment: Qt.AlignLeft
+                spacing: 8
                 Ui.Segmented {
                     id: type; colors: page.colors; objectName: "tab_sequence_type"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: count * 44 + 4
+                    Layout.maximumWidth: implicitWidth
                     model: ["遥信", "遥测"]
                     onActivated: page.state.filter(page.pointType, displayTools.searchText, false)
+                }
+                Rectangle {
+                    objectName: "sep_sequence_type"
+                    Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                    Layout.alignment: Qt.AlignVCenter
+                    color: page.colors.edge
+                    Accessible.ignored: true
                 }
                 RowLayout {
                     id: actions

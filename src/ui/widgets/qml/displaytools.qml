@@ -18,7 +18,7 @@ RowLayout {
     signal searchEdited(string text)
     signal clearRequested()
     signal exceptionsToggled(bool enabled)
-    spacing: 12
+    spacing: 8
 
     Item { Layout.fillWidth: true }
     Ui.Field {
@@ -26,7 +26,7 @@ RowLayout {
         colors: tools.colors
         compact: true
         Layout.fillWidth: true
-        Layout.minimumWidth: 100
+        Layout.minimumWidth: 64
         Layout.preferredWidth: 360
         Layout.maximumWidth: 360
         Accessible.name: placeholderText

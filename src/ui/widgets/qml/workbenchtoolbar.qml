@@ -6,7 +6,7 @@ ColumnLayout {
     property alias executionContent: executionSlot.data
     property alias displayContent: displaySlot.data
     property alias contextContent: contextSlot.data
-    property bool singleRow: false
+    property bool singleRow: true
     readonly property bool stacked: !singleRow && width < executionSlot.implicitWidth + displaySlot.implicitWidth + groups.columnSpacing
     spacing: 8
 
@@ -14,10 +14,12 @@ ColumnLayout {
         id: groups
         Layout.fillWidth: true
         columns: toolbar.stacked ? 1 : 2
-        columnSpacing: 16
+        columnSpacing: 8
         rowSpacing: 8
         RowLayout {
             id: executionSlot
+            Layout.fillWidth: true
+            Layout.maximumWidth: implicitWidth
             Layout.alignment: Qt.AlignLeft | Qt.AlignTop
             spacing: 16
         }

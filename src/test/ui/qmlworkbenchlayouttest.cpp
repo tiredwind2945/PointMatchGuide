@@ -237,7 +237,16 @@ private slots:
         auto* clear = findVisualItem(toolbar, "btn_" + prefix + (sequence ? "_cleardisplay" : "_clear"));
         auto* filter = findVisualItem(toolbar, "btn_" + prefix + "_filter");
         QVERIFY(start && search && clear && filter);
-        QList<QQuickItem*> controls{start, search, clear, filter};
+        const QString finishName = station ? "btn_simulation_stop" : acceptance ? "btn_preacceptance_finish"
+            : sequence ? "btn_sequence_manual_finish" : "btn_master_station_stop";
+        auto* finish = findVisualItem(toolbar, finishName);
+        QVERIFY(finish);
+        QList<QQuickItem*> controls{start, finish, search, clear, filter};
+        if (station || (!acceptance && !sequence)) {
+            auto* pause = findVisualItem(toolbar, "btn_" + prefix + "_pause");
+            QVERIFY(pause);
+            controls.append(pause);
+        }
         if (!station) {
             auto* type = findVisualItem(toolbar, "tab_" + prefix + "_type");
             QVERIFY(type);
@@ -267,15 +276,29 @@ private slots:
                     for (int j = 0; j < i; ++j)
                         QVERIFY2(!bounds(item).intersects(bounds(controls[j])), qPrintable(item->objectName()));
                 }
-                if (station)
-                    QCOMPARE(bounds(search).top(), bounds(start).top());
-                else if (size.width() == 820)
-                    QVERIFY(bounds(search).top() >= bounds(start).bottom());
+                QCOMPARE(bounds(search).top(), bounds(start).top());
+                QVERIFY(search->width() <= 360);
+                if (size.width() == 820)
+                    QVERIFY(search->width() < 360);
                 QVERIFY(filter->setProperty("exceptionsOnly",true));QTest::qWait(50);
                 QCOMPARE(filter->property("text").toString(),QString("筛选·异常"));
-                for(auto *item:controls)QVERIFY2(windowBounds.contains(bounds(item)),qPrintable(item->objectName()));
+                const QString finishText = finish->property("text").toString();
+                if (acceptance || (!station && !sequence)) {
+                    QVERIFY(finish->setProperty("text", QString("重试保存")));
+                    QTest::qWait(50);
+                }
+                QVERIFY(windowBounds.contains(bounds(toolbar)));
+                for (auto* item : controls) {
+                    QVERIFY2(windowBounds.contains(bounds(item)), qPrintable(item->objectName()));
+                    if (item->objectName().startsWith("btn_")) {
+                        auto* content = item->property("contentItem").value<QQuickItem*>();
+                        QVERIFY(content);
+                        QVERIFY2(content->implicitWidth() <= content->width() + 1, qPrintable(item->objectName()));
+                    }
+                }
                 QVERIFY(!bounds(clear).intersects(bounds(filter)) && !bounds(search).intersects(bounds(clear)));
-                if(station)QCOMPARE(bounds(search).top(),bounds(start).top());
+                QCOMPARE(bounds(search).top(),bounds(start).top());
+                QVERIFY(finish->setProperty("text", finishText));
                 QVERIFY(filter->setProperty("exceptionsOnly",false));QTest::qWait(50);
                 const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
                 if(station && theme==0){

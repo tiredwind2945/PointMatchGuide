@@ -100,10 +100,14 @@ ColumnLayout {
         Layout.fillWidth: true
         executionContent: RowLayout {
             id: executionTools
-            spacing: 16
+            Layout.fillWidth: true
+            spacing: 8
             Layout.alignment: Qt.AlignLeft
             Ui.Segmented {
                 colors: page.colors; id: type; objectName: "tab_master_station_type"
+                Layout.fillWidth: true
+                Layout.minimumWidth: count * 44 + 4
+                Layout.maximumWidth: implicitWidth
                 model: ["遥信","遥测"]; onActivated: page.applyFilter(false)
             }
             Rectangle {
