@@ -817,11 +817,14 @@ private slots:
                 previous = graphic->property("color").value<QColor>();
                 QList<QQuickItem *> pending{qobject_cast<QQuickItem *>(graphic)};
                 QList<QQuickItem *> images;
+                int remoteLabels = 0;
                 while (!pending.isEmpty()) {
                     auto *item = pending.takeLast();
                     if (item->objectName() == "img_project_mode_device") images.append(item);
+                    if (item->property("text").toString() == "通信网关机 / 远动机") ++remoteLabels;
                     pending.append(item->childItems());
                 }
+                QCOMPARE(remoteLabels, 1);
                 QCOMPARE(images.size(), QList<int>({3, 5, 3, 2})[previewIndex]);
                 for (auto *image : images) QTRY_COMPARE(image->property("status").toInt(), 1);
                 QCOMPARE(picker->property("currentIndex").toInt(), index);

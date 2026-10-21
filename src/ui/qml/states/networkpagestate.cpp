@@ -593,7 +593,7 @@ QString NetworkPageState::addressInputError(const QString &kind, const QString &
         return Iec61850NetworkValidation::validateSubnetMask(text, QStringLiteral("子网掩码"));
     const QString label = kind == QLatin1String("104")
         ? (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
-            ? QStringLiteral("主站对点模块 IP") : QStringLiteral("远动机 IP"))
+            ? QStringLiteral("主站对点模块 IP") : QStringLiteral("通信网关机 / 远动机 IP"))
         : kind == QLatin1String("ip") ? QStringLiteral("服务地址")
         : kind == QLatin1String("sntpIp") ? QStringLiteral("对时 IP")
         : kind == QLatin1String("receiver") ? QStringLiteral("接收设备 IP") : QString();
@@ -775,7 +775,7 @@ QString NetworkPageState::validate104() const
         if (!error.isEmpty())
             return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(
                 projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
-                    ? QStringLiteral("主站对点模块") : QStringLiteral("远动机"));
+                    ? QStringLiteral("主站对点模块") : QStringLiteral("通信网关机 / 远动机"));
         if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }

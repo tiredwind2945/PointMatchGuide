@@ -415,11 +415,11 @@ private slots:
         QTest::addColumn<QString>("headerSubtitle"); QTest::addColumn<QString>("portLabel");
         QTest::addColumn<int>("maxChannels");
         QTest::newRow("station") << QString("station_remote_check") << true << true
-            << QString("远动机") << QString("104 主站")
-            << QString("连接远动机，接收遥信与遥测") << QString("远动机端口") << 4;
+            << QString("通信网关机 / 远动机") << QString("104 主站")
+            << QString("连接通信网关机 / 远动机，接收遥信与遥测") << QString("104 服务端口") << 4;
         QTest::newRow("master-simulation") << QString("master_station_simulation") << true << false
-            << QString("远动机") << QString("104 主站")
-            << QString("连接远动机，接收遥信与遥测") << QString("远动机端口") << 4;
+            << QString("通信网关机 / 远动机") << QString("104 主站")
+            << QString("连接通信网关机 / 远动机，接收遥信与遥测") << QString("104 服务端口") << 4;
         QTest::newRow("master-match") << QString("master_station_point_match") << true << true
             << QString("主站对点模块") << QString("104 主站对点接收")
             << QString("连接主站对点模块，接收初始化和测试点位") << QString("主站对点模块端口") << 1;
@@ -512,6 +512,13 @@ private slots:
         QVERIFY(iedDetails->setProperty("expanded", true));
         QTRY_COMPARE(iedSearch->isVisible(), server); QTRY_COMPARE(iedAll->isVisible(), server);
         if (server) {
+            for (int index = 0; index < receivers.size(); ++index) {
+                auto *type = find(window->contentItem(), "cmb_network_receiver_type_" + QString::number(index));
+                QVERIFY(type);
+                const bool backend = receivers[index].toMap().value("role").toString() == "backend";
+                QCOMPARE(type->property("currentText").toString(), backend ? QString("监控后台") : QString("通信网关机 / 远动机"));
+            }
+            QCOMPARE(n->receivers(), receivers);
             QVERIFY(!n->ieds().isEmpty());
             QTRY_VERIFY(find(window->contentItem(), "chk_network_ied_0"));
             auto *ied = find(window->contentItem(), "chk_network_ied_0");
@@ -587,6 +594,7 @@ private slots:
         else QVERIFY(!communicationText.contains("104 已连接"));
         if (client) {
             const bool masterMatch = mode == "master_station_point_match";
+            const QString channelName = masterMatch ? remoteName : QString("104 通道");
             auto *header = find(window->contentItem(), "grp_network_104_header"); QVERIFY(header);
             QCOMPARE(header->property("title").toString(), headerTitle);
             QCOMPARE(header->property("subtitle").toString(), headerSubtitle);
@@ -612,11 +620,14 @@ private slots:
             QCOMPARE(timeoutHelp->property("text").toString(), QString("仅用于遥控/遥调的命令确认，不影响连接或点值转发。"));
             QCOMPARE(asduHelp->property("text").toString(), masterMatch
                 ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
-                : QString("公共地址（CA）应与远动机配置一致。"));
+                : QString("公共地址（CA）应与对端设备配置一致。"));
+            auto *addresses = find(window->contentItem(), "lbl_network_104_addresses"); QVERIFY(addresses);
+            QCOMPARE(addresses->property("text").toString(), remoteName + "地址");
+            QVERIFY(n->addressInputError("104", "999.0.2.1").contains(remoteName));
             auto *scope = find(window->contentItem(), "lbl_network_104_channel_scope"); QVERIFY(scope);
             QTRY_VERIFY(scope->isVisible());
             const auto scopeText = scope->property("text").toString();
-            QCOMPARE(scopeText, QString("填写") + (masterMatch ? QString("主站对点模块") : QString("远动机")) + QString("的 IP。本机出口由系统自动选择。"));
+            QCOMPARE(scopeText, QString("填写") + remoteName + QString("的 IP。本机出口由系统自动选择。"));
             auto *activeSection = find(window->contentItem(), "grp_network_active"); QVERIFY(activeSection);
             auto *active = find(window->contentItem(), "cmb_network_active"); QVERIFY(active);
             QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
@@ -636,9 +647,9 @@ private slots:
             QVERIFY(!asduHelp->isVisible());
             QVERIFY(scope->isVisible());
             auto *channel = find(window->contentItem(), "chk_network_104_0"); QVERIFY(channel);
-            QCOMPARE(channel->property("text").toString(), remoteName + " 1");
+            QCOMPARE(channel->property("text").toString(), channelName + " 1");
             auto *ip = find(window->contentItem(), "le_network_104_0"); QVERIFY(ip);
-            QCOMPARE(ip->property("placeholderText").toString(), "填写" + remoteName + " IP 地址");
+            QCOMPARE(ip->property("placeholderText").toString(), masterMatch ? QString("填写主站对点模块 IP 地址") : QString("填写对端 104 服务 IP"));
             auto *add = find(window->contentItem(), "btn_network_add_channel"); QVERIFY(add);
             if (masterMatch) {
                 QVERIFY(!add->isVisible()); QVERIFY(!add->isEnabled());
@@ -657,12 +668,12 @@ private slots:
                 QVERIFY(add->isVisible()); QVERIFY(add->isEnabled());
                 QVERIFY(QMetaObject::invokeMethod(add, "clicked")); QTRY_COMPARE(n->channelCount(), 2);
                 QTRY_VERIFY(activeSection->isVisible()); QTRY_VERIFY(active->isVisible());
-                QTRY_COMPARE(active->property("currentText").toString(), remoteName + " 1");
+                QTRY_COMPARE(active->property("currentText").toString(), channelName + " 1");
                 auto *activeRole = find(window->contentItem(), "lbl_network_active_role"); QVERIFY(activeRole);
                 QTRY_VERIFY(activeRole->isVisible());
                 QCOMPARE(activeRole->property("text").toString(), QString("当前对点通道"));
                 auto *secondChannel = find(window->contentItem(), "chk_network_104_1"); QVERIFY(secondChannel);
-                QCOMPARE(secondChannel->property("text").toString(), remoteName + " 2");
+                QCOMPARE(secondChannel->property("text").toString(), channelName + " 2");
                 n->setChannel(0, true, "192.0.2.1"); n->setChannel(1, true, "192.0.2.2");
                 n->setField("activeChannel", 1);
                 auto *removeFirst = find(window->contentItem(), "btn_network_remove_channel_0"); QVERIFY(removeFirst);

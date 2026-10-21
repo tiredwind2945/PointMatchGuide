@@ -7,7 +7,8 @@ import QtQuick.Shapes
 ColumnLayout {
     id: page
     readonly property bool masterMatch: network.projectMode === "master_station_point_match"
-    readonly property string remoteRole: masterMatch ? "主站对点模块" : "远动机"
+    readonly property string remoteRole: masterMatch ? "主站对点模块" : "通信网关机 / 远动机"
+    readonly property string channelRole: masterMatch ? "主站对点模块" : "104 通道"
     required property QtObject network
     required property QtObject colors
     required property var modes
@@ -243,7 +244,7 @@ ColumnLayout {
         property string subtitle
         property url imageSource
         Layout.fillWidth: true
-        implicitHeight: 92
+        implicitHeight: Math.max(92, headerText.implicitHeight + 48)
         RowLayout {
             anchors.fill: parent; anchors.margins: 24; spacing: 14
             Rectangle {
@@ -252,9 +253,10 @@ ColumnLayout {
                 Image { anchors.centerIn: parent; width: 23; height: 23; source: panelHeader.imageSource; sourceSize: Qt.size(23 * Screen.devicePixelRatio, 23 * Screen.devicePixelRatio) }
             }
             ColumnLayout {
+                id: headerText
                 Layout.fillWidth: true; spacing: 4
                 Label { text: panelHeader.title; font.pixelSize: 19; font.weight: Font.DemiBold; color: page.colors.ink }
-                Label { text: panelHeader.subtitle; font.pixelSize: 12; color: page.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
+                Label { text: panelHeader.subtitle; font.pixelSize: 12; color: page.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }
         }
     }
@@ -388,7 +390,7 @@ ColumnLayout {
                     id: clientColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
+                    PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接通信网关机 / 远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
                     Divider {}
                     ScrollView {
                         id: clientScroll
@@ -416,12 +418,12 @@ ColumnLayout {
                                     enabled: page.edit104
                                     Layout.topMargin: 8; Layout.bottomMargin: 12
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
-                                    Entry { objectName: "grp_network_104_port"; label: page.remoteRole + "端口"; field: "port104"; numeric: true }
+                                    Entry { objectName: "grp_network_104_port"; label: page.masterMatch ? "主站对点模块端口" : "104 服务端口"; field: "port104"; numeric: true }
                                     Entry { objectName: "grp_network_104_asdu"; label: "公共地址（CA）"; field: "asdu"; numeric: true }
                                     Label {
                                         objectName: "lbl_network_104_asdu_help"
                                         Layout.columnSpan: 2; Layout.fillWidth: true
-                                        text: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与远动机配置一致。"
+                                        text: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与对端设备配置一致。"
                                         color: page.colors.muted; wrapMode: Text.Wrap
                                     }
                                     Entry { objectName: "grp_network_104_timeout"; visible: !page.masterMatch; label: "命令确认超时（ms）"; field: "timeout"; numeric: true }
@@ -450,7 +452,7 @@ ColumnLayout {
                                 Layout.fillWidth: true; Layout.margins: 24; spacing: 8
                                 Layout.topMargin: 12
                                 RowLayout {
-                                    Label { text: page.remoteRole + "地址"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
+                                    Label { objectName: "lbl_network_104_addresses"; text: page.remoteRole + "地址"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
                                     Item { Layout.fillWidth: true }
                                 }
                                 GridLayout {
@@ -469,7 +471,7 @@ ColumnLayout {
                                                 Ui.CheckBox { colors: page.colors;
                                                     objectName: "chk_network_104_" + index
                                                     implicitHeight: 30
-                                                    text: page.remoteRole + " " + (index + 1)
+                                                    text: page.channelRole + " " + (index + 1)
                                                     enabled: page.edit104
                                                     checked: channel.enabled
                                                     onClicked: page.network.setChannel(index, checked, channel.ip)
@@ -488,9 +490,9 @@ ColumnLayout {
                                                     icon.source: "qrc:/qml/assets/windowclose.svg"
                                                     icon.width: 18; icon.height: 18
                                                     icon.color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                                                    Accessible.name: "删除" + page.remoteRole + " " + (index + 1)
+                                                    Accessible.name: "删除" + page.channelRole + " " + (index + 1)
                                                     ToolTip.visible: hovered
-                                                    ToolTip.text: page.network.channelCount > 1 ? Accessible.name : "至少保留 1 个 104 模块"
+                                                    ToolTip.text: page.network.channelCount > 1 ? Accessible.name : "至少保留 1 个 104 通道"
                                                     ToolTip.delay: 350
                                                     onClicked: page.network.removeChannel(index)
                                                     background: Rectangle {
@@ -511,7 +513,7 @@ ColumnLayout {
                                                     && page.network.canEditChannel(index)
                                                 addressKind: "104"
                                                 configuredAddress: channel.ip
-                                                placeholderText: "填写" + page.remoteRole + " IP 地址"
+                                                placeholderText: page.masterMatch ? "填写主站对点模块 IP 地址" : "填写对端 104 服务 IP"
                                                 selectByMouse: true
                                                 onTextEdited: page.network.setChannelDraft(index, channel.enabled, text)
                                                 onEditingFinished: { page.network.setChannel(index, channel.enabled, text); draftPending = false; editedLength = -1 }
@@ -541,7 +543,7 @@ ColumnLayout {
                                         requiredSelection: true
                                         Layout.maximumWidth: page.network.serverSupported ? page.width : 400
                                         Layout.fillWidth: true; enabled: page.edit104
-                                        model: page.network.channels.slice(0, page.network.max104Channels).map((channel, i) => ({title: page.remoteRole + " " + (i + 1), channel: i, enabled: channel.enabled})).filter(channel => channel.enabled)
+                                        model: page.network.channels.slice(0, page.network.max104Channels).map((channel, i) => ({title: page.channelRole + " " + (i + 1), channel: i, enabled: channel.enabled})).filter(channel => channel.enabled)
                                         textRole: "title"; valueRole: "channel"
                                         currentIndex: model.findIndex(channel => channel.channel === page.f.activeChannel)
                                         onActivated: page.network.setField("activeChannel", currentValue)
@@ -902,7 +904,7 @@ ColumnLayout {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: page.f.dual ? 2 : 1
                                                     Label { text: "设备类型"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetCombo { onCard: true; Layout.fillWidth: true; implicitWidth: 100; model: ["远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
+                                                    NetCombo { objectName: "cmb_network_receiver_type_" + index; onCard: true; Layout.fillWidth: true; implicitWidth: 100; model: ["通信网关机 / 远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
@@ -1254,7 +1256,7 @@ ColumnLayout {
                                 Layout.fillWidth: true; spacing: 10
                                 Label {
                                     objectName: "lbl_network_104_detail_title_" + channelCard.channel.index
-                                    text: page.remoteRole + (page.network.max104Channels > 1 ? " " + (Number(channelCard.channel.index) + 1) : "")
+                                    text: page.channelRole + (page.network.max104Channels > 1 ? " " + (Number(channelCard.channel.index) + 1) : "")
                                     color: page.colors.ink; font.pixelSize: 14; font.bold: true
                                 }
                                 Rectangle {

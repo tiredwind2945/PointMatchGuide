@@ -102,7 +102,7 @@ var drawings = {
             {
                 "x": 1280,
                 "y": 449,
-                "text": "通信网关机",
+                "text": "通信网关机 / 远动机",
                 "kind": "device"
             },
             {
@@ -254,7 +254,7 @@ var drawings = {
             {
                 "x": 977,
                 "y": 539,
-                "text": "通信网关机",
+                "text": "通信网关机 / 远动机",
                 "kind": "device"
             },
             {
@@ -416,7 +416,7 @@ var drawings = {
             {
                 "x": 1353,
                 "y": 306,
-                "text": "通信网关机",
+                "text": "通信网关机 / 远动机",
                 "kind": "device"
             },
             {
@@ -573,7 +573,7 @@ var drawings = {
             {
                 "x": 1310,
                 "y": 755,
-                "text": "通信网关机",
+                "text": "通信网关机 / 远动机",
                 "kind": "device"
             },
             {

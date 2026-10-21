@@ -14,6 +14,7 @@ class QuickWindowChrome : public QQuickItem, public QAbstractNativeEventFilter
     Q_PROPERTY(QQuickItem *maximizeButton READ maximizeButton WRITE setMaximizeButton NOTIFY controlsChanged)
     Q_PROPERTY(QQuickItem *closeButton READ closeButton WRITE setCloseButton NOTIFY controlsChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(int cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged)
     Q_PROPERTY(bool nativeEnabled READ nativeEnabled CONSTANT)
     Q_PROPERTY(bool captionHovered READ captionHovered NOTIFY captionHoveredChanged)
     Q_PROPERTY(bool maximizeHovered READ maximizeHovered NOTIFY maximizeInteractionChanged)
@@ -33,6 +34,8 @@ public:
     void setCloseButton(QQuickItem *item);
     bool dark() const { return m_dark; }
     void setDark(bool dark);
+    int cornerRadius() const { return m_cornerRadius; }
+    void setCornerRadius(int radius);
     bool nativeEnabled() const;
     bool captionHovered() const { return m_captionHovered; }
     bool maximizeHovered() const { return m_maximizeHovered; }
@@ -44,6 +47,7 @@ public:
 signals:
     void controlsChanged();
     void darkChanged();
+    void cornerRadiusChanged();
     void captionHoveredChanged();
     void maximizeInteractionChanged();
     void maximizeClicked();
@@ -52,6 +56,7 @@ protected:
 private:
     void attachWindow(QQuickWindow *window);
     void applyPlatformStyle();
+    void updateWindowMask();
     bool containsItemAt(QQuickItem *item, const QPointF &position) const;
     void setCaptionHovered(bool hovered);
     void setMaximizeHovered(bool hovered);
@@ -65,6 +70,9 @@ private:
     QPointer<QQuickItem> m_closeButton;
     quintptr m_nativeWindowId = 0;
     bool m_dark = false;
+    int m_cornerRadius = 12;
+    bool m_nativeRoundedCorners = false;
+    bool m_maskApplied = false;
     bool m_captionHovered = false;
     bool m_maximizeHovered = false;
     bool m_maximizePressed = false;

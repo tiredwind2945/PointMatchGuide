@@ -3,6 +3,8 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPlatformSurfaceEvent>
+#include <QPainterPath>
+#include <QRegion>
 #include <QTimer>
 #include <qqml.h>
 #include <cmath>
@@ -59,7 +61,11 @@ QuickWindowChrome::~QuickWindowChrome()
     // after this class's QPointer members have already been destroyed.
     disconnect(this, &QQuickItem::windowChanged, this, &QuickWindowChrome::attachWindow);
     cancelMaximizePress();
-    if (m_window) m_window->removeEventFilter(this);
+    if (m_window) {
+        m_window->removeEventFilter(this);
+        disconnect(m_window, nullptr, this, nullptr);
+        if (m_maskApplied) m_window->setMask({});
+    }
     QCoreApplication::instance()->removeNativeEventFilter(this);
 }
 
@@ -96,6 +102,15 @@ void QuickWindowChrome::setDark(bool dark)
     applyPlatformStyle();
 }
 
+void QuickWindowChrome::setCornerRadius(int radius)
+{
+    radius = qMax(0, radius);
+    if (m_cornerRadius == radius) return;
+    m_cornerRadius = radius;
+    emit cornerRadiusChanged();
+    applyPlatformStyle();
+}
+
 bool QuickWindowChrome::nativeEnabled() const
 {
 #ifdef Q_OS_WIN
@@ -109,11 +124,21 @@ void QuickWindowChrome::attachWindow(QQuickWindow *window)
 {
     if (m_window == window) return;
     cancelMaximizePress();
-    if (m_window) m_window->removeEventFilter(this);
+    if (m_window) {
+        m_window->removeEventFilter(this);
+        disconnect(m_window, nullptr, this, nullptr);
+        if (m_maskApplied) m_window->setMask({});
+    }
+    m_maskApplied = false;
+    m_nativeRoundedCorners = false;
     m_nativeWindowId = 0;
     m_window = window;
     if (m_window) {
         m_window->installEventFilter(this);
+        connect(m_window, &QWindow::widthChanged, this, &QuickWindowChrome::updateWindowMask);
+        connect(m_window, &QWindow::heightChanged, this, &QuickWindowChrome::updateWindowMask);
+        connect(m_window, &QWindow::windowStateChanged, this, &QuickWindowChrome::updateWindowMask);
+        updateWindowMask();
         QTimer::singleShot(0, this, &QuickWindowChrome::applyPlatformStyle);
     }
 }
@@ -123,6 +148,7 @@ bool QuickWindowChrome::eventFilter(QObject *watched, QEvent *event)
     if (watched == m_window) {
         if (event->type() == QEvent::Show || event->type() == QEvent::WindowStateChange) {
             cancelMaximizePress();
+            updateWindowMask();
             QTimer::singleShot(0, this, &QuickWindowChrome::applyPlatformStyle);
         } else if (event->type() == QEvent::PlatformSurface) {
             const auto *surface = static_cast<QPlatformSurfaceEvent *>(event);
@@ -135,6 +161,29 @@ bool QuickWindowChrome::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QQuickItem::eventFilter(watched, event);
+}
+
+void QuickWindowChrome::updateWindowMask()
+{
+    if (!m_window) return;
+    QRegion mask;
+    // Clip the whole native surface, including title/status bars and modal dimmers.
+    // Win11 keeps DWM's antialiased corners and shadow; X11/Win10 use a shape mask.
+    if (!m_nativeRoundedCorners && m_cornerRadius > 0
+        && m_window->flags().testFlag(Qt::FramelessWindowHint)
+        && m_window->windowState() != Qt::WindowMaximized
+        && m_window->windowState() != Qt::WindowFullScreen
+        && m_window->width() > 0 && m_window->height() > 0) {
+        const qreal radius = qMin(qreal(m_cornerRadius),
+                                 qMin(m_window->width(), m_window->height()) / 2.0);
+        QPainterPath outline;
+        outline.addRoundedRect(QRectF(QPointF(), m_window->size()), radius, radius);
+        mask = QRegion(outline.toFillPolygon().toPolygon());
+    }
+    if (m_maskApplied || !mask.isEmpty()) {
+        if (m_window->mask() != mask) m_window->setMask(mask);
+        m_maskApplied = !mask.isEmpty();
+    }
 }
 
 bool QuickWindowChrome::containsItemAt(QQuickItem *item, const QPointF &position) const
@@ -211,8 +260,10 @@ void QuickWindowChrome::cancelMaximizePress()
 void QuickWindowChrome::applyPlatformStyle()
 {
 #ifdef Q_OS_WIN
-    if (!nativeEnabled() || !m_window || !m_window->handle())
+    if (!nativeEnabled() || !m_window || !m_window->handle()) {
+        updateWindowMask();
         return;
+    }
 
     const WId windowId = m_window->winId();
     const HWND window = reinterpret_cast<HWND>(windowId);
@@ -240,14 +291,15 @@ void QuickWindowChrome::applyPlatformStyle()
     const MARGINS clientMargins{0, 0, 0, 0};
     DwmExtendFrameIntoClientArea(window, &clientMargins);
 
-    // 新属性在 Win10 返回 E_INVALIDARG，忽略即可；Win11 使用应用主题和圆角。
+    // Win10 不支持圆角属性时使用窗口遮罩；Win11 保留系统圆角和阴影。
     const BOOL darkMode = m_dark;
     DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(20), &darkMode,
                           sizeof(darkMode));
-    const int roundCorners = 2; // DWMWCP_ROUND，Windows 11 Build 22000+
-    DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &roundCorners,
-                          sizeof(roundCorners));
+    const int roundCorners = m_cornerRadius > 0 ? 2 : 1; // DWMWCP_ROUND / DONOTROUND
+    m_nativeRoundedCorners = SUCCEEDED(DwmSetWindowAttribute(
+        window, static_cast<DWMWINDOWATTRIBUTE>(33), &roundCorners, sizeof(roundCorners)));
 #endif
+    updateWindowMask();
 }
 
 void QuickWindowChrome::showSystemMenu(const QPoint &globalPosition)

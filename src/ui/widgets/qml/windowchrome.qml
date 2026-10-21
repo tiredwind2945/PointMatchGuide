@@ -16,6 +16,7 @@ Item {
         objectName: "adapter_window_chrome"
         titleBar: titleBarSurface
         dark: chrome.colors.dark
+        cornerRadius: 12
         onMaximizeClicked: chrome.toggleMaximized()
     }
     Rectangle {
