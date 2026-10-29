@@ -123,6 +123,27 @@ int main(int argc, char *argv[])
     CoherenceRow staleMapping = completeRow(16);
     staleMapping.scdRef = ambiguous.scdRef;
     rows.append(staleMapping);
+    CoherenceRow identifier = gateway;
+    identifier.rowIndex = 17;
+    identifier.rcdRef = "Gate.LD0.IED1.netErr";
+    identifier.rcdName = "IED1-8";
+    identifier.masterName = "1号主变测控微机装置通讯异常";
+    rows.append(identifier);
+    CoherenceRow unrelatedName = identifier;
+    unrelatedName.rowIndex = 18;
+    unrelatedName.rcdName = "IED2-987";
+    unrelatedName.masterName = "主变测控装置通讯异常";
+    rows.append(unrelatedName);
+    CoherenceRow identifierNoMaster = identifier;
+    identifierNoMaster.rowIndex = 19;
+    identifierNoMaster.masterName.clear();
+    identifierNoMaster.masterPointNo.clear();
+    rows.append(identifierNoMaster);
+    CoherenceRow identifierNoIed = identifier;
+    identifierNoIed.rowIndex = 20;
+    identifierNoIed.rcdRef = "Gate.LD0.MISSING.netErr";
+    identifierNoIed.rcdName = "MISSING-8";
+    rows.append(identifierNoIed);
 
     const QVector<RefMatcher::Entry> entries{
         {completeRow(0).rcdRef, "ST", "IED1", "LD0", 1},
@@ -176,6 +197,14 @@ int main(int argc, char *argv[])
     CHECK(results.value(15).role == "suspect", "未知网关引用不得免检");
     CHECK(results.value(16).role == "suspect" && results.value(16).reason.contains("引用不匹配"),
           "旧映射指向其他叶子必须失败");
+    CHECK(results.value(17).role == "gateway" && results.value(17).reason.contains("未校验主站名称"),
+          "网关设备标识不与主站中文描述比较，说明名称未校验");
+    CHECK(results.value(18).role == CoherenceRowResult::Status::Different && results.value(18).reason.contains("名称不匹配"),
+          "与目标IED不一致的标识不得跳过名称校验");
+    CHECK(results.value(19).role == "suspect" && results.value(19).reason.contains("无主站"),
+          "网关设备标识不能掩盖缺少主站关联");
+    CHECK(results.value(20).role == "suspect" && results.value(20).reason.contains("MISSING"),
+          "网关设备标识不能掩盖目标IED不存在");
 
     // 数据库旧记录可能遗漏 da_name，但完整 stVal Reference 本身已经明确到值叶子。
     CoherenceRow persistedLeaf = completeRow(17);

@@ -91,6 +91,32 @@ private slots:
         QCOMPARE(result.coherence.size(), 3);
         QVERIFY(result.coherence.first().role != CoherenceRowResult::Status::Pass);
     }
+    void gatewayIdentifierWithMasterDescription()
+    {
+        ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));
+        auto masterFile = EngineeringImportTask::prepare(f.directory.path(), f.master(), 4);
+        QVERIFY(masterFile.isValid());
+        QVERIFY(EngineeringImportTask::commit(masterFile.prepared, {}, {0, 0, 0}).committed);
+        PointTableStore points; points.setDatabase(f.db);
+        MappingStore maps; maps.setDatabase(f.db);
+        const int rcd = points.saveRcdPoint(1, 9, 60, PointType::YX, "IED1-8", "IED1-8", "",
+                                           "Gate.LD0.IED1.netErr", 0, true, "");
+        const int master = points.saveMasterPoint(1, 60, "1号主变测控微机装置通讯异常", "",
+                                                  PointType::YX, 60, 1);
+        QVERIFY(rcd > 0 && master > 0);
+        QVERIFY(maps.savePointMapping(1, 0, rcd, master, 0, 0, "UNMAPPED") > 0);
+        const auto result = ValidationTask::run(f.directory.path());
+        QVERIFY2(result.completed, qPrintable(result.error));
+        bool found = false;
+        for (const auto &item : result.coherence) {
+            const auto &input = result.snapshot.coherence.coherenceRows[item.rowIndex];
+            if (input.rcdRef != "Gate.LD0.IED1.netErr") continue;
+            found = true;
+            QCOMPARE(item.role, CoherenceRowResult::Status::Gateway);
+            QVERIFY(item.reason.contains("未校验主站名称"));
+        }
+        QVERIFY(found);
+    }
     void fourFilesAndSnapshotIsolation()
     {
         ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));

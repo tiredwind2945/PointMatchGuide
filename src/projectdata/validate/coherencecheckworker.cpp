@@ -5,7 +5,19 @@
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/refmatcher.h"
 #include "signalreferencecheck.h"
+#include <QRegularExpression>
 #include <QThread>
+
+namespace {
+bool isGatewayDeviceIdentifier(const QString &reference, const QString &name)
+{
+    const QString ied = RefMatcher::gatewayIed(reference);
+    if (ied.isEmpty()) return false;
+    const QRegularExpression pattern(QStringLiteral("^%1-[0-9]+$")
+                                         .arg(QRegularExpression::escape(ied)));
+    return pattern.match(name.trimmed()).hasMatch();
+}
+}
 
 CoherenceCheckWorker::CoherenceCheckWorker(const CoherenceSnapshot &snapshot)
     : m_rows(snapshot.coherenceRows)
@@ -85,6 +97,7 @@ void CoherenceCheckWorker::process()
             index, rcdRef, row.rcdType, row.mergedReferences, row.mergedErrors);
         const bool synthetic = referenceCheck.kind == RefMatcher::SignalKind::Synthetic;
         const bool gateway = referenceCheck.kind == RefMatcher::SignalKind::Gateway;
+        const bool gatewayIdentifier = gateway && isGatewayDeviceIdentifier(rcdRef, rcdName);
 
         QStringList errors;
         QStringList notes;   // 通过但附加说明（如引用归一化匹配）
@@ -141,7 +154,7 @@ void CoherenceCheckWorker::process()
         const int nullPos = rcdNameForMatch.indexOf("_NULL_");
         if (nullPos >= 0)
             rcdNameForMatch = rcdNameForMatch.mid(nullPos + 6);
-        if (checkMaster && !masterName.isEmpty() && !rcdName.isEmpty()) {
+        if (checkMaster && !gatewayIdentifier && !masterName.isEmpty() && !rcdName.isEmpty()) {
             double score = PowerPointEnginePro::match(masterName, rcdNameForMatch);
             if (score < 0.2)
                 errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
@@ -162,7 +175,9 @@ void CoherenceCheckWorker::process()
         } else if (gateway && errors.isEmpty()) {
             res.statusText = "◌ 网关监视（目标IED已验证）";
             res.role = CoherenceRowResult::Status::Gateway;
-            res.reason = "网关内部告警；目标IED已验证，未验证实时状态";
+            res.reason = gatewayIdentifier && checkMaster
+                ? "网关内部告警；目标IED已验证，RCD为设备标识，未校验主站名称及实时状态"
+                : "网关内部告警；目标IED已验证，未验证实时状态";
         } else if (errors.isEmpty()) {
             if (!checkMaster)
                 notes.prepend("仅RCD→SCD");
