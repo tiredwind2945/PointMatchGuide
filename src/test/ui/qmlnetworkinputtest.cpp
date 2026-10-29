@@ -63,6 +63,9 @@ struct NetworkInputPage
             QVector<int> selected; for (int index = 0; index < iedCount; ++index) selected.append(index);
             if (!EngineeringImportTask::commit(preview.prepared, selected, {}).committed) return false;
         }
+        ProjectStore files; files.setDatabase(fixture.db);
+        if (files.saveProjectFile(2, "1", "points.rcd", fixture.rcd()) <= 0
+            || files.saveProjectFile(4, "1", "master.xlsx", fixture.master()) <= 0) return false;
         ChannelConfigStore store;
         store.setDatabase(fixture.db); store.createTables();
         QSqlQuery query(fixture.db);
@@ -636,7 +639,13 @@ private slots:
         QTRY_VERIFY(button->isEnabled() && page.reveal(button));
         QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
                           button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
-        QTRY_COMPARE(clicked.size(), 1); QTRY_VERIFY(input->hasActiveFocus());
+        QTRY_COMPARE(clicked.size(), 1);
+        auto *dialog = page.window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *message = page.item("lbl_network_invalid_configuration"); QVERIFY(message);
+        QCOMPARE(message->property("text").toString(), page.network->startupDetail());
+        QVERIFY(!message->property("text").toString().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close")); QTRY_VERIFY(input->hasActiveFocus());
         QVERIFY(!page.draft(input).size()); QTRY_VERIFY(!error(input).isEmpty());
         QVERIFY(!(server ? page.network->serverMessage() : page.network->clientMessage()).isEmpty());
         QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104()); QVERIFY(!page.network->activeServer());

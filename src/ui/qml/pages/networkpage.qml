@@ -1099,7 +1099,7 @@ ColumnLayout {
                 Action {
                     id: moreOperations; objectName: "btn_network_more"
                     text: "更多操作"
-                    visible: page.network.active104 || page.network.activeServer
+                    visible: page.network.projectMode === "station_remote_check" && (page.network.active104 || page.network.activeServer)
                     enabled: page.network.canStopServices
                     onClicked: operations.popup(moreOperations, 0, -operations.height)
                     Ui.Menu {
@@ -1107,15 +1107,33 @@ ColumnLayout {
                         onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
                         Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
                         Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_stop_all"; text: "停止通信服务"; enabled: page.network.canStopServices; onTriggered: page.network.stopAllServices() }
                     }
+                }
+                Action {
+                    objectName: "btn_network_retry_failed"
+                    text: "重试失败项"; flat: true
+                    visible: page.network.startupFailed && (page.network.active104 || page.network.activeServer)
+                    enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.cancelingStartup && !page.network.stoppingServices && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: page.network.establishChannels()
                 }
                 Action {
                     id: establishButton; objectName: "btn_network_establish"
                     primary: true; Layout.fillWidth: !page.wide; Layout.minimumWidth: 164
-                    text: page.network.startupInProgress || page.network.busy ? "正在建立…" : page.network.servicesReady ? "进入数据模拟" : page.network.startupFailed ? "重试失败项" : "建立通道"
-                    enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.parametersFrozen && !page.network.preview
-                    onClicked: page.network.establishChannels()
+                    text: page.network.cancelingStartup ? "正在取消…" : page.network.stoppingServices ? "正在断开…"
+                        : page.network.startupInProgress ? "取消建立"
+                        : (page.network.active104 || page.network.activeServer) ? "断开全部通道"
+                        : page.network.busy ? "正在处理…" : "建立通道"
+                    enabled: page.network.canOperate && !page.network.cancelingStartup && !page.network.stoppingServices
+                        && (page.network.startupInProgress ? !page.network.preview
+                            : (page.network.active104 || page.network.activeServer) ? page.network.canStopServices
+                            : page.network.ready && !page.network.busy && !page.network.parametersFrozen && !page.network.preview)
+                    onClicked: {
+                        if (page.network.startupInProgress) page.network.cancelEstablishChannels()
+                        else if (page.network.active104 || page.network.activeServer) {
+                            if (page.network.parametersFrozen) stopConfirmation.open()
+                            else page.network.stopAllServices()
+                        } else page.network.establishChannels()
+                    }
                 }
             }
         }
@@ -1479,9 +1497,31 @@ ColumnLayout {
             }
         }
     }
+    Ui.ThemedDialog {
+        id: stopConfirmation; objectName: "dlg_network_stop_confirmation"
+        parent: Overlay.overlay; colors: page.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(500, parent.width - 32)
+        title: "断开全部通道"; tone: "warning"; standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: page.network.stopAllServices()
+        contentItem: Label { text: "断开通道将中断正在进行的任务。任务记录和在途操作处理完成后，通信才会停止。"; color: page.colors.ink; wrapMode: Text.Wrap }
+    }
+    Ui.ThemedDialog {
+        id: invalidConfiguration; objectName: "dlg_network_invalid_configuration"
+        property bool serverSection: false
+        property string message: ""
+        parent: Overlay.overlay; colors: page.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(500, parent.width - 32)
+        title: "无法建立通道"; tone: "warning"; standardButtons: Dialog.Ok
+        onClosed: page.revealConfigurationError(serverSection)
+        contentItem: Label { objectName: "lbl_network_invalid_configuration"; text: invalidConfiguration.message; color: page.colors.ink; wrapMode: Text.Wrap }
+    }
     Connections {
         target: page.network
-        function onConfigurationInvalid(serverSection) { page.revealConfigurationError(serverSection) }
+        function onConfigurationInvalid(serverSection) {
+            invalidConfiguration.serverSection = serverSection
+            invalidConfiguration.message = serverSection ? page.network.serverMessage : page.network.clientMessage
+            invalidConfiguration.open()
+        }
         function onChanged() {
             if (page.network.preview.length > 0 && !preview.opened) preview.open()
             else if (page.network.preview.length === 0 && preview.opened) preview.close()

@@ -234,8 +234,7 @@ private slots:
         WorkflowPrerequisites prerequisites;
         prerequisites.hasProject = true;
         prerequisites.mode = ProjectMode::kStationRemoteCheck;
-        prerequisites.fileTypes = {1, 2};
-        prerequisites.simulationAvailable = true;
+        prerequisites.fileTypes = {1, 2, 4};
         prerequisites.reportAvailable = true;
         state.setNavigation(prerequisites.navigation());
         for (int page = 1; page < 5; ++page) {

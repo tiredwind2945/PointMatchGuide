@@ -81,7 +81,8 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     connect(m_masterPointMatch, &MasterStationPointMatchState::changed, this, &ImportPageState::busyChanged);
     connect(m_sequenceManual, &SequenceManualState::changed, this, &ImportPageState::busyChanged);
     connect(m_network, &NetworkPageState::servicesStopRequested, this, [this]{
-        if(projectModeId()==QLatin1String(ProjectMode::kMasterStationSimulation))m_preAcceptance->stopServices();
+        if(projectModeId()==QLatin1String(ProjectMode::kStationRemoteCheck))m_simulation->stopServices();
+        else if(projectModeId()==QLatin1String(ProjectMode::kMasterStationSimulation))m_preAcceptance->stopServices();
         else if(projectModeId()==QLatin1String(ProjectMode::kMasterStationPointMatch))m_masterPointMatch->stopServices();
         else if(projectModeId()==QLatin1String(ProjectMode::kSequenceForwarding))m_sequenceManual->stopServices();
     });
@@ -228,11 +229,6 @@ QVariantList ImportPageState::workflowNavigation() const
     state.mode = projectModeId();
     for (const auto &file : m_overview.files)
         state.fileTypes.insert(file.value("file_type").toInt());
-    // 绑定子信号会重载模式状态；页面准入使用已提交的点表计数，避免刷新时退出第四步。
-    state.simulationAvailable = state.mode == QLatin1String(ProjectMode::kMasterStationSimulation)
-        ? m_preAcceptance->hasData() : state.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
-        ? !m_overview.counts.value(4).isEmpty() : state.mode == QLatin1String(ProjectMode::kSequenceForwarding)
-        ? m_sequenceManual->hasData() : m_overview.counts.value(4).value(QStringLiteral("遥信"))>0;
     state.reportAvailable = m_report->hasData();
     state.validationCompleted = m_validation->completed();
     const auto summary = m_report->summary();

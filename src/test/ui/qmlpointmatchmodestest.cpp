@@ -3823,33 +3823,37 @@ QtObject {
         networkPresentation.reset(component.create());
         QVERIFY2(networkPresentation, qPrintable(component.errorString()));
         QVERIFY(networkPage->setProperty("network", QVariant::fromValue(networkPresentation.get())));
-        QTRY_VERIFY(more->isVisible() && more->isEnabled());
-        QVERIFY(clickButton(window, more));
-        auto* operations = window->findChild<QObject*>("menu_network_operations");
-        QVERIFY(operations);
-        QTRY_VERIFY(operations->property("opened").toBool());
-        auto* stopServices = window->findChild<QQuickItem*>("btn_network_stop_all");
+        auto* stopServices = window->findChild<QQuickItem*>("btn_network_establish");
         QVERIFY(stopServices);
-        QCOMPARE(stopServices->property("text").toString(), QString("停止通信服务"));
+        QTRY_VERIFY(stopServices->isVisible() && stopServices->isEnabled());
+        QCOMPARE(stopServices->property("text").toString(), QString("断开全部通道"));
         QSignalSpy networkChanges(network, &NetworkPageState::changed);
         bool allNotificationsAfterCommit = true;
         QObject serviceStopObserver;
         connect(network, &NetworkPageState::changed, &serviceStopObserver, [&] {
             // Service shutdown and parameter unfreeze share this notification.
+            if (network->stoppingServices()) return;
             allNotificationsAfterCommit &= !state->busy()
                 && f.scalar("SELECT state FROM master_station_point_match_run").toString() == "INTERRUPTED"
                 && f.scalar("SELECT status FROM master_station_point_match_result").toString() == "UPDATED";
         });
         QVERIFY(clickButton(window, stopServices));
+        auto* confirmation = window->findChild<QObject*>("dlg_network_stop_confirmation"); QVERIFY(confirmation);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QVERIFY(!state->stopping());
+        QVERIFY(QMetaObject::invokeMethod(confirmation, "accept"));
         QVERIFY(state->stopping());
         QVERIFY(state->busy());
-        QCOMPARE(networkChanges.size(), 0);
+        QVERIFY(network->stoppingServices());
+        QCOMPARE(stopServices->property("text").toString(), QString("正在断开…"));
+        QVERIFY(!stopServices->isEnabled());
         QCOMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("RUNNING"));
         emit transport.yxReceived(500, false, 0, { });
         QCOMPARE(transport.writes, 1);
         transport.reply(transport.pending);
         QTRY_VERIFY(!state->busy());
         QTRY_VERIFY(!networkChanges.isEmpty());
+        QTRY_VERIFY(!network->stoppingServices());
         QVERIFY(allNotificationsAfterCommit);
         QVERIFY(!network->parametersFrozen());
         QVERIFY(network->canStopServices());
@@ -3946,9 +3950,9 @@ QtObject {
             workflow.setCurrentPage(2);
             QTest::qWait(30);
             QVERIFY(window->findChild<QObject*>("btn_network_start_server"));
-            auto* stopServices = window->findChild<QObject*>("btn_network_stop_all");
+            auto* stopServices = window->findChild<QObject*>("btn_network_establish");
             QVERIFY(stopServices);
-            QCOMPARE(stopServices->property("text").toString(), QString("停止通信服务"));
+            QCOMPARE(stopServices->property("text").toString(), QString("建立通道"));
             QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         }
     }

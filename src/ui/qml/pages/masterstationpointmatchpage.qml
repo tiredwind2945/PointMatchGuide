@@ -20,8 +20,9 @@ Ui.WorkbenchViewport {
                 entries: [
                     { "protocol": "104", "interactive": true, "status": page.channel104.status || "未连接",
                       "tone": page.channel104.connected === true ? "connected"
-                          : page.channel104.status === "连接中" ? "pending" : "neutral",
-                      "details": "主站对点模块 · 104\n" + (page.channel104.ip || "未配置 IP 地址"),
+                          : (page.channel104.status === "连接中" || page.channel104.status === "正在重连") ? "pending" : "neutral",
+                      "details": "主站对点模块 · 104\n" + (page.channel104.ip || "未配置 IP 地址")
+                          + (page.channel104.error ? "\n" + page.channel104.error : ""),
                       "objectName": "grp_master_station_connection_104" },
                     { "protocol": "61850", "status": page.imports.network.serverConnectionStatus,
                       "tone": page.imports.network.serverConnectionPhase,

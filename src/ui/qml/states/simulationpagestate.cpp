@@ -16,6 +16,7 @@
 #include "pointmatch/stationremotecheck/ui/stationremotecheckasyncdata.h"
 #include <QtConcurrentRun>
 #include <QDir>
+#include <QTimer>
 #include <cmath>
 
 SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *parent, PointMatchTransport *transport)
@@ -29,6 +30,9 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
     m_backend->attachTransport(m_transport);
     m_automatic=new StationRemoteAutoState(imports,m_backend,m_transport,this);
     connect(m_automatic,&StationRemoteAutoState::changed,this,&SimulationPageState::changed);
+    connect(m_automatic,&StationRemoteAutoState::changed,this,[this]{
+        if (m_stopServicesWanted && !busy()) QTimer::singleShot(0, this, [this]{ if (m_stopServicesWanted && !busy()) stopServices(); });
+    });
     connect(m_backend,&BackendVerificationState::captureFailed,this,&SimulationPageState::stop);
     connect(m_backend,&BackendVerificationState::changed,this,[this]{
         if(!running() && !m_backend->executing()){
@@ -284,7 +288,7 @@ void SimulationPageState::stopServices() {
     m_stopServicesWanted=true; stop();
     if(busy()) return;
     m_stopServicesWanted=false;
-    auto *n=qobject_cast<NetworkPageState*>(m_imports->network());n->disconnect104();n->stopServer();
+    qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
 }
 
 QVariantList SimulationPageState::buildCompositeOptions() const

@@ -35,6 +35,8 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
     Q_PROPERTY(bool servicesReady READ servicesReady NOTIFY changed)
     Q_PROPERTY(bool startupInProgress READ startupInProgress NOTIFY changed)
+    Q_PROPERTY(bool cancelingStartup READ cancelingStartup NOTIFY changed)
+    Q_PROPERTY(bool stoppingServices READ stoppingServices NOTIFY changed)
     Q_PROPERTY(bool startupFailed READ startupFailed NOTIFY changed)
     Q_PROPERTY(bool editingFailedConfiguration READ editingFailedConfiguration NOTIFY changed)
     Q_PROPERTY(QString startupStatus READ startupStatus NOTIFY changed)
@@ -81,11 +83,13 @@ public:
     bool activeServer() const;
     bool servicesReady() const;
     bool startupInProgress() const { return m_startupStage != StartupStage::Idle; }
+    bool cancelingStartup() const { return m_cancelingStartup; }
+    bool stoppingServices() const { return m_stoppingServices; }
     bool startupFailed() const;
     bool editingFailedConfiguration() const { return m_editFailedConfiguration; }
     QString startupStatus() const;
     QString startupDetail() const;
-    bool protectsProject() const { return m_communication.logs()->exporting() || startupInProgress() || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
+    bool protectsProject() const { return m_communication.logs()->exporting() || startupInProgress() || m_cancelingStartup || m_stoppingServices || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
@@ -127,6 +131,7 @@ public:
     Q_INVOKABLE void editFailedConfiguration();
     Q_INVOKABLE bool canEditChannel(int index) const;
     Q_INVOKABLE void stopAllServices();
+    Q_INVOKABLE void cancelEstablishChannels();
     Q_INVOKABLE void disconnect104();
     Q_INVOKABLE void startServer();
     Q_INVOKABLE void stopServer();
@@ -173,6 +178,7 @@ private:
     void save(bool serverSection, bool startupAuthorized = false);
     void advanceStartup();
     void cancelStartup();
+    void settleChannelOperation();
     bool clientChannelsReady() const;
     bool clientsConnecting() const;
     QString validate104() const;
@@ -215,6 +221,8 @@ private:
     enum class StartupStage { Idle, Server, Clients };
     StartupStage m_startupStage = StartupStage::Idle;
     bool m_startupFailed = false;
+    bool m_cancelingStartup = false, m_stoppingServices = false, m_stopDispatchFinished = false;
+    bool m_masterReconnectEligible = false;
     bool m_editFailedConfiguration = false;
     bool m_saveStartup = false;
     QString m_startupStatus = QStringLiteral("准备建立通道");

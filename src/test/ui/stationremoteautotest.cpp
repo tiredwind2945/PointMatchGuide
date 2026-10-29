@@ -7,6 +7,7 @@
 #include "pointmatch/report/pointmatchreportbuilder.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/simulationpagestate.h"
+#include "ui/qml/states/networkpagestate.h"
 #include "ui/qml/states/stationremoteautostate.h"
 #include "ui/qml/states/backendverificationstate.h"
 #include "ui/qml/states/workflowstate.h"
@@ -1296,6 +1297,18 @@ private slots:
         automatic->start(10);QVERIFY(automatic->busy());automatic->stop();
         QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,0);
         QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!automatic->completed());
+    }
+    void stopAllServicesSettlesAutomaticTask(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        auto *network=qobject_cast<NetworkPageState*>(imports.network());QTRY_VERIFY(automatic->canStart());
+        automatic->start(1000);QTRY_COMPARE(transport.updates,1);QVERIFY(network->canStopServices());
+        network->stopAllServices();QVERIFY(network->stoppingServices());
+        QTRY_VERIFY(!automatic->busy() && !backend->executing() && !network->stoppingServices());
+        QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QCOMPARE(transport.updates,1);
     }
     void communicationLossDuringTaskCreationNeverDispatches_data(){
         QTest::addColumn<int>("failure");QTest::addColumn<bool>("reconnect");QTest::addColumn<bool>("notify");

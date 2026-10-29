@@ -134,6 +134,7 @@ private:
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,
          m_starting = false, m_stopServices = false,
-         m_stopping = false, m_persistenceFailed = false, m_failuresOnly = false;
+         m_stopping = false, m_persistenceFailed = false, m_failuresOnly = false,
+         m_104Interrupted = false;
     QString m_message, m_finishState;
 };

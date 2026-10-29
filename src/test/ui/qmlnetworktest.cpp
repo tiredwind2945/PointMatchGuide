@@ -1546,6 +1546,36 @@ private slots:
         if (masterMode) { QVERIFY(diagnostics->count()>0); n->setField("activeChannel", 0); QCOMPARE(diagnostics->count(), 0); }
         const auto saved = ChannelConfigRepository::read(f.directory.path()); QVERIFY(saved.client.ip.isEmpty()); QCOMPARE(saved.client.channels.size(), 4);
     }
+    void masterMatchReconnectsAfterLost104AndStopsOnRequest()
+    {
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *n = network(imports); QTRY_VERIFY(n->ready()); QTRY_VERIFY(!imports.pointMatchBusy());
+        n->setField("port104", server.serverPort()); n->setChannel(0, true, "127.0.0.1"); n->connect104();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6); peer->readAll();
+        peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+        QTRY_VERIFY(n->currentClient()->isConnected());
+        n->currentClient()->setReconnectIntervalMs(100);
+        server.close(); peer->abort();
+        QTRY_COMPARE(n->channels()[0].toMap().value("status").toString(), QString("正在重连"));
+        QVERIFY(n->active104());
+        QTRY_VERIFY(!channelDiagnostic(n, 0).value("error").toString().isEmpty());
+        const auto port = n->fields().value("port104").toUInt();
+        QVERIFY(server.listen(QHostAddress::LocalHost, quint16(port)));
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        auto *reconnected = server.nextPendingConnection(); QVERIFY(reconnected);
+        QTRY_VERIFY(reconnected->bytesAvailable() >= 6); reconnected->readAll();
+        reconnected->write(QByteArray::fromHex("68040b000000")); reconnected->flush();
+        QTRY_VERIFY(n->currentClient()->isConnected());
+        QCOMPARE(n->channels()[0].toMap().value("status").toString(), QString("已连接"));
+        reconnected->abort(); QTRY_COMPARE(n->channels()[0].toMap().value("status").toString(), QString("正在重连"));
+        n->finishStopServices(); QTRY_VERIFY(!n->active104());
+        QTest::qWait(350); QVERIFY(!server.hasPendingConnections());
+    }
     void connectionTimeFollowsActual104Session()
     {
         ProjectFixture f; QVERIFY(configure(f));

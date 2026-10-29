@@ -1,5 +1,6 @@
 #include "networkpagestate.h"
 #include "importpagestate.h"
+#include "simulationpagestate.h"
 #include "platform/network/common/networkinterfacequery.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "platform/network/common/iec61850dualnetworkpolicy.h"
@@ -9,6 +10,9 @@
 #include <QNetworkInterface>
 #include <QSet>
 #include <QTimer>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
@@ -51,8 +55,13 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     m_iedFilter.setFilterCaseSensitivity(Qt::CaseInsensitive);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::fieldsChanged);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::advanceStartup, Qt::QueuedConnection);
+    connect(this, &NetworkPageState::changed, this, &NetworkPageState::settleChannelOperation, Qt::QueuedConnection);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::channelDiagnosticsChanged);
+    connect(this, &NetworkPageState::servicesStopRequested, this, [this] {
+        m_masterReconnectEligible = false;
+        for (auto *client : m_clients) if (client) client->setAutoReconnect(false);
+    });
     connect(imports, &ImportPageState::busyChanged, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::serviceStartupAborted, this, [this] {
         if (!startupInProgress()) return;
@@ -89,6 +98,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     connect(&m_saver, &QFutureWatcher<QString>::finished, this, [this] {
         m_busy = false;
         const auto error = m_saver.result();
+        if (m_cancelingStartup) { emit changed(); return; }
         if (!error.isEmpty()) { setMessage(m_saveServer, error); emit serviceStartupAborted(); emit changed(); return; }
         if (m_saveStartup && (!startupInProgress() || !canOperate() || parametersFrozen())) {
             cancelStartup();
@@ -131,13 +141,22 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                         if (i == m_config.client.activeChannel) emit currentEvent(event);
                     });
                     connect(client, &Client104::stateChanged, this, [this, i](Client104::ConnState state) {
+                        if (state == Client104::Connecting && m_clients[i]->autoReconnect())
+                            m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(m_config.client.channels.at(i).remoteIp).arg(m_config.client.remotePort));
                         if (state == Client104::Disconnected || state == Client104::Connecting) {
                             m_lastTx[i] = {}; m_lastRx[i] = {};
                         }
                         if (state != Client104::Connected) m_connectedAt[i] = {};
                         else if (!m_connectedAt[i].isValid()) m_connectedAt[i] = QDateTime::currentDateTime();
-                        if (state == Client104::Connected) m_channelErrors[i].clear();
+                        if (state == Client104::Connected) {
+                            m_channelErrors[i].clear();
+                            if (m_masterReconnectEligible) m_clients[i]->setAutoReconnect(true);
+                        }
                         if (state == Client104::Disconnected) {
+                            if (m_clients[i]->autoReconnect()) {
+                                m_channelErrors[i] = QStringLiteral("连接已断开，正在自动重连");
+                                setMessage(false, m_channelErrors[i]);
+                            }
                             if (m_startupStage == StartupStage::Clients && m_config.client.channels.value(i).enabled) {
                                 if (m_channelErrors[i].isEmpty()) m_channelErrors[i] = QStringLiteral("连接已断开");
                                 setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(m_channelErrors[i]));
@@ -180,6 +199,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 }
                 auto *client = m_clients[i];
                 if (client->isConnected()) continue;
+                m_masterReconnectEligible = projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch);
                 m_channelErrors[i].clear();
                 m_lastTx[i] = {}; m_lastRx[i] = {};
                 client->setLocalAddress({}); client->setAsduAddr(quint16(config.asdu));
@@ -197,6 +217,14 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(&m_network, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr socket, const QString &text) {
         m_busy = false; setMessage(true, text);
+        if (m_cancelingStartup) {
+#ifdef Q_OS_UNIX
+            if (socket >= 0) ::close(int(socket));
+#endif
+            m_serverStarting = false;
+            m_network.stopTimeSync();
+            refreshRecovery(); emit changed(); return;
+        }
         m_serverStartupFailed = !ok && !m_restore;
         if (ok && !m_restore) launchServer(socket);
         else if (!ok) { m_serverStarting = false; m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务"); emit serviceStartupAborted(); }
@@ -216,7 +244,7 @@ NetworkPageState::~NetworkPageState()
 }
 bool NetworkPageState::active104() const
 {
-    for (auto *client : m_clients) if (client && client->state() != Client104::Disconnected) return true;
+    for (auto *client : m_clients) if (client && (client->state() != Client104::Disconnected || client->autoReconnect())) return true;
     return false;
 }
 bool NetworkPageState::activeServer() const { return m_server && m_server->state() != Server61850::Stopped; }
@@ -240,7 +268,7 @@ bool NetworkPageState::startupFailed() const
     if (m_startupFailed || m_serverStartupFailed) return true;
     for (int i = 0; i < max104Channels(); ++i)
         if (m_config.client.channels.value(i).enabled && !m_channelErrors[i].isEmpty()
-            && (!m_clients[i] || !m_clients[i]->isConnected())) return true;
+            && (!m_clients[i] || (!m_clients[i]->isConnected() && !m_clients[i]->autoReconnect()))) return true;
     return false;
 }
 QString NetworkPageState::startupStatus() const
@@ -249,6 +277,7 @@ QString NetworkPageState::startupStatus() const
     if (!m_preview.isEmpty()) return m_restore ? QStringLiteral("等待确认网络清理") : QStringLiteral("等待确认网络方案");
     if (startupInProgress()) return QStringLiteral("正在建立通道");
     if (servicesReady()) return QStringLiteral("所需通道已全部就绪");
+    if (m_clients[0] && m_clients[0]->autoReconnect() && !m_clients[0]->isConnected()) return QStringLiteral("104 正在自动重连");
     if (m_startupStatus == QStringLiteral("所需通道已全部就绪")) return QStringLiteral("通道尚未全部就绪");
     return m_startupStatus;
 }
@@ -258,6 +287,8 @@ QString NetworkPageState::startupDetail() const
     if (m_startupStage == StartupStage::Clients && !m_startupFailed)
         return QStringLiteral("正在连接未就绪的 104 通道，已就绪的服务保持运行。");
     if (!m_ready && !m_message.isEmpty()) return m_message;
+    if (m_clients[0] && m_clients[0]->autoReconnect() && !m_clients[0]->isConnected())
+        return m_channelErrors[0].isEmpty() ? QStringLiteral("104 正在自动重连。") : m_channelErrors[0];
     if (!servicesReady() && m_startupStatus == QStringLiteral("所需通道已全部就绪"))
         return QStringLiteral("通信状态发生变化，请重新建立未就绪的通道。");
     return m_startupDetail;
@@ -269,7 +300,7 @@ bool NetworkPageState::canEditChannel(int index) const
     return m_editFailedConfiguration && canOperate() && m_ready && !parametersFrozen()
         && !busy() && !startupInProgress() && m_preview.isEmpty()
         && m_config.client.channels.value(index).enabled
-        && (!m_clients[index] || m_clients[index]->state() == Client104::Disconnected);
+        && (!m_clients[index] || (m_clients[index]->state() == Client104::Disconnected && !m_clients[index]->autoReconnect()));
 }
 void NetworkPageState::cancelStartup()
 {
@@ -278,7 +309,7 @@ void NetworkPageState::cancelStartup()
 }
 void NetworkPageState::establishChannels()
 {
-    if (!canOperate() || !m_ready || parametersFrozen() || busy() || startupInProgress()
+    if (!canOperate() || !m_ready || parametersFrozen() || busy() || startupInProgress() || m_cancelingStartup || m_stoppingServices
         || clientsConnecting() || !m_preview.isEmpty() || (!channel104Supported() && !serverSupported())) return;
     if (servicesReady()) { emit serviceStartupStarted(); emit changed(); return; }
     const bool startClient = channel104Supported() && !clientChannelsReady();
@@ -335,11 +366,45 @@ void NetworkPageState::editFailedConfiguration()
 }
 void NetworkPageState::stopAllServices()
 {
-    if (m_imports->busy() || busy() || startupInProgress() || !m_preview.isEmpty()) return;
+    if (!canStopServices()) return;
+    m_stoppingServices = true;
+    m_stopDispatchFinished = false;
+    emit changed();
     if (projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck)) {
-        if (parametersFrozen()) return;
-        finishStopServices();
+        if (parametersFrozen()) emit servicesStopRequested();
+        else finishStopServices();
     } else { emit serviceStartupAborted(); emit servicesStopRequested(); }
+}
+void NetworkPageState::cancelEstablishChannels()
+{
+    if (!startupInProgress() || m_cancelingStartup || !canOperate()) return;
+    m_cancelingStartup = true;
+    m_masterReconnectEligible = false;
+    cancelStartup();
+    m_preview.clear();
+    m_startupStatus = QStringLiteral("正在取消建立通道");
+    m_startupDetail = QStringLiteral("等待已开始的操作收尾，未开始的阶段不会执行。");
+    m_imports->accounts()->invalidate(this);
+    emit serviceStartupAborted();
+    for (auto *client : m_clients) if (client && client->state() == Client104::Connecting) client->disconnect();
+    if (m_server && m_server->isRunning() && m_serverStarting) m_server->stopServer();
+    emit changed();
+}
+void NetworkPageState::settleChannelOperation()
+{
+    if (m_cancelingStartup) {
+        if (m_serverStarting && m_server && m_server->isRunning()) m_server->stopServer();
+        if (!m_busy && !m_serverStarting && !clientsConnecting()) {
+            m_cancelingStartup = false;
+            m_startupStatus = QStringLiteral("本次建立已取消");
+            m_startupDetail = QStringLiteral("未完成的连接已取消；已就绪的服务保持运行。");
+            emit changed();
+        }
+    }
+    if (m_stoppingServices && m_stopDispatchFinished && !m_busy && !m_serverStarting && !active104() && !activeServer()) {
+        m_stoppingServices = false;
+        emit changed();
+    }
 }
 bool NetworkPageState::servicesReady() const
 {
@@ -395,9 +460,13 @@ bool NetworkPageState::canOperate() const { return m_imports->accounts()->canOpe
 bool NetworkPageState::canStopServices() const
 {
     const auto mode = projectMode();
+    const auto *simulation = mode == QLatin1String(ProjectMode::kStationRemoteCheck)
+        ? qobject_cast<SimulationPageState *>(m_imports->simulation()) : nullptr;
     const bool taskManagedStop = mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        || (mode == QLatin1String(ProjectMode::kStationRemoteCheck) && simulation && simulation->busy())
+        || mode == QLatin1String(ProjectMode::kMasterStationSimulation)
         || mode == QLatin1String(ProjectMode::kSequenceForwarding);
-    return canOperate() && !m_imports->busy() && !busy() && !startupInProgress()
+    return canOperate() && !m_imports->busy() && !busy() && !startupInProgress() && !m_cancelingStartup && !m_stoppingServices
         && m_preview.isEmpty() && (!parametersFrozen() || taskManagedStop);
 }
 bool NetworkPageState::channel104Supported() const
@@ -526,9 +595,10 @@ QVariantList NetworkPageState::channels() const
         const auto c = m_config.client.channels.value(i);
         const auto state = m_clients[i] ? m_clients[i]->state() : Client104::Disconnected;
         rows.append(QVariantMap{{"enabled", c.enabled}, {"ip", c.remoteIp}, {"connected", state == Client104::Connected},
+            {"error", m_channelErrors[i]},
             {"connectedAt", state == Client104::Connected ? m_connectedAt[i].toString("HH:mm:ss") : QString()},
-            {"failed", !m_channelErrors[i].isEmpty() && state == Client104::Disconnected},
-            {"status", state == Client104::Connected ? "已连接" : state == Client104::Connecting ? "连接中" : !m_channelErrors[i].isEmpty() ? "连接失败" : "未连接"}});
+            {"failed", !m_channelErrors[i].isEmpty() && state == Client104::Disconnected && !(m_clients[i] && m_clients[i]->autoReconnect())},
+            {"status", state == Client104::Connected ? "已连接" : m_clients[i] && m_clients[i]->autoReconnect() ? "正在重连" : state == Client104::Connecting ? "连接中" : !m_channelErrors[i].isEmpty() ? "连接失败" : "未连接"}});
     }
     return rows;
 }
@@ -926,6 +996,10 @@ void NetworkPageState::launchServer(qintptr socket)
     if (!m_server) {
         m_server = new Server61850(this);
         connect(m_server, &Server61850::stateChanged, this, [this](Server61850::ServerState state) {
+            if (m_cancelingStartup && state == Server61850::Running) {
+                m_server->stopServer();
+                emit changed(); return;
+            }
             if (state == Server61850::Running) m_serverStartupFailed = false;
             if (state == Server61850::Running || state == Server61850::Stopped) {
                 m_serverStartupPending = false;
@@ -992,6 +1066,9 @@ void NetworkPageState::stopServer()
 
 void NetworkPageState::finishStopServices()
 {
+    m_stopDispatchFinished = true;
+    m_masterReconnectEligible = false;
+    for (auto *client : m_clients) if (client) client->setAutoReconnect(false);
     cancelStartup();
     m_channelErrors.fill({});
     m_startupFailed = false;

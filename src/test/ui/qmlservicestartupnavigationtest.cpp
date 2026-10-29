@@ -19,6 +19,7 @@
 #include <QTcpSocket>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <QThread>
 #include <cstdio>
 
 class QmlServiceStartupNavigationTest final : public QObject
@@ -48,8 +49,8 @@ class QmlServiceStartupNavigationTest final : public QObject
         const auto preview = EngineeringImportTask::prepare(f.directory.path(), scd, 1);
         if (!preview.isValid() || !EngineeringImportTask::commit(preview.prepared, {0}, {}).committed
             || !query.exec("UPDATE ied SET ip='192.0.2.11'")) return false;
-        if (!withPoints) return true;
         ProjectStore files; files.setDatabase(f.db);
+        if (!withPoints) return files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0;
         PointTableStore points; points.setDatabase(f.db);
         IedStore ieds; ieds.setDatabase(f.db);
         MappingStore mappings; mappings.setDatabase(f.db);
@@ -80,7 +81,7 @@ private slots:
         WorkflowPrerequisites prerequisites;
         prerequisites.hasProject = true;
         prerequisites.mode = ProjectMode::kStationRemoteCheck;
-        prerequisites.fileTypes = {1, 2}; prerequisites.simulationAvailable = true;
+        prerequisites.fileTypes = {1, 2, 4};
         WorkflowState workflow; workflow.setNavigation(prerequisites.navigation());
         QSignalSpy completed(&workflow, &WorkflowState::simulationNavigationCompleted);
         QSignalSpy blocked(&workflow, &WorkflowState::simulationNavigationBlocked);
@@ -96,11 +97,14 @@ private slots:
         workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
         workflow.setCurrentPage(0); workflow.beginServiceStartup(); workflow.setCurrentPage(2);
         workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
-        prerequisites.simulationAvailable = false; workflow.setNavigation(prerequisites.navigation());
+        auto blockedNavigation = prerequisites.navigation();
+        auto simulationStep = blockedNavigation.at(3).toMap();
+        simulationStep["available"] = false; simulationStep["reason"] = QStringLiteral("测试阻断");
+        blockedNavigation[3] = simulationStep; workflow.setNavigation(blockedNavigation);
         workflow.beginServiceStartup(); workflow.completeServiceStartup();
         QCOMPARE(workflow.currentPage(), 2); QCOMPARE(blocked.size(), 1);
         QCOMPARE(blocked.first().first().toString(), workflow.blockedReason(3));
-        prerequisites.simulationAvailable = true; workflow.setNavigation(prerequisites.navigation());
+        workflow.setNavigation(prerequisites.navigation());
         workflow.completeServiceStartup(); QCOMPARE(workflow.currentPage(), 2);
         workflow.beginServiceStartup(); workflow.completeServiceStartup();
         QCOMPARE(workflow.currentPage(), 3); QCOMPARE(completed.size(), 2);
@@ -137,8 +141,8 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
         QTRY_VERIFY(network->ready() && !network->parametersFrozen());
-        if (scenario != "missing-data") QTRY_VERIFY(workflow.canEnter(3));
-        else QVERIFY(!workflow.canEnter(3));
+        QTRY_VERIFY(workflow.canEnter(3));
+        if (scenario == "missing-data") QVERIFY(!imports.preAcceptance()->property("canStart").toBool());
         workflow.setCurrentPage(scenario == "start-on-import" ? 0 : 2);
         network->setField("port104", server.serverPort()); network->addChannel();
         network->setChannel(0, true, "127.0.0.1"); network->setChannel(1, true, "127.0.0.2");
@@ -170,7 +174,10 @@ private slots:
         QVERIFY(!network->servicesReady()); QCOMPARE(completed.size(), 0);
         if (scenario == "leave-return") { workflow.setCurrentPage(0); workflow.setCurrentPage(2); }
         if (scenario == "stop") {
-            network->disconnect104(); QTRY_VERIFY(!network->active104());
+            auto *disconnectAll = find(window->contentItem(), "btn_network_establish"); QVERIFY(disconnectAll);
+            QTRY_VERIFY(disconnectAll->isVisible() && disconnectAll->isEnabled());
+            QCOMPARE(disconnectAll->property("text").toString(), QString("断开全部通道"));
+            QVERIFY(QMetaObject::invokeMethod(disconnectAll, "clicked")); QTRY_VERIFY(!network->active104());
             QVERIFY(!aborted.isEmpty()); QCOMPARE(workflow.currentPage(), 2);
         } else {
             if (scenario == "partial-failure") {
@@ -182,23 +189,20 @@ private slots:
             }
             peers[1]->write(QByteArray::fromHex("68040b000000")); peers[1]->flush();
             QTRY_VERIFY(network->servicesReady());
-            if (scenario == "success") {
+            if (scenario == "success" || scenario == "missing-data") {
                 QTRY_COMPARE(workflow.currentPage(), 3); QCOMPARE(completed.size(), 1);
                 auto *button = find(window->contentItem(), "btn_page_3"); QVERIFY(button);
                 QTRY_VERIFY(button->hasActiveFocus());
                 QVERIFY(!imports.preAcceptance()->property("active").toBool());
+                if (scenario == "missing-data") {
+                    QVERIFY(!imports.preAcceptance()->property("canStart").toBool());
+                    QCOMPARE(blocked.size(), 0);
+                }
                 workflow.setCurrentPage(2); network->refreshRecovery();
                 QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 1);
             } else {
                 QCOMPARE(workflow.currentPage(), scenario == "start-on-import" ? 0 : 2);
                 QCOMPARE(completed.size(), 0);
-                if (scenario == "missing-data") {
-                    QCOMPARE(blocked.size(), 1);
-                    auto *dialog = window->findChild<QObject *>("dlg_workflow_message"); QVERIFY(dialog);
-                    QTRY_VERIFY(dialog->property("visible").toBool());
-                    QVERIFY(dialog->property("message").toString().contains(workflow.blockedReason(3)));
-                    network->refreshRecovery(); QCOMPARE(blocked.size(), 1);
-                }
             }
         }
         network->finishStopServices(); QTRY_VERIFY(!network->active104());
@@ -215,7 +219,8 @@ private slots:
         QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
         network->establishChannels(); QVERIFY(network->busy()); QVERIFY(network->startupInProgress());
         // A stop during asynchronous persistence must not dispatch its completion.
-        network->finishStopServices(); QVERIFY(!network->startupInProgress()); QTRY_VERIFY(!network->busy());
+        network->cancelEstablishChannels(); QVERIFY(!network->startupInProgress());
+        QTRY_VERIFY(!network->busy() && !network->cancelingStartup());
         QVERIFY(!network->active104()); QVERIFY(!server.hasPendingConnections()); QCOMPARE(started.size(), 1);
         QCOMPARE(network->startupStatus(), QString("本次建立已取消"));
         network->establishChannels(); QTRY_VERIFY(server.hasPendingConnections());
@@ -244,6 +249,9 @@ private slots:
         QCoreApplication::processEvents();
         firstInput = find(window->contentItem(), "le_network_104_0"); QVERIFY(firstInput);
         network->establishChannels(); QVERIFY(network->startupInProgress()); network->establishChannels(); QCOMPARE(started.size(), 1);
+        auto *startupAction = find(window->contentItem(), "btn_network_establish"); QVERIFY(startupAction);
+        QCOMPARE(startupAction->property("text").toString(), QString("取消建立"));
+        QVERIFY(startupAction->isEnabled());
         QList<QTcpSocket *> peers;
         QTRY_VERIFY(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 2; })());
         QTcpSocket *retainedPeer = nullptr, *failedPeer = nullptr;
@@ -259,6 +267,10 @@ private slots:
         QVERIFY(network->channels()[1].toMap().value("failed").toBool()); QVERIFY(!network->servicesReady());
         QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
         QVERIFY(!network->canEditChannel(0)); QVERIFY(!network->canEditChannel(1));
+        auto *mainAction = find(window->contentItem(), "btn_network_establish"); QVERIFY(mainAction);
+        auto *retry = find(window->contentItem(), "btn_network_retry_failed"); QVERIFY(retry);
+        QCOMPARE(mainAction->property("text").toString(), QString("断开全部通道"));
+        QTRY_VERIFY(retry->isVisible() && retry->isEnabled());
         auto *secondInput = find(window->contentItem(), "le_network_104_1"); QVERIFY(secondInput);
         QVERIFY(!firstInput->isEnabled()); QVERIFY(!secondInput->isEnabled());
         auto *edit = find(window->contentItem(), "btn_network_edit_failed"); QVERIFY(edit); QTRY_VERIFY(edit->isVisible() && edit->isEnabled());
@@ -279,6 +291,8 @@ private slots:
         QTRY_VERIFY(retryPeer->bytesAvailable() >= 6); QCOMPARE(retryPeer->read(6), QByteArray::fromHex("680407000000"));
         retryPeer->write(QByteArray::fromHex("68040b000000")); retryPeer->flush();
         QTRY_VERIFY(network->servicesReady() && !network->startupInProgress()); QVERIFY(!network->startupFailed());
+        QCOMPARE(mainAction->property("text").toString(), QString("断开全部通道"));
+        QVERIFY(!retry->isVisible());
         QCOMPARE(network->currentClient(), retainedClient); QVERIFY(retainedClient->isConnected());
         QCOMPARE(retainedPeer->state(), QAbstractSocket::ConnectedState); QVERIFY(!server.hasPendingConnections());
         QCOMPARE(started.size(), 3); QCOMPARE(completed.size(), 1); QCOMPARE(workflow.currentPage(), 3);
@@ -287,6 +301,24 @@ private slots:
         QVERIFY(network->startupStatus().contains("尚未全部就绪"));
         network->finishStopServices(); QTRY_VERIFY(!network->active104()); QVERIFY(warnings.isEmpty());
     }
+    void cancelConnecting104()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        network->setField("port104", server.serverPort()); network->setChannel(0, true, "127.0.0.1");
+        QSignalSpy aborted(network, &NetworkPageState::serviceStartupAborted);
+        network->establishChannels(); QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6); QVERIFY(network->startupInProgress());
+        network->cancelEstablishChannels();
+        QTRY_VERIFY(!network->cancelingStartup() && !network->active104());
+        QVERIFY(!network->startupInProgress()); QVERIFY(!aborted.isEmpty());
+        QCOMPARE(network->startupStatus(), QString("本次建立已取消"));
+        QVERIFY(!network->servicesReady());
+    }
 #ifdef Q_OS_LINUX
     void unifiedStartup_data()
     {
@@ -294,7 +326,7 @@ private slots:
         for (const auto &mode : {ProjectMode::kStationRemoteCheck, ProjectMode::kMasterStationPointMatch,
                                 ProjectMode::kMasterStationSimulation, ProjectMode::kSequenceForwarding})
             QTest::newRow(mode) << QString(mode) << QString("success");
-        for (const auto *scenario : {"leave-return", "cancel", "helper-failure", "save-failure", "client-save-failure", "bad-104", "bad-server"})
+        for (const auto *scenario : {"leave-return", "cancel", "cancel-helper", "helper-failure", "save-failure", "client-save-failure", "bad-104", "bad-server"})
             QTest::newRow(scenario) << QString(ProjectMode::kStationRemoteCheck) << QString(scenario);
     }
     void unifiedStartup()
@@ -315,7 +347,7 @@ private slots:
                     }
                 }
                 process->start(QCoreApplication::applicationFilePath(), {"--fake-network-helper",
-                    scenario == "helper-failure" || !helperError.isEmpty() ? "failure" : "success", path});
+                    scenario == "helper-failure" || !helperError.isEmpty() ? "failure" : scenario == "cancel-helper" ? "slow" : "success", path});
             });
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network.ready() && !network.parametersFrozen());
         WorkflowState workflow; workflow.setNavigation(imports.workflowNavigation()); QTRY_VERIFY(workflow.canEnter(3)); workflow.setCurrentPage(2);
@@ -351,6 +383,12 @@ private slots:
                     if (scenario == "leave-return") { workflow.setCurrentPage(0); workflow.setCurrentPage(2); }
                     network.confirmNetwork(scenario != "cancel");
                     if (scenario == "cancel") { QVERIFY(!network.startupInProgress()); QCOMPARE(helperCalls, 0); }
+                    else if (scenario == "cancel-helper") {
+                        QVERIFY(network.busy()); network.cancelEstablishChannels();
+                        QVERIFY(network.cancelingStartup());
+                        QTRY_VERIFY(!network.cancelingStartup() && !network.busy());
+                        QVERIFY(!network.activeServer()); QVERIFY(!network.active104());
+                    }
                     else if (scenario == "helper-failure") {
                         QTRY_VERIFY(!network.busy()); QVERIFY(network.startupFailed()); QVERIFY(!network.startupInProgress());
                     } else { QTRY_VERIFY(network.server() && network.server()->isRunning()); QVERIFY2(helperError.isEmpty(), qPrintable(helperError)); }
@@ -507,6 +545,7 @@ int main(int argc, char **argv)
     if (argc >= 4 && QByteArray(argv[1]) == "--fake-network-helper") {
         QCoreApplication app(argc, argv);
         if (QByteArray(argv[2]) == "failure") { std::fputs("simulated helper failure", stderr); return 1; }
+        if (QByteArray(argv[2]) == "slow") QThread::msleep(400);
         std::fputs("{}", stdout); std::fflush(stdout); return 0;
     }
     QGuiApplication app(argc, argv);

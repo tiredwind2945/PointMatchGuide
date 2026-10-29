@@ -152,6 +152,10 @@ private slots:
         const auto firstReport = PointMatchReportReader::read(fixture.directory.path());
         QCOMPARE(firstReport.data.total, 2); QCOMPARE(firstReport.data.unexecuted, 1);
         transport.connected = true; emit transport.channelStateChanged();
+        QVERIFY(!task->running());
+        QVERIFY(task->message().contains(QStringLiteral("104 已恢复")));
+        QVERIFY(task->message().contains(QStringLiteral("与主站确认")));
+        QCOMPARE(transport.writes, 1);
         QTRY_VERIFY(task->canResume());
         task->resumeTask(original.id); QTRY_VERIFY(task->running());
         QCOMPARE(transport.writes, 1);

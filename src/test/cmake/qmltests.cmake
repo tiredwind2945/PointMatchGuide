@@ -171,7 +171,7 @@ add_test(NAME stationremoteautoworkflow COMMAND pmg_stationremoteauto_test
     missingAndDuplicateBackendEventsCannotPass missingBothEdgesCannotPassDespiteGiBaseline
     failedResultSaveProtectsProjectAndRetryDoesNotSend disconnectWhileFinishingRemainsInterrupted
     failedResultSaveAfterEndingRemainsInterrupted destructionPersistsUnknownRequestWithoutResending
-    stopDuringTaskCreationNeverDispatches connectionBadgesFollowEnabledChannels)
+    stopDuringTaskCreationNeverDispatches stopAllServicesSettlesAutomaticTask connectionBadgesFollowEnabledChannels)
 set_tests_properties(stationremoteauto stationremoteautoworkflow PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME stationbackendlogworkflow COMMAND pmg_stationremoteauto_test

@@ -80,6 +80,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
         [this]
         {
+            if (m_104Interrupted && m_transport->is104Connected() && !m_persistenceFailed)
+                m_message = QStringLiteral("104 已恢复，上一轮任务已中断；请与主站确认后重新开始。");
             if (!m_transport->is104Connected() || !m_transport->is61850ServerRunning()
                 || (!m_transport->hasRequiredReportReceivers()
                     && !m_engine.canStartWithoutReceivers()))
@@ -226,6 +228,9 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_lock.reset();
                 m_message = m_request.finishState == "PERSISTENCE_FAILED"
                     ? QStringLiteral("记录已重试保存，批次因持久化故障停止。")
+                    : m_104Interrupted
+                        ? (m_transport->is104Connected() ? QStringLiteral("104 已恢复，上一轮任务已中断；请与主站确认后重新开始。")
+                           : QStringLiteral("104 已断开，上一轮任务已中断；请恢复通信后与主站确认再重新开始。"))
                     : r.status.state == "COMPLETED"
                         ? QStringLiteral("任务全部点本地更新完成，记录已保存；主站验收结论仍需外部核对。")
                         : QStringLiteral("任务已结束，尚有未完成点；可确认现场状态后按原任务继验。");
@@ -277,6 +282,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     connect(&m_engine, &MasterStationPointMatchEngine::finished, this,
         [this](MasterStationPointMatchEngine::FinishReason reason)
         {
+            if (reason == MasterStationPointMatchEngine::FinishReason::ChannelInterrupted && !m_transport->is104Connected())
+                m_104Interrupted = true;
             m_stopping = true;
             if (m_finishState != "PERSISTENCE_FAILED")
                 m_finishState = reason == MasterStationPointMatchEngine::FinishReason::UserStopped
@@ -385,6 +392,7 @@ void MasterStationPointMatchState::reload()
     if (m_runId || m_writing || running())
         return;
     ++m_generation;
+    m_104Interrupted = false;
     m_ready = false;
     m_received = 0;
     m_receivedPointIds.clear();
@@ -612,6 +620,7 @@ void MasterStationPointMatchState::start()
         emit changed();
         return;
     }
+    m_104Interrupted = false;
     beginTaskWrite(false);
 }
 void MasterStationPointMatchState::flush()

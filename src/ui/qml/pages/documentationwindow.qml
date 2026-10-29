@@ -363,10 +363,11 @@ ApplicationWindow {
                         spacing: 4
                         Label {
                             visible: index === 0 || index === 1 || index === 5
-                            height: visible ? 28 : 0
+                            height: visible ? 30 : 0
                             text: index === 0 ? "开始使用" : index === 1 ? "对点模式" : "协议与排查"
-                            color: reader.colors.muted
-                            font.pixelSize: 12
+                            color: reader.colors.ink
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
                             verticalAlignment: Text.AlignBottom
                             leftPadding: 10
                             bottomPadding: 4
@@ -378,7 +379,7 @@ ApplicationWindow {
                             objectName: "btn_document_" + modelData.id
                             width: topicsList.width
                             height: 50
-                            leftPadding: 12
+                            leftPadding: 20
                             rightPadding: 10
                             flat: true
                             onClicked: reader.state.openTopic(modelData.id)
