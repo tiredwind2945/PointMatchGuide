@@ -45,6 +45,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
       m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read)),
       m_interfaceReader(interfaceReader ? std::move(interfaceReader) : InterfaceReader(readNetworkInterfaces))
 {
+    connect(m_communication.logs(), &CommunicationLogController::exportingChanged, this, &NetworkPageState::changed);
     m_iedFilter.setSourceModel(&m_iedModel);
     m_iedFilter.setFilterRole(NetworkIedModel::SearchARole);
     m_iedFilter.setFilterCaseSensitivity(Qt::CaseInsensitive);
@@ -108,6 +109,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 if (!config.channels.at(i).enabled) continue;
                 if (!m_clients[i]) {
                     auto *client = new Client104(this); m_clients[i] = client;
+                    m_communication.attachClient(i, client);
                     client->setAutoReconnect(false);
                     connect(client, &Client104::initializationComplete, this, [this,i] {
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentInitializationComplete();
@@ -183,6 +185,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 client->setLocalAddress({}); client->setAsduAddr(quint16(config.asdu));
                 client->setCommandTimeoutMs(config.timeout);
                 client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
+                m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(config.channels.at(i).remoteIp).arg(config.remotePort));
                 client->connectTo(config.channels.at(i).remoteIp, config.remotePort);
             }
             setMessage(false, QStringLiteral("配置已保存，正在连接启用的通道。"));
@@ -206,6 +209,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
 NetworkPageState::~NetworkPageState()
 {
     m_loader.waitForFinished(); m_saver.waitForFinished();
+    m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->shutdownAndWait(10000);
     m_network.stopTimeSync();
@@ -425,6 +429,7 @@ void NetworkPageState::setLoadMessage(const QString &message)
 }
 void NetworkPageState::reload()
 {
+    m_communication.resetProject(m_imports->hasProject() ? m_imports->projectDirectory() : QString(), projectMode());
     cancelStartup();
     m_channelErrors.fill({});
     m_lastTx.fill({}); m_lastRx.fill({});
@@ -877,7 +882,8 @@ void NetworkPageState::disconnect104()
     cancelStartup();
     emit serviceStartupAborted();
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kMasterStationSimulation)) { emit servicesStopRequested(); return; }
-    m_imports->accounts()->invalidate(this); for (auto *client : m_clients) if (client) client->disconnect(); emit changed(); }
+    m_imports->accounts()->invalidate(this); m_communication.manualDisconnect();
+    for (auto *client : m_clients) if (client) client->disconnect(); emit changed(); }
 void NetworkPageState::startServer() { save(true); }
 void NetworkPageState::confirmNetwork(bool accepted)
 {
@@ -995,6 +1001,7 @@ void NetworkPageState::finishStopServices()
     m_imports->accounts()->invalidate(this);
     m_serverStartupFailed = false;
     m_serverStartupPending = false;
+    m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
     m_network.stopTimeSync(); emit changed();
@@ -1003,5 +1010,7 @@ void NetworkPageState::finishStopServices()
 quint64 NetworkPageState::requestInterrogation(int channel)
 {
     if(channel<0 || channel>=max104Channels() || !m_config.client.channels[channel].enabled || !m_clients[channel])return 0;
-    return m_clients[channel]->requestGeneralInterrogation();
+    const auto request = m_clients[channel]->requestGeneralInterrogation();
+    m_communication.interrogationSubmitted(channel, request);
+    return request;
 }

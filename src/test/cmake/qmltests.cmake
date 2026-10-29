@@ -83,7 +83,7 @@ set_tests_properties(qmlengineeringimport PROPERTIES TIMEOUT 120 LABELS "project
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 # Run the dependency's real BIFF8 fixture without duplicating its parser or binary sample.
-add_executable(pmg_qt6legacyxls_test ${PMG_QML_POWERCOMM_SOURCE_DIR}/tests/testxlsxparser.cpp)
+add_executable(pmg_qt6legacyxls_test ${PMG_QML_POWERCOMM_SOURCE_DIR}/tests/data/testxlsxparser.cpp)
 target_link_libraries(pmg_qt6legacyxls_test PRIVATE Qt6::Test PowerComm::Data QXlsx::QXlsx)
 target_compile_features(pmg_qt6legacyxls_test PRIVATE cxx_std_17)
 if(MSVC)
@@ -412,3 +412,20 @@ target_include_directories(pmg_sftptransfer_test PRIVATE ${PMG_SOURCE_ROOT})
 target_link_libraries(pmg_sftptransfer_test PRIVATE pmg_report_integrity Qt6::Concurrent Qt6::Test)
 add_test(NAME sftptransfer COMMAND pmg_sftptransfer_test)
 set_tests_properties(sftptransfer PROPERTIES TIMEOUT 30 LABELS "platform;filetransfer;qt6")
+
+# Communication log migration: deterministic rules, bounded snapshots and UI integration.
+foreach(test IN ITEMS iec104triage communicationlogsnapshot communicationlogregressions communicationdiagnostics)
+    if(test STREQUAL "iec104triage")
+        set(source simulation/iec104triagetest.cpp)
+    elseif(test STREQUAL "communicationdiagnostics")
+        set(source ui/communicationdiagnosticstest.cpp)
+    else()
+        set(source logging/${test}test.cpp)
+    endif()
+    add_executable(pmg_${test}_test ${PMG_SOURCE_ROOT}/test/${source})
+    pmg_add_qml_workflow(pmg_${test}_test)
+    target_link_libraries(pmg_${test}_test PRIVATE Qt6::Test)
+    add_test(NAME ${test} COMMAND pmg_${test}_test)
+    set_tests_properties(${test} PROPERTIES TIMEOUT 90 LABELS "ui;communication;qt6"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+endforeach()

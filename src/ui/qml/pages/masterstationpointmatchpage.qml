@@ -13,11 +13,12 @@ Ui.WorkbenchViewport {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
+                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs() }
                 objectName: "grp_master_station_connections"
                 colors: page.colors
                 implicitHeight: 32
                 entries: [
-                    { "protocol": "104", "status": page.channel104.status || "未连接",
+                    { "protocol": "104", "interactive": true, "status": page.channel104.status || "未连接",
                       "tone": page.channel104.connected === true ? "connected"
                           : page.channel104.status === "连接中" ? "pending" : "neutral",
                       "details": "主站对点模块 · 104\n" + (page.channel104.ip || "未配置 IP 地址"),

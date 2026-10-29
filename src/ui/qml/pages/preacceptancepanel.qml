@@ -15,6 +15,7 @@ ColumnLayout {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
+                onEntryClicked: protocol => { if (protocol === "104") panel.imports.network.communication.showLogs() }
                 colors: panel.colors
                 implicitHeight: 32
                 entries: {
@@ -24,7 +25,7 @@ ColumnLayout {
                     const pending = enabled.some(channel => channel.status === "连接中")
                     const failed = enabled.some(channel => channel.failed)
                     const current = Number(panel.imports.network.fields.activeChannel) + 1
-                    return [{protocol: "104", status: enabled.length ? connected + "/" + enabled.length + " 已连接" : "未配置",
+                    return [{protocol: "104", interactive: true, status: enabled.length ? connected + "/" + enabled.length + " 已连接" : "未配置",
                         tone: connected === enabled.length && enabled.length ? "connected" : pending ? "pending" : failed ? "failed" : "neutral",
                         details: "控制通道：远动机 " + current + "\n" + panel.state.channelSummary
                             + "\n" + channels.map((channel, index) => channel.enabled

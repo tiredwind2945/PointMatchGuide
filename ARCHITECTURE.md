@@ -155,7 +155,7 @@ pointmatchguide/
 - 工程管理是启动入口。只有工程数据库成功打开后才进入工作台；取消选择或关闭管理页退出应用，打开失败保留管理页及错误信息。工作台顶部工程栏可以重新打开管理页。
 - `src/ui/context`：工作流步骤准入的轻量值契约。
 - `src/ui/qml`：默认 Qt 6/QML 表现层，包含五步导航、主题、工程导入文件总览、静态校验、通道建立、站内远动校核、后台验证、主厂站对点、顺序手动转发及模式报告工作台。`ImportPageState` 在 QtConcurrent 任务中调用 Store 的 `ProjectOverviewReader`，只向 QML 发布值快照；QML 不直接访问数据库或协议。读取使用任务内独立的只读连接，在同一读事务内冻结工程信息、当前文件及点数；快照读取本身不建表、不更新最近工程或活动工程单例；成功的用户打开操作由工程管理状态另行登记最近工程，单纯刷新不登记。四类导入由 `projectdata/import` 的 `CimeImportTask`、`EngineeringImportTask` 复用现有 Worker。SCD 先预解析并选择 IED，RCD/主站点表预解析后确认偏移，主站模拟模式允许无 SCD 导入 RCD/主站点表，其他模式及 CIME 保留先有 SCD 的前置条件；稳定副本、数据替换、偏移保存、必要的映射重建和版本登记按原事务契约提交后才刷新页面。预览不持有数据库连接，取消或失败清理副本及工程导入锁；令牌仅允许提交一次。关闭工程丢弃在途读取结果，写入期间禁止关闭、切换和重复导入，销毁状态时等待任务释放连接。`src/app/qmlmain.cpp` 通过初始属性注入状态，QML 引擎先于状态销毁。该入口不加载 Widgets，是 `pointmatchguide` 唯一构建入口。保留 `PointMatchGuideQml` 配置命名空间，不自动合并旧配置库。安全开关开启时由 `AccountState` 完成登录、首次改密和操作授权后进入工作台。
-- `src/ui/widgets`：不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 发布，`QuickWindowChrome` 仅适配原生窗口交互。菜单统一使用共享 `Menu`、`MenuItem` 和 `MenuSeparator`，包括自动生成的子菜单入口；菜单、下拉选项和工具服务弹层复用 `MenuBackground`，页面只配置内容、主题和交互。目录名不表示依赖 Qt Widgets。
+- `src/ui/widgets`：不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 发布，`QuickWindowChrome` 仅适配原生窗口交互。除直接移植原版视觉的通信诊断面板外，菜单统一使用共享 `Menu`、`MenuItem` 和 `MenuSeparator`，包括自动生成的子菜单入口；菜单、下拉选项和工具服务弹层复用 `MenuBackground`，页面只配置内容、主题和交互。目录名不表示依赖 Qt Widgets。
 - `src/ui/qml/pages` 保存 QML 视图，`states` 保存页面编排和通信适配，`models` 保存只消费值快照的文件、日志与主站数据模型。模型不访问数据库或协议；资源清单保持既有 QRC URL 与别名。
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
@@ -198,7 +198,7 @@ QR 日志发送、自定义 MMS 端口和关于窗口版本显示已明确退出
 
 - `src/projectdata/pointtypes.h`：供 Store、导入、校验、对点、模拟和报告共同使用的稳定点类型及 IOA 归一化规则；Store 对该文件的类型依赖是允许的共享值类型依赖，不表示 Store 可以依赖 ProjectData 的流程实现。
 - `src/projectdata/matching`：引用、名称及网关通信控制点语义匹配。
-- `src/simulation`：104 命令规则及只消费引用快照的 MMS 引用索引。
+- `src/simulation`：104 命令规则、消费会话事实的确定性排查规则及只消费引用快照的 MMS 引用索引。
 - `src/store/*/*types.h`、`src/store/pointdata/pointdatarecords.h`：按持久化所有权划分的稳定值对象。
 
 共享业务规则不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObject`、signals/slots 或纯数据回调，而不是操作界面控件。
@@ -558,6 +558,14 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 
 关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim`、`log.ptm`、`log.performance.runtime`、`log.performance.runtime.summary` 和 `log.performance.iec61850`。详细格式、轮转与归属规则见[通信与运行维护](docs/development/runtime.md#日志性能与归档)。
 
+### 104 结构化通信诊断
+
+数据模拟页底部通信状态条中的 104 区域可点击或通过键盘打开独立非模态“通信日志”窗口；站内远动校核、主站模拟（含人工预验收）及主厂站自动对点共用此入口。窗口上半区直接复用 PowerCommTools 的通信日志面板，下半区复用问题排查内容，使用可拖动的纵向分隔条，不再打开独立排查弹窗。配套纯视觉控件与主题隔离在 `ui/widgets/qml/powercomm`，由主窗口主题同步驱动，不依赖 PowerCommTools 应用服务。窗口展示所有已采集的 104 通道，筛选日志和选择排查通道不修改实际控制通道；关闭窗口不停止通信。61850 区域仅显示状态，不响应点击；该窗口当前只采集 104 结构化记录。
+
+`NetworkPageState` 持有 `CommunicationDiagnosticsState`，在创建既有 Client 时订阅公共结构化帧、诊断事件和请求结果，不另建协议连接。`integration/powercomm/iec104logrecords` 将 Core 已解码的值记录适配为通用日志值；`logging/communication` 保存记录、快照编码与异步导出，UI Models 仅持有值记录，UI States 负责有界批量刷新、筛选、关联定位和窗口状态。每次连接分配独立会话身份，通道、会话与请求共同限定证据；重连保留旧日志但重置当前判定，工程刷新/关闭清除显示、待刷新记录及冻结快照。导出仅消费冻结值，后台保存期间保护工程切换与正常退出，析构等待写入任务。
+
+`simulation/Iec104Triage` 复用 PowerCommTools 的确定性客户端排查规则，不解析字节或控制通信。排查按当前连接事实显示成立、不成立或证据不足；缺少证据不推断 TCP 拒绝、丢帧或主站挤占。总召通过既有通道入口留存提交编号，帧观察也覆盖其他公共 Client 调用；提交不代表对端收到。`CommunicationPointRepository` 在任务独立只读连接中读取已提交主站点表，仅以遥信/遥测线上地址及类型冻结可比较基准，控制点不参与缺失统计。观察窗口包含同期自发数据，点数上限、无基准及读取失败均保留证据限制。主厂站模式不要求总召，排查不产生额外总召或命令。诊断结果不写入验收结果、对点报告或项目 Schema。
+
 ## 10. 测试架构
 
 测试按风险和依赖分层：
@@ -594,7 +602,7 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 
 平台差异应收敛在协议适配、网络辅助和打包层，业务规则与 Store 接口保持一致。
 
-无边框主窗口的四角由 `ui/widgets/QuickWindowChrome` 统一处理：Windows 11 优先使用 DWM 原生圆角及阴影；不支持该属性的平台使用 12 个逻辑像素的圆角窗口遮罩（Linux X11、Windows 10），同时裁切标题栏、状态栏和模态遮层。窗口大小变化时更新遮罩，最大化和全屏时清除遮罩、还原时恢复；其他 Linux 窗口系统的外形裁切由平台对窗口遮罩的支持决定。
+无边框主窗口和通信日志窗口的四角由 `ui/widgets/QuickWindowChrome` 统一处理：Windows 11 优先使用 DWM 原生圆角及阴影；不支持该属性的平台使用 12 个逻辑像素的圆角窗口遮罩（Linux X11、Windows 10），同时裁切标题栏、状态栏和模态遮层。窗口大小变化时更新遮罩，最大化和全屏时清除遮罩、还原时恢复；其他 Linux 窗口系统的外形裁切由平台对窗口遮罩的支持决定。
 
 发布脚本面向默认 Qt 6.8+ / QML Release 入口，从指定的生产 CMake 构建缓存确认源码、
 产物路径、版本及 Qt SDK，不从 Debug 或其他构建目录猜测可执行文件。

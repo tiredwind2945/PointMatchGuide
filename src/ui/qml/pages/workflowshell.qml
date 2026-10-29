@@ -38,7 +38,7 @@ ApplicationWindow {
         ? imports.sequenceManual.executing : false
     // Simulation completion notifies its own state, independently of imports.pointMatchBusy.
     readonly property bool shutdownBlocked: imports.simulation.busy || imports.accounts.busy || imports.accounts.pending
-        || workflow.logExport.busy || imports.projects.scdBusy || imports.projects.creating
+        || imports.network.communication.log.exporting || workflow.logExport.busy || imports.projects.scdBusy || imports.projects.creating
         || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing
         || imports.report.exporting || imports.pointMatchBusy
         || imports.validation.running || imports.network.busy || imports.network.preview.length > 0
@@ -70,6 +70,7 @@ ApplicationWindow {
             }
         }
         if (close.accepted && documentationWindow.item) documentationWindow.item.close()
+        if (close.accepted && communicationWindow.item) communicationWindow.item.close()
     }
     readonly property bool workspaceReady: imports.accounts.ready && imports.hasProject
     readonly property bool scdLoading: imports.projects.scdBusy || imports.projects.creating || imports.scdLoading
@@ -148,6 +149,20 @@ ApplicationWindow {
     }
     FolderDialog { id: projectFolder; title: "选择包含 project.db 的工程文件夹"; onAccepted: window.imports.openProject(selectedFolder) }
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"exportState":window.workflow.logExport,"colors":window}) }
+    Loader { id: communicationWindow; objectName: "loader_communication" }
+    Connections {
+        target: window.imports.network.communication
+        function onOpenRequested() {
+            if (!communicationWindow.item)
+                communicationWindow.setSource("qrc:/qml/communicationlogwindow.qml", {"state": window.imports.network.communication, "network": window.imports.network, "colors": window})
+            if (communicationWindow.item) {
+                communicationWindow.item.show()
+                communicationWindow.item.raise()
+                communicationWindow.item.requestActivate()
+            }
+        }
+        function onProjectReset() { if (communicationWindow.item) communicationWindow.item.close() }
+    }
     Loader { id: documentationWindow; objectName: "loader_documentation" }
     function showDocumentCenter() {
         if (!documentationWindow.item)

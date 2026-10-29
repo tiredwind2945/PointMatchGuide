@@ -1,5 +1,6 @@
 #pragma once
 #include "store/configuration/channelconfigrepository.h"
+#include "communicationdiagnosticsstate.h"
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/common/qmlnetworkoperation.h"
 #include "platform/network/common/managednetworkrecovery.h"
@@ -19,6 +20,7 @@ class ImportPageState;
 class NetworkPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject *communication READ communication CONSTANT)
     Q_PROPERTY(bool parametersFrozen READ parametersFrozen NOTIFY changed)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY changed)
@@ -64,6 +66,7 @@ public:
     explicit NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader = {},
                               QmlNetworkOperation::Launcher launcher = {}, InterfaceReader interfaceReader = {});
     ~NetworkPageState() override;
+    QObject *communication() { return &m_communication; }
     bool parametersFrozen() const;
     QVariantList sessions() const;
     QString projectMode() const;
@@ -82,7 +85,7 @@ public:
     bool editingFailedConfiguration() const { return m_editFailedConfiguration; }
     QString startupStatus() const;
     QString startupDetail() const;
-    bool protectsProject() const { return startupInProgress() || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
+    bool protectsProject() const { return m_communication.logs()->exporting() || startupInProgress() || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
@@ -179,6 +182,7 @@ private:
     bool editable(bool serverSection) const;
     void setMessage(bool serverSection, const QString &message);
     void setLoadMessage(const QString &message);
+    CommunicationDiagnosticsState m_communication;
     ImportPageState *m_imports;
     NetworkIedModel m_iedModel;
     QSortFilterProxyModel m_iedFilter;

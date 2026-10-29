@@ -40,9 +40,10 @@ ColumnLayout {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
+                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs() }
                 colors: page.colors
                 implicitHeight: 32
-                entries: [{protocol: "104", status: page.currentChannel.status || "未连接",
+                entries: [{protocol: "104", interactive: true, status: page.currentChannel.status || "未连接",
                     tone: page.currentChannel.connected ? "connected" : page.currentChannel.status === "连接中"
                         ? "pending" : page.currentChannel.failed ? "failed" : "neutral",
                     details: "当前通道：远动机 " + (Number(page.network.fields.activeChannel) + 1)

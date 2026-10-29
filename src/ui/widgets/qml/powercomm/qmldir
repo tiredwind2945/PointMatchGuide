@@ -1,0 +1,12 @@
+singleton Theme 1.0 theme.qml
+Panel 1.0 panel.qml
+AppButton 1.0 appbutton.qml
+AppComboBox 1.0 appcombobox.qml
+AppMenu 1.0 appmenu.qml
+AppMenuItem 1.0 appmenuitem.qml
+AppCheckBox 1.0 appcheckbox.qml
+AppTextField 1.0 apptextfield.qml
+AppToolButton 1.0 apptoolbutton.qml
+AppDialog 1.0 appdialog.qml
+ModernIcon 1.0 modernicon.qml
+AppScrollBar 1.0 appscrollbar.qml

@@ -73,6 +73,28 @@ target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
 
 function(pmg_configure_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogcopytext.h
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogexportcoordinator.cpp
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogexportcoordinator.h
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogexporter.cpp
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogexporter.h
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogjson.h
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogrecorder.cpp
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogrecorder.h
+        ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogrecords.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/communicationlogmodels.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/models/communicationlogmodels.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/communicationdiagnosticsstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/communicationlogcontroller.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/communicationdiagnosticsstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/communicationlogcontroller.cpp
+        ${PMG_QML_SOURCE_ROOT}/integration/powercomm/iec104logrecords.cpp
+        ${PMG_QML_SOURCE_ROOT}/integration/powercomm/iec104logrecords.h
+        ${PMG_QML_SOURCE_ROOT}/simulation/iec104triage.cpp
+        ${PMG_QML_SOURCE_ROOT}/simulation/iec104triage.h
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/communicationpointrepository.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/communicationpointrepository.h
+
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/displaytools.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/workbenchtoolbar.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/workbenchviewport.qml
@@ -400,6 +422,22 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/segmented.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/connectionstatus.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/displayfilter.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appbutton.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appcheckbox.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appcombobox.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appdialog.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appmenu.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appmenuitem.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/appscrollbar.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/apptextfield.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/apptoolbutton.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/modernicon.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/panel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/qmldir
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/powercomm/theme.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationlogpanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationtriageview.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationlogwindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflow.qrc)
     if(WIN32)
         target_sources(${target} PRIVATE

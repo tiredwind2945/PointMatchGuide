@@ -96,7 +96,7 @@ void MasterStationMonitor::interrogate()
 {
     if (!connected()) { m_message = QStringLiteral("请先连接当前 104 通道。"); emit changed(); return; }
     if (!m_imports->accounts()->authorize(this,"INTERROGATE_104",QStringLiteral("发送当前通道总召"),[this]{interrogate();})) return;
-    const auto request = m_network->currentClient()->requestGeneralInterrogation();
+    const auto request = m_network->requestInterrogation(m_network->fields().value("activeChannel").toInt());
     m_message = request ? QStringLiteral("总召请求已提交，等待远动机返回数据。") : QStringLiteral("总召未提交：已有总召在进行或通道暂不可用。"); emit changed();
 }
 

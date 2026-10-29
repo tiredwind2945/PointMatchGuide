@@ -71,6 +71,7 @@ Column {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
+                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs() }
                 objectName: "grp_simulation_connections"; colors: page.colors; implicitHeight: 32
                 entries: {
                     const channels = page.imports.network.channels
@@ -79,7 +80,7 @@ Column {
                     const pending = enabled.some(channel => channel.status === "连接中")
                     const failed = enabled.some(channel => channel.failed)
                     return [
-                        {protocol: "104", status: enabled.length === 1 ? enabled[0].status
+                        {protocol: "104", interactive: true, status: enabled.length === 1 ? enabled[0].status
                             : enabled.length ? connected + "/" + enabled.length + " 已连接" : "未配置",
                          tone: enabled.length && connected === enabled.length ? "connected" : pending ? "pending" : failed ? "failed" : "neutral",
                          details: "站内远动校核 · 104\n" + (enabled.length
