@@ -34,8 +34,8 @@ void checkFixture()
         "# 1 合成 DST1 NULL (OP1>1) YX NULL\n</合并计算生成量>\n"
         "<遥信转发信息>\n@ sn yxNo reference des alias type negative timeTag priv\n"
         "# 1 1 DST1 合成 NULL SinglePoint Positive true NULL\n"
-        "# 2 2 Gate.LD0.C_B5011X.netAErr 网络 NULL SinglePoint Positive true NULL\n"
-        "# 3 3 C_B5011XLD0/GGIO1$ST$Alm1$stVal 告警 NULL SinglePoint Positive true NULL\n"
+        "# 2 2 Gate.LD0.C_B5011X.netErr 网络 NULL SinglePoint Positive true NULL\n"
+        "# 3 3 C_B5011XLD0/GGIO1$ST$Alm1 告警 NULL SinglePoint Positive true NULL\n"
         "</遥信转发信息>\n"
         "<遥测转发信息>\n@ sn ycNo reference des alias type timeTag factor offset threshold priv\n"
         "# 1 1 C_B5011XMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f 电流 NULL FloatValue true 1 0 0 NULL\n"
@@ -62,7 +62,7 @@ void checkFixture()
     ValidateResult result;
     MappingValidator(ieds, parser).validate(result);
     CHECK(result.errorCount == 0 && result.warningCount == 0,
-          "IED+LD域、MX子信号和网关监视的文件校验通过");
+          "IED+LD域、遥信对象引用、MX子信号和网关监视的文件校验通过");
     CHECK(hasCode(result, "MAP011") && hasCode(result, "MAP012"), "特殊点使用独立信息项");
     ValidateResult format;
     RcdValidator(parser).validate(format);

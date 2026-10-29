@@ -130,6 +130,8 @@ void CoherenceCheckWorker::process()
             if (RefMatcher::canonicalReference(scdRef)
                 != RefMatcher::canonicalReference(referenceCheck.matchedReference))
                 errors << "引用不匹配";
+            else if (RefMatcher::canonicalReference(rcdRef) != RefMatcher::canonicalReference(scdRef))
+                notes << "对象引用匹配唯一状态值";
             else if (rcdRef != scdRef)
                 notes << "引用归一化匹配";
         }

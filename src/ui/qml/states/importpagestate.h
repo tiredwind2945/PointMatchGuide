@@ -65,6 +65,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QUrl importFolder READ importFolder NOTIFY importFolderChanged)
     Q_PROPERTY(bool awaitingConfirmation READ awaitingConfirmation NOTIFY previewChanged)
     Q_PROPERTY(int pendingType READ pendingType NOTIFY previewChanged)
+    Q_PROPERTY(bool generatedMasterPreview READ generatedMasterPreview NOTIFY previewChanged)
     Q_PROPERTY(QVariantList iedChoices READ iedChoices NOTIFY previewChanged)
     Q_PROPERTY(QVariantList offsetRows READ offsetRows NOTIFY previewChanged)
     Q_PROPERTY(QString recognitionSummary READ recognitionSummary NOTIFY previewChanged)
@@ -108,6 +109,7 @@ public:
     void rememberImportSource(const QUrl &sourceFile);
     bool awaitingConfirmation() const { return m_awaitingConfirmation; }
     int pendingType() const { return m_preview.fileType; }
+    bool generatedMasterPreview() const { return m_preview.generatedFromRcd; }
     QVariantList iedChoices() const;
     QVariantList offsetRows() const;
     QString recognitionSummary() const { return m_preview.recognitionSummary; }
@@ -126,6 +128,7 @@ public:
     Q_INVOKABLE void closeProject();
     Q_INVOKABLE void importCime(const QUrl &sourceFile);
     Q_INVOKABLE void prepareImport(int fileType, const QUrl &sourceFile);
+    Q_INVOKABLE void prepareGeneratedMaster();
     Q_INVOKABLE void confirmImport(const QVariantList &iedIndexes, const QVariantList &offsets);
     Q_INVOKABLE void cancelImport();
 signals:

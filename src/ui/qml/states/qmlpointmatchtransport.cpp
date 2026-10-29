@@ -5,6 +5,13 @@
 #include <cmath>
 #include "projectdata/matching/gatewaynetworkpolicy.h"
 
+namespace {
+QString gatewayValueKey(const GatewayNetworkTarget &target)
+{
+    return target.iedName + QLatin1Char('/') + target.networkLeg;
+}
+}
+
 QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObject *parent)
     : PointMatchTransport(parent), m_network(network)
 {
@@ -115,8 +122,9 @@ void QmlPointMatchTransport::bindServer()
         case Server::DataUpdateResult::Rejected:break;
         }
         // Network pseudo-points mirror only confirmed updates.
-        if(outcome==UpdateResult::Updated && gatewayNetworkTarget(ref).isValid())
-            m_gatewayValues[ref]=update.second.toBool();
+        const auto gate = gatewayNetworkTarget(ref);
+        if(outcome==UpdateResult::Updated && gate.isValid())
+            m_gatewayValues[gatewayValueKey(gate)]=update.second.toBool();
         emit updateFinished(id,outcome);
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationConnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
@@ -161,9 +169,10 @@ bool QmlPointMatchTransport::is61850PointReady(const QString &ref, int type) con
 }
 bool QmlPointMatchTransport::readYXValue(const QString &ref, bool &value) const
 {
-    if(gatewayNetworkTarget(ref).isValid()) {
+    const auto gate = gatewayNetworkTarget(ref);
+    if(gate.isValid()) {
         if(asyncPointReadiness(ref,PointType::YX)!=PointMatchReadiness::Ready)return false;
-        value=m_gatewayValues.value(ref,false);return true;
+        value=m_gatewayValues.value(gatewayValueKey(gate),false);return true;
     }
     QVariant raw;
     if (!is61850PointReady(ref, PointType::YX) || !m_network->server()->readData(ref, &raw)) return false;

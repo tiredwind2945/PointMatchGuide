@@ -77,7 +77,8 @@ SignalKind signalKind(const QString &reference, bool hasMergedMembers)
 
 bool MatchResult::complete() const
 {
-    return (kind == MatchKind::Exact || kind == MatchKind::Normalized) && candidates.size() == 1;
+    return (kind == MatchKind::Exact || kind == MatchKind::Normalized
+            || kind == MatchKind::ObjectValue) && candidates.size() == 1;
 }
 
 Index::Index(const QVector<Entry> &entries, const QSet<QString> &iedNames)
@@ -113,6 +114,15 @@ MatchResult Index::match(const QString &reference) const
     // 仅到 DO 的 MMS 引用即使与一条未展开的 FCDA 相等，也不是完整值叶子。
     if (key.count('$') == 2) {
         candidates += m_descendants.value(key);
+        // 仅兼容 ST 对象的直接状态值，不能从多层对象或多个候选推测具体信号。
+        if (referenceFc(key) == QLatin1String("ST") && candidates.size() == 1) {
+            const auto &entry = candidates.first();
+            const QString child = canonicalReference(entry.reference);
+            if ((child == key + QLatin1String("$stVal")
+                 || child == key + QLatin1String("$general"))
+                && (entry.valueLeafResolved || hasExplicitValueLeaf(entry.reference)))
+                return {MatchKind::ObjectValue, candidates};
+        }
         if (!candidates.isEmpty())
             return {candidates.size() > 1 ? MatchKind::Ambiguous : MatchKind::Partial, candidates};
     }

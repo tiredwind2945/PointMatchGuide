@@ -318,6 +318,9 @@ set_tests_properties(qmlpointmatchmodes qmlpointmatchmodesmapping qmlpointmatchm
     PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlpointmatchstarthints COMMAND pmg_qmlpointmatchmodes_test modeStartHintsFollowRequiredProtocols)
+add_test(NAME qmlsequencenetworkalias COMMAND pmg_qmlpointmatchmodes_test sequenceNetworkAliasUsesAControl)
+set_tests_properties(qmlsequencenetworkalias PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlpointmatchstarthints PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_executable(pmg_qmlworkbenchlayout_test ${PMG_SOURCE_ROOT}/test/ui/qmlworkbenchlayouttest.cpp)

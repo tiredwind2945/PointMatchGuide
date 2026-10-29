@@ -166,8 +166,8 @@ int main(int argc, char *argv[])
     CHECK(results.value(8).role == "gateway", "已知监视IED的网关告警单独分类");
     CHECK(results.value(9).role == "suspect", "不存在的网关监视IED失败");
     CHECK(results.value(10).role == "suspect", "点名含合成不能绕过引用校验");
-    CHECK(results.value(11).role == "suspect" && results.value(11).reason.contains("部分"),
-          "部分引用不能判通过");
+    CHECK(results.value(11).role == "pass" && results.value(11).statusText.contains("唯一状态值"),
+          "对象引用唯一状态值通过并说明匹配方式");
     CHECK(results.value(12).role == "suspect" && results.value(12).reason.contains("歧义"),
           "多候选引用不能判通过");
     CHECK(results.value(13).role == "synthetic", "遥信合成公式允许使用有效遥测子信号");

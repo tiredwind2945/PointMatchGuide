@@ -4,6 +4,9 @@
 #include "excelimportworker.h"
 #include "masterpointtablepreview.h"
 #include "store/metadata/projectoverviewreader.h"
+#include "store/pointdata/pointtablestore.h"
+#include "projectdata/pointtypes.h"
+#include <xlsxdocument.h>
 #include "store/configuration/pointtableimportconfigstore.h"
 
 #include <QCryptographicHash>
@@ -12,6 +15,7 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QScopeGuard>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSqlError>
 #include <QTemporaryDir>
@@ -30,6 +34,7 @@ public:
     std::shared_ptr<const RcdPointTableData> rcd;
     std::shared_ptr<const XlsxPointTable> master;
     // 0: preview, 1: committing, 2: consumed/cancelled.
+    bool generatedFromRcd = false;
     std::atomic<int> phase{0};
 
     void release(bool committed)
@@ -106,13 +111,13 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
                 && !file.value(QStringLiteral("file_path")).toString().isEmpty();
         if (!hasScd) { preview.error = QStringLiteral("请先导入 SCD 文件。"); return preview; }
     }
-    const QFileInfo source(sourceFile);
-    if (!source.isFile() || (type == 4 && source.suffix().compare(QStringLiteral("xlsx"), Qt::CaseInsensitive)
-                            && source.suffix().compare(QStringLiteral("xls"), Qt::CaseInsensitive))) {
+    const bool generated = type == 4 && sourceFile.isEmpty();
+    QFileInfo source(sourceFile);
+    if (!generated && (!source.isFile() || (type == 4 && source.suffix().compare(QStringLiteral("xlsx"), Qt::CaseInsensitive)
+                            && source.suffix().compare(QStringLiteral("xls"), Qt::CaseInsensitive)))) {
         preview.error = QStringLiteral("请选择有效文件；主站点表只支持 XLS/XLSX 工作簿。");
         return preview;
     }
-    preview.sourceFileName = source.fileName();
     auto prepared = std::make_shared<PreparedEngineeringImport>();
     prepared->directory = project.directory;
     prepared->lock = std::make_unique<QLockFile>(QDir(project.directory).filePath(QStringLiteral(".qmlimport.lock")));
@@ -121,6 +126,74 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
         preview.error = QStringLiteral("工程正在导入或等待导入确认，请先完成或取消原任务。");
         return preview;
     }
+    QTemporaryDir generatedDirectory;
+    if (generated) {
+        const auto current = ProjectOverviewReader::read(project.directory);
+        if (!current.isValid()) { preview.error = current.error; return preview; }
+        QString rcdHash;
+        QString rcdVersion;
+        bool hasRcd = false;
+        for (const auto &file : current.files) {
+            const int fileType = file.value(QStringLiteral("file_type")).toInt();
+            if (fileType == 4) { preview.error = QStringLiteral("工程已有主站点表，请刷新页面。"); return preview; }
+            if (fileType == 2) { hasRcd = true; rcdHash = file.value(QStringLiteral("md5")).toString(); rcdVersion = file.value(QStringLiteral("version")).toString(); }
+        }
+        if (!hasRcd || !generatedDirectory.isValid()) {
+            preview.error = QStringLiteral("请先导入 RCD，且确保临时目录可用。"); return preview;
+        }
+        QVector<RcdPointRecord> points;
+        const QString connection = QStringLiteral("generated-master-") + QUuid::createUuid().toString();
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(QDir(project.directory).filePath(QStringLiteral("project.db")));
+            db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1000"));
+            if (!db.open()) preview.error = db.lastError().text();
+            else { PointTableStore store; store.setDatabase(db); points = store.loadAllRcdPoints(&preview.error); }
+        }
+        QSqlDatabase::removeDatabase(connection);
+        if (!preview.error.isEmpty()) return preview;
+        QXlsx::Document book;
+        int count = 0;
+        for (int pointType : {PointType::YX, PointType::YC}) {
+            const QString sheet = pointType == PointType::YX ? QStringLiteral("遥信") : QStringLiteral("遥测");
+            if (!book.addSheet(sheet) || !book.write(1, 1, QStringLiteral("点号"))
+                || !book.write(1, 2, QStringLiteral("信号描述"))
+                || !book.write(1, 3, QStringLiteral("间隔名称"))) {
+                preview.error = QStringLiteral("创建主站点表工作表失败。"); return preview;
+            }
+            QSet<int> numbers;
+            int row = 2;
+            for (const auto &point : points) {
+                if (point.pointType != pointType) continue;
+                if (point.pointNo <= 0 || point.pointNo > (pointType == PointType::YC ? 0x3fff : 65535) || point.description.trimmed().isEmpty()
+                    || numbers.contains(point.pointNo)) {
+                    preview.error = QStringLiteral("RCD %1点号无效、重复或名称为空，请先修正 RCD。点号：%2")
+                        .arg(sheet).arg(point.pointNo); return preview;
+                }
+                numbers.insert(point.pointNo);
+                if (!book.write(row, 1, point.pointNo) || !book.write(row, 2, point.description)
+                    || (!point.bayName.isEmpty() && !book.write(row, 3, point.bayName))) {
+                    preview.error = QStringLiteral("生成主站点表失败。"); return preview;
+                }
+                ++row; ++count;
+            }
+        }
+        if (!count) { preview.error = QStringLiteral("RCD 中没有可生成的遥信或遥测点。"); return preview; }
+        if (!book.addSheet(QStringLiteral("来源说明"))
+            || !book.write(1, 1, QStringLiteral("本表根据已导入的 RCD 生成，仅供临时对点，不代表实际主站点表。"))
+            || !book.write(2, 1, QStringLiteral("RCD 版本")) || !book.write(2, 2, rcdVersion)
+            || !book.write(3, 1, QStringLiteral("RCD MD5")) || !book.write(3, 2, rcdHash)
+            || !book.write(4, 1, QStringLiteral("仅包含遥信和遥测；遥测变比默认为 1。"))) {
+            preview.error = QStringLiteral("写入生成点表的来源说明失败。"); return preview;
+        }
+        if (rcdHash.isEmpty()) rcdHash = QStringLiteral("unknown");
+        rcdVersion.remove(QRegularExpression(QStringLiteral("[^a-zA-Z0-9._-]")));
+        source.setFile(generatedDirectory.filePath(QStringLiteral("RCD生成主站点表-%1-%2.xlsx").arg(rcdVersion, rcdHash)));
+        if (!book.saveAs(source.absoluteFilePath())) { preview.error = QStringLiteral("保存生成的主站点表失败。"); return preview; }
+        prepared->generatedFromRcd = true;
+        preview.generatedFromRcd = true;
+    }
+    preview.sourceFileName = source.fileName();
     const QString category = type == 1 ? QStringLiteral("scd") : type == 2 ? QStringLiteral("rcd") : QStringLiteral("point");
     const QString base = QDir(project.directory).filePath(QStringLiteral("files/") + category);
     if (!QDir().mkpath(base)) { preview.error = QStringLiteral("无法创建导入文件目录。"); return preview; }
@@ -190,9 +263,17 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
     }
     if (type != 1)
         for (const auto &pointType : preview.pointTypes) preview.parsedCount += pointType.pointCount;
-    if (type != 1) preview.offsets = readOffsets(project.directory, type, &preview.error);
+    if (generated) {
+        preview.offsets = {0, 0, 0};
+        preview.recognitionSummary = QStringLiteral("基于已导入 RCD 生成临时点表，仅包含遥信、遥测；点号已包含 RCD 偏移。遥信 IOA 为点号，遥测 IOA 为点号加 0x4000，遥测变比默认为 1。未包含遥控和遥调。该表不能证明实际主站配置一致。\n") + preview.recognitionSummary;
+    } else if (type != 1) preview.offsets = readOffsets(project.directory, type, &preview.error);
     if (preview.error.isEmpty()) preview.prepared = prepared;
     return preview;
+}
+
+EngineeringImportPreview EngineeringImportTask::prepareGeneratedMaster(const QString &directory)
+{
+    return prepare(directory, QString(), 4);
 }
 
 EngineeringImportResult EngineeringImportTask::commit(
@@ -224,6 +305,7 @@ EngineeringImportResult EngineeringImportTask::commit(
         runWorker(worker, result);
     } else {
         const int required = registration.fileType == 2 ? 4 : 3;
+        if (prepared->generatedFromRcd && offsets != QVector<int>{0, 0, 0}) { result.error = QStringLiteral("RCD 生成点表必须使用零偏移。"); return result; }
         if (offsets.size() != required) { result.error = QStringLiteral("点号偏移参数数量不正确。"); return result; }
         if (registration.fileType == 2) {
             RcdImportWorker worker(prepared->directory, 1, registration.filePath,

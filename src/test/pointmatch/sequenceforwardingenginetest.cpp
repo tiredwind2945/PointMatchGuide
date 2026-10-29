@@ -454,7 +454,7 @@ int runEngineTests()
         config.sendIntervalMs = 0;
         config.transferMode = SequenceForwardingTransferMode::Manual;
         const auto network = gatewayItem(
-            60, 60, QStringLiteral("Gate.LD0.P_B5011A.netAErr"), false);
+            60, 60, QStringLiteral("Gate.LD0.P_B5011A.netErr"), false);
         ok &= require(engine.canStart({network}, config),
                       "无客户端时通信控制点的分状态必须允许恢复 IED 连接");
         ok &= require(engine.start({network}, config), "通信控制点任务应启动");
@@ -462,7 +462,7 @@ int runEngineTests()
         ok &= require(!engine.isPaused(), "通信控制点执行时客户端离线不能暂停自身");
         ok &= require(waitForFinish(engine)
                           && transport.yxWrites == QStringList{
-                              QStringLiteral("Gate.LD0.P_B5011A.netAErr=0")},
+                              QStringLiteral("Gate.LD0.P_B5011A.netErr=0")},
                       "通信控制点应沿异步传输端口发送分状态");
 
         auto ordinary = item(61, 61, PointType::YX, QStringLiteral("IED/YX"));
@@ -783,6 +783,10 @@ int runPolicyTests()
                       QStringLiteral("Gate.LD0.P_B5011A.netBErr")).networkLeg
                       == QStringLiteral("B"),
                   "B 网通信控制 Reference 应解析为 B 网");
+    rcd.reference = QStringLiteral("Gate.LD0.P_B5011A.netErr");
+    ok &= require(gatewayNetworkTarget(rcd.reference).networkLeg == QStringLiteral("A")
+                      && SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping).isEmpty(),
+                  "无网别通信点按 A 网解析且无需 SCD 叶子");
     ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping).isEmpty(),
                   "通信控制点无 SCD 叶子时仍应可执行");
     rcd.reference = QStringLiteral("Gate.LD0.P_B5011A.netCErr");

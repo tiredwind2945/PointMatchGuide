@@ -29,6 +29,87 @@ class QmlEngineeringImportTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle(QStringLiteral("Basic")); }
+    void generatedMasterImportsCommittedRcd()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        auto rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY2(rcd.isValid(), qPrintable(rcd.error));
+        QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {1, 2, 0, 0}).committed);
+        auto generated = EngineeringImportTask::prepareGeneratedMaster(fixture.directory.path());
+        QVERIFY2(generated.isValid(), qPrintable(generated.error));
+        QVERIFY(generated.generatedFromRcd);
+        QCOMPARE(generated.offsets, QVector<int>({0, 0, 0}));
+        QCOMPARE(generated.parsedCount, 3);
+        const auto result = EngineeringImportTask::commit(generated.prepared, {}, {0, 0, 0});
+        QVERIFY2(result.committed, qPrintable(result.error));
+        QCOMPARE(fixture.scalar("SELECT count(*) FROM master_point").toInt(), 3);
+        QCOMPARE(fixture.scalar("SELECT ioa FROM master_point WHERE point_type=2").toInt(), 0x4000 + 22);
+        QCOMPARE(fixture.scalar("SELECT count(*) FROM master_point WHERE point_type IN (3,4)").toInt(), 0);
+        QVERIFY(fixture.scalar("SELECT file_name FROM project_file WHERE file_type=4 AND is_current=1").toString().startsWith("RCD生成主站点表-"));
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        QVariantMap master;
+        for (const auto &value : state.files()) if (value.toMap().value("fileType").toInt() == 4) master = value.toMap();
+        QVERIFY(master.value("generatedMaster").toBool());
+        QVERIFY(!master.value("generatedMasterStale").toBool());
+        rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY(rcd.isValid()); QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {0, 0, 0, 0}).committed);
+        state.refresh(); QTRY_VERIFY(!state.busy());
+        for (const auto &value : state.files()) if (value.toMap().value("fileType").toInt() == 4) master = value.toMap();
+        QVERIFY(master.value("generatedMasterStale").toBool());
+        const auto duplicate = EngineeringImportTask::prepareGeneratedMaster(fixture.directory.path());
+        QVERIFY(!duplicate.isValid());
+    }
+    void generatedMasterStateFlow()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        auto rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY(rcd.isValid()); QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {0, 0, 0, 0}).committed);
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        state.prepareGeneratedMaster(); QTRY_VERIFY(state.awaitingConfirmation());
+        QVERIFY(state.generatedMasterPreview());
+        state.confirmImport({}, {0, 0, 0}); QTRY_VERIFY(!state.busy());
+        QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
+        QCOMPARE(fixture.scalar("SELECT count(*) FROM master_point").toInt(), 3);
+    }
+    void generatedMasterHoverAction()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        const auto rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY(rcd.isValid()); QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {0, 0, 0, 0}).committed);
+        WorkflowState workflow; ImportPageState state; QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&state)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        window->resize(1920, 1000); window->show();
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(!state.busy());
+        const auto findItem = [](auto &&self, QQuickItem *parent, const QString &name) -> QQuickItem * {
+            if (parent->objectName() == name) return parent;
+            for (auto *child : parent->childItems()) if (auto *found = self(self, child, name)) return found;
+            return nullptr;
+        };
+        auto *importButton = findItem(findItem, window->contentItem(), "btn_import_file_4"); QVERIFY(importButton);
+        QTest::mouseMove(window, importButton->mapToScene(QPointF(importButton->width() / 2, importButton->height() / 2)).toPoint());
+        QQuickItem *generate = nullptr;
+        QTRY_VERIFY((generate = findItem(findItem, window->contentItem(), "btn_generate_master_from_rcd")) && generate->isVisible());
+        QTest::mouseMove(window, generate->mapToScene(QPointF(generate->width() / 2, generate->height() / 2)).toPoint());
+        QTest::qWait(500); QVERIFY(generate->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, generate->mapToScene(QPointF(generate->width() / 2, generate->height() / 2)).toPoint());
+        QTRY_VERIFY(state.awaitingConfirmation()); QVERIFY(state.generatedMasterPreview());
+        state.cancelImport();
+    }
+    void generatedMasterRejectsInvalidRcd()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        QVERIFY(!EngineeringImportTask::prepareGeneratedMaster(fixture.directory.path()).isValid());
+        auto rcd = EngineeringImportTask::prepare(fixture.directory.path(), fixture.rcd(), 2);
+        QVERIFY(rcd.isValid()); QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {0, 0, 0, 0}).committed);
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE rcd_point SET point_no=0 WHERE point_type=1"));
+        const auto invalid = EngineeringImportTask::prepareGeneratedMaster(fixture.directory.path());
+        QVERIFY(!invalid.isValid());
+        QCOMPARE(fixture.scalar("SELECT count(*) FROM master_point").toInt(), 0);
+    }
     void modeSpecificFileRequirements_data()
     {
         QTest::addColumn<QString>("mode");

@@ -226,7 +226,7 @@ ColumnLayout {
                                 Label { id: statusLabel; anchors.centerIn: parent; text: card.modelData.loaded ? "已导入" : "待导入"; font.pixelSize: 15; color: card.modelData.loaded ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : (page.colors.themeColor("#ffd082", "#c77800", "#ffae26")) }
                             }
                             Label { text: card.modelData.importTime || "尚未选择文件"; color: page.colors.muted; font.pixelSize: 13 }
-                            Label { visible: card.modelData.loaded; text: "当前工程文件"; color: page.colors.ink; font.pixelSize: 13 }
+                            Label { visible: card.modelData.loaded; text: card.modelData.generatedMaster ? (card.modelData.generatedMasterStale ? "RCD 已更新，临时点表基于旧版本" : "RCD 生成的临时点表") : "当前工程文件"; color: page.colors.ink; font.pixelSize: 13 }
                         }
                         ColumnLayout {
                             Layout.preferredWidth: 124
@@ -234,6 +234,9 @@ ColumnLayout {
                             Layout.fillWidth: card.compact
                             spacing: 10
                             Ui.Button {
+                                id: importButton
+                                readonly property bool offerGeneratedMaster: card.modelData.fileType === 4
+                                    && card.modelData.required && !card.modelData.loaded && card.modelData.hasRcd && enabled
                                 colors: page.colors
                                 Layout.fillWidth: true
                                 implicitHeight: 42
@@ -242,10 +245,83 @@ ColumnLayout {
                                 outlined: !card.modelData.loaded
                                 icon.source: "qrc:/qml/assets/upload.svg"
                                 enabled: page.imports.accounts.canOperate && page.imports.hasProject && !page.imports.busy && (card.modelData.fileType === 1 || (card.modelData.fileType === 3 ? page.imports.canImportCime : page.imports.canImportPointTable))
-                                toolTipText: !page.imports.accounts.canOperate ? "当前账号无操作权限，请使用有操作权限的账号。"
+                                toolTipText: offerGeneratedMaster ? "" : !page.imports.accounts.canOperate ? "当前账号无操作权限，请使用有操作权限的账号。"
                                     : page.imports.busy ? "任务执行中，请等待完成或取消导入确认。"
                                     : card.modelData.importHint + "\n" + page.imports.importGuidance
-                                onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.currentFolder = page.imports.importFolder; fileDialog.open() }
+                                Accessible.description: offerGeneratedMaster ? "可按下方向键选择基于 RCD 生成临时点表。" : toolTipText
+                                onHoveredChanged: {
+                                    if (hovered && offerGeneratedMaster) { generatedClose.stop(); generatedDelay.restart() }
+                                    else { generatedDelay.stop(); generatedPopup.scheduleClose() }
+                                }
+                                onVisualFocusChanged: {
+                                    if (visualFocus && offerGeneratedMaster) generatedPopup.open()
+                                    else generatedPopup.scheduleClose()
+                                }
+                                onOfferGeneratedMasterChanged: if (!offerGeneratedMaster) generatedPopup.close()
+                                Keys.onDownPressed: event => {
+                                    if (offerGeneratedMaster) { generatedPopup.open(); generateButton.forceActiveFocus(); event.accepted = true }
+                                }
+                                onClicked: { generatedPopup.close(); page.selectedFileType = card.modelData.fileType; fileDialog.currentFolder = page.imports.importFolder; fileDialog.open() }
+                                Timer { id: generatedDelay; interval: 500; onTriggered: if (importButton.hovered && importButton.offerGeneratedMaster) generatedPopup.open() }
+                                Timer { id: generatedClose; interval: 400; onTriggered: if (!importButton.hovered && !generatedHover.hovered && !generatedPopup.activeFocus && !importButton.visualFocus) generatedPopup.close() }
+                                Popup {
+                                    id: generatedPopup
+                                    objectName: "popup_generate_master_from_rcd"
+                                    parent: importButton
+                                    x: importButton.width - width; y: importButton.height + 4
+                                    width: 296; padding: 16
+                                    modal: false
+                                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                                    function scheduleClose() { generatedClose.restart() }
+                                    onClosed: { generatedDelay.stop(); generatedClose.stop() }
+                                    background: Rectangle {
+                                        radius: 10
+                                        color: page.colors.surface
+                                        border.color: page.colors.edge
+                                    }
+                                    contentItem: ColumnLayout {
+                                        spacing: 10
+                                        HoverHandler {
+                                            id: generatedHover
+                                            onHoveredChanged: if (hovered) generatedClose.stop(); else generatedPopup.scheduleClose()
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Rectangle {
+                                                Layout.preferredWidth: 20; Layout.preferredHeight: 20
+                                                radius: 10
+                                                color: page.colors.themeColor("#164b8b", "#eaf3ff", "#1c2b3f")
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    text: "i"; font.pixelSize: 12; font.bold: true
+                                                    color: page.colors.accent
+                                                }
+                                            }
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: "缺少主站点表"
+                                                color: page.colors.ink; font.pixelSize: 14; font.weight: Font.DemiBold
+                                            }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.Wrap
+                                            text: "可基于已导入的 RCD 生成临时点表，并自动导入工程。"
+                                            color: page.colors.muted; font.pixelSize: 13
+                                            lineHeight: 1.25
+                                        }
+                                        Ui.Button {
+                                            id: generateButton
+                                            objectName: "btn_generate_master_from_rcd"
+                                            Layout.alignment: Qt.AlignRight
+                                            colors: page.colors; text: "生成临时点表"
+                                            primary: true; compact: true
+                                            enabled: importButton.offerGeneratedMaster
+                                            onClicked: { generatedPopup.close(); page.imports.prepareGeneratedMaster() }
+                                        }
+                                    }
+                                }
                             }
                             Ui.Button {
                                 colors: page.colors
@@ -319,7 +395,7 @@ ColumnLayout {
         objectName: "dlg_import_preparation"
         property var selectedIeds: []
         property var offsetValues: []
-        title: page.imports.pendingType === 1 ? "选择导入的 IED" : "确认点表偏移"
+        title: page.imports.pendingType === 1 ? "选择导入的 IED" : page.imports.generatedMasterPreview ? "确认生成临时主站点表" : "确认点表偏移"
         anchors.centerIn: parent
         width: Math.min(820, Math.max(500, page.width - 32))
         height: Math.min(620, Math.max(440, page.height - 24))
@@ -453,6 +529,7 @@ ColumnLayout {
                         }
                         Ui.Field { colors: page.colors;
                             id: offsetInput
+                            enabled: !page.imports.generatedMasterPreview
                             Ui.TableCopyHandler { copyMenu: offsetCopyMenu; cellText: parent.text; rowProvider: () => offsetRow.copyTexts() }
                             objectName: "le_import_offset_" + index
                             Layout.preferredWidth: 160

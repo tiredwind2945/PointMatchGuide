@@ -11,5 +11,5 @@ struct GatewayNetworkTarget
     bool isValid() const;
 };
 
-/// 解析 Gate.LD0.<IED>.netAErr/netBErr；其他 Reference 不具备通信控制语义。
+/// 解析 Gate.LD0.<IED>.netAErr/netBErr/netErr；netErr 按 A 网处理。
 GatewayNetworkTarget gatewayNetworkTarget(const QString &reference);

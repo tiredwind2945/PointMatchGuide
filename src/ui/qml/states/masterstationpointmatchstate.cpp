@@ -48,6 +48,14 @@ QString tableValueText(int pointType, const QString& value)
     }
     return value;
 }
+QString communicationDescription(const QString& reference, const QString& reason)
+{
+    const auto target = gatewayNetworkTarget(reference);
+    if (!target.isValid()) return reason;
+    const auto description = QStringLiteral("通信控制：%1 %2网；合位中断，分位恢复")
+                                 .arg(target.iedName, target.networkLeg);
+    return reason.isEmpty() ? description : description + QStringLiteral("；") + reason;
+}
 const QStringList headers = { "主站点号", "主站点名", "RCD点号", "RCD点名",
     "合成点子信号", "接收值", "转换值", "RCD Reference", "SCD 61850 Reference",
     "104品质", "状态", "说明", "时间" };
@@ -542,7 +550,8 @@ void MasterStationPointMatchState::populate()
             displayRcd.id ? QString::number(displayRcd.pointNo) : QStringLiteral("—"),
             displayRcd.id ? displayRcd.name : QStringLiteral("未关联"), selectedText,
             "", "", displayRcd.id ? displayRcd.reference : m.rcdReference, m.scdReference,
-            "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
+            "", executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"),
+            communicationDescription(displayRcd.id ? displayRcd.reference : m.rcdReference, reason), "" };
         m_sourceRowByMasterId.insert(p.id, rows.size());
         rows.append(row);
     }
@@ -589,7 +598,7 @@ bool MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
             row.cells[scdReferenceColumn] = r.reference;
         row.cells[qualityColumn] = qualityText(r.pointType, r.quality);
         row.cells[statusColumn] = statusText(r.status);
-        row.cells[reasonColumn] = r.reason;
+        row.cells[reasonColumn] = communicationDescription(row.cells.value(7), r.reason);
         row.cells[timeColumn] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
         m_model.apply(row);
         applied = true;

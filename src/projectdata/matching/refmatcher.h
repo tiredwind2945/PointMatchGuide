@@ -8,7 +8,7 @@
 
 /// 引用匹配公共口径（MappingStore / MappingValidator 共用，避免策略漂移）
 ///
-/// 完整精确/规范化匹配可自动关联；对象前缀仅作为部分/歧义诊断。
+/// 完整匹配及可唯一确定状态值的对象引用可自动关联。
 namespace RefMatcher
 {
 /// 规范引用只统一 DO/DA 层级分隔符，不改变 IED、LD、LN、FC 或属性名称。
@@ -31,11 +31,11 @@ struct Entry {
     bool valueLeafResolved = true;
 };
 
-enum class MatchKind { Exact, Normalized, Partial, Ambiguous, Missing, Invalid };
+enum class MatchKind { Exact, Normalized, ObjectValue, Partial, Ambiguous, Missing, Invalid };
 struct MatchResult {
     MatchKind kind = MatchKind::Missing;
     QVector<Entry> candidates;
-    /// 只有唯一完整匹配可用于建立自动映射；部分引用和歧义只供诊断。
+    /// 唯一完整匹配或唯一确定的状态值可用于自动映射。
     bool complete() const;
 };
 

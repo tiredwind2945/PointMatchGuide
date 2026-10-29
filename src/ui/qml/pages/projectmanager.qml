@@ -65,7 +65,6 @@ Dialog {
                 editProject.open()
             } else if (dialog.projects.pendingKind !== 1 && editProject.visible) editProject.close()
             if (dialog.projects.pendingKind === 2 && !deleteProject.visible) {
-                deleteName.clear()
                 deleteProject.open()
             } else if (dialog.projects.pendingKind !== 2 && deleteProject.visible) deleteProject.close()
         }
@@ -446,13 +445,11 @@ Dialog {
             spacing: 14
             Label { Layout.fillWidth: true; text: "将删除工程“" + (dialog.projects.pendingDetails.name || "") + "”及整个目录内的点表、报告和日志。此操作无法撤销。"; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: dialog.colors.ink }
             Label { Layout.fillWidth: true; text: dialog.projects.pendingDetails.path || ""; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: dialog.colors.muted }
-            Label { Layout.fillWidth: true; text: "请输入工程名称确认删除："; color: dialog.colors.ink }
-            Ui.Field { id: deleteName; objectName: "le_delete_project_name"; colors: dialog.colors; Layout.fillWidth: true; enabled: !dialog.projects.maintaining; placeholderText: dialog.projects.pendingDetails.name || "" }
         }
         footer: Ui.DialogFooter {
             colors: dialog.colors
             Ui.Button { colors: dialog.colors; text: "取消"; enabled: !dialog.projects.maintaining; onClicked: deleteProject.close() }
-            Ui.Button { colors: dialog.colors; objectName: "btn_confirm_project_delete"; text: dialog.projects.maintaining ? "删除中…" : "确认删除整个工程"; enabled: !dialog.projects.maintaining && deleteName.text.length > 0 && deleteName.text === dialog.projects.pendingDetails.name; onClicked: dialog.projects.confirmDelete() }
+            Ui.Button { colors: dialog.colors; objectName: "btn_confirm_project_delete"; text: dialog.projects.maintaining ? "删除中…" : "确认删除整个工程"; enabled: !dialog.projects.maintaining; onClicked: dialog.projects.confirmDelete() }
         }
     }
 }

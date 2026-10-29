@@ -107,6 +107,21 @@ void testRefMatcher()
           "已知IED的未知逻辑设备单独报告");
     CHECK(index.match(ancestor).kind == RefMatcher::MatchKind::Partial,
           "仅命中一个后代也只能是部分匹配");
+    const QString object = "C_B5011XLD0/GGIO1$ST$Alm10";
+    CHECK(index.match(object).kind == RefMatcher::MatchKind::ObjectValue
+              && index.match(object).complete(), "遥信对象唯一直接状态值可关联");
+    CHECK(RefMatcher::Index({{object + "$general", "ST", "C_B5011X", "LD0", 3}})
+              .match(object).complete(), "唯一general状态值可关联");
+    CHECK(!RefMatcher::Index({{object + "$sub$stVal", "ST", "C_B5011X", "LD0", 3}})
+              .match(object).complete(), "多层对象不能推测状态值");
+    CHECK(!RefMatcher::Index({{object + "$q", "ST", "C_B5011X", "LD0", 3}})
+              .match(object).complete(), "品质属性不能作为状态值");
+    CHECK(RefMatcher::Index({{object + "$stVal", "ST", "C_B5011X", "LD0", 3},
+                             {object + "$general", "ST", "C_B5011X", "LD0", 4}})
+              .match(object).kind == RefMatcher::MatchKind::Ambiguous,
+          "多个候选不能自动选择状态值");
+    CHECK(!RefMatcher::Index({{object, "ST", "C_B5011X", "LD0", 3, false}})
+              .match(object).complete(), "未展开对象不能自动关联");
     CHECK(!RefMatcher::Index({{ancestor.left(ancestor.lastIndexOf('$')), "MX", "C_B5011X", "MEAS", 9}})
               .match(ancestor.left(ancestor.lastIndexOf('$'))).complete(),
           "未展开的DO对象不能因字符串相等判为完整叶子");
@@ -122,6 +137,8 @@ void testRefMatcher()
           "同一规范引用的多个记录不能自动选择第一条");
     CHECK(RefMatcher::signalKind("Gate.LD0.C_B5011X.netAErr") == RefMatcher::SignalKind::Gateway,
           "识别已支持的网关网络监视引用");
+    CHECK(RefMatcher::signalKind("Gate.LD0.C_B5011X.netErr") == RefMatcher::SignalKind::Gateway,
+          "识别未标网别的网关通信引用");
     CHECK(RefMatcher::signalKind("Gate.LD0.C_B5011X.unknown") == RefMatcher::SignalKind::Unknown,
           "未知网关引用不能免检");
     CHECK(RefMatcher::signalKind("DSTIEDLD0/GGIO1$ST$Alm1$stVal") == RefMatcher::SignalKind::Standard,

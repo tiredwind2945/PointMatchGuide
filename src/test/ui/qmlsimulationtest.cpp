@@ -443,7 +443,7 @@ private slots:
     }
     void sequencePageStoreAndReport() {
         QFETCH(QString,kind);ProjectFixture f;QVERIFY(configure(f));QSqlQuery q(f.db);
-        if(kind=="COMM")QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netAErr' WHERE point_type=1 AND point_no=(SELECT MIN(point_no) FROM rcd_point WHERE point_type=1)"));
+        if(kind=="COMM")QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netErr' WHERE point_type=1 AND point_no=(SELECT MIN(point_no) FROM rcd_point WHERE point_type=1)"));
         if(kind=="YC") {
             QVERIFY(q.exec("INSERT INTO scd_point(project_id,ied_id,point_type,fc,reference,ied_name) SELECT 1,id,2,'MX','IED1LD0/MMXU1.A.mag.f','IED1' FROM ied WHERE name='IED1'"));
             QVERIFY(q.exec("UPDATE point_mapping SET scd_point_id=(SELECT MAX(id) FROM scd_point),mapping_status='AUTO' WHERE rcd_point_id=(SELECT id FROM rcd_point WHERE point_type=2)"));

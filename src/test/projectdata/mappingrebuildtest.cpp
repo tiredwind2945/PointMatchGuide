@@ -239,6 +239,11 @@ int main(int argc, char *argv[])
         MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1,
               "唯一完整规范化引用自动关联");
+        corePoint.reference = "IED1LD0/GGIO1$ST$Alm1";
+        MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1,
+              "遥信对象唯一状态值写入SCD关联");
+        corePoint.reference = "IED1LD0/GGIO1$ST$Alm1$stVal";
         candidate.reference = "IED1LD0/GGIO1$ST$Alm1";
         MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,

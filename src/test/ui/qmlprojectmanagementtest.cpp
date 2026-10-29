@@ -460,13 +460,12 @@ private slots:
         auto *remove = find(window, "btn_delete_selected_project"); QVERIFY(remove); QTRY_VERIFY(remove->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
         auto *deleteDialog = find(window, "dlg_delete_project"); QVERIFY(deleteDialog); QTRY_VERIFY(deleteDialog->property("visible").toBool());
-        auto *confirm = find(window, "btn_confirm_project_delete"); auto *confirmationName = find(window, "le_delete_project_name");
-        QVERIFY(confirm); QVERIFY(confirmationName); QVERIFY(!confirm->property("enabled").toBool());
-        confirmationName->setProperty("text", "不匹配的工程名称"); QVERIFY(!confirm->property("enabled").toBool());
+        auto *confirm = find(window, "btn_confirm_project_delete");
+        QVERIFY(confirm); QVERIFY(confirm->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(deleteDialog, "close")); QTRY_VERIFY(!projects->mutationPending());
         QVERIFY(QFileInfo::exists(created.directory + "/project.db"));
         QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QTRY_VERIFY(deleteDialog->property("visible").toBool());
-        confirmationName->setProperty("text", "界面已维护工程"); QVERIFY(confirm->property("enabled").toBool());
+        QVERIFY(confirm->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(confirm, "clicked")); QTRY_VERIFY(!projects->busy());
         QVERIFY(!QFileInfo::exists(created.directory)); QTRY_VERIFY(!deleteDialog->property("visible").toBool());
         QCOMPARE(warnings.size(), 0);

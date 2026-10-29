@@ -993,6 +993,32 @@ private slots:
         QCOMPARE(f.scalar("SELECT count(*) FROM master_station_point_match_result WHERE status='CANCELLED'").toInt(), 4097);
         QVERIFY(lock.tryLock());
     }
+    void sequenceNetworkAliasUsesAControl()
+    {
+        ProjectFixture f;
+        QVERIFY(configure(f, "sequence_forwarding"));
+        QSqlQuery q(f.db);
+        QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netErr' WHERE point_type=1"));
+        QVERIFY(q.exec("UPDATE point_mapping SET scd_point_id=NULL WHERE rcd_point_id IN (SELECT id FROM rcd_point WHERE point_type=1)"));
+        ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport);
+        auto *state = qobject_cast<SequenceManualState *>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(state->canStart());
+        QVERIFY(state->table()->data(state->table()->index(0, 9)).toString().contains("A网"));
+        state->start();
+        QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_VERIFY(!state->sending());
+        QCOMPARE(transport.requestedReferences.last(), QString("Gate.LD0.IED1.netErr"));
+        state->send(0, 1);
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_VERIFY(!state->sending());
+        state->finish();
+        if (!state->confirmation().isEmpty()) state->finish(true);
+        QTRY_VERIFY(!state->busy());
+    }
     void manualMixedBatchValuesAndHistory()
     {
         ProjectFixture f;

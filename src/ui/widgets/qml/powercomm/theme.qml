@@ -1,11 +1,10 @@
 pragma Singleton
 import QtQuick
 
-// 全局主题单例：standard（科技蓝 · 深海军蓝）/ light（浅色，默认）/ dark（深色）三套色板。
-// mode 由窗口层与 ThemeService 同步：Controls 模块不直接依赖 Services，
-// ProtocolApplicationWindow 负责读取持久化值并随切换更新。
+// 移植控件保留语义状态色；基础色由宿主窗口注入，随主程序主题实时更新。
 QtObject {
     property string mode: "light"
+    property QtObject hostColors: null
 
     readonly property var palettes: ({
         "standard": {
@@ -155,7 +154,41 @@ QtObject {
         }
     })
 
-    readonly property var palette: palettes[mode] || palettes.light
+    readonly property var palette: {
+        const base = palettes[mode] || palettes.light
+        if (!hostColors) return base
+        const mutedSurface = hostColors.themeColor("#123d7a", "#f8fafc", "#181f27")
+        const hoverSurface = hostColors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
+        return Object.assign({}, base, {
+            windowBackground: hostColors.surface,
+            navigationBackground: hostColors.surface,
+            surface: hostColors.surface,
+            surfaceMuted: mutedSurface,
+            surfaceBlue: hoverSurface,
+            border: hostColors.edge,
+            divider: hostColors.edge,
+            primaryText: hostColors.ink,
+            secondaryText: hostColors.muted,
+            mutedText: hostColors.muted,
+            titleText: hostColors.ink,
+            headingText: hostColors.ink,
+            bodyText: hostColors.ink,
+            neutralText: hostColors.muted,
+            neutralMuted: hostColors.muted,
+            accent: hostColors.accent,
+            accentDark: hostColors.accent,
+            accentSoft: hoverSurface,
+            accentHover: hostColors.accent,
+            controlBorder: hostColors.edge,
+            controlBorderHover: hostColors.accent,
+            scrollbarIdle: hostColors.edge,
+            scrollbarHover: hostColors.muted,
+            chipBorder: hostColors.edge,
+            interactivePressed: hoverSurface,
+            tableZebra: mutedSurface,
+            windowBorder: hostColors.edge
+        })
+    }
 
     // 深底色模式：标准（科技蓝）与深色均为深色底，窗口外壳据此决定
     // DWM 深色边框、阴影与 Mica 材质，避免深底窗口出现浅色描边。

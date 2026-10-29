@@ -211,8 +211,10 @@ bool repositoryContract()
     const auto rcdId=points.saveRcdPoint(1,1,7,1,"普通输出","","","IED1LD0/GGIO1$ST$Ind$stVal",0,true,"");
     const auto masterId=points.saveMasterPoint(1,7,"冻结主站点","",1,500,1);
     ok &= require(mappings.savePointMapping(1,scdId,rcdId,masterId,0,1,"AUTO")>0,"普通任务路由应创建");
-    const auto gateId=points.saveRcdPoint(1,2,8,1,"A网通信","","","Gate.LD0.IED1.netAErr",0,true,"");
+    const auto gateId=points.saveRcdPoint(1,2,8,1,"A网通信","","","Gate.LD0.IED1.netErr",0,true,"");
     const auto gateMaster=points.saveMasterPoint(1,8,"A网通信主站点","",1,501,1);
+    ok &= require(mappings.savePointMapping(1,0,gateId,gateMaster,0,0,"UNMAPPED")>0,
+                  "导入网关点应保留没有SCD叶子的主站/RCD关联");
     points.saveRcdPoint(1,3,9,1,"不支持引用","","","RTU/Alarm",0,true,"");
     points.saveMasterPoint(1,9,"其他未映射点","",1,502,1);
     points.saveRcdPoint(1,4,10,1,"负极性通信","","","Gate.LD0.IED1.netBErr",1,true,"");
@@ -238,10 +240,11 @@ bool repositoryContract()
     bool gate=false,invalidGate=false;
     for(const auto &route:snapshot.routes) {
         gate |= route.communicationControl && route.mapping.masterPointId==gateMaster && route.mapping.rcdPointId==gateId
-            && route.mapping.scdPointId==0 && route.mapping.scdReference=="Gate.LD0.IED1.netAErr";
+            && route.mapping.scdPointId==0 && route.mapping.scdReference=="Gate.LD0.IED1.netErr"
+            && isMasterStationRouteExecutable(route,1);
         invalidGate |= route.communicationControl && route.mapping.masterPointId!=gateMaster;
     }
-    ok &= require(gate && !invalidGate,"仅正极性、目标IED存在的唯一Gate路由可自动补足");
+    ok &= require(gate && !invalidGate,"导入的未映射网关点在目标有效时可执行，其他网关点仍拒绝");
     MasterStationWrite begin;begin.begin=true;begin.basis=snapshot.basis;begin.taskPoints={snapshot.taskPoints[0]};begin.operatorName="任务操作员";
     const auto started=MasterStationRepository::write(directory.path(),begin);
     ok &= require(started.error.isEmpty() && started.run.points.size()==1,"任务开始应只冻结选择范围");
@@ -279,6 +282,9 @@ bool repositoryContract()
     resume.basis=MasterStationRepository::read(directory.path()).basis;
     ok &= require(MasterStationRepository::write(directory.path(),resume).rejected,"映射变化应拒绝继验");
     ok &= require(q.exec("UPDATE point_mapping SET mapping_status='AUTO'"),"应恢复映射状态");
+    q.prepare("UPDATE point_mapping SET mapping_status='UNMAPPED' WHERE rcd_point_id=?");
+    q.addBindValue(gateId);
+    ok &= require(q.exec(), "恢复导入网关点没有SCD关联的状态");
     ok &= require(store.selectChild(1,compositeMaster,memberB),"应切换合成目标子信号");
     resume.basis=MasterStationRepository::read(directory.path()).basis;
     ok &= require(MasterStationRepository::write(directory.path(),resume).rejected,"所选子信号变化应拒绝继验");

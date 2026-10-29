@@ -198,7 +198,11 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
             m.rcdPointId=rcd.id; m.rcdPointNo=rcd.pointNo; m.rcdPointName=rcd.name;
             m.rcdPointType=rcd.pointType; m.rcdNegative=rcd.negative; m.rcdReference=rcd.reference;
             m.scdReference=rcd.reference; m.scdPointId=0; m.scdPointType=PointType::YX; m.iedName=target.iedName;
-            if (m.mappingStatus.isEmpty()) m.mappingStatus="AUTO";
+            // 网关点没有 SCD 叶子，导入形成的主站/RCD 关联因此标为 UNMAPPED；
+            // 目标已单独校验时，仅在本模式快照中按通信路由处理。
+            if (m.mappingStatus.isEmpty()
+                || (m.mappingStatus == QLatin1String("UNMAPPED") && mapping.scdPointId == 0))
+                m.mappingStatus="AUTO";
             return route;
         };
         QHash<int, QVector<PointMappingRecord>> byMaster;

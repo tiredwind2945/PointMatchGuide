@@ -382,7 +382,8 @@ bool communicationRouteAdmission()
 bool plannedCommunicationLossAndRecovery()
 {
     Fixture f;
-    const auto gate = communicationRoute(1, 7);
+    auto gate = communicationRoute(1, 7);
+    gate.mapping.rcdReference = gate.mapping.scdReference = "Gate.LD0.IED1.netErr";
     f.engine.setRoutes({gate});
     QString error;
     bool ok = require(f.engine.start(&error), "通信控制测试启动失败");

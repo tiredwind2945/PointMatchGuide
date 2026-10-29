@@ -281,6 +281,14 @@ QVariantList ImportPageState::files() const
         masterSimulation || policy.backendVerification || policy.masterStationPointMatch || policy.sequenceForwarding, false};
     const QList<int> types = masterSimulation ? QList<int>{4, 2, 1, 3} : QList<int>{1, 2, 4, 3};
     bool hasScd = false;
+    bool hasRcd = false;
+    QString rcdVersion, rcdHash;
+    for (const auto &file : m_overview.files)
+        if (file.value(QStringLiteral("file_type")).toInt() == 2) {
+            hasRcd = true;
+            rcdVersion = file.value(QStringLiteral("version")).toString();
+            rcdHash = file.value(QStringLiteral("md5")).toString();
+        }
     for (const auto &file : m_overview.files)
         if (file.value(QStringLiteral("file_type")).toInt() == 1
             && !file.value(QStringLiteral("file_path")).toString().isEmpty()) hasScd = true;
@@ -291,6 +299,7 @@ QVariantList ImportPageState::files() const
                         {QStringLiteral("fileType"), type},
                         {QStringLiteral("visualIndex"), visualIndex},
                         {QStringLiteral("required"), required.at(visualIndex)},
+                        {QStringLiteral("hasRcd"), hasRcd},
                         {QStringLiteral("purpose"), purposes.at(visualIndex)},
                         {QStringLiteral("help"), helpTexts.at(visualIndex)},
                         {QStringLiteral("loaded"), false},
@@ -305,6 +314,12 @@ QVariantList ImportPageState::files() const
             if (file.value(QStringLiteral("file_type")).toInt() != type) continue;
             row[QStringLiteral("loaded")] = true;
             row[QStringLiteral("fileName")] = file.value(QStringLiteral("file_name"));
+            if (type == 4) {
+                const auto name = file.value(QStringLiteral("file_name")).toString();
+                const bool generated = name.startsWith(QStringLiteral("RCD生成主站点表-"));
+                row[QStringLiteral("generatedMaster")] = generated;
+                row[QStringLiteral("generatedMasterStale")] = generated && (!hasRcd || !name.contains(QStringLiteral("-%1-%2.xlsx").arg(rcdVersion, rcdHash)));
+            }
             row[QStringLiteral("filePath")] = file.value(QStringLiteral("file_path"));
             row[QStringLiteral("version")] = file.value(QStringLiteral("version"));
             auto time = QDateTime::fromString(file.value(QStringLiteral("create_time")).toString(),
@@ -503,6 +518,24 @@ void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
     const QString source = sourceFile.toLocalFile();
     m_prepareWatcher.setFuture(QtConcurrent::run([directory, source, type] {
         return EngineeringImportTask::prepare(directory, source, type);
+    }));
+}
+
+void ImportPageState::prepareGeneratedMaster()
+{
+    if (!m_accounts->check()) return;
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) {
+        setError(QStringLiteral("请先停止通信，并等待工程维护、对点及导出任务结束。")); return;
+    }
+    if (m_busy || !hasProject() || !canImportPointTable()) return;
+    setError({});
+    m_activeImportType = 4;
+    m_busy = m_importing = true;
+    m_status = QStringLiteral("正在根据 RCD 生成临时点表…");
+    emit statusChanged(); emit busyChanged();
+    const QString directory = m_overview.directory;
+    m_prepareWatcher.setFuture(QtConcurrent::run([directory] {
+        return EngineeringImportTask::prepareGeneratedMaster(directory);
     }));
 }
 

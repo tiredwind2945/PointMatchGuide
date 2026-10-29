@@ -74,7 +74,7 @@ QString StationSequence::validate(const QVariantList& points,const QVariantList&
     QSet<int> ids,ioas,channelIds;QSet<QString> refs;
     for(const auto& v:points){const auto p=v.toMap();const auto ref=p.value("reference").toString().trimmed();const int id=p.value("mappingId").toInt(),ioa=p.value("ioa").toInt();
         if(id<=0 || ioa<=0 || ioa>0xffffff || p.value("type").toInt()!=((comm || yx)?1:2) || refs.contains(ref) || ids.contains(id) || ioas.contains(ioa) || ref.trimmed().isEmpty())return QStringLiteral("点映射、地址或类型无效，或存在重复目标。");
-        if(comm && (!gatewayNetworkTarget(ref).isValid() || p.value("inverted").toBool()))return QStringLiteral("通讯策略只支持正极性 Gate.LD0.<IED>.netAErr/netBErr。");
+        if(comm && (!gatewayNetworkTarget(ref).isValid() || p.value("inverted").toBool()))return QStringLiteral("通讯策略只支持正极性 Gate.LD0.<IED>.netErr/netAErr/netBErr。");
         if(yx && p.contains("inverted") && p.value("inverted").metaType().id()!=QMetaType::Bool)return QStringLiteral("遥信极性标志必须为布尔值。");
         if(yx && gatewayNetworkTarget(ref).isValid())return QStringLiteral("普通遥信策略不能包含通讯中断信号。");
         if(!comm && !yx && (p.value("pointNo").toInt()<=0 || !std::isfinite(p.value("ratio").toDouble()) || p.value("ratio").toDouble()<=0

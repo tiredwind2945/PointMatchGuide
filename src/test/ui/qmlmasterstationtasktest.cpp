@@ -223,6 +223,43 @@ private slots:
         QCOMPARE(report.data.total, 2); QCOMPARE(report.data.unexecuted, 2);
         QVERIFY(report.data.rows[0].name != QString("新版本点名"));
     }
+    void importedGateMappingCanExecute()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        PointTableStore points; points.setDatabase(fixture.db);
+        MappingStore maps; maps.setDatabase(fixture.db);
+        const auto rcd = points.saveRcdPoint(1, 3, 55, PointType::YX, "IED1通信", "", "",
+            "Gate.LD0.IED1.netErr", 0, true, "");
+        const auto master = points.saveMasterPoint(1, 55, "IED1通信", "", PointType::YX, 550, 1);
+        QVERIFY(rcd > 0 && master > 0);
+        QVERIFY(maps.savePointMapping(1, 0, rcd, master, 0, 0, "UNMAPPED") > 0);
+        const auto missingRcd = points.saveRcdPoint(1, 4, 56, PointType::YX, "未知通信", "", "",
+            "Gate.LD0.MISSING.netErr", 0, true, "");
+        const auto missingMaster = points.saveMasterPoint(1, 56, "未知通信", "", PointType::YX, 551, 1);
+        QVERIFY(missingRcd > 0 && missingMaster > 0);
+        QVERIFY(maps.savePointMapping(1, 0, missingRcd, missingMaster, 0, 0, "UNMAPPED") > 0);
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *task = state(imports); QTRY_VERIFY(task->canStart());
+        task->filter(PointType::YX, "未知通信", false);
+        QCOMPARE(task->table()->rowCount(), 1);
+        const auto blockedExplanation = task->table()->data(task->table()->index(0, 11)).toString();
+        QVERIFY(blockedExplanation.contains("MISSING A网"));
+        QVERIFY(blockedExplanation.contains("缺少 SCD 关联"));
+        task->filter(PointType::YX, "IED1通信", false);
+        QCOMPARE(task->table()->rowCount(), 1);
+        const auto explanation = task->table()->data(task->table()->index(0, 11)).toString();
+        QVERIFY(explanation.contains("IED1 A网"));
+        QVERIFY(explanation.contains("合位中断，分位恢复"));
+        task->configureTask(PointType::YX, 550, 550);
+        task->start(); QTRY_VERIFY(task->running());
+        emit transport.yxReceived(550, true, 0, {});
+        QTRY_COMPARE(transport.writes, 1);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result WHERE status='UPDATED'").toInt(), 1);
+        QVERIFY(task->table()->data(task->table()->index(0, 11)).toString().contains("合位中断，分位恢复"));
+        QVERIFY(transport.gatewayDisabled);
+        task->stop(); QTRY_VERIFY(!task->busy());
+    }
     void completedGateTaskCanStartExplicitRecoveryTask()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));

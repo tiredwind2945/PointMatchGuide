@@ -21,6 +21,7 @@ struct EngineeringImportPreview
     QVector<ImportIedSummary> ieds;
     QVector<PointTableTypeSummary> pointTypes;
     QVector<int> offsets;
+    bool generatedFromRcd = false;
     bool replacingCurrent = false;
     QString previousFileName;
     QString previousVersion;
@@ -46,6 +47,7 @@ class EngineeringImportTask
 public:
     static EngineeringImportPreview prepare(const QString &projectDirectory,
                                              const QString &sourceFile, int fileType);
+    static EngineeringImportPreview prepareGeneratedMaster(const QString &projectDirectory);
     static EngineeringImportResult commit(const std::shared_ptr<PreparedEngineeringImport> &prepared,
                                            const QVector<int> &iedIndexes, const QVector<int> &offsets);
     /// Cancel an uncommitted preview; repeated calls are harmless, running writes are not interrupted.

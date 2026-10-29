@@ -26,6 +26,7 @@ ApplicationWindow {
     palette.buttonText: Theme.primaryText
     palette.highlight: Theme.accent
     Binding { target: Theme; property: "mode"; value: window.colors.standard ? "standard" : window.colors.dark ? "dark" : "light" }
+    Binding { target: Theme; property: "hostColors"; value: window.colors }
     onClosing: logPanel.closeDialogs()
 
     QtObject {
