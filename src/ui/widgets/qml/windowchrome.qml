@@ -6,6 +6,9 @@ Item {
     id: chrome
     required property var window
     required property QtObject colors
+    property int cornerRadius: 12
+    property int titleBarRadius: 0
+    property int resizeInset: 0
     readonly property bool maximized: window.visibility === Window.Maximized
     function toggleMaximized() {
         if (maximized) window.showNormal()
@@ -16,7 +19,8 @@ Item {
         objectName: "adapter_window_chrome"
         titleBar: titleBarSurface
         dark: chrome.colors.dark
-        cornerRadius: 12
+        cornerRadius: chrome.cornerRadius
+        resizeInset: chrome.resizeInset
         onMaximizeClicked: chrome.toggleMaximized()
     }
     Rectangle {
@@ -25,6 +29,13 @@ Item {
         width: parent.width
         height: 46
         color: chrome.colors.surface
+        radius: chrome.maximized ? 0 : chrome.titleBarRadius
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: parent.height / 2
+            color: parent.color
+        }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: chrome.colors.edge }
         MouseArea {
             objectName: "area_window_drag"

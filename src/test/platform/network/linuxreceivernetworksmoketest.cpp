@@ -36,6 +36,42 @@ int main(int argc, char **argv)
     for (int i = 0; i < 4; ++i)
         if (!command({"link", "add", QStringLiteral("eth%1").arg(i), "type", "dummy"})) return 1;
 
+    // 已有 /16 主地址时，添加并清理 SCD 服务地址不得改变或删除主地址。
+    if (!command({"link", "set", "dev", "eth0", "up"})
+        || !command({"-4", "address", "add", "172.16.0.255/16", "dev", "eth0"})) return 1;
+    ReceiverNetworkPlan existingPlan;
+    existingPlan.legs = {{"A", "eth0", "255.255.0.0",
+        {"172.16.0.255", "172.16.1.2", "172.16.1.3"}, {{"172.16.2.1", "eth0"}}}};
+    // 模拟实际站点的 58 个不同服务地址，无需依赖外部工程文件。
+    for (int i = 1; i <= 60; ++i)
+        if (i <= 48 || i >= 53)
+            existingPlan.legs.first().addresses.append(QStringLiteral("172.16.10.%1").arg(i));
+    const auto checkAddresses = [&](int expectedCount) {
+        QByteArray data;
+        if (!command({"-j", "-4", "address", "show", "dev", "eth0"}, &data)) return false;
+        const auto links = QJsonDocument::fromJson(data).array();
+        if (links.size() != 1) return false;
+        const auto addresses = links.first().toObject().value("addr_info").toArray();
+        if (addresses.size() != expectedCount) return false;
+        for (const auto &value : addresses) {
+            const auto address = value.toObject();
+            if (address.value("local") == "172.16.0.255")
+                return address.value("prefixlen") == 16;
+        }
+        return false;
+    };
+    QString existingError = LinuxReceiverNetworkExecutor::apply(existingPlan, false);
+    if (!existingError.isEmpty() || !checkAddresses(59)) {
+        qCritical().noquote() << "应用后已有主地址不一致：" << existingError; return 1;
+    }
+    existingError = LinuxReceiverNetworkExecutor::apply(existingPlan, true);
+    if (!existingError.isEmpty() || !checkAddresses(1)) {
+        qCritical().noquote() << "清理后已有主地址不一致：" << existingError; return 1;
+    }
+    if (!command({"-4", "address", "del", "172.16.0.255/16", "dev", "eth0"})
+        || !command({"link", "set", "dev", "eth0", "down"})) return 1;
+    if (app.arguments().contains(QStringLiteral("--existing-address"))) return 0;
+
     // 先验证 A/B 交换机方案确实以一个事务应用两条腿，并能完整恢复。
     ReceiverNetworkPlan dualPlan;
     dualPlan.legs = {

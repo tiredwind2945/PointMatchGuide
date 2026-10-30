@@ -332,6 +332,48 @@ private slots:
         QQuickStyle::setStyle("Basic");
     }
 
+    void masterReceiveIoaOffsetInput()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *section = page.item("btn_network_protocol"); QVERIFY(section);
+        QVERIFY(section->setProperty("expanded", true));
+        auto *input = page.item("le_network_receive_ioa_offset"); QVERIFY(input);
+        QTRY_VERIFY(input->isVisible());
+        QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 0);
+        for (const auto &test : {qMakePair(QString("+1"), 1), qMakePair(QString("-1"), -1)}) {
+            QVERIFY(page.paste(input, test.first));
+            QTRY_COMPARE(page.network->fields().value("receiveIoaOffset").toInt(), test.second);
+            QTest::keyClick(page.window, Qt::Key_Tab);
+            QTRY_VERIFY(!input->hasActiveFocus());
+            QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), test.second);
+        }
+        page.network->setChannel(0, true, "127.0.0.1");
+        const auto saved = page.fixture.rows("SELECT * FROM iec104_config");
+        for (const auto &invalid : {QString(), QString("abc"), QString("1.5"),
+                                    QString("16777216"), QString("-16777216")}) {
+            QVERIFY(invalid.isEmpty() ? page.type(input, invalid) : page.paste(input, invalid));
+            page.network->connect104();
+            QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104());
+            QVERIFY(page.network->clientMessage().contains("接收 IOA 偏移"));
+            QCOMPARE(page.fixture.rows("SELECT * FROM iec104_config"), saved);
+        }
+    }
+
+    void otherModesCannotSetReceiveIoaOffset()
+    {
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
+                                 QString("sequence_forwarding")}) {
+            NetworkInputPage page; QVERIFY(page.open(mode));
+            const int before = page.network->fields().value("receiveIoaOffset").toInt();
+            auto *input = page.item("le_network_receive_ioa_offset"); QVERIFY(input);
+            QVERIFY(!input->isVisible());
+            page.network->setField("receiveIoaOffset", 1);
+            QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), before);
+            page.network->setFieldDraft("receiveIoaOffset", "-1");
+            QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), before);
+        }
+    }
+
     void monitorUpdatesReuseCellsAndBayNotifications()
     {
         for(const auto *meta:{&PreAcceptanceState::staticMetaObject,&MasterStationPointMatchState::staticMetaObject}){
@@ -440,7 +482,7 @@ private slots:
     void addressDraftsDoNotRefreshThePagePerKeystroke()
     {
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
-        for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip"),
+        for (const auto &name : {QString("le_network_104_0"),
                                  QString("le_network_receiver_a_0")}) {
             auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
             QVERIFY2(page.focus(input), qPrintable(name));
@@ -491,7 +533,10 @@ private slots:
             page.network->setField("dual", true); page.network->setField("sync", true);
             QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
             QVERIFY(page.item("btn_network_sntp")->setProperty("expanded", true));
-            names << "le_network_ip" << "le_network_mask" << "le_network_ipB" << "le_network_maskB"
+            QVERIFY(page.item("le_network_ip")); QVERIFY(!page.item("le_network_ip")->isVisible());
+            QVERIFY(page.item("le_network_ipB")); QVERIFY(!page.item("le_network_ipB")->isVisible());
+            QVERIFY(page.item("cmb_network_card_a")); QVERIFY(page.item("cmb_network_card_b"));
+            names << "le_network_mask" << "le_network_maskB"
                   << "le_network_sntpIp" << "le_network_receiver_a_0" << "le_network_receiver_b_0";
             auto *receiver = page.item("le_network_receiver_a_0"); QVERIFY(receiver);
             QVERIFY(receiver->property("text").toString().isEmpty()); QVERIFY(error(receiver).isEmpty());
@@ -543,7 +588,7 @@ private slots:
             QTRY_COMPARE(input->parentItem()->height(), formHeight);
             QVERIFY(page.type(input, valid)); QTRY_VERIFY(error(input).isEmpty());
             QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
-            if (name == "le_network_104_0" || name == "le_network_ip") {
+            if (name == "le_network_104_0") {
                 QVERIFY(page.type(input, invalid));
                 QTest::keyClick(page.window, Qt::Key_Tab); QTRY_VERIFY(!input->hasActiveFocus());
                 QTRY_VERIFY(page.reveal(input));
@@ -558,12 +603,13 @@ private slots:
     void suppressedValidation()
     {
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
-        auto *ip = page.item("le_network_mask"); auto *ipB = page.item("le_network_ipB");
+        auto *ip = page.item("le_network_mask"); auto *ipB = page.item("le_network_maskB");
         auto *sntp = page.item("le_network_sntpIp"); auto *receiver = page.item("le_network_receiver_a_0");
         auto *channel = page.item("le_network_104_0");
         QVERIFY(ip); QVERIFY(ipB); QVERIFY(sntp); QVERIFY(receiver); QVERIFY(channel);
         for (auto *input : {ip, ipB, sntp, receiver, channel}) QVERIFY(errorTip(input));
-        QVERIFY(page.item("le_network_ip")->isVisible());
+        QVERIFY(page.item("le_network_ip")); QVERIFY(!page.item("le_network_ip")->isVisible());
+        QVERIFY(page.item("le_network_ipB")); QVERIFY(!page.item("le_network_ipB")->isVisible());
         page.network->setField("mask", "255.0.255.0");
         QVERIFY(!ip->isVisible()); QVERIFY(error(ip).isEmpty());
         QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
@@ -572,7 +618,7 @@ private slots:
         QTRY_VERIFY(error(ip).isEmpty()); QTRY_VERIFY(!errorTip(ip)->property("visible").toBool());
         QVERIFY(page.item("btn_network_server_protocol")->setProperty("expanded", true));
         QTRY_VERIFY(!error(ip).isEmpty());
-        page.network->setField("ipB", "198.51.100.999");
+        page.network->setField("maskB", "255.0.255.0");
         QVERIFY(!ipB->isVisible()); QVERIFY(error(ipB).isEmpty());
         page.network->setField("dual", true); QTRY_VERIFY(!error(ipB).isEmpty());
         page.network->setField("dual", false); QTRY_VERIFY(error(ipB).isEmpty());
@@ -597,7 +643,7 @@ private slots:
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
         const QString saved = "legacy-invalid-address-that-must-not-be-truncated";
         page.network->setChannel(0, true, saved); page.network->setField("ip", saved);
-        for (const auto &name : {QString("le_network_104_0"), QString("le_network_ip")}) {
+        for (const auto &name : {QString("le_network_104_0")}) {
             auto *input = page.item(name); QVERIFY(input);
             QTRY_COMPARE(input->property("text").toString(), saved);
             QCOMPARE(input->property("maximumLength").toInt(), saved.size());
@@ -630,11 +676,14 @@ private slots:
             page.network->setField("ip", "192.0.2.10"); page.network->setField("mask", "255.255.255.0");
             page.network->setReceiver(0, "ip", "192.0.2.21"); page.network->setReceiver(1, "ip", "203.0.113.30");
         } else page.network->setChannel(0, true, "192.0.2.10");
-        auto *input = page.item(server ? "le_network_ip" : "le_network_104_0"); QVERIFY(input);
+        auto *input = page.item(server ? "cmb_network_card_a" : "le_network_104_0"); QVERIFY(input);
         auto *button = page.item("btn_network_establish"); QVERIFY(button);
         const auto saved = page.fixture.rows(server ? "SELECT * FROM protocol_61850_config" : "SELECT * FROM iec104_config");
-        QVERIFY(page.type(input, "")); QCOMPARE(input->property("text").toString(), QString());
-        QCOMPARE(page.draft(input), QString()); QVERIFY(input->hasActiveFocus());
+        if (server) page.network->setField("ip", "");
+        else {
+            QVERIFY(page.type(input, "")); QCOMPARE(input->property("text").toString(), QString());
+            QCOMPARE(page.draft(input), QString()); QVERIFY(input->hasActiveFocus());
+        }
         QSignalSpy clicked(button, SIGNAL(clicked())); QVERIFY(clicked.isValid());
         QTRY_VERIFY(button->isEnabled() && page.reveal(button));
         QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
@@ -646,7 +695,8 @@ private slots:
         QCOMPARE(message->property("text").toString(), page.network->startupDetail());
         QVERIFY(!message->property("text").toString().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(dialog, "close")); QTRY_VERIFY(input->hasActiveFocus());
-        QVERIFY(!page.draft(input).size()); QTRY_VERIFY(!error(input).isEmpty());
+        if (server) QCOMPARE(page.network->fields().value("ip").toString(), QString());
+        else { QVERIFY(!page.draft(input).size()); QTRY_VERIFY(!error(input).isEmpty()); }
         QVERIFY(!(server ? page.network->serverMessage() : page.network->clientMessage()).isEmpty());
         QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104()); QVERIFY(!page.network->activeServer());
         QVERIFY(page.network->preview().isEmpty());

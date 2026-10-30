@@ -32,6 +32,8 @@ IED 模型用例覆盖空清单、非法索引、未知名称、重复选择无�
 
 独立配置与按需验证：
 
+版本比较专项使用目标 `pmg_qmlengineeringworkflow_test` 和 CTest 用例 `qmlfilecomparison`，覆盖无效请求撤销旧结果、RCD 遥测精度、台账刷新保留比较与完整导出，以及独立窗口最大化、还原和关闭生命周期。
+
 ```bash
 cmake -S src/test/ui -B .build/qmltests \
   -DCMAKE_BUILD_TYPE=Release \

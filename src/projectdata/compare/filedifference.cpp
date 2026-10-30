@@ -70,8 +70,8 @@ bool FileDifference::collectRcd(const QString& path, RecordMap* map, QString* er
     {
         addRec(QString("YC#%1").arg(yc.ycNo), "遥测",
             { { "顺序", QString::number(yc.sn) }, { "数据类型", yc.type }, { "死区", QString::number(yc.threshold,'g',17) }, { "私有信息", yc.priv }, { "点号", QString::number(yc.ycNo) }, { "描述", yc.des }, { "别名", yc.alias },
-                { "Reference", yc.reference }, { "系数", QString::number(yc.factor) },
-                { "基准值", QString::number(yc.offset) }, { "带时标", yc.timeTag ? "是" : "否" } });
+                { "Reference", yc.reference }, { "系数", QString::number(yc.factor, 'g', 17) },
+                { "基准值", QString::number(yc.offset, 'g', 17) }, { "带时标", yc.timeTag ? "是" : "否" } });
     }
     for(const auto& p:parser.ykList())addRec(QString("YK#%1").arg(p.ykNo),"遥控",
         {{"点号",QString::number(p.ykNo)},{"顺序",QString::number(p.sn)},{"Reference",p.reference},{"描述",p.des},{"数据类型",p.type},{"超时",QString::number(p.overtime)},{"控制模式",p.controlMode},{"闭锁点",p.associatedLockPoint},{"闭锁状态",p.associatedLockState},{"私有信息",p.priv}});

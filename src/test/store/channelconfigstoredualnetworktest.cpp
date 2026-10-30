@@ -51,6 +51,8 @@ int main(int argc, char *argv[])
 
         // IEC 104 网络设置已收敛为每工程唯一配置，不再按通道号保存多组记录。
         Iec104Config iec104;
+        CHECK(store.loadIec104Config(1).receiveIoaOffset == 0,
+              "missing IEC 104 config must default receive IOA offset to zero");
         iec104.netcard = "eth0";
         iec104.ip = "192.168.10.10";
         iec104.mask = "255.255.255.0";
@@ -61,16 +63,50 @@ int main(int argc, char *argv[])
         iec104.asdu = 2;
         iec104.scoFormat = 1;
         CHECK(store.saveIec104Config(1, iec104), "save single IEC 104 config");
+        CHECK(store.loadIec104Config(1).receiveIoaOffset == 0,
+              "default receive IOA offset must round trip");
+        CHECK(store.loadIec104Config(1).channels.isEmpty(),
+              "offset metadata must not create a channel when none was configured");
         iec104.timeout = 6000;
+        iec104.receiveIoaOffset = 1;
         CHECK(store.saveIec104Config(1, iec104), "update single IEC 104 config");
         const Iec104Config loaded104 = store.loadIec104Config(1);
         CHECK(loaded104.remoteIp == iec104.remoteIp && loaded104.timeout == 6000
-                  && loaded104.scoFormat == 1,
+                  && loaded104.scoFormat == 1 && loaded104.receiveIoaOffset == 1,
               "IEC 104 config must round trip as one project record");
         QSqlQuery iec104CountQuery(database);
         CHECK(iec104CountQuery.exec("SELECT COUNT(*) FROM iec104_config WHERE project_id = 1")
                   && iec104CountQuery.next() && iec104CountQuery.value(0).toInt() == 1,
               "IEC 104 config update must not create a second record");
+        iec104.channels = {{"192.0.2.1", true}, {"192.0.2.2", false}};
+        for (const int offset : {-16777215, 16777215, -1}) {
+            iec104.receiveIoaOffset = offset;
+            CHECK(store.saveIec104Config(1, iec104), "save signed receive IOA offset");
+            const auto loaded = store.loadIec104Config(1);
+            CHECK(loaded.receiveIoaOffset == offset,
+                  "signed receive IOA offset must round trip");
+            CHECK(loaded.channels.size() == 2 && loaded.channels[0].enabled
+                      && loaded.channels[0].remoteIp == "192.0.2.1"
+                      && loaded.channels[1].remoteIp == "192.0.2.2",
+                  "receive IOA offset must preserve channel configuration");
+        }
+        for (const int offset : {-16777216, 16777216}) {
+            iec104.receiveIoaOffset = offset;
+            CHECK(!store.saveIec104Config(1, iec104), "reject receive IOA offset outside 24-bit range");
+            CHECK(store.loadIec104Config(1).receiveIoaOffset == -1,
+                  "invalid receive IOA offset must not change saved configuration");
+        }
+        QSqlQuery raw104(database);
+        CHECK(raw104.exec("UPDATE iec104_config SET channels_json='[{\"ip\":\"192.0.2.1\",\"enabled\":true}]'"),
+              "write existing channel JSON without offset");
+        CHECK(store.loadIec104Config(1).receiveIoaOffset == 0,
+              "existing channel JSON must default receive IOA offset to zero");
+        CHECK(raw104.exec("UPDATE iec104_config SET channels_json='[{\"receiveIoaOffset\":1.5}]'"),
+              "write malformed receive IOA offset");
+        QString offsetError;
+        store.loadIec104Config(1, &offsetError);
+        CHECK(!offsetError.isEmpty(), "malformed receive IOA offset must fail loading");
+        raw104.finish();
 
         Protocol61850Config config;
         config.dualNetworkEnabled = true;

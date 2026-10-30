@@ -111,6 +111,14 @@ void QuickWindowChrome::setCornerRadius(int radius)
     applyPlatformStyle();
 }
 
+void QuickWindowChrome::setResizeInset(int inset)
+{
+    inset = qMax(0, inset);
+    if (m_resizeInset == inset) return;
+    m_resizeInset = inset;
+    emit resizeInsetChanged();
+}
+
 bool QuickWindowChrome::nativeEnabled() const
 {
 #ifdef Q_OS_WIN
@@ -205,10 +213,10 @@ QuickWindowChrome::HitRegion QuickWindowChrome::hitTest(
     if (containsItemAt(m_minimizeButton, position) || containsItemAt(m_closeButton, position))
         return HitRegion::Client;
     if (!maximized) {
-        const bool left = position.x() < border.width();
-        const bool right = position.x() >= m_window->width() - border.width();
-        const bool top = position.y() < border.height();
-        const bool bottom = position.y() >= m_window->height() - border.height();
+        const bool left = position.x() < m_resizeInset + border.width();
+        const bool right = position.x() >= m_window->width() - m_resizeInset - border.width();
+        const bool top = position.y() < m_resizeInset + border.height();
+        const bool bottom = position.y() >= m_window->height() - m_resizeInset - border.height();
         if (top && left) return HitRegion::TopLeft;
         if (top && right) return HitRegion::TopRight;
         if (bottom && left) return HitRegion::BottomLeft;

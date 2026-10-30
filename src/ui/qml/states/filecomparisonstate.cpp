@@ -155,12 +155,21 @@ FileComparisonState::FileComparisonState(ImportPageState* imports)
                 m_message = out.error;
             else
             {
-                m_snapshot = out;
-                populate();
-                m_message = out.compared ? QStringLiteral("旧 %1 项，新 %2 项，差异 %3 条。")
-                                               .arg(out.oldRecords.size())
-                                               .arg(out.newRecords.size())
-                                               .arg(out.differences.size()) + QStringLiteral(" 需重验 %1 点（保守覆盖当前已通过点）。").arg(out.reacceptance.size())
+                if (out.compared)
+                {
+                    m_snapshot = out;
+                    populate();
+                }
+                else
+                {
+                    // Refresh the ledger without replacing the frozen file comparison.
+                    m_snapshot.versions = out.versions;
+                    m_snapshot.retestTasks = out.retestTasks;
+                }
+                m_message = m_snapshot.compared ? QStringLiteral("旧 %1 项，新 %2 项，差异 %3 条。")
+                                               .arg(m_snapshot.oldRecords.size())
+                                               .arg(m_snapshot.newRecords.size())
+                                               .arg(m_snapshot.differences.size()) + QStringLiteral(" 需重验 %1 点（保守覆盖当前已通过点）。").arg(m_snapshot.reacceptance.size())
                                          : QString();
             }
             emit changed();
@@ -203,15 +212,25 @@ void FileComparisonState::begin(int type, const QString& a, const QString& b)
     ++m_generation;
     m_readGeneration = m_generation;
     m_reading = true;
-    m_detail.clear();m_snapshot.compared=false;m_snapshot.retestTasks.clear();m_snapshot.reacceptance.clear();m_snapshot.differences.clear();populate();
+    m_snapshot.retestTasks.clear();
     const auto path = m_imports->projectDirectory();
     m_reader.setFuture(QtConcurrent::run([path, type, a, b] { return read(path, type, a, b); }));
     emit changed();
+}
+void FileComparisonState::clearComparison()
+{
+    m_imports->accounts()->invalidate(this);
+    auto versions = std::move(m_snapshot.versions);
+    m_snapshot = {};
+    m_snapshot.versions = std::move(versions);
+    m_detail.clear();
+    populate();
 }
 void FileComparisonState::compare(int type, const QUrl& a, const QUrl& b)
 {
     if (busy() || !m_imports->hasProject() || !m_imports->accounts()->check(true))
         return;
+    clearComparison();
     if ((type != 1 && type != 2 && type != 3) || !a.isLocalFile() || !b.isLocalFile())
     {
         m_message = QStringLiteral("请选择本地 SCD、RCD 或监控信息 XLS/XLSX 点表。");

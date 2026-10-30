@@ -1060,14 +1060,233 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
                 QTRY_VERIFY(dialog->property("visible").toBool());
                 QTest::qWait(50);
-                QVERIFY(dialog->property("width").toReal() <= window->width());
+                auto* comparisonWindow = qobject_cast<QQuickWindow*>(dialog);
+                if (pair.first == "btn_file_comparison")
+                {
+                    QVERIFY(comparisonWindow);
+                    QCOMPARE(comparisonWindow->transientParent(), window);
+                }
+                else
+                    QVERIFY(dialog->property("width").toReal() <= window->width());
                 if (!capture.isEmpty())
-                    QVERIFY(window->grabWindow().save(
+                    QVERIFY((comparisonWindow ? comparisonWindow : window)->grabWindow().save(
                         capture + QString("-%1-%2.png").arg(pair.second).arg(width)));
                 QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
             }
         }
         QCOMPARE(warnings.size(),0);
+    }
+    void fileComparisonRejectsInvalidRequest_data()
+    {
+        QTest::addColumn<int>("type");
+        QTest::addColumn<QString>("oldPath");
+        QTest::addColumn<QString>("newPath");
+        QTest::newRow("empty-old") << 1 << QString() << QString("valid");
+        QTest::newRow("empty-new") << 1 << QString("valid") << QString();
+        QTest::newRow("empty-both") << 1 << QString() << QString();
+        QTest::newRow("invalid-type") << 0 << QString("valid") << QString("valid");
+    }
+    void fileComparisonRejectsInvalidRequest()
+    {
+        QFETCH(int, type);
+        QFETCH(QString, oldPath);
+        QFETCH(QString, newPath);
+        ProjectFixture f;
+        QVERIFY(f.init());
+        QVERIFY(f.importScd());
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        auto* state = qobject_cast<FileComparisonState*>(imports.fileComparison());
+        QTRY_VERIFY(!state->busy());
+        const auto a = f.scd();
+        QFile file(a);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto contents = file.readAll();
+        contents.replace("IED1", "Changed");
+        const auto b = f.write("changed.scd", contents);
+        state->comparePaths(1, a, b);
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->canExport());
+        QVERIFY(state->table()->rowCount() > 0);
+        state->showDetails(0);
+        QVERIFY(!state->detail().isEmpty());
+        state->comparePaths(type, oldPath.isEmpty() ? oldPath : a, newPath.isEmpty() ? newPath : b);
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(!state->canExport());
+        QCOMPARE(state->table()->rowCount(), 0);
+        QVERIFY(state->detail().isEmpty());
+        QVERIFY(state->reacceptance().isEmpty());
+        QVERIFY(!state->message().isEmpty());
+        state->comparePaths(1, a, b);
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->canExport());
+    }
+    void rcdComparisonPreservesAnalogPrecision_data()
+    {
+        QTest::addColumn<QByteArray>("oldValues");
+        QTest::addColumn<QByteArray>("newValues");
+        QTest::addColumn<QStringList>("fields");
+        QTest::newRow("factor") << QByteArray("1.000001 0") << QByteArray("1.000002 0") << QStringList{"系数"};
+        QTest::newRow("offset") << QByteArray("1 1000001") << QByteArray("1 1000002") << QStringList{"基准值"};
+        QTest::newRow("negative") << QByteArray("-1.000001 -1.000001") << QByteArray("-1.000002 -1.000002") << QStringList{"基准值", "系数"};
+        QTest::newRow("zero") << QByteArray("0 0") << QByteArray("0 0") << QStringList{};
+        QTest::newRow("equivalent") << QByteArray("1.000001 1.0") << QByteArray("1.0000010 1") << QStringList{};
+    }
+    void rcdComparisonPreservesAnalogPrecision()
+    {
+        QFETCH(QByteArray, oldValues);
+        QFETCH(QByteArray, newValues);
+        QFETCH(QStringList, fields);
+        ProjectFixture f;
+        QFile file(f.rcd());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto contents = file.readAll();
+        auto oldContents = contents, newContents = contents;
+        oldContents.replace("true 1 0 0 NULL", "true " + oldValues + " 0 NULL");
+        newContents.replace("true 1 0 0 NULL", "true " + newValues + " 0 NULL");
+        FileDifference::RecordMap oldRecords, newRecords;
+        QString error;
+        QVERIFY2(FileDifference::collectRcd(f.write("old.rcd", oldContents), &oldRecords, &error), qPrintable(error));
+        QVERIFY2(FileDifference::collectRcd(f.write("new.rcd", newContents), &newRecords, &error), qPrintable(error));
+        QVector<FileDifferenceRow> differences;
+        FileDifference::computeDiff(oldRecords, newRecords, &differences);
+        QStringList actual;
+        for (const auto& difference : differences)
+        {
+            QCOMPARE(difference.key, QString("YC#20"));
+            actual.append(difference.field);
+        }
+        QCOMPARE(actual, fields);
+    }
+    void fileComparisonRefreshPreservesSnapshot()
+    {
+        ProjectFixture f;
+        QVERIFY(f.init());
+        QVERIFY(f.importScd());
+        const auto importRcd = [&] {
+            const auto prepared = EngineeringImportTask::prepare(f.directory.path(), f.rcd(), 2);
+            return prepared.isValid() && EngineeringImportTask::commit(prepared.prepared, {}, {0,0,0,0}).committed;
+        };
+        QVERIFY(importRcd());
+        QSqlQuery query(f.db);
+        QVERIFY(query.exec("UPDATE point_mapping SET check_status='PASS' WHERE rcd_point_id IS NOT NULL"));
+        QVERIFY(importRcd());
+        QVERIFY(query.exec("UPDATE point_mapping SET check_status='PASS' WHERE rcd_point_id IS NOT NULL"));
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        auto* state = qobject_cast<FileComparisonState*>(imports.fileComparison());
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(!state->retestTasks().isEmpty());
+        const auto a = f.scd();
+        QFile file(a);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto contents = file.readAll();
+        file.close();
+        contents.replace("IED1", "Changed");
+        const auto b = f.write("changed.scd", contents);
+        state->comparePaths(1, a, b);
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->canExport());
+        const int count = state->table()->rowCount();
+        QVERIFY(count > 0);
+        state->showDetails(0);
+        const auto detail = state->detail();
+        const auto candidates = state->reacceptance();
+        QVERIFY(!detail.isEmpty());
+        QVERIFY(!candidates.isEmpty());
+        state->filter("no matching difference");
+        QVERIFY(query.exec("UPDATE reacceptance_task SET status='FAIL' WHERE status='PENDING'"));
+        // Refresh must not parse the source files again or discard the frozen comparison.
+        QVERIFY(QFile::remove(a));
+        QVERIFY(QFile::remove(b));
+        state->reload();
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(state->canExport());
+        QCOMPARE(state->detail(), detail);
+        QCOMPARE(state->reacceptance(), candidates);
+        QCOMPARE(state->table()->rowCount(), 0);
+        for (const auto& task : state->retestTasks())
+            QCOMPARE(task.toMap().value("status").toString(), QString("FAIL"));
+        QVERIFY(!state->retestTasks().isEmpty());
+        state->filter("");
+        QCOMPARE(state->table()->rowCount(), count);
+        const auto report = f.source.filePath("refreshed-differences.xlsx");
+        state->exportReport(QUrl::fromLocalFile(report));
+        QTRY_VERIFY(!state->busy());
+        QVERIFY2(QFileInfo::exists(report), qPrintable(state->message()));
+        QVERIFY(PointMatchReportExport::verify(report, imports.accounts()->configPath()).isEmpty());
+        QXlsx::Document book(report);
+        QVERIFY(book.load());
+        QCOMPARE(book.dimension().lastRow(), count + candidates.size() + state->retestTasks().size() + 10);
+        QVERIFY(query.exec("ALTER TABLE reacceptance_task RENAME TO unavailable_tasks"));
+        state->reload();
+        QTRY_VERIFY(!state->busy());
+        QVERIFY(!state->message().isEmpty());
+        QCOMPARE(state->table()->rowCount(), count);
+        QCOMPARE(state->detail(), detail);
+        QVERIFY(state->retestTasks().isEmpty());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.hasProject());
+        QVERIFY(!state->canExport());
+        QCOMPARE(state->table()->rowCount(), 0);
+    }
+    void fileComparisonWindowControlsAndLifetime()
+    {
+        ProjectFixture f;
+        QVERIFY(prepare(f, true));
+        WorkflowState workflow;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* mainWindow = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(mainWindow);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        workflow.setCurrentPage(1);
+        auto* button = mainWindow->findChild<QObject*>("btn_file_comparison");
+        auto* window = mainWindow->findChild<QQuickWindow*>("dlg_file_comparison");
+        QVERIFY(button && window);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QCOMPARE(window->transientParent(), mainWindow);
+        QCOMPARE(window->modality(), Qt::NonModal);
+        QCOMPARE(window->title(), QString("工程文件版本比较"));
+        QVERIFY(window->findChild<QObject*>("area_window_drag"));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_window_maximize"));
+        QTRY_VERIFY(findVisualItem(window->contentItem(), "btn_window_close"));
+        auto* maximize = findVisualItem(window->contentItem(), "btn_window_maximize");
+        auto* close = findVisualItem(window->contentItem(), "btn_window_close");
+        const auto capture = qEnvironmentVariable("PMG_QML_ENGINEERING_CAPTURE");
+        if (!capture.isEmpty())
+        {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + "-comparison-window.png"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QVERIFY(QMetaObject::invokeMethod(close, "clicked"));
+        QTRY_VERIFY(!window->isVisible());
+        QVERIFY(mainWindow->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.hasProject());
+        QTRY_VERIFY(!window->isVisible());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QTRY_VERIFY(!mainWindow->property("shutdownBlocked").toBool());
+        QVERIFY(mainWindow->close());
+        QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(warnings.size(), 0);
     }
     void qmlFileComparisonPathFailuresAndFullExport()
     {

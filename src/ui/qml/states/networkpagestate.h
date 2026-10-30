@@ -142,6 +142,7 @@ public:
     PowerComm::Iec104::Iec104Client *currentClient() const;
     PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
 signals:
+    void configurationSaved();
     void serviceStartupStarted();
     void serviceStartupAborted();
     void configurationInvalid(bool serverSection);

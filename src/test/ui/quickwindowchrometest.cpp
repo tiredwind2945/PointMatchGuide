@@ -130,6 +130,27 @@ private slots:
         QCOMPARE(chrome.hitTest(position, QSizeF(7, 7), false, false), expected);
         QCOMPARE(chrome.hitTest(position, QSizeF(7, 7), false, true), QuickWindowChrome::HitRegion::Client);
     }
+    void insetResizeRegions()
+    {
+        using Hit = QuickWindowChrome::HitRegion;
+        QQuickWindow window;
+        window.resize(640, 480);
+        QuickWindowChrome chrome(window.contentItem());
+        QQuickItem title(window.contentItem());
+        title.setPosition(QPointF(16, 16)); title.setSize(QSizeF(608, 46));
+        chrome.setTitleBar(&title);
+        chrome.setResizeInset(16);
+        QCOMPARE(chrome.hitTest(QPointF(17, 100), QSizeF(7, 7), false, false), Hit::Left);
+        QCOMPARE(chrome.hitTest(QPointF(622, 100), QSizeF(7, 7), false, false), Hit::Right);
+        QCOMPARE(chrome.hitTest(QPointF(100, 17), QSizeF(7, 7), false, false), Hit::Top);
+        QCOMPARE(chrome.hitTest(QPointF(100, 462), QSizeF(7, 7), false, false), Hit::Bottom);
+        QCOMPARE(chrome.hitTest(QPointF(17, 17), QSizeF(7, 7), false, false), Hit::TopLeft);
+        QCOMPARE(chrome.hitTest(QPointF(23, 23), QSizeF(7, 7), false, false), Hit::Caption);
+        QCOMPARE(chrome.hitTest(QPointF(17, 100), QSizeF(7, 7), true, false), Hit::Client);
+        chrome.setResizeInset(-1);
+        QCOMPARE(chrome.resizeInset(), 0);
+        QCOMPARE(chrome.hitTest(QPointF(17, 100), QSizeF(7, 7), false, false), Hit::Client);
+    }
     void stateAndLifetime()
     {
         using Hit = QuickWindowChrome::HitRegion;

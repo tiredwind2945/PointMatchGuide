@@ -40,7 +40,7 @@ ColumnLayout {
     readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
     FileDialog {id:exportDialog;objectName:"dlg_validation_export";title:page.exportTitle;fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
     Ui.ThemedDialog {id:mappingDialog;colors:page.colors;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
-    Ui.ThemedDialog {id:comparisonDialog;colors:page.colors;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
+    FileComparisonWindow { id: comparisonDialog; imports: page.imports; colors: page.colors; ownerWindow: viewport.Window.window }
     spacing: 10
     Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
     component ResultText: Label {

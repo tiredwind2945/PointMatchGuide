@@ -15,6 +15,7 @@ class QuickWindowChrome : public QQuickItem, public QAbstractNativeEventFilter
     Q_PROPERTY(QQuickItem *closeButton READ closeButton WRITE setCloseButton NOTIFY controlsChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(int cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged)
+    Q_PROPERTY(int resizeInset READ resizeInset WRITE setResizeInset NOTIFY resizeInsetChanged)
     Q_PROPERTY(bool nativeEnabled READ nativeEnabled CONSTANT)
     Q_PROPERTY(bool captionHovered READ captionHovered NOTIFY captionHoveredChanged)
     Q_PROPERTY(bool maximizeHovered READ maximizeHovered NOTIFY maximizeInteractionChanged)
@@ -36,6 +37,8 @@ public:
     void setDark(bool dark);
     int cornerRadius() const { return m_cornerRadius; }
     void setCornerRadius(int radius);
+    int resizeInset() const { return m_resizeInset; }
+    void setResizeInset(int inset);
     bool nativeEnabled() const;
     bool captionHovered() const { return m_captionHovered; }
     bool maximizeHovered() const { return m_maximizeHovered; }
@@ -48,6 +51,7 @@ signals:
     void controlsChanged();
     void darkChanged();
     void cornerRadiusChanged();
+    void resizeInsetChanged();
     void captionHoveredChanged();
     void maximizeInteractionChanged();
     void maximizeClicked();
@@ -71,6 +75,7 @@ private:
     quintptr m_nativeWindowId = 0;
     bool m_dark = false;
     int m_cornerRadius = 12;
+    int m_resizeInset = 0;
     bool m_nativeRoundedCorners = false;
     bool m_maskApplied = false;
     bool m_captionHovered = false;

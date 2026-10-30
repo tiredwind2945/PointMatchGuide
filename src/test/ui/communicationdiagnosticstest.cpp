@@ -203,12 +203,13 @@ private slots:
         // Both imported panels and their controls must use the host palette on every theme change.
         auto *channelSelector = find(logs->contentItem(), "cmb_triage_channel"); QVERIFY(channelSelector);
         auto *selectorBackground = channelSelector->property("background").value<QQuickItem *>(); QVERIFY(selectorBackground);
+        auto *surface = find(logs->contentItem(), "frm_communication_surface"); QVERIFY(surface);
         for (const int theme : {0, 1, 2, 0}) {
             workflow.setTheme(theme);
-            QTRY_COMPARE(logs->color(), shell->property("surface").value<QColor>());
-            QTRY_COMPARE(logPanel->property("color").value<QColor>(), logs->color());
-            QTRY_COMPARE(triagePanel->property("color").value<QColor>(), logs->color());
-            QTRY_COMPARE(selectorBackground->property("color").value<QColor>(), logs->color());
+            QTRY_COMPARE(surface->property("color").value<QColor>(), shell->property("surface").value<QColor>());
+            QTRY_COMPARE(logPanel->property("color").value<QColor>(), surface->property("color").value<QColor>());
+            QTRY_COMPARE(triagePanel->property("color").value<QColor>(), surface->property("color").value<QColor>());
+            QTRY_COMPARE(selectorBackground->property("color").value<QColor>(), surface->property("color").value<QColor>());
             QTRY_COMPARE(logPanel->property("ink").value<QColor>(), shell->property("ink").value<QColor>());
             QTRY_COMPARE(logPanel->property("ruleColor").value<QColor>(), shell->property("edge").value<QColor>());
         }
@@ -267,7 +268,7 @@ private slots:
         shell->requestActivate(); QTRY_VERIFY(shell->isActive());
         QVERIFY(entry);
         entry->forceActiveFocus(); QTRY_VERIFY(entry->hasActiveFocus()); QTest::keyClick(shell, Qt::Key_Return); QTRY_COMPARE(opened.count(), 2); QTRY_VERIFY(logs->isVisible());
-        QTRY_COMPARE(logs->color(), shell->property("surface").value<QColor>());
+        QTRY_COMPARE(surface->property("color").value<QColor>(), shell->property("surface").value<QColor>());
         logs->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
         entry->forceActiveFocus(); QTest::keyClick(shell, Qt::Key_Space); QTRY_COMPARE(opened.count(), 3); QTRY_VERIFY(logs->isVisible());
         if (!capture.isEmpty()) { QTest::qWait(150); QVERIFY(logs->grabWindow().save(capture)); }

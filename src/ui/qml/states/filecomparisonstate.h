@@ -48,6 +48,7 @@ signals:
 
 private:
     void begin(int type, const QString& oldPath, const QString& newPath);
+    void clearComparison();
     void populate();
     ImportPageState* m_imports;
     PointMatchTableModel m_model;

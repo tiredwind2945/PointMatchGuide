@@ -87,9 +87,17 @@ bool ChannelConfigStore::createTables(QString *error)
 bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg, QString *error)
 {
     if (error) error->clear();
+    if (cfg.receiveIoaOffset < -16777215 || cfg.receiveIoaOffset > 16777215) {
+        if (error) *error = QStringLiteral("接收 IOA 偏移超出范围。");
+        return false;
+    }
     QJsonArray channels;
     for (const auto &channel : cfg.channels)
         channels.append(QJsonObject{{"ip", channel.remoteIp}, {"enabled", channel.enabled}});
+    if (channels.isEmpty()) channels.append(QJsonObject{});
+    auto firstChannel = channels.at(0).toObject();
+    firstChannel.insert("receiveIoaOffset", cfg.receiveIoaOffset);
+    channels.replace(0, firstChannel);
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO iec104_config"
@@ -149,8 +157,20 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId, QString *error)
         cfg.asdu       = query.value(7).toInt();
         cfg.scoFormat  = query.value(8).toInt();
         const auto channels = QJsonDocument::fromJson(query.value(9).toByteArray()).array();
+        if (!channels.isEmpty()) {
+            const auto offset = channels.at(0).toObject().value("receiveIoaOffset");
+            if (!offset.isUndefined()) {
+                const double value = offset.toDouble(16777216);
+                if (value < -16777215 || value > 16777215 || value != static_cast<int>(value)) {
+                    if (error) *error = QStringLiteral("接收 IOA 偏移配置无效。");
+                    return cfg;
+                }
+                cfg.receiveIoaOffset = static_cast<int>(value);
+            }
+        }
         for (const auto &entry : channels) {
             const auto object = entry.toObject();
+            if (object.size() == 1 && object.contains("receiveIoaOffset")) continue;
             cfg.channels.append({object.value("ip").toString(), object.value("enabled").toBool()});
         }
         cfg.activeChannel = query.value(10).toInt();

@@ -16,10 +16,12 @@ ApplicationWindow {
     visible: false
     modality: Qt.NonModal
     readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+    readonly property int shadowMargin: customChrome && visibility !== Window.Maximized
+                                         && visibility !== Window.FullScreen ? 16 : 0
     flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
                                      | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
                                      | Qt.WindowCloseButtonHint : 0)
-    color: Theme.surface
+    color: customChrome ? "transparent" : Theme.surface
     palette.text: Theme.primaryText
     palette.windowText: Theme.primaryText
     palette.base: Theme.surface
@@ -45,25 +47,55 @@ ApplicationWindow {
         visible: window.customChrome
         parent: window.Overlay.overlay
         z: 1000000
-        width: window.width
-        height: window.height
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: window.width - 2 * window.shadowMargin
+        height: window.height - 2 * window.shadowMargin
+        cornerRadius: 0
+        titleBarRadius: 12
+        resizeInset: window.shadowMargin
     }
     Rectangle {
         parent: window.Overlay.overlay
-        anchors.fill: parent
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: parent.width - 2 * window.shadowMargin
+        height: parent.height - 2 * window.shadowMargin
         z: 1000001
-        visible: window.customChrome && window.visibility !== Window.Maximized
+        visible: window.customChrome && window.shadowMargin > 0
         color: "transparent"
         radius: 12
         border.color: Theme.border
     }
 
+    Repeater {
+        model: window.shadowMargin > 0 ? 8 : 0
+        Rectangle {
+            required property int index
+            readonly property real spread: (index + 1) * 2
+            x: window.shadowMargin - spread
+            y: window.shadowMargin - spread
+            width: window.width - 2 * (window.shadowMargin - spread)
+            height: window.height - 2 * (window.shadowMargin - spread)
+            radius: 12 + spread
+            color: "#0a000000"
+        }
+    }
+    Rectangle {
+        objectName: "frm_communication_surface"
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: window.width - 2 * window.shadowMargin
+        height: window.height - 2 * window.shadowMargin
+        radius: window.shadowMargin > 0 ? 12 : 0
+        color: Theme.surface
+    }
     SplitView {
         id: sections
         objectName: "sp_communication_sections"
         anchors.fill: parent
-        anchors.margins: 6
-        anchors.topMargin: (window.customChrome ? 46 : 0) + 6
+        anchors.margins: window.shadowMargin + 6
+        anchors.topMargin: window.shadowMargin + (window.customChrome ? 46 : 0) + 6
         orientation: Qt.Vertical
         handle: Rectangle {
             implicitHeight: 8
@@ -81,7 +113,7 @@ ApplicationWindow {
             flat: true
             radius: 0
             SplitView.fillWidth: true
-            SplitView.preferredHeight: sections.height * 0.52
+            SplitView.preferredHeight: sections.height * 0.42
             SplitView.minimumHeight: 250
             logController: window.state.log
             active: window.visible

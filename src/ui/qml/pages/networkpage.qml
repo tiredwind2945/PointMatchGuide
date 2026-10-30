@@ -44,7 +44,7 @@ ColumnLayout {
         if (!input) return
         if (input.objectName === "le_network_mask" || input.objectName === "le_network_maskB") serverProtocol.expanded = true
         if (input.objectName === "le_network_sntpIp") sntpSettings.expanded = true
-        if (["le_network_port104", "le_network_asdu", "le_network_timeout"].includes(input.objectName)) protocol.expanded = true
+        if (["le_network_port104", "le_network_asdu", "le_network_timeout", "le_network_receive_ioa_offset"].includes(input.objectName)) protocol.expanded = true
         if (input.validationRequested !== undefined) input.validationRequested = true
         Qt.callLater(function() {
             input.forceActiveFocus(Qt.OtherFocusReason)
@@ -80,6 +80,9 @@ ColumnLayout {
                     revealInput(findInput(page, "le_network_" + entry[0])); return
                 }
             }
+            if (page.masterMatch && (page.f.receiveIoaOffset < -16777215 || page.f.receiveIoaOffset > 16777215)) {
+                revealInput(findInput(page, "le_network_receive_ioa_offset")); return
+            }
             revealInput(findInput(page, used.length > 0 ? "cmb_network_active" : page.network.max104Channels === 1 ? "chk_network_104_0" : "btn_network_add_channel"))
             return
         }
@@ -92,7 +95,9 @@ ColumnLayout {
         for (const name of names) {
             const kind = name.startsWith("mask") ? "mask" : name === "sntpIp" ? "sntpIp" : "ip"
             if (page.network.addressInputError(kind, String(page.f[name] || ""))) {
-                revealInput(findInput(page, "le_network_" + name)); return
+                const target = name === "ip" ? "cmb_network_card_a"
+                    : name === "ipB" ? "cmb_network_card_b" : "le_network_" + name
+                revealInput(findInput(page, target)); return
             }
         }
         const receivers = page.receiverRows
@@ -305,7 +310,7 @@ ColumnLayout {
         Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: parent.label; color: page.colors.muted; wrapMode: Text.Wrap }
         NetInput {
             id: entryInput
-            objectName: "le_network_" + entry.field
+            objectName: entry.field === "receiveIoaOffset" ? "le_network_receive_ioa_offset" : "le_network_" + entry.field
             Layout.fillWidth: true
             requiredInput: true
             placeholderText: "填写" + entry.label
@@ -316,7 +321,7 @@ ColumnLayout {
             inputMethodHints: entry.numeric ? Qt.ImhDigitsOnly
                 : addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
             selectByMouse: true
-            onTextEdited: if (addressKind.length > 0) page.network.setFieldDraft(entry.field, text)
+            onTextEdited: if (addressKind.length > 0 || entry.field === "receiveIoaOffset") page.network.setFieldDraft(entry.field, text)
             onEditingFinished: { page.network.setField(entry.field, text); draftPending = false; editedLength = -1 }
         }
     }
@@ -424,6 +429,13 @@ ColumnLayout {
                                         objectName: "lbl_network_104_asdu_help"
                                         Layout.columnSpan: 2; Layout.fillWidth: true
                                         text: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与对端设备配置一致。"
+                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    }
+                                    Entry { objectName: "grp_network_104_ioa_offset"; visible: page.masterMatch; label: "接收 IOA 偏移"; field: "receiveIoaOffset" }
+                                    Label {
+                                        objectName: "lbl_network_104_ioa_offset_help"
+                                        visible: page.masterMatch; Layout.fillWidth: true
+                                        text: "匹配地址 = 报文 IOA + 偏移。点表地址比报文大 1 时填 1。"
                                         color: page.colors.muted; wrapMode: Text.Wrap
                                     }
                                     Entry { objectName: "grp_network_104_timeout"; visible: !page.masterMatch; label: "命令确认超时（ms）"; field: "timeout"; numeric: true }
@@ -657,15 +669,15 @@ ColumnLayout {
                                             Label { text: "服务网卡 A"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_a"; field: "netcard"; implicitWidth: 100 }
                                         }
-                                        Entry { enabled: page.editServer; label: "服务 IP A"; field: "ip"; Layout.preferredWidth: 1 }
+                                        Entry { visible: false; enabled: page.editServer; label: "服务 IP A"; field: "ip"; Layout.preferredWidth: 1 }
                                         ColumnLayout {
                                             Layout.fillWidth: true; Layout.preferredWidth: 1; visible: page.f.dual; enabled: page.editServer
                                             Label { text: "服务网卡 B"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_b"; field: "netcardB"; implicitWidth: 100 }
                                         }
-                                        Entry { visible: page.f.dual; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
+                                        Entry { visible: false; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
                                     }
-                                    Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡与地址。"; color: page.colors.muted; wrapMode: Text.Wrap }
+                                    Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡；地址有误时请检查系统网卡配置并重新选择网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider {}
                                     RowLayout {
                                         Layout.fillWidth: true; Layout.topMargin: 4
@@ -975,7 +987,7 @@ ColumnLayout {
                         for (let i = 0; i < page.network.max104Channels; ++i) {
                             if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
                         }
-                        revealInput(findInput(page, "le_network_ip"))
+                        revealInput(findInput(page, "cmb_network_card_a"))
                     }
                 }
             }

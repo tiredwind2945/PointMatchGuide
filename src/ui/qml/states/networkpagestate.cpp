@@ -98,6 +98,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     connect(&m_saver, &QFutureWatcher<QString>::finished, this, [this] {
         m_busy = false;
         const auto error = m_saver.result();
+        if (error.isEmpty()) emit configurationSaved();
         if (m_cancelingStartup) { emit changed(); return; }
         if (!error.isEmpty()) { setMessage(m_saveServer, error); emit serviceStartupAborted(); emit changed(); return; }
         if (m_saveStartup && (!startupInProgress() || !canOperate() || parametersFrozen())) {
@@ -582,7 +583,7 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
 QVariantMap NetworkPageState::fields() const
 {
     const auto &c = m_config.client; const auto &s = m_config.server;
-    return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel},
+    return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
         {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"side", s.netType},
         {"ip", s.localIp}, {"mask", s.localMask}, {"ipB", s.localIpB}, {"maskB", s.localMaskB},
         {"port", s.mmsPort}, {"sync", Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync)},
@@ -683,12 +684,12 @@ void NetworkPageState::setFieldDraft(const QString &key, const QString &value)
 {
     if (key != QLatin1String("ip") && key != QLatin1String("ipB")
         && key != QLatin1String("mask") && key != QLatin1String("maskB")
-        && key != QLatin1String("sntpIp")) return;
+        && key != QLatin1String("sntpIp") && key != QLatin1String("receiveIoaOffset")) return;
     updateField(key, value, false);
 }
 void NetworkPageState::updateField(const QString &key, const QVariant &value, bool notify)
 {
-    const bool clientField = QStringList{"port104", "asdu", "timeout", "format", "activeChannel"}.contains(key);
+    const bool clientField = QStringList{"port104", "asdu", "timeout", "format", "activeChannel", "receiveIoaOffset"}.contains(key);
     if (!editable(!clientField)) return;
     auto &c = m_config.client; auto &s = m_config.server;
     const int number = value.toInt(); const QString text = value.toString().trimmed();
@@ -700,6 +701,12 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     }
     else if (key == "asdu") c.asdu = number;
     else if (key == "timeout") c.timeout = number;
+    else if (key == "receiveIoaOffset") {
+        if (projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch)) return;
+        bool ok = false;
+        const auto offset = text.toLongLong(&ok);
+        c.receiveIoaOffset = ok && offset >= -0xffffff && offset <= 0xffffff ? int(offset) : 0x1000000;
+    }
     else if (key == "format") c.scoFormat = number;
     else if (key == "activeChannel") { if (number < 0 || number >= max104Channels()) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
     else if (key == "dual") s.dualNetworkEnabled = value.toBool();
@@ -841,6 +848,9 @@ void NetworkPageState::filterIeds(const QString &text, bool dualNetwork)
 QString NetworkPageState::validate104() const
 {
     const auto &c = m_config.client;
+    if (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        && (c.receiveIoaOffset < -0xffffff || c.receiveIoaOffset > 0xffffff))
+        return QStringLiteral("接收 IOA 偏移须为 -16777215 至 16777215 的整数。");
     if (c.remotePort < 1 || c.remotePort > 65535 || c.asdu < 1 || c.asdu > 65535
         || c.timeout < 100 || c.timeout > 60000 || c.scoFormat < 0 || c.scoFormat > 2)
         return QStringLiteral("请检查端口、公共地址（CA）、命令确认超时（100–60000 ms）及命令格式。");

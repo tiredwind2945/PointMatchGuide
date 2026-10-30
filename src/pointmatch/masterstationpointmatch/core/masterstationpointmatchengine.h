@@ -49,6 +49,8 @@ public:
                                     int communicationRecoveryTimeoutMs = 30000);
 
     void setMappings(const QVector<PointMappingRecord> &mappings);
+    /// Add this offset to incoming wire IOAs before matching the master table.
+    void setIoaOffset(int offset);
     void setRoutes(const QVector<MasterStationRoute> &routes,
                    const QVector<MasterPointRecord> &masterPoints = {});
     void setTaskScope(const QSet<int> &masterPointIds);
@@ -124,6 +126,7 @@ private:
     quint64 m_pendingRequest = 0;
     quint64 m_runGeneration = 0;
     int m_validMappingCount = 0;
+    int m_ioaOffset = 0;
     quint64 m_sequence = 0;
     bool m_hasTaskScope = false;
     QSet<int> m_taskScope;

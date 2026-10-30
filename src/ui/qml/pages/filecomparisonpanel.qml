@@ -8,6 +8,10 @@ ScrollView {
     id: viewport
     required property QtObject imports
     required property QtObject colors
+    function closeDialogs() {
+        file.close()
+        save.close()
+    }
     contentWidth: availableWidth
     clip: true
     rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0

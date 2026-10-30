@@ -237,6 +237,9 @@ bool repositoryContract()
     ok &= require(project.saveProjectFile(1,"1","basis.scd",path,8,QString::fromLatin1(QCryptographicHash::hash(QByteArray("original"),QCryptographicHash::Md5).toHex()))>0,"任务文件版本应登记");
     const auto snapshot=MasterStationRepository::read(directory.path());
     ok &= require(snapshot.error.isEmpty() && snapshot.taskPoints.size()==6 && !snapshot.basis.isEmpty(),"任务读取应生成完整稳定冻结基准");
+    ok &= require(snapshot.receiveIoaOffset == 0
+        && !snapshot.basis.value("104").toObject().contains("receiveIoaOffset"),
+        "默认零偏移应兼容既有冻结依据");
     bool gate=false,invalidGate=false;
     for(const auto &route:snapshot.routes) {
         gate |= route.communicationControl && route.mapping.masterPointId==gateMaster && route.mapping.rcdPointId==gateId
@@ -273,6 +276,19 @@ bool repositoryContract()
     resume.basis=MasterStationRepository::read(directory.path()).basis;
     ok &= require(!MasterStationRepository::write(directory.path(),resume).error.isEmpty(),"通道依据变化不得沿用原任务");
     config.asdu=1;channels.saveIec104Config(1,config);
+    config.receiveIoaOffset=1;
+    ok &= require(channels.saveIec104Config(1,config),"应保存接收 IOA 偏移");
+    const auto offsetSnapshot=MasterStationRepository::read(directory.path());
+    ok &= require(offsetSnapshot.error.isEmpty() && offsetSnapshot.receiveIoaOffset == 1
+        && offsetSnapshot.basis.value("104").toObject().value("receiveIoaOffset").toInt() == 1,
+        "读取快照和冻结依据应包含已保存的接收偏移");
+    resume.basis=offsetSnapshot.basis;
+    ok &= require(MasterStationRepository::write(directory.path(),resume).rejected,
+        "接收偏移变化必须拒绝使用旧任务继验");
+    config.receiveIoaOffset=0;
+    ok &= require(channels.saveIec104Config(1,config),"应恢复接收 IOA 偏移");
+    ok &= require(MasterStationRepository::read(directory.path()).basis == snapshot.basis,
+        "恢复零偏移后应还原冻结依据");
     ok &= require(q.exec("UPDATE project_file SET version='2'"),"应构造文件版本变化");
     resume.basis=MasterStationRepository::read(directory.path()).basis;
     auto rejected=MasterStationRepository::write(directory.path(),resume);

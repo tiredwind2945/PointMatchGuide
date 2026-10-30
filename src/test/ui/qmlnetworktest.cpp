@@ -2008,9 +2008,8 @@ private slots:
         n->setField("ip", "192.0.2.999"); clickStart();
         QVERIFY(n->serverMessage().contains("本机 IPv4 地址"));
         QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
-        auto *ip = find(window->contentItem(), "le_network_ip"); QVERIFY(ip); QTRY_VERIFY(ip->hasActiveFocus());
-        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        for (const auto character : QString("192.0.2.10")) QTest::keyClick(window, character.toLatin1());
+        auto *card = find(window->contentItem(), "cmb_network_card_a"); QVERIFY(card); QTRY_VERIFY(card->hasActiveFocus());
+        n->setField("ip", "192.0.2.10");
         QCOMPARE(n->fields().value("ip").toString(), QString("192.0.2.10"));
         const int beforeSave = savingTransitions; clickStart();
         QVERIFY(savingTransitions > beforeSave); QVERIFY(savingControlsValid); QVERIFY(savingFeedbackValid);

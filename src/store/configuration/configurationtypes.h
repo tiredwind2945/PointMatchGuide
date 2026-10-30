@@ -22,6 +22,7 @@ struct Iec104Config
     int timeout = 3000;
     int asdu = 1;
     int scoFormat = 0;
+    int receiveIoaOffset = 0;
     QVector<Iec104ChannelConfig> channels;
     int activeChannel = 0;
 };

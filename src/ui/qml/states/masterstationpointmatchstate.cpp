@@ -84,6 +84,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     connect(&m_model, &PointMatchTableModel::bayOptionsChanged, this, &MasterStationPointMatchState::bayOptionsChanged);
     m_filter.setSearchColumns({1, 3, 4, 7, 8});
     connect(imports, &ImportPageState::projectChanged, this, &MasterStationPointMatchState::reload);
+    connect(qobject_cast<NetworkPageState*>(imports->network()), &NetworkPageState::configurationSaved,
+        this, &MasterStationPointMatchState::reload);
     connect(imports->accounts(), &AccountState::changed, this, &MasterStationPointMatchState::changed);
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
         [this]
@@ -145,6 +147,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                     targets.append(route.mapping);
                 m_protocol->setPoints(targets);
             }
+            m_engine.setIoaOffset(m_snapshot.receiveIoaOffset);
             m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
             activateTask(m_snapshot.latestRun);
             if (m_task.isValid())

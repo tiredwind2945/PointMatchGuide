@@ -77,6 +77,7 @@
 <file alias="assets/eye.svg">../../resources/import/eye.svg</file>
 <file alias="workflowshell.qml">pages/workflowshell.qml</file>
 <file alias="documentationwindow.qml">pages/documentationwindow.qml</file>
+<file alias="FileComparisonWindow.qml">pages/filecomparisonwindow.qml</file>
 <file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/services.svg">../../resources/theme/services.svg</file>
 <file alias="assets/log.svg">../../resources/theme/log.svg</file>

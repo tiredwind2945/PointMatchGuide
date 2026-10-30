@@ -13,6 +13,7 @@ struct MasterStationSnapshot
     QVector<MasterStationRoute> routes;
     QVector<MasterStationPointMatchResult> results;
     QJsonObject basis;
+    int receiveIoaOffset = 0;
     QVector<MasterStationTaskPoint> taskPoints;
     MasterStationPointMatchRunRecord latestRun;
     QVector<MasterStationPointMatchRunSummary> runs;

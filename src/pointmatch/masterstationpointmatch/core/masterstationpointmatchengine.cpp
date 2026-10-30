@@ -62,6 +62,12 @@ void MasterStationPointMatchEngine::setMappings(const QVector<PointMappingRecord
     setRoutes(routes);
 }
 
+void MasterStationPointMatchEngine::setIoaOffset(int offset)
+{
+    if (!m_running && !m_finishing)
+        m_ioaOffset = offset;
+}
+
 void MasterStationPointMatchEngine::setRoutes(const QVector<MasterStationRoute> &routes,
                                               const QVector<MasterPointRecord> &masterPoints)
 {
@@ -412,6 +418,10 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
+    const qint64 adjusted = qint64(ioa) + m_ioaOffset;
+    if (adjusted < 0 || adjusted > 0xFFFFFF)
+        return;
+    ioa = quint32(adjusted);
     if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YX)))
         return;
     if (m_sequence >= maximumSequence) {
@@ -433,6 +443,10 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
                                              const QDateTime &timestamp,
                                              const QDateTime &receivedAt)
 {
+    const qint64 adjusted = qint64(ioa) + m_ioaOffset;
+    if (adjusted < 0 || adjusted > 0xFFFFFF)
+        return;
+    ioa = quint32(adjusted);
     if (!m_running || m_stopping || !m_masterIndex.contains(mappingKey(ioa, PointType::YC)))
         return;
     if (m_sequence >= maximumSequence) {

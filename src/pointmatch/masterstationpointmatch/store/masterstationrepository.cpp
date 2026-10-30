@@ -122,6 +122,12 @@ void buildTaskBasis(MasterStationSnapshot &out, const QVariantMap &metadata, con
             {"remoteClient",config61850.remoteDeviceClientIp},{"backendClient",config61850.monitoringBackendClientIp},
             {"remoteInterface",config61850.remoteDeviceInterface},{"backendInterface",config61850.monitoringBackendInterface},
             {"receiverNetwork",config61850.receiverNetworkJson}}}};
+    // Preserve the existing zero-offset basis for historical tasks.
+    if (config104.receiveIoaOffset != 0) {
+        auto channel = out.basis.value("104").toObject();
+        channel.insert("receiveIoaOffset", config104.receiveIoaOffset);
+        out.basis.insert("104", channel);
+    }
 }
 }
 MasterStationSnapshot MasterStationRepository::read(const QString& directory, int runId)
@@ -179,6 +185,7 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
     Protocol61850Config config61850;
     if (out.error.isEmpty()) iedRecords = ieds.loadIeds(&out.error);
     if (out.error.isEmpty()) config104 = channels.loadIec104Config(1, &out.error);
+    if (out.error.isEmpty()) out.receiveIoaOffset = config104.receiveIoaOffset;
     if (out.error.isEmpty()) config61850 = channels.loadProtocol61850Config(1, &out.error);
     if (out.error.isEmpty()) {
         QHash<QString,int> iedNames;

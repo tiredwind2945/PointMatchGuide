@@ -1,6 +1,7 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/masterstationpointmatchstate.h"
+#include "ui/qml/states/networkpagestate.h"
 #include "pointmatch/report/pointmatchreportreader.h"
 #include "store/configuration/channelconfigstore.h"
 #include "store/configuration/pointmatchconfigstore.h"
@@ -20,6 +21,8 @@ public:
     bool connected = true;
     bool receiver = true, gatewayDisabled = false, accept = true;
     int writes = 0;
+    QStringList updatedReferences;
+    QVariantList updatedValues;
     quint64 nextRequest = 1;
     bool is104Connected() const override { return connected; }
     int commonAddress() const override { return 1; }
@@ -38,6 +41,8 @@ public:
     quint64 requestUpdate(const QString& ref, int, const QVariant& value, const QDateTime&, quint8) override
     {
         ++writes;
+        updatedReferences.append(ref);
+        updatedValues.append(value);
         const auto request = nextRequest++;
         QTimer::singleShot(0, this, [this, request, ref, value] {
             if (ref.startsWith("Gate.LD0.")) {
@@ -222,6 +227,101 @@ private slots:
         QVERIFY2(report.error.isEmpty(), qPrintable(report.error));
         QCOMPARE(report.data.total, 2); QCOMPARE(report.data.unexecuted, 2);
         QVERIFY(report.data.rows[0].name != QString("新版本点名"));
+    }
+    void channelSaveRefreshesNewTaskBasis_data()
+    {
+        QTest::addColumn<bool>("serverSection");
+        QTest::newRow("104") << false;
+        QTest::newRow("61850") << true;
+    }
+    void channelSaveRefreshesNewTaskBasis()
+    {
+        QFETCH(bool, serverSection);
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)"));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *task = state(imports);
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QTRY_VERIFY(task->canStart()); QTRY_VERIFY(network->ready());
+        if (serverSection) {
+            network->setField("netcard", "eth0"); network->setField("ip", "192.0.2.10");
+            network->setField("mask", "255.255.255.0");
+            network->setReceiver(0, "ip", "192.0.2.21");
+            if (network->receivers().size() > 1) network->setReceiver(1, "ip", "203.0.113.30");
+            network->startServer();
+        } else {
+            network->setChannel(0, true, "127.0.0.1"); network->setField("port104", 25004);
+            network->connect104();
+        }
+        QVERIFY2(network->busy(), qPrintable(network->message()));
+        QTRY_VERIFY(!network->busy());
+        if (serverSection) {
+            QVERIFY2(!network->preview().isEmpty(), qPrintable(network->message()));
+            network->confirmNetwork(false);
+        }
+        QTRY_VERIFY(task->canStart());
+        task->start();
+        QTRY_VERIFY2(task->running(), qPrintable(task->message()));
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1);
+        if (serverSection)
+            QCOMPARE(run.basis.value("61850").toObject().value("ipA").toString(), QString("192.0.2.10"));
+        else
+            QCOMPARE(run.basis.value("104").toObject().value("port").toInt(), 25004);
+        task->stop(); QTRY_VERIFY(!task->busy());
+    }
+    void savedReceiveOffsetIsUsedByTask()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *task = state(imports);
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        QTRY_VERIFY(task->canStart()); QTRY_VERIFY(network->ready());
+
+        QSignalSpy saved(network, &NetworkPageState::configurationSaved);
+        network->setChannel(0, true, "127.0.0.1");
+        network->setField("receiveIoaOffset", 1);
+        network->connect104();
+        QTRY_COMPARE(saved.size(), 1);
+        QTRY_VERIFY(!network->busy());
+        QTRY_VERIFY(task->canStart());
+        ChannelConfigStore channels; channels.setDatabase(fixture.db);
+        QCOMPARE(channels.loadIec104Config(1).receiveIoaOffset, 1);
+
+        task->start(); QTRY_VERIFY2(task->running(), qPrintable(task->message()));
+        emit transport.masterStationYxReceived(499, true, 0, {}, {});
+        emit transport.masterStationYcReceived(0x4000 + 500, 8.5f, 0, {}, {});
+        QTRY_COMPARE(transport.writes, 2);
+        QTRY_COMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_result WHERE status='UPDATED'").toInt(), 2);
+        task->stop(); QTRY_VERIFY(!task->busy());
+
+        MasterStationPointMatchStore store; store.setDatabase(fixture.db);
+        const auto run = store.loadLatestRun(1);
+        QCOMPARE(run.basis.value("104").toObject().value("receiveIoaOffset").toInt(), 1);
+        const auto results = store.loadResults(run.id);
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results[0].ioa, quint32(500));
+        QCOMPARE(results[1].ioa, quint32(0x4000 + 501));
+        QCOMPARE(results[0].status, QString("UPDATED"));
+        QCOMPARE(results[1].status, QString("UPDATED"));
+        QCOMPARE(transport.updatedReferences, QStringList({results[0].reference, results[1].reference}));
+        QCOMPARE(transport.updatedValues[0].toBool(), true);
+        QCOMPARE(transport.updatedValues[1].toDouble(), 8.5);
+    }
+    void unrelatedExternalChangeStillRejectsNewTask()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *task = state(imports); QTRY_VERIFY(task->canStart());
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE master_point SET name='外部变更点名' WHERE point_type=1"));
+        task->start(); QTRY_VERIFY(!task->busy());
+        QVERIFY(!task->running()); QVERIFY(task->message().contains(QStringLiteral("依据")));
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM master_station_point_match_run").toInt(), 0);
     }
     void importedGateMappingCanExecute()
     {

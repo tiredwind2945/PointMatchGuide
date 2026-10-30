@@ -206,6 +206,52 @@ bool initializationValuesForwarded()
     return ok;
 }
 
+bool receivedIoaOffset()
+{
+    bool ok = true;
+    for (int offset : {0, 1, -1}) {
+        Fixture f;
+        if (offset != 0) f.engine.setIoaOffset(offset);
+        ok &= require(f.start({mapping(1, 1), mapping(2, 1, PointType::YC)}),
+                      "地址偏移测试启动失败");
+        const quint32 rawYx = quint32(1 - offset);
+        const quint32 rawYc = quint32(0x4001 - offset);
+        emit f.transport.masterStationYxReceived(rawYx, true, 0, {}, {});
+        emit f.transport.masterStationYcReceived(rawYc, 12.5f, 0, {}, {});
+        ok &= require(waitFor([&] { return f.results.size() == 2; })
+                      && f.results[0].ioa == 1 && f.results[0].masterPointId == 1
+                      && f.results[1].ioa == 0x4001 && f.results[1].masterPointId == 2
+                      && f.transport.writes.size() == 2
+                      && f.transport.writes[0].value.toBool()
+                      && f.transport.writes[1].value.toDouble() == 12.5,
+                      "接收地址应叠加偏移后定位并记录，点值保持原有处理");
+    }
+    {
+        Fixture f;
+        auto last = mapping(1, 1);
+        last.masterIoa = 0xFFFFFF;
+        f.engine.setIoaOffset(-1);
+        ok &= require(f.start({last}), "地址下溢测试启动失败");
+        emit f.transport.masterStationYxReceived(0, true, 0, {}, {});
+        emit f.transport.masterStationYcReceived(0, 12.5f, 0, {}, {});
+        QCoreApplication::processEvents();
+        ok &= require(f.results.isEmpty() && f.transport.requests.isEmpty(),
+                      "地址下溢不得回绕到有效点或派发更新");
+    }
+    {
+        Fixture f;
+        f.engine.setIoaOffset(1);
+        ok &= require(f.start({mapping(1, 1), mapping(2, 1, PointType::YC)}),
+                      "地址上溢测试启动失败");
+        emit f.transport.masterStationYxReceived(0xFFFFFF, true, 0, {}, {});
+        emit f.transport.masterStationYcReceived(0xFFFFFF, 12.5f, 0, {}, {});
+        QCoreApplication::processEvents();
+        ok &= require(f.results.isEmpty() && f.transport.requests.isEmpty(),
+                      "地址上溢不得回绕或派发更新");
+    }
+    return ok;
+}
+
 bool taskScopeAndContinuedSequence()
 {
     Fixture f;
@@ -932,6 +978,7 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     bool ok = true;
     ok &= initializationValuesForwarded();
+    ok &= receivedIoaOffset();
     ok &= taskScopeAndContinuedSequence();
     ok &= explicitRetryPreservesSample();
     ok &= retryRejectsSupersededInFlightSample();

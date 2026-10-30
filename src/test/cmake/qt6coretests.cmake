@@ -113,6 +113,9 @@ pmg_add_qt6_core_test(windowsreceivernetwork platform/network/windowsreceivernet
 pmg_add_qt6_core_test(linuxreceivernetwork_smoke platform/network/linuxreceivernetworksmoketest.cpp)
 set_tests_properties(linuxreceivernetwork_smoke PROPERTIES
     TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "smoke;linux;opt-in;qt6")
+add_test(NAME linuxreceiverexistingaddress COMMAND pmg_linuxreceivernetwork_smoke_test --existing-address)
+set_tests_properties(linuxreceiverexistingaddress PROPERTIES
+    TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "smoke;linux;opt-in;qt6")
 
 pmg_add_qt6_core_test(storeintegration store/storeintegrationtest.cpp)
 pmg_add_qt6_core_test(baystore store/baystoretest.cpp
