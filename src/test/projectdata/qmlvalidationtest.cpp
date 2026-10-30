@@ -299,6 +299,59 @@ private slots:
         QCOMPARE(QSqlDatabase::connectionNames(), connections);
         QLockFile lock(f.directory.filePath(".qmlimport.lock")); QVERIFY(lock.tryLock());
     }
+    void compactValidationSummary()
+    {
+        ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));
+        const auto master = EngineeringImportTask::prepare(f.directory.path(), f.master(), 4);
+        QVERIFY(master.isValid()); QVERIFY(EngineeringImportTask::commit(master.prepared, {}, {0, 0, 0}).committed);
+        ImportPageState imports; WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(!imports.busy());
+        workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(1);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        window->resize(1600, 900);
+        auto *validation = state(imports);
+        validation->start(); QTRY_VERIFY(!validation->running()); QVERIFY(validation->completed());
+        workflow.setNavigation(imports.workflowNavigation());
+        workflow.setCurrentPage(1);
+        for (int width : {1600, 1400, 900}) {
+            window->resize(width, 900);
+            QTest::qWait(100);
+            QTRY_VERIFY(window->findChild<QQuickItem *>("panel_validation_summary"));
+            auto *summary = window->findChild<QQuickItem *>("panel_validation_summary");
+            auto *time = window->findChild<QQuickItem *>("lbl_validation_checked_at");
+            auto *errors = window->findChild<QQuickItem *>("lbl_validation_error_count");
+            auto *problems = window->findChild<QQuickItem *>("lbl_validation_point_count");
+            auto *warnings = window->findChild<QQuickItem *>("lbl_validation_warning_count");
+            auto *scopeTitle = window->findChild<QQuickItem *>("lbl_validation_scope_title");
+            auto *scopeFiles = window->findChild<QQuickItem *>("lbl_validation_scope_files");
+            QVERIFY(summary && time && errors && problems && warnings && scopeTitle && scopeFiles);
+            QTRY_VERIFY(summary->isVisible() && time->isVisible() && warnings->isVisible());
+            QCOMPARE(scopeTitle->property("text").toString(), QString("本次校验范围"));
+            QCOMPARE(scopeFiles->property("text").toString(), QString("SCD、RCD、主站点表"));
+            QVERIFY(scopeTitle->mapToScene(QPointF()).y() < scopeFiles->mapToScene(QPointF()).y());
+            QVERIFY(time->property("text").toString().startsWith("最近校验：20"));
+            QCOMPARE(errors->property("text").toString(), QString("文件错误  %1").arg(validation->stats().value("fileErrors").toInt()));
+            QCOMPARE(problems->property("text").toString(), QString("问题点  %1").arg(validation->stats().value("problemPoints").toInt()));
+            QCOMPARE(warnings->property("text").toString(), QString("警告  %1").arg(validation->stats().value("warnings").toInt()));
+            QVERIFY(time->mapToScene(QPointF()).y() < errors->mapToScene(QPointF()).y());
+            QVERIFY(warnings->mapToScene(QPointF(warnings->width(), 0)).x() <= window->width());
+            if (width >= 1400) {
+                auto *scopeButton = window->findChild<QQuickItem *>("btn_validation_scope");
+                QVERIFY(scopeButton);
+                const auto left = scopeFiles->parentItem()->mapToScene(QPointF(scopeFiles->parentItem()->width(), 0)).x();
+                const auto right = scopeButton->mapToScene(QPointF()).x();
+                const auto center = summary->mapToScene(QPointF(summary->width() / 2, 0)).x();
+                QVERIFY(qAbs(center - (left + right) / 2.0) < 2);
+            }
+            const auto capture = qEnvironmentVariable("PMG_VALIDATION_SUMMARY_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(window->grabWindow().save(capture + QString::number(width) + ".png"));
+        }
+        imports.closeProject();
+    }
     void qmlPageInteractions()
     {
         ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));

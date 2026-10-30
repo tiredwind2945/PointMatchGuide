@@ -56,6 +56,45 @@ ColumnLayout {
         ToolTip.text: text
         HoverHandler { id: hover }
     }
+    Component {
+        id: validationSummary
+        ColumnLayout {
+            objectName: "panel_validation_summary"
+            spacing: 3
+            Label {
+                objectName: "lbl_validation_checked_at"
+                text: page.validation.running ? "校验中…"
+                    : page.validation.completed && page.validation.checkedAt ? "最近校验：" + page.validation.checkedAt
+                    : "最近校验：未完成"
+                color: page.colors.muted; font.pixelSize: 12
+                Accessible.name: text + "；" + page.validation.status
+                ToolTip.visible: summaryHover.hovered
+                ToolTip.text: page.validation.status
+                HoverHandler { id: summaryHover }
+            }
+            RowLayout {
+                spacing: 12
+                Label {
+                    objectName: "lbl_validation_error_count"
+                    text: "文件错误  " + (page.validation.completed ? page.validation.stats.fileErrors : "—")
+                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                    font.bold: true
+                }
+                Label {
+                    objectName: "lbl_validation_point_count"
+                    text: "问题点  " + (page.validation.completed ? page.validation.stats.problemPoints : "—")
+                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                    font.bold: true
+                }
+                Label {
+                    objectName: "lbl_validation_warning_count"
+                    text: "警告  " + (page.validation.completed ? page.validation.stats.warnings : "—")
+                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.themeColor("#ffd082", "#c77800", "#ffae26")
+                    font.bold: true
+                }
+            }
+        }
+    }
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: sources.implicitHeight + 24
@@ -64,11 +103,32 @@ ColumnLayout {
             id: sources
             anchors.fill: parent; anchors.margins: 12; spacing: 10
             RowLayout {
-                Label { text: "本次校验范围"; font.bold: true; color: page.colors.ink }
-                Label {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: page.loadedFiles.length ? page.loadedFiles.map(file => file.title).join("、") + " · " + page.loadedFiles.length + " 类文件" : "尚未导入文件"
-                    color: page.colors.muted; elide: Text.ElideRight
+                ColumnLayout {
+                    Layout.fillWidth: page.narrow; Layout.minimumWidth: 0
+                    Layout.preferredWidth: Math.min(scopeFiles.implicitWidth + 24, page.width * 0.28)
+                    spacing: 3
+                    Label { objectName: "lbl_validation_scope_title"; text: "本次校验范围"; font.bold: true; color: page.colors.ink }
+                    Label {
+                        id: scopeFiles
+                        objectName: "lbl_validation_scope_files"
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: page.loadedFiles.length ? page.loadedFiles.map(file => file.title).join("、") : "尚未导入文件"
+                        color: page.colors.muted; elide: Text.ElideRight
+                    }
+                }
+                Item {
+                    visible: !page.narrow
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: wideSummary.implicitWidth
+                    implicitHeight: wideSummary.implicitHeight
+                    Loader {
+                        id: wideSummary
+                        active: !page.narrow
+                        visible: active
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: validationSummary
+                    }
                 }
                 Ui.Button {
                     id: scopeToggle
@@ -99,6 +159,12 @@ ColumnLayout {
                     onClicked: page.validation.start()
                 }
                 Ui.Button {objectName:"btn_validation_export";colors:page.colors;text:page.exportTitle;enabled:page.validation.canExport;onClicked:exportDialog.open()}
+            }
+            Loader {
+                active: page.narrow
+                visible: active
+                Layout.fillWidth: true
+                sourceComponent: validationSummary
             }
             RowLayout {
                 objectName: "panel_validation_scope_details"
@@ -131,63 +197,6 @@ ColumnLayout {
                             Label { text: modelData.loaded ? "纳入本轮文件范围" : "本轮不参与校验"; font.pixelSize: 12; color: page.colors.muted }
                         }
                     }
-                }
-            }
-        }
-    }
-    Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: Math.max(conclusionRow.implicitHeight, conclusionStats.implicitHeight) + 36
-        color: page.validation.stats.errors > 0 ? (page.colors.themeColor("#4b3d2c", "#fff4e3", "#392a14")) : (page.colors.themeColor("#153d73", "#e3efff", "#162b46"))
-        border.color: "transparent"
-        radius: 8
-        RowLayout {
-            id: conclusionRow
-            anchors.fill: parent; anchors.margins: 18; spacing: 12
-            BusyIndicator { visible: page.validation.running; running: visible; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
-            ColumnLayout {
-                Layout.preferredWidth: Math.max(120, conclusionRow.width - conclusionStats.width - 24)
-                Layout.minimumWidth: 0
-                Layout.maximumWidth: Layout.preferredWidth
-                spacing: 4
-                Label { Layout.fillWidth: true; text: page.validation.conclusion; font.bold: true; color: page.colors.ink; wrapMode: Text.Wrap }
-                Label { visible: !page.narrow || page.validation.running; Layout.fillWidth: true; text: page.validation.status || "完成工程文件导入后，开始校验。"; color: page.colors.muted; wrapMode: Text.Wrap }
-            }
-            Item { Layout.fillWidth: true }
-
-        }
-        ColumnLayout {
-            id: conclusionStats
-            anchors.right: parent.right
-            anchors.rightMargin: 18
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
-            Label {
-                objectName: "lbl_validation_checked_at"
-                Layout.alignment: Qt.AlignRight
-                text: page.validation.checkedAt ? "最近校验：" + page.validation.checkedAt : "最近校验：未校验"
-                color: page.colors.muted; font.pixelSize: 12
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 20
-                Label {
-                    objectName: "lbl_validation_error_count"
-                    text: "文件错误  " + (page.validation.completed ? page.validation.stats.fileErrors : "—")
-                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                    font.bold: true
-                }
-                Label {
-                    objectName: "lbl_validation_point_count"
-                    text: "问题点  " + (page.validation.completed ? page.validation.stats.problemPoints : "—")
-                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                    font.bold: true
-                }
-                Label {
-                    objectName: "lbl_validation_warning_count"
-                    text: "警告  " + (page.validation.completed ? page.validation.stats.warnings : "—")
-                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.themeColor("#ffd082", "#c77800", "#ffae26")
-                    font.bold: true
                 }
             }
         }
