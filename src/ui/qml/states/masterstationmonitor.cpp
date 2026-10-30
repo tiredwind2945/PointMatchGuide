@@ -60,8 +60,8 @@ void MasterStationMonitor::synchronize()
     if (!connected()) m_imports->accounts()->invalidate(this);
     const int channel = m_network->fields().value("activeChannel").toInt();
     const auto fields = m_network->fields();
-    const QString endpoint = QStringLiteral("%1:%2/%3").arg(m_network->channels().value(channel).toMap().value("ip").toString(),
-        fields.value("port104").toString(), fields.value("asdu").toString());
+    const QString endpoint = QStringLiteral("%1:%2/%3/%4").arg(m_network->channels().value(channel).toMap().value("ip").toString(),
+        fields.value("port104").toString(), fields.value("asdu").toString(), fields.value("commonAddressSize").toString());
     if (m_directory != m_imports->projectDirectory() || m_channel != channel || m_endpoint != endpoint || m_mode != m_imports->projectModeId()) {
         m_directory = m_imports->projectDirectory(); m_channel = channel; m_endpoint = endpoint;
         m_mode = m_imports->projectModeId();

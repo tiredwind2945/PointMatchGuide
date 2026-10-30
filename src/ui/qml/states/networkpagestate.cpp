@@ -204,6 +204,11 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 m_channelErrors[i].clear();
                 m_lastTx[i] = {}; m_lastRx[i] = {};
                 client->setLocalAddress({}); client->setAsduAddr(quint16(config.asdu));
+                if (!client->setCommonAddressSize(config.commonAddressSize)) {
+                    cancelStartup();
+                    setMessage(false, QStringLiteral("设置 104 公共地址长度失败。"));
+                    emit serviceStartupAborted(); emit changed(); return;
+                }
                 client->setCommandTimeoutMs(config.timeout);
                 client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
                 m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(config.channels.at(i).remoteIp).arg(config.remotePort));
@@ -583,7 +588,7 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
 QVariantMap NetworkPageState::fields() const
 {
     const auto &c = m_config.client; const auto &s = m_config.server;
-    return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
+    return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"commonAddressSize", c.commonAddressSize}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
         {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"side", s.netType},
         {"ip", s.localIp}, {"mask", s.localMask}, {"ipB", s.localIpB}, {"maskB", s.localMaskB},
         {"port", s.mmsPort}, {"sync", Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync)},
@@ -689,7 +694,7 @@ void NetworkPageState::setFieldDraft(const QString &key, const QString &value)
 }
 void NetworkPageState::updateField(const QString &key, const QVariant &value, bool notify)
 {
-    const bool clientField = QStringList{"port104", "asdu", "timeout", "format", "activeChannel", "receiveIoaOffset"}.contains(key);
+    const bool clientField = QStringList{"port104", "asdu", "commonAddressSize", "timeout", "format", "activeChannel", "receiveIoaOffset"}.contains(key);
     if (!editable(!clientField)) return;
     auto &c = m_config.client; auto &s = m_config.server;
     const int number = value.toInt(); const QString text = value.toString().trimmed();
@@ -700,6 +705,7 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
         c.remotePort = number;
     }
     else if (key == "asdu") c.asdu = number;
+    else if (key == "commonAddressSize") { if (number != 1 && number != 2) return; c.commonAddressSize = number; }
     else if (key == "timeout") c.timeout = number;
     else if (key == "receiveIoaOffset") {
         if (projectMode() != QLatin1String(ProjectMode::kMasterStationPointMatch)) return;
@@ -848,6 +854,9 @@ void NetworkPageState::filterIeds(const QString &text, bool dualNetwork)
 QString NetworkPageState::validate104() const
 {
     const auto &c = m_config.client;
+    if ((c.commonAddressSize != 1 && c.commonAddressSize != 2)
+        || (c.commonAddressSize == 1 && (c.asdu < 1 || c.asdu > 254)))
+        return QStringLiteral("1 字节公共地址（CA）须为 1–254；公共地址长度须为 1 或 2 字节。");
     if (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
         && (c.receiveIoaOffset < -0xffffff || c.receiveIoaOffset > 0xffffff))
         return QStringLiteral("接收 IOA 偏移须为 -16777215 至 16777215 的整数。");

@@ -53,6 +53,8 @@ int main(int argc, char *argv[])
         Iec104Config iec104;
         CHECK(store.loadIec104Config(1).receiveIoaOffset == 0,
               "missing IEC 104 config must default receive IOA offset to zero");
+        CHECK(store.loadIec104Config(1).commonAddressSize == 2,
+              "missing IEC 104 config must default common address size to two");
         iec104.netcard = "eth0";
         iec104.ip = "192.168.10.10";
         iec104.mask = "255.255.255.0";
@@ -69,10 +71,12 @@ int main(int argc, char *argv[])
               "offset metadata must not create a channel when none was configured");
         iec104.timeout = 6000;
         iec104.receiveIoaOffset = 1;
+        iec104.commonAddressSize = 1;
         CHECK(store.saveIec104Config(1, iec104), "update single IEC 104 config");
         const Iec104Config loaded104 = store.loadIec104Config(1);
         CHECK(loaded104.remoteIp == iec104.remoteIp && loaded104.timeout == 6000
-                  && loaded104.scoFormat == 1 && loaded104.receiveIoaOffset == 1,
+                  && loaded104.scoFormat == 1 && loaded104.receiveIoaOffset == 1
+                  && loaded104.commonAddressSize == 1 && loaded104.channels.isEmpty(),
               "IEC 104 config must round trip as one project record");
         QSqlQuery iec104CountQuery(database);
         CHECK(iec104CountQuery.exec("SELECT COUNT(*) FROM iec104_config WHERE project_id = 1")
@@ -90,6 +94,17 @@ int main(int argc, char *argv[])
                       && loaded.channels[1].remoteIp == "192.0.2.2",
                   "receive IOA offset must preserve channel configuration");
         }
+        iec104.receiveIoaOffset = -1;
+        iec104.commonAddressSize = 2;
+        CHECK(store.saveIec104Config(1, iec104), "save two-byte common address");
+        CHECK(store.loadIec104Config(1).commonAddressSize == 2, "two-byte common address must round trip");
+        for (const int size : {0, 3}) {
+            iec104.commonAddressSize = size;
+            CHECK(!store.saveIec104Config(1, iec104), "reject invalid common address size");
+            CHECK(store.loadIec104Config(1).commonAddressSize == 2,
+                  "invalid common address size must not change saved configuration");
+        }
+        iec104.commonAddressSize = 2;
         for (const int offset : {-16777216, 16777216}) {
             iec104.receiveIoaOffset = offset;
             CHECK(!store.saveIec104Config(1, iec104), "reject receive IOA offset outside 24-bit range");
@@ -101,11 +116,17 @@ int main(int argc, char *argv[])
               "write existing channel JSON without offset");
         CHECK(store.loadIec104Config(1).receiveIoaOffset == 0,
               "existing channel JSON must default receive IOA offset to zero");
+        CHECK(store.loadIec104Config(1).commonAddressSize == 2,
+              "existing channel JSON must default common address size to two");
         CHECK(raw104.exec("UPDATE iec104_config SET channels_json='[{\"receiveIoaOffset\":1.5}]'"),
               "write malformed receive IOA offset");
         QString offsetError;
         store.loadIec104Config(1, &offsetError);
         CHECK(!offsetError.isEmpty(), "malformed receive IOA offset must fail loading");
+        CHECK(raw104.exec("UPDATE iec104_config SET channels_json='[{\"commonAddressSize\":1.5}]'"),
+              "write malformed common address size");
+        store.loadIec104Config(1, &offsetError);
+        CHECK(!offsetError.isEmpty(), "malformed common address size must fail loading");
         raw104.finish();
 
         Protocol61850Config config;

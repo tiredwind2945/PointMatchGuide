@@ -21,6 +21,7 @@ struct Iec104Config
     int remotePort = 2404;
     int timeout = 3000;
     int asdu = 1;
+    int commonAddressSize = 2;
     int scoFormat = 0;
     int receiveIoaOffset = 0;
     QVector<Iec104ChannelConfig> channels;

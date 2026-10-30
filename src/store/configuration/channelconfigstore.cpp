@@ -91,12 +91,17 @@ bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg
         if (error) *error = QStringLiteral("接收 IOA 偏移超出范围。");
         return false;
     }
+    if (cfg.commonAddressSize != 1 && cfg.commonAddressSize != 2) {
+        if (error) *error = QStringLiteral("公共地址长度只能为 1 或 2 字节。");
+        return false;
+    }
     QJsonArray channels;
     for (const auto &channel : cfg.channels)
         channels.append(QJsonObject{{"ip", channel.remoteIp}, {"enabled", channel.enabled}});
     if (channels.isEmpty()) channels.append(QJsonObject{});
     auto firstChannel = channels.at(0).toObject();
     firstChannel.insert("receiveIoaOffset", cfg.receiveIoaOffset);
+    firstChannel.insert("commonAddressSize", cfg.commonAddressSize);
     channels.replace(0, firstChannel);
     QSqlQuery query(m_db);
     query.prepare(
@@ -158,7 +163,8 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId, QString *error)
         cfg.scoFormat  = query.value(8).toInt();
         const auto channels = QJsonDocument::fromJson(query.value(9).toByteArray()).array();
         if (!channels.isEmpty()) {
-            const auto offset = channels.at(0).toObject().value("receiveIoaOffset");
+            const auto metadata = channels.at(0).toObject();
+            const auto offset = metadata.value("receiveIoaOffset");
             if (!offset.isUndefined()) {
                 const double value = offset.toDouble(16777216);
                 if (value < -16777215 || value > 16777215 || value != static_cast<int>(value)) {
@@ -167,10 +173,19 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId, QString *error)
                 }
                 cfg.receiveIoaOffset = static_cast<int>(value);
             }
+            const auto addressSize = metadata.value("commonAddressSize");
+            if (!addressSize.isUndefined()) {
+                if (!addressSize.isDouble() || (addressSize.toDouble() != 1 && addressSize.toDouble() != 2)) {
+                    if (error) *error = QStringLiteral("公共地址长度配置无效。");
+                    return cfg;
+                }
+                cfg.commonAddressSize = addressSize.toInt();
+            }
         }
         for (const auto &entry : channels) {
             const auto object = entry.toObject();
-            if (object.size() == 1 && object.contains("receiveIoaOffset")) continue;
+            if (!object.contains("ip") && !object.contains("enabled")
+                && (object.contains("receiveIoaOffset") || object.contains("commonAddressSize"))) continue;
             cfg.channels.append({object.value("ip").toString(), object.value("enabled").toBool()});
         }
         cfg.activeChannel = query.value(10).toInt();

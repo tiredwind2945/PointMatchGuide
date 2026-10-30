@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -19,6 +20,7 @@
 #include <QAbstractItemModelTester>
 #include <QScopeGuard>
 #include <QStandardPaths>
+#include <QTcpServer>
 
 namespace {
 QQuickItem *find(QQuickItem *root, const QString &name)
@@ -332,6 +334,49 @@ private slots:
         QQuickStyle::setStyle("Basic");
     }
 
+    void protocolInputHelp()
+    {
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_point_match")}) {
+            NetworkInputPage page; QVERIFY(page.open(mode));
+            auto *section = page.item("btn_network_protocol"); QVERIFY(section);
+            QVERIFY(section->setProperty("expanded", true));
+            auto *asdu = page.item("le_network_asdu"); QVERIFY(asdu);
+            auto *asduTip = page.window->findChild<QObject *>("tip_le_network_asdu_help"); QVERIFY(asduTip);
+            const QString asduText = mode == "master_station_point_match"
+                ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
+                : QString("公共地址（CA）应与对端设备配置一致。");
+            QCOMPARE(asduTip->property("text").toString(), asduText);
+            QQmlExpression description(QQmlEngine::contextForObject(asdu), asdu, "Accessible.description");
+            QCOMPARE(description.evaluate().toString(), asduText);
+            QVERIFY2(!description.hasError(), qPrintable(description.error().toString()));
+            QVERIFY(page.focus(asdu));
+            QTest::mouseMove(page.window, QPoint(1, 1));
+            section->forceActiveFocus(Qt::TabFocusReason);
+            asdu->forceActiveFocus(Qt::TabFocusReason);
+            QTRY_VERIFY(asdu->hasActiveFocus());
+            QTRY_VERIFY(asduTip->property("visible").toBool());
+            if (mode == "master_station_point_match") {
+                auto *offset = page.item("le_network_receive_ioa_offset"); QVERIFY(offset);
+                auto *offsetTip = page.window->findChild<QObject *>("tip_le_network_receive_ioa_offset_help"); QVERIFY(offsetTip);
+                const QString offsetText("匹配地址 = 报文 IOA + 偏移。点表地址比报文大 1 时填 1。");
+                QCOMPARE(offsetTip->property("text").toString(), offsetText);
+                QQmlExpression offsetDescription(QQmlEngine::contextForObject(offset), offset, "Accessible.description");
+                QCOMPARE(offsetDescription.evaluate().toString(), offsetText);
+                QVERIFY2(!offsetDescription.hasError(), qPrintable(offsetDescription.error().toString()));
+                QVERIFY(page.reveal(offset));
+                offset->forceActiveFocus(Qt::TabFocusReason);
+                QTRY_VERIFY(offset->hasActiveFocus());
+                QTRY_VERIFY(offsetTip->property("visible").toBool());
+                QTRY_VERIFY(!asduTip->property("visible").toBool());
+                QVERIFY(section->setProperty("expanded", false));
+                QTRY_VERIFY(!offsetTip->property("visible").toBool());
+            }
+            QVERIFY(section->setProperty("expanded", false));
+            QTRY_VERIFY(!asduTip->property("visible").toBool());
+            QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+        }
+    }
+
     void masterReceiveIoaOffsetInput()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
@@ -340,18 +385,37 @@ private slots:
         auto *input = page.item("le_network_receive_ioa_offset"); QVERIFY(input);
         QTRY_VERIFY(input->isVisible());
         QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 0);
-        for (const auto &test : {qMakePair(QString("+1"), 1), qMakePair(QString("-1"), -1)}) {
+        for (const auto &test : {qMakePair(QString("0"), 0), qMakePair(QString("+1"), 1),
+                                 qMakePair(QString("-1"), -1), qMakePair(QString("16777215"), 16777215),
+                                 qMakePair(QString("-16777215"), -16777215)}) {
             QVERIFY(page.paste(input, test.first));
+            QCOMPARE(input->property("text").toString(), test.first);
             QTRY_COMPARE(page.network->fields().value("receiveIoaOffset").toInt(), test.second);
             QTest::keyClick(page.window, Qt::Key_Tab);
             QTRY_VERIFY(!input->hasActiveFocus());
             QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), test.second);
         }
+        QVERIFY(page.type(input, "12"));
+        QTest::keyClick(page.window, Qt::Key_A);
+        QTest::keyClick(page.window, Qt::Key_Period);
+        QCOMPARE(input->property("text").toString(), QString("12"));
+        QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 12);
+        QVERIFY(input->setProperty("cursorPosition", 1));
+        QGuiApplication::clipboard()->setText("a.5");
+        QTest::keyClick(page.window, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(input->property("text").toString(), QString("12"));
+        QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 12);
+        for (const auto &invalid : {QString("abc"), QString("1.5"), QString("1,000"), QString("167772159")}) {
+            QVERIFY(page.paste(input, invalid));
+            QCOMPARE(input->property("text").toString(), QString("12"));
+            QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 12);
+        }
         page.network->setChannel(0, true, "127.0.0.1");
         const auto saved = page.fixture.rows("SELECT * FROM iec104_config");
-        for (const auto &invalid : {QString(), QString("abc"), QString("1.5"),
+        for (const auto &invalid : {QString(), QString("+"), QString("-"),
                                     QString("16777216"), QString("-16777216")}) {
             QVERIFY(invalid.isEmpty() ? page.type(input, invalid) : page.paste(input, invalid));
+            QCOMPARE(input->property("text").toString(), invalid);
             page.network->connect104();
             QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104());
             QVERIFY(page.network->clientMessage().contains("接收 IOA 偏移"));
@@ -372,6 +436,69 @@ private slots:
             page.network->setFieldDraft("receiveIoaOffset", "-1");
             QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), before);
         }
+    }
+
+    void commonAddressLengthInput()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *section = page.item("btn_network_protocol"); QVERIFY(section);
+        QVERIFY(section->setProperty("expanded", true));
+        auto *length = page.item("cmb_network_ca_length"); QVERIFY(length);
+        QTRY_VERIFY(length->isVisible());
+        QCOMPARE(length->property("count").toInt(), 2);
+        QCOMPARE(length->property("currentIndex").toInt(), 1);
+        QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 2);
+
+        page.network->setField("receiveIoaOffset", -1);
+        page.network->setField("format", 1);
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        page.network->setField("port104", server.serverPort());
+        page.network->setChannel(0, true, "127.0.0.1");
+
+        QVERIFY(length->setProperty("currentIndex", 0));
+        QVERIFY(QMetaObject::invokeMethod(length, "activated", Q_ARG(int, 0)));
+        QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 1);
+        QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), -1);
+        QCOMPARE(page.network->fields().value("format").toInt(), 1);
+        page.network->setField("asdu", 255);
+        const auto beforeInvalid = page.fixture.rows("SELECT * FROM iec104_config");
+        page.network->connect104();
+        QVERIFY(!page.network->busy()); QVERIFY(!page.network->active104());
+        QVERIFY(!page.network->clientMessage().isEmpty());
+        QCOMPARE(page.fixture.rows("SELECT * FROM iec104_config"), beforeInvalid);
+
+        page.network->setField("asdu", 254);
+        page.network->connect104();
+        QTRY_VERIFY(server.hasPendingConnections());
+        QTRY_VERIFY(!page.network->busy());
+        auto saved = ChannelConfigRepository::read(page.fixture.directory.path());
+        QVERIFY(saved.error.isEmpty());
+        QCOMPARE(saved.client.commonAddressSize, 1);
+        QCOMPARE(saved.client.asdu, 254);
+        QCOMPARE(saved.client.receiveIoaOffset, -1);
+        QCOMPARE(saved.client.scoFormat, 1);
+        page.network->finishStopServices(); QTRY_VERIFY(!page.network->active104());
+
+        QVERIFY(length->setProperty("currentIndex", 1));
+        QVERIFY(QMetaObject::invokeMethod(length, "activated", Q_ARG(int, 1)));
+        QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 2);
+        page.network->setField("asdu", 255);
+        while (server.hasPendingConnections()) server.nextPendingConnection()->deleteLater();
+        page.network->connect104();
+        QTRY_VERIFY(server.hasPendingConnections());
+        QTRY_VERIFY(!page.network->busy());
+        saved = ChannelConfigRepository::read(page.fixture.directory.path());
+        QVERIFY(saved.error.isEmpty());
+        QCOMPARE(saved.client.commonAddressSize, 2);
+        QCOMPARE(saved.client.asdu, 255);
+        QCOMPARE(saved.client.receiveIoaOffset, -1);
+        QCOMPARE(saved.client.scoFormat, 1);
+        page.network->finishStopServices(); QTRY_VERIFY(!page.network->active104());
+
+        const auto beforeInvalidLength = page.fixture.rows("SELECT * FROM iec104_config");
+        page.network->setField("commonAddressSize", 3);
+        QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 2);
+        QCOMPARE(page.fixture.rows("SELECT * FROM iec104_config"), beforeInvalidLength);
     }
 
     void monitorUpdatesReuseCellsAndBayNotifications()

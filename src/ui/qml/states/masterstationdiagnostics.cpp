@@ -26,8 +26,8 @@ void MasterStationDiagnostics::synchronize()
     const auto fields = m_network->fields();
     const int channel = fields.value("activeChannel").toInt();
     const QString session = m_imports->projectDirectory() + QLatin1Char('|') + m_imports->projectModeId()
-        + QStringLiteral("|%1|%2|%3|%4").arg(channel).arg(m_network->channels().value(channel).toMap().value("ip").toString(),
-            fields.value("port104").toString(), fields.value("asdu").toString());
+        + QStringLiteral("|%1|%2|%3|%4|%5").arg(channel).arg(m_network->channels().value(channel).toMap().value("ip").toString(),
+            fields.value("port104").toString(), fields.value("asdu").toString(), fields.value("commonAddressSize").toString());
     if (session != m_session) { m_session = session; clear(); }
 }
 void MasterStationDiagnostics::clear() { m_model.clear(); emit changed(); }

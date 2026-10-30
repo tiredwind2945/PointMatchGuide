@@ -606,14 +606,19 @@ private slots:
             QVERIFY(!protocol->property("expanded").toBool());
             auto *timeout = find(window->contentItem(), "grp_network_104_timeout"); QVERIFY(timeout);
             auto *timeoutHelp = find(window->contentItem(), "lbl_network_104_timeout_help"); QVERIFY(timeoutHelp);
-            auto *asduHelp = find(window->contentItem(), "lbl_network_104_asdu_help"); QVERIFY(asduHelp);
+            auto *asduInput = find(window->contentItem(), "le_network_asdu"); QVERIFY(asduInput);
+            auto *asduHelp = window->findChild<QObject *>("tip_le_network_asdu_help"); QVERIFY(asduHelp);
+            auto *offsetInput = find(window->contentItem(), "le_network_receive_ioa_offset"); QVERIFY(offsetInput);
+            auto *offsetHelp = window->findChild<QObject *>("tip_le_network_receive_ioa_offset_help"); QVERIFY(offsetHelp);
+            QVERIFY(!find(window->contentItem(), "lbl_network_104_asdu_help"));
+            QVERIFY(!find(window->contentItem(), "lbl_network_104_ioa_offset_help"));
             QVERIFY(!find(window->contentItem(), "lbl_network_104_shared"));
             QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
-            QVERIFY(!asduHelp->isVisible());
+            QVERIFY(!asduHelp->property("visible").toBool());
             QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
             QTRY_VERIFY(protocol->property("expanded").toBool());
             QTRY_VERIFY(port->isVisible()); QTRY_VERIFY(asdu->isVisible());
-            QTRY_VERIFY(asduHelp->isVisible());
+            QTRY_COMPARE(offsetInput->isVisible(), masterMatch);
             QCOMPARE(timeout->property("label").toString(), QString("命令确认超时（ms）"));
             QTRY_COMPARE(timeout->isVisible(), !masterMatch);
             QTRY_COMPARE(timeoutHelp->isVisible(), !masterMatch);
@@ -621,6 +626,7 @@ private slots:
             QCOMPARE(asduHelp->property("text").toString(), masterMatch
                 ? QString("公共地址（CA）应与主站对点模块发送的测试数据一致。")
                 : QString("公共地址（CA）应与对端设备配置一致。"));
+            QCOMPARE(offsetHelp->property("text").toString(), QString("匹配地址 = 报文 IOA + 偏移。点表地址比报文大 1 时填 1。"));
             auto *addresses = find(window->contentItem(), "lbl_network_104_addresses"); QVERIFY(addresses);
             QCOMPARE(addresses->property("text").toString(), remoteName + "地址");
             QVERIFY(n->addressInputError("104", "999.0.2.1").contains(remoteName));
@@ -644,7 +650,7 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
             QTRY_VERIFY(!protocol->property("expanded").toBool());
             QVERIFY(!timeout->isVisible()); QVERIFY(!timeoutHelp->isVisible());
-            QVERIFY(!asduHelp->isVisible());
+            QVERIFY(!asduHelp->property("visible").toBool());
             QVERIFY(scope->isVisible());
             auto *channel = find(window->contentItem(), "chk_network_104_0"); QVERIFY(channel);
             QCOMPARE(channel->property("text").toString(), channelName + " 1");
@@ -1660,6 +1666,75 @@ private slots:
         imports.closeProject(); QVERIFY(!imports.hasProject());
         for (const auto &channel : n->channels()) QVERIFY(channel.toMap().value("connectedAt").toString().isEmpty());
     }
+    void masterMatchConfiguredCommonAddressLengthReceivesWireSamples_data()
+    {
+        QTest::addColumn<int>("length");
+        QTest::addColumn<int>("commonAddress");
+        QTest::addColumn<QByteArray>("yxFrame");
+        QTest::addColumn<QByteArray>("ycFrame");
+        // Each APDU has COT=3, IOA 0x010203 / 0x004002, and values 1 / 12.5.
+        QTest::newRow("one-byte-ca") << 1 << 1
+            << QByteArray::fromHex("680d00000000010103000103020101")
+            << QByteArray::fromHex("6811020000000d010300010240000000484100");
+        QTest::newRow("two-byte-ca") << 2 << 0x1234
+            << QByteArray::fromHex("680e0000000001010300341203020101")
+            << QByteArray::fromHex("6812020000000d01030034120240000000484100");
+    }
+    void masterMatchConfiguredCommonAddressLengthReceivesWireSamples()
+    {
+        QFETCH(int, length); QFETCH(int, commonAddress);
+        QFETCH(QByteArray, yxFrame); QFETCH(QByteArray, ycFrame);
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ImportPageState imports; WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *n = network(imports); QTRY_VERIFY(n->ready() && !imports.pointMatchBusy());
+        workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *section = find(window->contentItem(), "btn_network_protocol"); QVERIFY(section);
+        QVERIFY(section->setProperty("expanded", true));
+        auto *selector = find(window->contentItem(), "cmb_network_ca_length"); QVERIFY(selector);
+        QVERIFY(selector->setProperty("currentIndex", length - 1));
+        QVERIFY(QMetaObject::invokeMethod(selector, "activated", Q_ARG(int, length - 1)));
+        QCOMPARE(n->fields().value("commonAddressSize").toInt(), length);
+        n->setField("asdu", commonAddress);
+        n->setField("port104", server.serverPort());
+        n->setChannel(0, true, "127.0.0.1");
+        QmlPointMatchTransport adapter(n, &imports);
+        QSignalSpy yx(&adapter, &PointMatchTransport::masterStationYxReceived);
+        QSignalSpy yc(&adapter, &PointMatchTransport::masterStationYcReceived);
+        n->connect104();
+        QTRY_VERIFY(server.hasPendingConnections()); QTRY_VERIFY(!n->busy());
+        auto saved = ChannelConfigRepository::read(f.directory.path()); QVERIFY(saved.error.isEmpty());
+        QCOMPARE(saved.client.commonAddressSize, length); QCOMPARE(saved.client.asdu, commonAddress);
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6);
+        QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+        QTRY_VERIFY(n->currentClient()->isConnected());
+        const auto channelSnapshot = adapter.acceptanceChannels().first().toMap();
+        if (length == 1)
+            QCOMPARE(channelSnapshot.value("commonAddressSize").toInt(), 1);
+        else
+            QVERIFY(!channelSnapshot.contains("commonAddressSize"));
+        peer->write(yxFrame); peer->write(ycFrame); peer->flush();
+        QTRY_COMPARE(yx.size(), 1); QTRY_COMPARE(yc.size(), 1);
+        QCOMPARE(yx.first()[0].toUInt(), 0x010203u); QVERIFY(yx.first()[1].toBool());
+        QCOMPARE(yx.first()[2].toUInt(), 0u);
+        QCOMPARE(yc.first()[0].toUInt(), 0x004002u); QCOMPARE(yc.first()[1].toFloat(), 12.5f);
+        QCOMPARE(yc.first()[2].toUInt(), 0u);
+        const QByteArray expectedGi = QByteArray::fromHex(length == 1
+            ? "640106000100000014" : "64010600341200000014");
+        QVERIFY(n->requestInterrogation(0));
+        QByteArray received;
+        QTRY_VERIFY(([&] { received += peer->readAll(); return received.contains(expectedGi); })());
+        n->finishStopServices(); QTRY_VERIFY(!n->active104());
+    }
+
     void masterMatchSingleRealConnectionReceivesInitializationAndSamples()
     {
         ProjectFixture f; QVERIFY(configure(f));

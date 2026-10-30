@@ -234,9 +234,12 @@ QVariantList QmlPointMatchTransport::acceptanceChannels() const
     for (int i = 0; i < channels.size(); ++i) {
         const auto c = channels[i].toMap();
         if (!c.value("enabled").toBool()) continue;
-        result.append(QVariantMap{{"channel", i}, {"connected", c.value("connected")},
+        QVariantMap channel{{"channel", i}, {"connected", c.value("connected")},
             {"endpoint", QStringLiteral("%1:%2/%3").arg(c.value("ip").toString(),
-                fields.value("port104").toString(), fields.value("asdu").toString())}});
+                fields.value("port104").toString(), fields.value("asdu").toString())}};
+        if (fields.value("commonAddressSize").toInt() == 1)
+            channel.insert("commonAddressSize", 1);
+        result.append(channel);
     }
     return result;
 }

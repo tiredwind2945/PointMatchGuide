@@ -80,6 +80,9 @@ ColumnLayout {
                     revealInput(findInput(page, "le_network_" + entry[0])); return
                 }
             }
+            if (page.f.commonAddressSize === 1 && (page.f.asdu < 1 || page.f.asdu > 254)) {
+                revealInput(findInput(page, "le_network_asdu")); return
+            }
             if (page.masterMatch && (page.f.receiveIoaOffset < -16777215 || page.f.receiveIoaOffset > 16777215)) {
                 revealInput(findInput(page, "le_network_receive_ioa_offset")); return
             }
@@ -119,6 +122,8 @@ ColumnLayout {
         id: fieldControl
         property bool onCard: false
         property string addressKind: ""
+        property bool signedIntegerInput: false
+        property string helpText: ""
         property bool requiredInput: addressKind.length > 0
         property string configuredAddress: ""
         property int editedLength: -1
@@ -133,15 +138,19 @@ ColumnLayout {
         compact: true; implicitHeight: 34
         placeholderTextColor: validationError.length > 0 && text.length === 0
             ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
-        Accessible.description: validationError
+        Accessible.description: validationError.length > 0 ? validationError : helpText
         // Keep a loaded overlong value visible until the user repairs it.
         maximumLength: addressKind.length > 0
             ? Math.max(15, editedLength >= 0 ? editedLength : configuredAddress.length) : 32767
         inputMethodHints: addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
-        validator: addressKind.length > 0 ? addressShape : null
+        validator: signedIntegerInput ? signedIntegerShape : addressKind.length > 0 ? addressShape : null
         RegularExpressionValidator {
             id: addressShape
             regularExpression: /[0-9]{0,3}(\.[0-9]{0,3}){0,3}/
+        }
+        RegularExpressionValidator {
+            id: signedIntegerShape
+            regularExpression: /[+-]?[0-9]{0,8}/
         }
         onActiveFocusChanged: {
             if (activeFocus) {
@@ -173,6 +182,17 @@ ColumnLayout {
             text: fieldControl.validationError
             delay: fieldControl.activeFocus ? 0 : 300
             width: Math.min(implicitWidth, 360)
+        }
+        ToolTip {
+            id: helpTip
+            objectName: "tip_" + fieldControl.objectName + "_help"
+            parent: fieldControl
+            visible: fieldControl.visible && fieldControl.enabled && fieldControl.helpText.length > 0 && fieldControl.validationError.length === 0
+                && (fieldControl.hovered || fieldControl.activeFocus)
+            text: fieldControl.helpText
+            delay: fieldControl.activeFocus ? 0 : 350
+            width: Math.min(implicitWidth, 360)
+            contentItem: Label { text: helpTip.text; color: helpTip.palette.toolTipText; wrapMode: Text.Wrap }
         }
         background: Rectangle {
             radius: 6
@@ -306,6 +326,7 @@ ColumnLayout {
         property string label
         property string field
         property bool numeric: false
+        property string helpText: ""
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: parent.label; color: page.colors.muted; wrapMode: Text.Wrap }
         NetInput {
@@ -313,12 +334,15 @@ ColumnLayout {
             objectName: entry.field === "receiveIoaOffset" ? "le_network_receive_ioa_offset" : "le_network_" + entry.field
             Layout.fillWidth: true
             requiredInput: true
+            helpText: entry.helpText
+            signedIntegerInput: entry.field === "receiveIoaOffset"
             placeholderText: "填写" + entry.label
             addressKind: entry.field === "mask" || entry.field === "maskB" ? "mask"
                 : entry.field === "ip" || entry.field === "ipB" ? "ip"
                 : entry.field === "sntpIp" ? "sntpIp" : ""
             configuredAddress: String(page.f[entry.field] ?? "")
-            inputMethodHints: entry.numeric ? Qt.ImhDigitsOnly
+            inputMethodHints: signedIntegerInput ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText
+                : entry.numeric ? Qt.ImhDigitsOnly
                 : addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
             selectByMouse: true
             onTextEdited: if (addressKind.length > 0 || entry.field === "receiveIoaOffset") page.network.setFieldDraft(entry.field, text)
@@ -421,22 +445,35 @@ ColumnLayout {
                                 GridLayout {
                                     visible: protocol.expanded
                                     enabled: page.edit104
+                                    Layout.fillWidth: true
                                     Layout.topMargin: 8; Layout.bottomMargin: 12
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
                                     Entry { objectName: "grp_network_104_port"; label: page.masterMatch ? "主站对点模块端口" : "104 服务端口"; field: "port104"; numeric: true }
-                                    Entry { objectName: "grp_network_104_asdu"; label: "公共地址（CA）"; field: "asdu"; numeric: true }
-                                    Label {
-                                        objectName: "lbl_network_104_asdu_help"
-                                        Layout.columnSpan: 2; Layout.fillWidth: true
-                                        text: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与对端设备配置一致。"
-                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    Entry {
+                                        objectName: "grp_network_104_asdu"
+                                        label: "公共地址（CA）"; field: "asdu"; numeric: true
+                                        helpText: page.masterMatch ? "公共地址（CA）应与主站对点模块发送的测试数据一致。" : "公共地址（CA）应与对端设备配置一致。"
                                     }
-                                    Entry { objectName: "grp_network_104_ioa_offset"; visible: page.masterMatch; label: "接收 IOA 偏移"; field: "receiveIoaOffset" }
-                                    Label {
-                                        objectName: "lbl_network_104_ioa_offset_help"
-                                        visible: page.masterMatch; Layout.fillWidth: true
-                                        text: "匹配地址 = 报文 IOA + 偏移。点表地址比报文大 1 时填 1。"
-                                        color: page.colors.muted; wrapMode: Text.Wrap
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: "公共地址（CA）长度"; color: page.colors.muted }
+                                        NetCombo {
+                                            objectName: "cmb_network_ca_length"
+                                            Layout.fillWidth: true
+                                            model: ["1 字节", "2 字节"]
+                                            currentIndex: page.f.commonAddressSize - 1
+                                            Accessible.name: "公共地址（CA）长度"
+                                            ToolTip.visible: hovered || activeFocus
+                                            ToolTip.text: "应与对端一致；1 字节时公共地址为 1–254。"
+                                            ToolTip.delay: 350
+                                            onActivated: page.network.setField("commonAddressSize", currentIndex + 1)
+                                        }
+                                    }
+                                    Entry {
+                                        objectName: "grp_network_104_ioa_offset"
+                                        visible: page.masterMatch
+                                        label: "接收 IOA 偏移"; field: "receiveIoaOffset"
+                                        helpText: "匹配地址 = 报文 IOA + 偏移。点表地址比报文大 1 时填 1。"
                                     }
                                     Entry { objectName: "grp_network_104_timeout"; visible: !page.masterMatch; label: "命令确认超时（ms）"; field: "timeout"; numeric: true }
                                     ColumnLayout {

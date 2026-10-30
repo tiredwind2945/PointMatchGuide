@@ -240,6 +240,8 @@ bool repositoryContract()
     ok &= require(snapshot.receiveIoaOffset == 0
         && !snapshot.basis.value("104").toObject().contains("receiveIoaOffset"),
         "默认零偏移应兼容既有冻结依据");
+    ok &= require(!snapshot.basis.value("104").toObject().contains("commonAddressSize"),
+        "默认两字节公共地址应兼容既有冻结依据");
     bool gate=false,invalidGate=false;
     for(const auto &route:snapshot.routes) {
         gate |= route.communicationControl && route.mapping.masterPointId==gateMaster && route.mapping.rcdPointId==gateId
@@ -289,6 +291,19 @@ bool repositoryContract()
     ok &= require(channels.saveIec104Config(1,config),"应恢复接收 IOA 偏移");
     ok &= require(MasterStationRepository::read(directory.path()).basis == snapshot.basis,
         "恢复零偏移后应还原冻结依据");
+    config.commonAddressSize=1;
+    ok &= require(channels.saveIec104Config(1,config),"应保存单字节公共地址配置");
+    const auto singleCaSnapshot=MasterStationRepository::read(directory.path());
+    ok &= require(singleCaSnapshot.error.isEmpty()
+        && singleCaSnapshot.basis.value("104").toObject().value("commonAddressSize").toInt() == 1,
+        "单字节公共地址应写入冻结依据");
+    resume.basis=singleCaSnapshot.basis;
+    ok &= require(MasterStationRepository::write(directory.path(),resume).rejected,
+        "公共地址长度变化必须拒绝使用旧任务继验");
+    config.commonAddressSize=2;
+    ok &= require(channels.saveIec104Config(1,config)
+        && MasterStationRepository::read(directory.path()).basis == snapshot.basis,
+        "恢复默认公共地址长度后应还原冻结依据");
     ok &= require(q.exec("UPDATE project_file SET version='2'"),"应构造文件版本变化");
     resume.basis=MasterStationRepository::read(directory.path()).basis;
     auto rejected=MasterStationRepository::write(directory.path(),resume);

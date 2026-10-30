@@ -128,6 +128,11 @@ void buildTaskBasis(MasterStationSnapshot &out, const QVariantMap &metadata, con
         channel.insert("receiveIoaOffset", config104.receiveIoaOffset);
         out.basis.insert("104", channel);
     }
+    if (config104.commonAddressSize != 2) {
+        auto channel = out.basis.value("104").toObject();
+        channel.insert("commonAddressSize", config104.commonAddressSize);
+        out.basis.insert("104", channel);
+    }
 }
 }
 MasterStationSnapshot MasterStationRepository::read(const QString& directory, int runId)
