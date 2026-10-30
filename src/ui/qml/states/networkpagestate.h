@@ -24,6 +24,8 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(QObject *mmsLogs READ mmsLogs CONSTANT)
     Q_PROPERTY(bool parametersFrozen READ parametersFrozen NOTIFY changed)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+    Q_PROPERTY(QVariantList mmsDiagnosticSessions READ mmsDiagnosticSessions NOTIFY accessDetailsChanged)
+    Q_PROPERTY(QVariantList mmsTriageScenes READ mmsTriageScenes CONSTANT)
     Q_PROPERTY(QVariantList accessIeds READ accessIeds NOTIFY accessDetailsChanged)
     Q_PROPERTY(QString accessServiceState READ accessServiceState NOTIFY accessDetailsChanged)
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY changed)
@@ -75,6 +77,13 @@ public:
     QObject *mmsLogs() { return &m_mmsLogs; }
     bool parametersFrozen() const;
     QVariantList sessions() const;
+    QVariantList mmsDiagnosticSessions() const;
+    QVariantList mmsTriageScenes() const;
+    Q_INVOKABLE QVariantMap mmsTriage(const QString &ied, const QString &leg, const QString &logSession, const QString &sceneKey) const;
+    Q_INVOKABLE bool copyMmsConclusion(const QString &ied, const QString &leg, const QString &logSession, const QString &sceneKey) const;
+    Q_INVOKABLE bool navigateMmsEvidence(const QString &logSession, const QString &sceneKey);
+    Q_INVOKABLE bool navigateMmsRejection(const QString &ied, const QString &leg);
+    Q_INVOKABLE void showMmsDiagnostics() { emit mmsDiagnosticsRequested(); }
     QVariantList accessIeds() const;
     QString accessServiceState() const;
     QString projectMode() const;
@@ -148,6 +157,7 @@ public:
     PowerComm::Iec104::Iec104Client *currentClient() const;
     PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
 signals:
+    void mmsDiagnosticsRequested();
     void configurationSaved();
     void serviceStartupStarted();
     void serviceStartupAborted();
@@ -177,6 +187,7 @@ signals:
     void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
                                   const QDateTime &receivedAt);
 private:
+    void archiveMmsSession(quint64 associationId, bool disconnectObserved);
     bool acceptsMmsEvents() const;
     void logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
                      const QString &category, const QString &label, const QString &summary,
@@ -230,6 +241,8 @@ private:
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
     QMap<quint64,QVariantMap> m_sessions;
+    QVariantList m_mmsSessionHistory;
+    QDateTime m_mmsObservedAt;
     QHash<quint64,QHash<QString,bool>> m_reportControls;
     QStringList m_selectedIeds;
     QString m_message, m_preview;

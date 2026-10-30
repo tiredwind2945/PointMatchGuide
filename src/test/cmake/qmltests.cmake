@@ -111,6 +111,10 @@ add_executable(pmg_qmlnetwork_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworktest.cpp
 pmg_add_qml_workflow(pmg_qmlnetwork_test)
 target_link_libraries(pmg_qmlnetwork_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetwork COMMAND pmg_qmlnetwork_test)
+add_test(NAME qmlmmsdiagnostics COMMAND pmg_qmlnetwork_test
+    modeSpecificNetwork channelRemovalRejectsRunningServer)
+set_tests_properties(qmlmmsdiagnostics PROPERTIES TIMEOUT 120 LABELS "ui;network;communication;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlnetwork PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
@@ -424,9 +428,9 @@ add_test(NAME sftptransfer COMMAND pmg_sftptransfer_test)
 set_tests_properties(sftptransfer PROPERTIES TIMEOUT 30 LABELS "platform;filetransfer;qt6")
 
 # Communication log migration: deterministic rules, bounded snapshots and UI integration.
-foreach(test IN ITEMS iec104triage communicationlogsnapshot communicationlogregressions communicationdiagnostics)
-    if(test STREQUAL "iec104triage")
-        set(source simulation/iec104triagetest.cpp)
+foreach(test IN ITEMS iec104triage iec61850triage communicationlogsnapshot communicationlogregressions communicationdiagnostics)
+    if(test STREQUAL "iec104triage" OR test STREQUAL "iec61850triage")
+        set(source simulation/${test}test.cpp)
     elseif(test STREQUAL "communicationdiagnostics")
         set(source ui/communicationdiagnosticstest.cpp)
     else()

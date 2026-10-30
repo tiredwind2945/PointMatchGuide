@@ -92,6 +92,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/integration/powercomm/iec104logrecords.h
         ${PMG_QML_SOURCE_ROOT}/simulation/iec104triage.cpp
         ${PMG_QML_SOURCE_ROOT}/simulation/iec104triage.h
+        ${PMG_QML_SOURCE_ROOT}/simulation/iec61850triage.cpp
+        ${PMG_QML_SOURCE_ROOT}/simulation/iec61850triage.h
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/communicationpointrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/communicationpointrepository.h
 
@@ -439,6 +441,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationlogpanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationtriageview.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/communicationlogwindow.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/mmsaccesspanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/mmsdiagnosticswindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflow.qrc)
     if(WIN32)
         target_sources(${target} PRIVATE

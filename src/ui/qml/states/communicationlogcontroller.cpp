@@ -801,6 +801,72 @@ bool CommunicationLogController::selectLatestAnomaly()
     return false;
 }
 
+bool CommunicationLogController::navigateToSessionEvent(const QString &sessionId, const QString &categoryKey,
+                                                         const QString &statisticsSegment)
+{
+    quint64 sequence = 0;
+    const auto &records = m_eventModel.retainedRecords();
+    for (auto it = records.crbegin(); it != records.crend(); ++it) {
+        if (it->sessionId != sessionId || it->categoryKey != categoryKey) continue;
+        if (categoryKey == QLatin1String("report") && (statisticsSegment.isEmpty()
+            || it->metadata.value(QStringLiteral("statisticsSegment")).toString() != statisticsSegment)) continue;
+        if (sessionId.isEmpty() && it->metadata.value(QStringLiteral("eventScope")).toString() != QLatin1String("service")) continue;
+        sequence = it->sequence;
+        break;
+    }
+    if (!sequence) {
+        setErrorMessage(categoryKey == QLatin1String("report")
+            ? tr("当前统计段没有已显示的相关事件；事件可能尚未刷新、已清空或被淘汰")
+            : tr("关联事件不在已显示缓存中；可能尚未刷新、已清空或被淘汰"));
+        return false;
+    }
+    resetFilters();
+    setSessionFilter(sessionId);
+    for (int row = 0; row < m_eventModel.rowCount(); ++row) {
+        const auto *record = m_eventModel.recordAt(row);
+        if (!record || record->sequence != sequence) continue;
+        selectEventRow(row);
+        emit viewRequested(0);
+        emit eventRowRequested(row);
+        setErrorMessage({});
+        return true;
+    }
+    setErrorMessage(tr("关联事件当前不可见"));
+    return false;
+}
+
+bool CommunicationLogController::navigateToMmsRejection(const QString &ied, const QString &leg)
+{
+    if (ied.isEmpty() || leg.isEmpty()) return false;
+    quint64 sequence = 0;
+    const auto &records = m_eventModel.retainedRecords();
+    for (auto it = records.crbegin(); it != records.crend(); ++it) {
+        if (it->protocol == QLatin1String("IEC 61850")
+            && it->metadata.value(QStringLiteral("eventKind")).toString() == QLatin1String("associationRejected")
+            && it->metadata.value(QStringLiteral("ied")).toString() == ied
+            && it->metadata.value(QStringLiteral("networkLeg")).toString() == leg) {
+            sequence = it->sequence;
+            break;
+        }
+    }
+    if (!sequence) {
+        setErrorMessage(tr("没有可明确关联此 IED 和网络腿的已显示拒绝事件；事件可能尚未刷新、已清空或被淘汰"));
+        return false;
+    }
+    resetFilters();
+    for (int row = 0; row < m_eventModel.rowCount(); ++row) {
+        const auto *record = m_eventModel.recordAt(row);
+        if (!record || record->sequence != sequence) continue;
+        selectEventRow(row);
+        emit viewRequested(0);
+        emit eventRowRequested(row);
+        setErrorMessage({});
+        return true;
+    }
+    setErrorMessage(tr("关联事件当前不可见"));
+    return false;
+}
+
 bool CommunicationLogController::enqueueEvent(CommunicationEventRecord record)
 {
     if (m_offline)

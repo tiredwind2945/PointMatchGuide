@@ -71,7 +71,7 @@ Column {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
-                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs() }
+                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs(); else if (protocol === "61850") page.imports.network.showMmsDiagnostics() }
                 objectName: "grp_simulation_connections"; colors: page.colors; implicitHeight: 32
                 entries: {
                     const channels = page.imports.network.channels
@@ -88,7 +88,7 @@ Column {
                                 ? "远动机 " + (index + 1) + " · " + channel.ip + " · " + channel.status : "").filter(text => text.length).join("\n")
                             : "未配置启用的网关机 104 通道"),
                          objectName: "grp_simulation_connection_104"},
-                        {protocol: "61850", status: page.imports.network.serverConnectionStatus,
+                        {protocol: "61850", interactive: true, actionDescription: "打开通信诊断", status: page.imports.network.serverConnectionStatus,
                          tone: page.imports.network.serverConnectionPhase,
                          details: "IEC 61850 · " + page.imports.network.serverStatus
                             + "\nMMS 会话：" + page.imports.network.sessions.length,

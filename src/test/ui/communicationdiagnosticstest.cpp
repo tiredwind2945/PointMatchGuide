@@ -185,11 +185,33 @@ private slots:
         QPointer<QQuickItem> entry; QTRY_VERIFY((entry = find(shell->contentItem(), "grp_simulation_connection_104")) != nullptr);
         QTRY_VERIFY(entry->isVisible() && entry->width() > 0);
         auto *entry61850 = find(shell->contentItem(), "grp_simulation_connection_61850"); QVERIFY(entry61850);
-        QVERIFY(entry->activeFocusOnTab()); QVERIFY(!entry61850->activeFocusOnTab());
+        QVERIFY(entry->activeFocusOnTab()); QVERIFY(entry61850->activeFocusOnTab());
         auto *state = qobject_cast<CommunicationDiagnosticsState *>(network->communication()); QVERIFY(state);
         QSignalSpy opened(state, &CommunicationDiagnosticsState::openRequested);
         QTest::mouseClick(shell, Qt::LeftButton, Qt::NoModifier, entry61850->mapToScene(QPointF(entry61850->width()/2, entry61850->height()/2)).toPoint());
-        QCoreApplication::processEvents(); QCOMPARE(opened.count(), 0);
+        auto *mmsLoader = shell->findChild<QObject *>("loader_mms_diagnostics"); QVERIFY(mmsLoader);
+        QQuickWindow *mms = nullptr;
+        QTRY_VERIFY((mms = qobject_cast<QQuickWindow *>(mmsLoader->property("item").value<QObject *>())) != nullptr);
+        QTRY_VERIFY(mms->isVisible());
+        QCOMPARE(mms->title(), QString("IEC 61850 通信诊断"));
+        QCOMPARE(mms->modality(), Qt::NonModal);
+        QCOMPARE(opened.count(), 0);
+        QVERIFY(find(mms->contentItem(), "cmb_mms_ied"));
+        QVERIFY(find(mms->contentItem(), "cmb_mms_leg"));
+        QVERIFY(find(mms->contentItem(), "cmb_mms_session"));
+        QVERIFY(find(mms->contentItem(), "cmb_mms_scene"));
+        QVERIFY(find(mms->contentItem(), "lbl_mms_triage_headline"));
+        QVERIFY(find(mms->contentItem(), "btn_mms_copy_conclusion"));
+        mms->showMinimized(); QTRY_COMPARE(mms->visibility(), QWindow::Minimized);
+        shell->requestActivate(); QTRY_VERIFY(shell->isActive());
+        QTest::mouseClick(shell, Qt::LeftButton, Qt::NoModifier, entry61850->mapToScene(QPointF(entry61850->width()/2, entry61850->height()/2)).toPoint());
+        QTRY_COMPARE(mms->visibility(), QWindow::Windowed);
+        mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
+        entry61850->forceActiveFocus(); QTRY_VERIFY(entry61850->hasActiveFocus());
+        QTest::keyClick(shell, Qt::Key_Return); QTRY_VERIFY(mms->isVisible());
+        mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
+        entry61850->forceActiveFocus(); QTest::keyClick(shell, Qt::Key_Space); QTRY_VERIFY(mms->isVisible());
+        mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
         QTest::mouseClick(shell, Qt::LeftButton, Qt::NoModifier, entry->mapToScene(QPointF(entry->width()/2, entry->height()/2)).toPoint());
         QTRY_COMPARE(opened.count(), 1);
         auto *loader = shell->findChild<QObject *>("loader_communication"); QVERIFY(loader);
@@ -280,7 +302,8 @@ private slots:
         QTRY_VERIFY(moreButton->mapToScene(QPointF(moreButton->width(), 0)).x() <= logs->width());
         QVERIFY(workflow.setProperty("theme", 2));
         if (!capture.isEmpty()) { QTest::qWait(150); QVERIFY(logs->grabWindow().save(capture + ".compact.png")); }
-        imports.closeProject(); QTRY_VERIFY(!logs->isVisible());
+        mms->show(); QTRY_VERIFY(mms->isVisible());
+        imports.closeProject(); QTRY_VERIFY(!logs->isVisible()); QTRY_VERIFY(!mms->isVisible());
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
     }
 };

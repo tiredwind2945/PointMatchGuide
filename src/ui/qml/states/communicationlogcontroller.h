@@ -277,6 +277,10 @@ public:
     Q_INVOKABLE bool selectAdjacentAnomaly(bool forward);
     /// 定位当前通道/会话已显示缓存中的最近异常；成功时清除事件侧浏览条件。
     Q_INVOKABLE bool selectLatestAnomaly();
+    /// 按明确会话及类别定位已显示缓存中的最近事件；不会按时间猜测会话。
+    Q_INVOKABLE bool navigateToSessionEvent(const QString &sessionId, const QString &categoryKey,
+                                            const QString &statisticsSegment = {});
+    Q_INVOKABLE bool navigateToMmsRejection(const QString &ied, const QString &leg);
     Q_INVOKABLE bool exportCurrent(const QString &recordKind, const QUrl &fileUrl,
                                    const QString &formatName);
     Q_INVOKABLE bool prepareExport(const QString &recordKind);

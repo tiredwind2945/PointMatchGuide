@@ -13,7 +13,7 @@ Ui.WorkbenchViewport {
         RowLayout {
             spacing: 16
             Ui.ConnectionStatus {
-                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs() }
+                onEntryClicked: protocol => { if (protocol === "104") page.imports.network.communication.showLogs(); else if (protocol === "61850") page.imports.network.showMmsDiagnostics() }
                 objectName: "grp_master_station_connections"
                 colors: page.colors
                 implicitHeight: 32
@@ -24,7 +24,7 @@ Ui.WorkbenchViewport {
                       "details": "主站对点模块 · 104\n" + (page.channel104.ip || "未配置 IP 地址")
                           + (page.channel104.error ? "\n" + page.channel104.error : ""),
                       "objectName": "grp_master_station_connection_104" },
-                    { "protocol": "61850", "status": page.imports.network.serverConnectionStatus,
+                    { "protocol": "61850", "interactive": true, "actionDescription": "打开通信诊断", "status": page.imports.network.serverConnectionStatus,
                       "tone": page.imports.network.serverConnectionPhase,
                       "details": "IEC 61850 · " + page.imports.network.serverStatus
                           + "\nMMS 会话：" + page.imports.network.sessions.length,

@@ -671,6 +671,9 @@ Panel {
             });
         }
     }
+    readonly property bool dialogsOpen: exportDialog.visible || snapshotDialog.visible || snapshotFileDialog.visible
+        || connectionStatusDialog.visible || logSettingsDialog.visible || exportDirectoryDialog.visible
+        || detailDialog.visible || eventFilters.visible || frameFiltersDialog.visible || exportMenu.visible || moreMenu.visible
     function closeDialogs() {
         exportDialog.close(); snapshotDialog.close(); snapshotFileDialog.close();
         connectionStatusDialog.close(); logSettingsDialog.close(); exportDirectoryDialog.close();

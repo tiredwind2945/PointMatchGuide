@@ -75,6 +75,7 @@ ApplicationWindow {
         }
         if (close.accepted && documentationWindow.item) documentationWindow.item.close()
         if (close.accepted && communicationWindow.item) communicationWindow.item.close()
+        if (close.accepted && mmsDiagnosticsWindow.item) mmsDiagnosticsWindow.item.close()
     }
     readonly property bool workspaceReady: imports.accounts.ready && imports.hasProject
     readonly property bool scdLoading: imports.projects.scdBusy || imports.projects.creating || imports.scdLoading
@@ -153,6 +154,24 @@ ApplicationWindow {
     }
     FolderDialog { id: projectFolder; title: "选择包含 project.db 的工程文件夹"; onAccepted: window.imports.openProject(selectedFolder) }
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"exportState":window.workflow.logExport,"colors":window}) }
+    Loader { id: mmsDiagnosticsWindow; objectName: "loader_mms_diagnostics" }
+    Connections {
+        target: window.imports.network
+        function onMmsDiagnosticsRequested() {
+            const previousFocus = window.activeFocusItem
+            if (!mmsDiagnosticsWindow.item)
+                mmsDiagnosticsWindow.setSource("qrc:/qml/mmsdiagnosticswindow.qml", {"network": window.imports.network, "colors": window})
+            if (mmsDiagnosticsWindow.item) {
+                if (!mmsDiagnosticsWindow.item.visible) mmsDiagnosticsWindow.item.reset()
+                mmsDiagnosticsWindow.item.returnFocusItem = previousFocus
+                mmsDiagnosticsWindow.item.show()
+                if (mmsDiagnosticsWindow.item.visibility === Window.Minimized)
+                    mmsDiagnosticsWindow.item.showNormal()
+                mmsDiagnosticsWindow.item.raise()
+                mmsDiagnosticsWindow.item.requestActivate()
+            }
+        }
+    }
     Loader { id: communicationWindow; objectName: "loader_communication" }
     Binding { target: communicationWindow.item; property: "logViewActive"; value: !window.detailsLogOwnsView; when: communicationWindow.item !== null }
     Connections {
@@ -170,7 +189,10 @@ ApplicationWindow {
                 communicationWindow.item.requestActivate()
             }
         }
-        function onProjectReset() { if (communicationWindow.item) communicationWindow.item.close() }
+        function onProjectReset() {
+            if (communicationWindow.item) communicationWindow.item.close()
+            if (mmsDiagnosticsWindow.item) mmsDiagnosticsWindow.item.close()
+        }
     }
     Loader { id: documentationWindow; objectName: "loader_documentation" }
     function showDocumentCenter() {
@@ -641,7 +663,6 @@ ApplicationWindow {
             Component.onCompleted: setSource("qrc:/qml/networkpage.qml", {"network": window.imports.network, "colors": window,
                 "modes": window.imports.projects.modes, "previewTopMargin": (window.customChrome ? 46 : 0) + 16})
             onLoaded: {
-                item.helpRequested.connect(function() { window.showPageHelp() })
                 item.communicationLogActivated.connect(function() { window.detailsLogOwnsView = true })
                 item.communicationLogDeactivated.connect(function() { window.detailsLogOwnsView = false })
             }

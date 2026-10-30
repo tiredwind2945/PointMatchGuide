@@ -17,7 +17,8 @@ Ui.WorkbenchViewport {
             Ui.ConnectionStatus {
                 colors: page.colors
                 implicitHeight: 32
-                entries: [{protocol: "61850", status: page.network.serverConnectionStatus,
+                onEntryClicked: protocol => { if (protocol === "61850") page.network.showMmsDiagnostics() }
+                entries: [{protocol: "61850", interactive: true, actionDescription: "打开通信诊断", status: page.network.serverConnectionStatus,
                     tone: page.network.serverConnectionPhase,
                     details: "IEC 61850 · " + page.network.serverStatus + "\nMMS 会话 " + page.network.sessions.length,
                     objectName: "grp_sequence_connection_61850"}]

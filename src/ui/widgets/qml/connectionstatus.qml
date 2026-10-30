@@ -41,6 +41,7 @@ Rectangle {
                     readonly property string tone: entry.modelData.tone || "neutral"
                     readonly property string details: entry.modelData.details || ""
                     readonly property bool interactive: entry.modelData.interactive === true
+                    readonly property string actionDescription: entry.modelData.actionDescription || "打开通信日志与问题排查"
                     readonly property bool connected: tone === "connected"
                     readonly property color statusColor: tone === "connected"
                         ? strip.colors.themeColor("#83e2ba", "#157449", "#8cdeb5")
@@ -51,11 +52,19 @@ Rectangle {
                     height: 28
                     activeFocusOnTab: interactive
                     Accessible.role: interactive ? Accessible.Button : Accessible.StaticText
-                    Accessible.name: protocol + "：" + status + (interactive ? "，打开通信日志" : "")
+                    Accessible.name: protocol + "：" + status + (interactive ? "，" + actionDescription : "")
                     Accessible.onPressAction: if (interactive) strip.entryClicked(protocol)
                     Keys.onReturnPressed: if (interactive) strip.entryClicked(protocol)
                     Keys.onSpacePressed: if (interactive) strip.entryClicked(protocol)
                     TapHandler { enabled: badge.interactive; onTapped: strip.entryClicked(badge.protocol) }
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        visible: badge.activeFocus && badge.interactive
+                        color: "transparent"
+                        border.color: strip.colors.accent
+                        radius: 4
+                    }
                     Row {
                         id: labels
                         anchors.verticalCenter: parent.verticalCenter
@@ -81,7 +90,7 @@ Rectangle {
                     }
                     HoverHandler { id: badgeHover; cursorShape: badge.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     ToolTip.visible: badgeHover.hovered && (interactive || details.length > 0)
-                    ToolTip.text: interactive ? "点击查看 " + protocol + " 通信日志与问题排查\n" + details : details
+                    ToolTip.text: interactive ? actionDescription + "\n" + details : details
                     ToolTip.delay: 500
                 }
             }

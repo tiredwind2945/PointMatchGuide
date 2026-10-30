@@ -114,6 +114,7 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *toggle = find(window->contentItem(), "btn_network_sntp");
         auto *details = find(window->contentItem(), "grp_network_sntp_details");
         auto *enabled = find(window->contentItem(), "chk_network_sntp"); QVERIFY(toggle && details && enabled);
@@ -477,6 +478,7 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *loader = find(window->contentItem(), "page_network"); QVERIFY(loader);
         auto *page = loader->property("item").value<QObject *>(); QVERIFY(page);
         QVERIFY(page->setProperty("network", QVariant::fromValue(&n)));
@@ -490,8 +492,8 @@ private slots:
         QTRY_VERIFY(dialog->property("visible").toBool()); QCOMPARE(dialog->property("title").toString(), QString("清理临时网络配置"));
         auto *cancel = find(window->contentItem(), "btn_network_preview_cancel"); QVERIFY(cancel);
         auto *confirm = find(window->contentItem(), "btn_network_preview_confirm"); QVERIFY(confirm);
-        QVERIFY(cancel->mapToScene(QPointF()).x() > window->width() / 2);
-        QVERIFY(confirm->mapToScene(QPointF()).x() > cancel->mapToScene(QPointF()).x());
+        QTRY_VERIFY(cancel->mapToScene(QPointF()).x() > window->width() / 2);
+        QTRY_VERIFY(confirm->mapToScene(QPointF()).x() > cancel->mapToScene(QPointF()).x());
         QCOMPARE(confirm->property("text").toString(), QString("确认清理"));
         QVERIFY(n.preview().contains("保留原有网络配置"));
         if (!capture.isEmpty()) { QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".cleanupdialog.png")); }
@@ -732,55 +734,37 @@ private slots:
         QVERIFY(iedDetails->setProperty("expanded", false));
         QTRY_VERIFY(!iedSearch->isVisible()); QTRY_VERIFY(!iedAll->isVisible());
         auto *sessionDetails = find(window->contentItem(), "btn_network_sessions"); QVERIFY(sessionDetails);
-        auto *sessionsDialog = window->findChild<QObject *>("dlg_network_sessions"); QVERIFY(sessionsDialog);
+        auto *mmsLoader = window->findChild<QObject *>("loader_mms_diagnostics"); QVERIFY(mmsLoader);
         QTRY_COMPARE(sessionDetails->isVisible(), server);
-        QVERIFY(!sessionsDialog->property("visible").toBool());
         if (server) {
             QVERIFY(n->sessions().isEmpty()); QVERIFY(!n->activeServer()); QVERIFY(sessionDetails->isEnabled());
             QTRY_VERIFY(sessionDetails->width() > 0 && sessionDetails->height() > 0);
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                 sessionDetails->mapToScene(QPointF(sessionDetails->width() / 2, sessionDetails->height() / 2)).toPoint());
-            QTRY_VERIFY(sessionsDialog->property("visible").toBool());
-            QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
-            auto *summary = find(window->contentItem(), "lbl_network_sessions_summary"); QVERIFY(summary);
+            QQuickWindow *diagnostics = nullptr;
+            QTRY_VERIFY((diagnostics = qobject_cast<QQuickWindow *>(mmsLoader->property("item").value<QObject *>())) != nullptr);
+            QTRY_VERIFY(diagnostics->isVisible());
+            auto *sessionsDialog = find(diagnostics->contentItem(), "pnl_network_sessions"); QVERIFY(sessionsDialog);
+            auto *summary = find(diagnostics->contentItem(), "lbl_network_sessions_summary"); QVERIFY(summary);
             QVERIFY(summary->property("text").toString().contains("未启动"));
-            auto *list = find(window->contentItem(), "lsv_network_sessions_ieds"); QVERIFY(list);
+            auto *list = find(diagnostics->contentItem(), "lsv_network_sessions_ieds"); QVERIFY(list);
             QTRY_COMPARE(list->property("count").toInt(), 2);
-            QTRY_VERIFY(find(window->contentItem(), "grp_network_sessions_network_a"));
-            QTRY_VERIFY(find(window->contentItem(), "grp_network_sessions_network_b"));
-            auto *search = find(window->contentItem(), "le_network_sessions_search"); QVERIFY(search);
+            auto *search = find(diagnostics->contentItem(), "le_network_sessions_search"); QVERIFY(search);
             QVERIFY(search->setProperty("text", "IED2"));
             QTRY_COMPARE(list->property("count").toInt(), 1);
             QCOMPARE(sessionsDialog->property("currentIed").toMap().value("name").toString(), QString("IED2"));
+            QTRY_VERIFY(find(diagnostics->contentItem(), "grp_network_sessions_network_a"));
+            QTRY_VERIFY(find(diagnostics->contentItem(), "grp_network_sessions_network_b"));
             QVERIFY(search->setProperty("text", "no-such-ied"));
             QTRY_COMPARE(list->property("count").toInt(), 0);
-            auto *empty = find(window->contentItem(), "lbl_network_sessions_empty"); QVERIFY(empty);
+            auto *empty = find(diagnostics->contentItem(), "lbl_network_sessions_empty"); QVERIFY(empty);
             QVERIFY(empty->isVisible()); QVERIFY(empty->property("text").toString().contains("没有匹配"));
-            QVERIFY(search->setProperty("text", ""));
-            QTRY_COMPARE(list->property("count").toInt(), 2);
-            auto *closeDetails = find(window->contentItem(), "btn_network_sessions_close"); QVERIFY(closeDetails);
-            QCOMPARE(closeDetails->property("text").toString(), QString("关闭"));
-            QVERIFY(closeDetails->isVisible());
-            QVERIFY(closeDetails->mapToScene(QPointF(0, 0)).y()
-                >= list->mapToScene(QPointF(0, list->height())).y());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                closeDetails->mapToScene(QPointF(closeDetails->width() / 2, closeDetails->height() / 2)).toPoint());
-            QTRY_VERIFY(!sessionsDialog->property("visible").toBool());
-            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
-            auto *previous = sessionDetails->nextItemInFocusChain(false); QVERIFY(previous && previous != sessionDetails);
-            previous->forceActiveFocus(Qt::OtherFocusReason); QTRY_VERIFY(previous->hasActiveFocus());
-            QTest::keyClick(window, Qt::Key_Tab);
-            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QTRY_VERIFY(sessionDetails->property("focusBorderVisible").toBool());
-            QTest::keyClick(window, Qt::Key_Space); QTRY_VERIFY(sessionsDialog->property("visible").toBool());
-            QTest::keyClick(window, Qt::Key_Escape); QTRY_VERIFY(!sessionsDialog->property("visible").toBool());
-            QTRY_VERIFY(sessionDetails->hasActiveFocus()); QTRY_VERIFY(sessionDetails->property("focusBorderVisible").toBool());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                sessionDetails->mapToScene(QPointF(sessionDetails->width() / 2, sessionDetails->height() / 2)).toPoint());
-            QTRY_VERIFY(sessionsDialog->property("visible").toBool());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                closeDetails->mapToScene(QPointF(closeDetails->width() / 2, closeDetails->height() / 2)).toPoint());
-            QTRY_VERIFY(!sessionsDialog->property("visible").toBool()); QTRY_VERIFY(sessionDetails->hasActiveFocus());
-            QVERIFY(!sessionDetails->property("focusBorderVisible").toBool());
+            diagnostics->close(); window->requestActivate(); QTRY_VERIFY(window->isActive());
+            QTRY_VERIFY(sessionDetails->hasActiveFocus());
+            sessionDetails->forceActiveFocus(); QTest::keyClick(window, Qt::Key_Space);
+            QTRY_VERIFY(diagnostics->isVisible());
+            QTest::keyClick(diagnostics, Qt::Key_Escape); QTRY_VERIFY(!diagnostics->isVisible());
+            window->requestActivate(); QTRY_VERIFY(window->isActive()); QTRY_VERIFY(sessionDetails->hasActiveFocus());
         }
         auto *communication = find(window->contentItem(), "lbl_workflow_communication"); QVERIFY(communication);
         const auto communicationText = communication->property("text").toString();
@@ -1576,6 +1560,25 @@ private slots:
         QCOMPARE(current.value("submitted").toULongLong(), qulonglong(12));
         QCOMPARE(current.value("lastAt").toString(), QString("2026-10-30 12:34:56.789"));
         QVERIFY(sessions[1].toMap().value("rcbs").toList().isEmpty());
+        const QString firstDiagnosticSession = current.value("logSession").toString();
+        const QString secondDiagnosticSession = sessions[1].toMap().value("logSession").toString();
+        QVERIFY(!firstDiagnosticSession.isEmpty()); QVERIFY(!secondDiagnosticSession.isEmpty());
+        QVERIFY(firstDiagnosticSession != secondDiagnosticSession);
+        const auto firstTriage = n.mmsTriage("IED1", "A", firstDiagnosticSession, "report");
+        QCOMPARE(firstTriage.value("applicability").toString(), QString("doesNotHold"));
+        QVERIFY(firstTriage.value("reason").toString().contains("12"));
+        const auto secondTriage = n.mmsTriage("IED1", "B", secondDiagnosticSession, "report");
+        QCOMPARE(secondTriage.value("applicability").toString(), QString("insufficient"));
+        const auto wrongTarget = n.mmsTriage("IED1", "B", firstDiagnosticSession, "report");
+        QCOMPARE(wrongTarget.value("applicability").toString(), QString("insufficient"));
+        QVERIFY(!wrongTarget.value("reason").toString().contains("12"));
+        mmsLogs->setEventSearchText("no matching event");
+        QCOMPARE(n.mmsTriage("IED1", "A", firstDiagnosticSession, "report").value("reason"), firstTriage.value("reason"));
+        QVERIFY(n.navigateMmsEvidence(firstDiagnosticSession, "rcb"));
+        QCOMPARE(mmsLogs->selectedEventData().value("session").toString(), firstDiagnosticSession);
+        QVERIFY(!n.navigateMmsEvidence("no-such-session", "rcb"));
+        QVERIFY(!n.navigateMmsEvidence({}, "rcb"));
+        mmsLogs->resetFilters();
         // Snapshots carry increments, while the dialog displays the session total.
         report.submittedCount = 3;
         report.lastSubmittedAt = QDateTime::fromString("2026-10-30T12:35:01.123", Qt::ISODateWithMs);
@@ -1594,25 +1597,26 @@ private slots:
             engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
             auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
             QVERIFY(showNetworkPage(window, workflow));
-            auto *dialog = window->findChild<QObject *>("dlg_network_sessions"); QVERIFY(dialog);
-            QObject *pageObject = dialog->parent();
-            while (pageObject && pageObject->metaObject()->indexOfProperty("network") < 0) pageObject = pageObject->parent();
-            QVERIFY(pageObject); QVERIFY(pageObject->setProperty("network", QVariant::fromValue(&n)));
             auto *button = find(window->contentItem(), "btn_network_sessions"); QVERIFY(button);
             QTRY_VERIFY(button->isVisible() && button->width() > 0);
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                 button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
-            QTRY_VERIFY(dialog->property("visible").toBool());
-            auto *detailsTab = find(window->contentItem(), "btn_network_sessions_details_tab"); QVERIFY(detailsTab);
-            auto *eventsTab = find(window->contentItem(), "btn_network_sessions_events_tab"); QVERIFY(eventsTab);
-            auto *events = find(window->contentItem(), "pnl_network_61850_events"); QVERIFY(events);
+            auto *loader = window->findChild<QObject *>("loader_mms_diagnostics"); QVERIFY(loader);
+            QQuickWindow *diagnostics = nullptr;
+            QTRY_VERIFY((diagnostics = qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>())) != nullptr);
+            QTRY_VERIFY(diagnostics->isVisible());
+            QVERIFY(diagnostics->setProperty("network", QVariant::fromValue(&n)));
+            auto *dialog = find(diagnostics->contentItem(), "pnl_network_sessions"); QVERIFY(dialog);
+            auto *detailsTab = find(diagnostics->contentItem(), "btn_network_sessions_details_tab"); QVERIFY(detailsTab);
+            auto *eventsTab = find(diagnostics->contentItem(), "btn_network_sessions_events_tab"); QVERIFY(eventsTab);
+            auto *events = find(diagnostics->contentItem(), "pnl_network_61850_events"); QVERIFY(events);
             QVERIFY(!events->isVisible());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                 eventsTab->mapToScene(QPointF(eventsTab->width() / 2, eventsTab->height() / 2)).toPoint());
             QTRY_VERIFY(events->isVisible());
             QVERIFY(events->property("active").toBool());
             QCOMPARE(events->property("logController").value<QObject *>(), static_cast<QObject *>(mmsLogs));
-            auto *hint = find(window->contentItem(), "lbl_network_61850_events_hint"); QVERIFY(hint);
+            auto *hint = find(diagnostics->contentItem(), "lbl_network_61850_events_hint"); QVERIFY(hint);
             QVERIFY(hint->property("text").toString().contains("不代表"));
             QVERIFY(find(events, "lsv_communicationlog_events"));
             auto *frames = find(events, "lsv_communicationlog_frames");
@@ -1627,25 +1631,25 @@ private slots:
             mmsLogs->setEventConnectionChangesOnly(false);
             mmsLogs->setChannelFilter("IED1 · A网");
             QTRY_VERIFY(connectionChanges->isVisible() && serviceEvents->isVisible());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                 connectionChanges->mapToScene(QPointF(connectionChanges->width() / 2, connectionChanges->height() / 2)).toPoint());
             QVERIFY(mmsLogs->eventConnectionChangesOnly());
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                 serviceEvents->mapToScene(QPointF(serviceEvents->width() / 2, serviceEvents->height() / 2)).toPoint());
             QVERIFY(mmsLogs->includeServiceEvents());
             const auto capture61850 = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
             if (!capture61850.isEmpty()) {
-                window->resize(1600, 900); QTest::qWait(150);
-                QVERIFY(window->grabWindow().save(capture61850 + ".61850-events-wide.png"));
-                window->resize(900, 700); QTest::qWait(150);
-                QVERIFY(window->grabWindow().save(capture61850 + ".61850-events-narrow.png"));
+                diagnostics->resize(1600, 900); QTest::qWait(150);
+                QVERIFY(diagnostics->grabWindow().save(capture61850 + ".61850-events-wide.png"));
+                diagnostics->resize(900, 700); QTest::qWait(150);
+                QVERIFY(diagnostics->grabWindow().save(capture61850 + ".61850-events-narrow.png"));
                 auto *exportButton = find(events, "btn_communicationlog_export"); QVERIFY(exportButton);
-                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                     exportButton->mapToScene(QPointF(exportButton->width() / 2, exportButton->height() / 2)).toPoint());
                 QTest::qWait(150);
-                QVERIFY(window->grabWindow().save(capture61850 + ".61850-export-menu.png"));
-                QTest::keyClick(window, Qt::Key_Escape);
-                window->resize(1600, 900); QTest::qWait(150);
+                QVERIFY(diagnostics->grabWindow().save(capture61850 + ".61850-export-menu.png"));
+                QTest::keyClick(diagnostics, Qt::Key_Escape);
+                diagnostics->resize(1600, 900); QTest::qWait(150);
             }
             mmsLogs->setEventConnectionChangesOnly(false);
             mmsLogs->setIncludeServiceEvents(false);
@@ -1671,24 +1675,28 @@ private slots:
                 && !contextValue("accessPoint") && !contextValue("associationId"));
             mmsLogs->resetFilters();
             QVERIFY(events->setProperty("detailsExpanded", false));
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                 detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
             QTRY_VERIFY(!events->isVisible());
             QVERIFY(!events->property("active").toBool());
-            QTRY_VERIFY(find(window->contentItem(), "btn_network_sessions_session_1"));
-            QTRY_VERIFY(find(window->contentItem(), "btn_network_sessions_session_2"));
-            auto *count = find(window->contentItem(), "lbl_network_sessions_report_count"); QVERIFY(count);
+            QTRY_VERIFY(find(diagnostics->contentItem(), "btn_network_sessions_session_1"));
+            QTRY_VERIFY(find(diagnostics->contentItem(), "btn_network_sessions_session_2"));
+            auto *firstButton = find(diagnostics->contentItem(), "btn_network_sessions_session_1"); QVERIFY(firstButton);
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
+                firstButton->mapToScene(QPointF(firstButton->width() / 2, firstButton->height() / 2)).toPoint());
+            auto *count = find(diagnostics->contentItem(), "lbl_network_sessions_report_count"); QVERIFY(count);
             QCOMPARE(count->property("text").toString(), QString("15 次"));
-            auto *last = find(window->contentItem(), "lbl_network_sessions_report_last"); QVERIFY(last);
+            auto *last = find(diagnostics->contentItem(), "lbl_network_sessions_report_last"); QVERIFY(last);
             QCOMPARE(last->property("text").toString(), QString("2026-10-30 12:35:01.123"));
-            QTRY_VERIFY(find(window->contentItem(), "lbl_network_sessions_rcb_state_0"));
-            QCOMPARE(find(window->contentItem(), "lbl_network_sessions_rcb_reference_0")->property("text").toString(), QString("IED1/LLN0.RP.one"));
-            QCOMPARE(find(window->contentItem(), "lbl_network_sessions_rcb_state_0")->property("text").toString(), QString("已启用 · 1"));
-            QCOMPARE(find(window->contentItem(), "lbl_network_sessions_rcb_state_1")->property("text").toString(), QString("已停用 · 0"));
-            auto *search = find(window->contentItem(), "le_network_sessions_search"); QVERIFY(search);
+            QTRY_VERIFY(find(diagnostics->contentItem(), "lbl_network_sessions_rcb_state_0"));
+            QCOMPARE(find(diagnostics->contentItem(), "lbl_network_sessions_rcb_reference_0")->property("text").toString(), QString("IED1/LLN0.RP.one"));
+            QCOMPARE(find(diagnostics->contentItem(), "lbl_network_sessions_rcb_state_0")->property("text").toString(), QString("已启用 · 1"));
+            QCOMPARE(find(diagnostics->contentItem(), "lbl_network_sessions_rcb_state_1")->property("text").toString(), QString("已停用 · 0"));
+            auto *search = find(diagnostics->contentItem(), "le_network_sessions_search"); QVERIFY(search);
+            QVERIFY(dialog->setProperty("manualSelection", false));
             QVERIFY(search->setProperty("text", "203.0.113.30"));
             QTRY_COMPARE(dialog->property("currentSession").toMap().value("id").toString(), QString("2"));
-            auto *empty = find(window->contentItem(), "lbl_network_sessions_rcb_empty"); QVERIFY(empty);
+            auto *empty = find(diagnostics->contentItem(), "lbl_network_sessions_rcb_empty"); QVERIFY(empty);
             QTRY_VERIFY(empty->isVisible());
             QCOMPARE(count->property("text").toString(), QString("0 次"));
             QVERIFY(search->setProperty("text", "203.0.113.31"));
@@ -1696,8 +1704,8 @@ private slots:
             auto third = first; third.associationId = 3; third.remoteIp = "203.0.113.31";
             QVERIFY(associationEvent("associationConnected", third));
             QTRY_COMPARE(dialog->property("currentSession").toMap().value("id").toString(), QString("3"));
-            auto *secondButton = find(window->contentItem(), "btn_network_sessions_session_2"); QVERIFY(secondButton);
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            auto *secondButton = find(diagnostics->contentItem(), "btn_network_sessions_session_2"); QVERIFY(secondButton);
+            QTest::mouseClick(diagnostics, Qt::LeftButton, Qt::NoModifier,
                 secondButton->mapToScene(QPointF(secondButton->width() / 2, secondButton->height() / 2)).toPoint());
             QTRY_COMPARE(dialog->property("currentSession").toMap().value("id").toString(), QString("2"));
             QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
@@ -1706,7 +1714,7 @@ private slots:
             QVERIFY(associationEvent("associationDisconnected", third));
             QVERIFY(search->setProperty("text", "not-a-match"));
             QTRY_VERIFY(!dialog->property("currentIed").isValid() || dialog->property("currentIed").isNull());
-            dialog->setProperty("visible", false);
+            diagnostics->close();
         }
         QVERIFY(associationEvent("associationDisconnected", first));
         QTRY_COMPARE(eventCountFor("association", "1"), 2);
@@ -1788,6 +1796,41 @@ private slots:
                 && record->summary == "接收方已接入") reconnectedSession = record->sessionId;
         }
         QVERIFY(!reconnectedSession.isEmpty()); QVERIFY(reconnectedSession != sessionId);
+        {
+            // Reused protocol IDs and remote addresses must remain distinguishable in the session picker.
+            WorkflowState workflow; workflow.setNavigation(imports.workflowNavigation()); workflow.setCurrentPage(2);
+            QQmlApplicationEngine engine;
+            engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+            engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+            network(imports)->showMmsDiagnostics();
+            auto *loader = window->findChild<QObject *>("loader_mms_diagnostics"); QVERIFY(loader);
+            QQuickWindow *diagnostics = nullptr;
+            QTRY_VERIFY((diagnostics = qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>())) != nullptr);
+            QVERIFY(diagnostics->setProperty("network", QVariant::fromValue(&n)));
+            QVERIFY(diagnostics->setProperty("selectedIed", "IED1"));
+            QVERIFY(diagnostics->setProperty("selectedLeg", "A"));
+            auto *picker = find(diagnostics->contentItem(), "cmb_mms_session"); QVERIFY(picker);
+            QTRY_VERIFY(picker->property("count").toInt() >= 3);
+            QString oldLabel, newLabel;
+            for (int index = 1; index < picker->property("count").toInt(); ++index) {
+                QString label;
+                QVERIFY(QMetaObject::invokeMethod(picker, "textAt", Q_RETURN_ARG(QString, label), Q_ARG(int, index)));
+                if (label.contains(firstDiagnosticSession.left(8))) oldLabel = label;
+                if (label.contains(reconnectedSession.left(8))) newLabel = label;
+            }
+            QVERIFY(oldLabel.contains("192.0.2.21 · 会话 1 · 接入 "));
+            QVERIFY(newLabel.contains("192.0.2.21 · 会话 1 · 接入 "));
+            QVERIFY(oldLabel.contains(firstDiagnosticSession.left(8)));
+            QVERIFY(newLabel.contains(reconnectedSession.left(8)));
+            QVERIFY(oldLabel != newLabel);
+            diagnostics->close();
+        }
+        const auto oldSessionVerdict = n.mmsTriage("IED1", "A", firstDiagnosticSession, "disconnect");
+        QCOMPARE(oldSessionVerdict.value("applicability").toString(), QString("holds"));
+        const auto newSessionVerdict = n.mmsTriage("IED1", "A", reconnectedSession, "report");
+        QCOMPARE(newSessionVerdict.value("applicability").toString(), QString("insufficient"));
+        QVERIFY(!newSessionVerdict.value("reason").toString().contains("15"));
         QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
             Q_ARG(PowerComm::Iec61850::ServerTrafficSnapshot, traffic)));
         QCOMPARE(n.sessions().first().toMap().value("submitted").toULongLong(), qulonglong(3));
@@ -1805,12 +1848,26 @@ private slots:
             }
         }
         QCOMPARE(refreshedSession, reconnectedSession);
+        // A prior summary for the same association is not evidence for the reset segment.
+        QVERIFY(!n.navigateMmsEvidence(refreshedSession, "report"));
         QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
             Q_ARG(PowerComm::Iec61850::ServerTrafficSnapshot, traffic)));
+        const CommunicationEventRecord *previousSummary = nullptr;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey == "report" && record->sessionId == refreshedSession) previousSummary = record;
+        }
+        QVERIFY(previousSummary);
+        auto currentSummary = *previousSummary;
+        currentSummary.sequence = 0;
+        currentSummary.metadata.insert("statisticsSegment", n.sessions().first().toMap().value("statisticsSegment"));
+        QVERIFY(mmsLogs->enqueueEvent(currentSummary));
+        QTRY_VERIFY(n.navigateMmsEvidence(refreshedSession, "report"));
+        mmsLogs->resetFilters();
         auto changedIdentity = first; changedIdentity.remoteIp = "192.0.2.22";
         QVERIFY(associationEvent("associationConnected", changedIdentity));
         QTRY_COMPARE(eventCountFor("association", "1"), 5);
-        QTRY_COMPARE(eventCountFor("report", "1"), 3);
+        QTRY_COMPARE(eventCountFor("report", "1"), 4);
         const CommunicationEventRecord *lastRefreshedSummary = nullptr;
         for (int i = 0; i < mmsLogs->eventCount(); ++i) {
             const auto *record = mmsLogs->eventModelObject()->recordAt(i);
@@ -1826,6 +1883,18 @@ private slots:
             if (record->categoryKey == "association" && record->remoteEndpoint == "192.0.2.22") changedSession = record->sessionId;
         }
         QVERIFY(!changedSession.isEmpty()); QVERIFY(changedSession != reconnectedSession);
+        // Delayed observations from the old identity cannot alter the reused association ID.
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "associationDisconnected", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::AssociationInfo, first)));
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "reportControlStateChanged", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::ReportControlState, rcb)));
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::ServerTrafficSnapshot, traffic)));
+        const auto currentIdentity = n.sessions().first().toMap();
+        QCOMPARE(currentIdentity.value("logSession").toString(), changedSession);
+        QCOMPARE(currentIdentity.value("remoteIp").toString(), QString("192.0.2.22"));
+        QVERIFY(currentIdentity.value("rcbs").toList().isEmpty());
+        QCOMPARE(currentIdentity.value("submitted").toULongLong(), qulonglong(0));
         QVERIFY(associationEvent("associationDisconnected", changedIdentity));
         QCOMPARE(n.serverConnectionStatus(), QString("已连接"));
         QCOMPARE(n.serverConnectionPhase(), QString("connected"));
@@ -1921,6 +1990,27 @@ private slots:
             }
         }
         QVERIFY(sawRejected); QVERIFY(sawAbort); QVERIFY(sawIndication); QVERIFY(sawOmitted);
+        auto targetedReject = rejected;
+        targetedReject.association.iedName = "IED1";
+        targetedReject.association.networkLeg = "A";
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "associationDiagnostic", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::AssociationDiagnostic, targetedReject)));
+        const auto stepText = [](const QVariantMap &verdict) {
+            QStringList result;
+            for (const auto &step : verdict.value("steps").toList()) result << step.toMap().value("text").toString();
+            return result.join('\n');
+        };
+        const QString currentDiagnosticSession = n.sessions().first().toMap().value("logSession").toString();
+        const auto accessEvidence = stepText(n.mmsTriage("IED1", "A", {}, "access"));
+        QVERIFY(accessEvidence.contains("本地目标地址未匹配"));
+        QVERIFY(!stepText(n.mmsTriage("IED1", "B", {}, "access")).contains("本地目标地址未匹配"));
+        const auto disconnectEvidence = stepText(n.mmsTriage("IED1", "A", currentDiagnosticSession, "disconnect"));
+        QVERIFY(disconnectEvidence.contains("请求中止"));
+        QVERIFY(disconnectEvidence.contains("Abort"));
+        QVERIFY(!stepText(n.mmsTriage("IED1", "A", firstDiagnosticSession, "disconnect")).contains("请求中止"));
+        mmsLogs->setEventSearchText("unrelated search");
+        QCOMPARE(stepText(n.mmsTriage("IED1", "A", currentDiagnosticSession, "disconnect")), disconnectEvidence);
+        mmsLogs->resetFilters();
         QCOMPARE(n.sessions().size(), 1); // A request and indication do not themselves remove the session.
         const auto channels = n.channels(); const auto fields = n.fields();
         n.removeChannel(0); QCOMPARE(n.channelCount(), 2); QCOMPARE(n.channels(), channels); QCOMPARE(n.fields(), fields);
@@ -2401,6 +2491,9 @@ private slots:
         QVERIFY(possibleTimes.contains(connectedAt));
 
         WorkflowState workflow; workflow.setNavigation(imports.workflowNavigation());
+        auto navigation = workflow.navigation();
+        auto networkPage = navigation[2].toMap(); networkPage.insert("available", true); navigation[2] = networkPage;
+        workflow.setNavigation(navigation); // This test exercises the session clock, not import prerequisites.
         workflow.setCurrentPage(2); QCOMPARE(workflow.currentPage(), 2);
         workflow.setCurrentPage(0); workflow.setCurrentPage(2); QCOMPARE(workflow.currentPage(), 2);
         QCOMPARE(n->channels()[0].toMap().value("connectedAt").toString(), connectedAt);
@@ -2414,18 +2507,20 @@ private slots:
         n->confirmNetwork(false);
         QCOMPARE(n->channels()[0].toMap().value("connectedAt").toString(), connectedAt);
 
-        peer->abort(); QTRY_VERIFY(!n->active104());
-        QCOMPARE(n->channels()[0].toMap().value("status").toString(), QString("未连接"));
+        n->currentClient()->setReconnectIntervalMs(100);
+        const auto port = server.serverPort();
+        server.close(); peer->abort();
+        QTRY_COMPARE(n->channels()[0].toMap().value("status").toString(), QString("正在重连"));
+        QVERIFY(n->active104());
+        QVERIFY(!n->channels()[0].toMap().value("connected").toBool());
         QVERIFY(n->channels()[0].toMap().value("connectedAt").toString().isEmpty());
-        n->setChannel(0, true, "999.0.0.1"); n->connect104();
-        QVERIFY(!n->active104()); QVERIFY(!n->busy());
-        QVERIFY(n->channels()[0].toMap().value("connectedAt").toString().isEmpty());
-        n->setChannel(0, true, "127.0.0.1"); n->connect104();
-        QTRY_VERIFY(server.hasPendingConnections()); QTRY_VERIFY(!n->busy());
+        QVERIFY(server.listen(QHostAddress::LocalHost, port));
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000); QTRY_VERIFY(!n->busy());
         auto *reconnectedPeer = server.nextPendingConnection(); QVERIFY(reconnectedPeer);
         QTRY_VERIFY(reconnectedPeer->bytesAvailable() >= 6);
         QCOMPARE(reconnectedPeer->read(6), QByteArray::fromHex("680407000000"));
-        QCOMPARE(n->channels()[0].toMap().value("status").toString(), QString("连接中"));
+        QCOMPARE(n->channels()[0].toMap().value("status").toString(), QString("正在重连"));
+        QVERIFY(!n->channels()[0].toMap().value("connected").toBool());
         QVERIFY(n->channels()[0].toMap().value("connectedAt").toString().isEmpty());
         reconnectedPeer->write(QByteArray::fromHex("68040b000000")); reconnectedPeer->flush();
         QTRY_VERIFY(n->channels()[0].toMap().value("connected").toBool());
@@ -2850,15 +2945,18 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
         auto *feedback = find(window->contentItem(), "lbl_network_startup_detail"); QVERIFY(feedback);
         auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
+        auto *invalid = window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(invalid);
+        QQuickItem *invalidMessage = nullptr;
         int savingTransitions = 0; bool savingControlsValid = true, savingFeedbackValid = true;
         connect(n, &NetworkPageState::changed, &engine, [&] {
             if (!n->busy() || n->serverMessage() != QString("正在保存 61850 配置…")) return;
             ++savingTransitions;
-            savingControlsValid &= !start->isEnabled() && start->property("text").toString() == QString("正在建立…");
+            savingControlsValid &= start->isEnabled() && start->property("text").toString() == QString("取消建立");
             savingFeedbackValid &= feedback->isVisible() && feedback->property("text").toString() == n->serverMessage();
         });
         const auto clickStart = [&] {
@@ -2876,10 +2974,17 @@ private slots:
             window->resize(size); QTest::qWait(50);
             n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled()); clickStart();
             QVERIFY(n->serverMessage().contains("IED 承载网卡"));
+            QTRY_VERIFY(invalid->property("visible").toBool());
+            invalidMessage = find(window->contentItem(), "lbl_network_invalid_configuration"); QVERIFY(invalidMessage);
+            QCOMPARE(invalidMessage->property("text").toString(), n->serverMessage());
+            QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
             QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
             QVERIFY(!n->busy()); QVERIFY(n->preview().isEmpty()); QVERIFY(!n->activeServer()); QVERIFY(!n->active104());
             n->setField("netcard", "eth0"); n->setField("ip", "192.0.2.10"); n->setField("mask", "255.255.255.0");
             n->toggleAllIeds(); clickStart(); QVERIFY(n->serverMessage().contains("IED 模拟范围为空"));
+            QTRY_VERIFY(invalid->property("visible").toBool());
+            QCOMPARE(invalidMessage->property("text").toString(), n->serverMessage());
+            QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
             QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
             auto *restore = find(window->contentItem(), "btn_network_restore_ieds"); QVERIFY(restore);
             QTRY_VERIFY(restore->isVisible() && restore->hasActiveFocus());
@@ -2888,6 +2993,9 @@ private slots:
         }
         n->setField("ip", "192.0.2.999"); clickStart();
         QVERIFY(n->serverMessage().contains("本机 IPv4 地址"));
+        QTRY_VERIFY(invalid->property("visible").toBool());
+        QCOMPARE(invalidMessage->property("text").toString(), n->serverMessage());
+        QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
         QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
         auto *card = find(window->contentItem(), "cmb_network_card_a"); QVERIFY(card); QTRY_VERIFY(card->hasActiveFocus());
         n->setField("ip", "192.0.2.10");
@@ -2938,6 +3046,7 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *feedback = find(window->contentItem(), "lbl_network_startup_detail"); QVERIFY(feedback);
         QCOMPARE(find(window->contentItem(), "card_network_104")->isVisible(), client);
         QCOMPARE(find(window->contentItem(), "card_network_server")->isVisible(), server);
@@ -2996,6 +3105,7 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *sntp = find(window->contentItem(), "btn_network_sntp"); QVERIFY(sntp);
         auto *sntpDetails = find(window->contentItem(), "grp_network_sntp_details"); QVERIFY(sntpDetails);
         QVERIFY(sntp->property("expanded").toBool()); QVERIFY(sntpDetails->isVisible());
@@ -3027,6 +3137,14 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(single, "clicked")); QVERIFY(!n->fields().value("dual").toBool());
         QVERIFY(!find(window->contentItem(), "cmb_network_card_b")->isVisible());
         auto *protocol = find(window->contentItem(), "btn_network_protocol"); QVERIFY(protocol); QVERIFY(!protocol->property("expanded").toBool());
+        auto *pageScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(pageScroll);
+        auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
+        auto *pageFlick = qobject_cast<QQuickItem *>(pageScroll->property("contentItem").value<QObject *>()); QVERIFY(pageFlick);
+        auto *clientFlick = qobject_cast<QQuickItem *>(clientScroll->property("contentItem").value<QObject *>()); QVERIFY(clientFlick);
+        auto *clientCard = find(window->contentItem(), "card_network_104"); QVERIFY(clientCard);
+        QTRY_VERIFY(pageFlick->width() > 0 && pageFlick->height() > 0 && clientFlick->width() > 0 && clientFlick->height() > 0);
+        QVERIFY(showNetworkCard(pageFlick, clientCard));
+        QVERIFY(showNetworkCard(clientFlick, protocol));
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                           protocol->mapToScene(QPointF(protocol->width() / 2, protocol->height() / 2)).toPoint());
         QTRY_VERIFY(protocol->property("expanded").toBool());
@@ -3042,12 +3160,10 @@ private slots:
         auto *iedCount = find(window->contentItem(), "lbl_network_ied_count"); QVERIFY(iedCount);
         QVERIFY(iedCount->isVisible());
         QCOMPARE(iedCount->property("text").toString(), QString::number(n->ieds().size()) + " 台");
-        auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
         auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
         auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
         auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
         QCoreApplication::processEvents();
-        auto *clientFlick = qobject_cast<QQuickItem *>(clientScroll->property("contentItem").value<QObject *>()); QVERIFY(clientFlick);
         auto *serverFlick = qobject_cast<QQuickItem *>(serverScroll->property("contentItem").value<QObject *>()); QVERIFY(serverFlick);
         const auto barPosition = bar->mapToScene(QPointF());
         QVERIFY(clientFlick->setProperty("contentY", 80)); QVERIFY(serverFlick->setProperty("contentY", 100));
