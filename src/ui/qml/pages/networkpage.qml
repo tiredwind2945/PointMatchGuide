@@ -1202,7 +1202,7 @@ ColumnLayout {
                             onClicked: { returnFocusReason = focusReason; channelDetails.open() }
                             // Clicking an already focused control does not produce a new FocusIn event.
                             TapHandler { onPressedChanged: if (pressed) channelDetailsButton.focusReason = Qt.MouseFocusReason }
-                            Accessible.description: "查看各启用通道的地址、连接状态、报文统计和最近错误"
+                            Accessible.description: "查看各启用通道的地址、连接状态、报文统计和连接提示"
                             ToolTip.visible: hovered || activeFocus
                             ToolTip.text: Accessible.description
                         }
@@ -1367,6 +1367,7 @@ ColumnLayout {
     }
     Ui.ThemedDialog {
         id: channelDetails; objectName: "dlg_network_104_details"; title: "104 连接详情"
+        header: null
         parent: Overlay.overlay
         colors: page.colors; modal: true
         anchors.centerIn: parent; width: Math.min(1360, parent.width - 32); height: Math.min(850, parent.height - 32)
@@ -1380,6 +1381,7 @@ ColumnLayout {
                 id: channelTabs
                 objectName: "tab_network_104_details"
                 Layout.fillWidth: true
+                Layout.topMargin: 16
                 Layout.maximumWidth: 228
                 implicitWidth: 228
                 implicitHeight: 40
@@ -1447,6 +1449,18 @@ ColumnLayout {
                             color: page.colors.ink; font.pixelSize: 13
                         }
                         Label {
+                            objectName: "lbl_network_104_details_explanation"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: "“已连接”表示 STARTDT 握手完成，不代表总召完成或业务数据正常。收发统计包含握手和链路维护报文，不等同于点数据；断开后帧数归零，最近收发时间清空。"
+                            color: page.colors.muted; font.pixelSize: 12
+                        }
+                        Label {
+                            objectName: "lbl_network_104_details_log_hint"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: "查看单通道日志会重置共享日志筛选；可在日志页选择“全部通道”。"
+                            color: page.colors.muted; font.pixelSize: 12
+                        }
+                        Label {
                             objectName: "lbl_network_104_details_empty"
                             Layout.fillWidth: true; visible: page.channelDiagnostics.length === 0
                             text: "尚未启用 104 通道。"; color: page.colors.muted; font.pixelSize: 13
@@ -1493,30 +1507,40 @@ ColumnLayout {
                                                 : channelCard.channel.connected ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1") : page.colors.muted
                                             font.pixelSize: 12
                                         }
+                                        Action {
+                                            objectName: "btn_network_104_channel_log_" + channelCard.channel.index
+                                            text: "查看该通道日志"; flat: true; implicitHeight: 32; font.pixelSize: 12
+                                            Accessible.description: "重置共享日志筛选并查看该通道日志"
+                                            onClicked: {
+                                                channelTabs.currentIndex = 1
+                                                channelLogPanel.resetFilters()
+                                                page.network.communication.log.channelFilter = "104-" + (Number(channelCard.channel.index) + 1)
+                                            }
+                                        }
                                     }
                                     GridLayout {
                                         Layout.fillWidth: true; columns: 4; columnSpacing: 14; rowSpacing: 10
-                                        DiagnosticCaption { text: "目标 IP" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_ip_" + channelCard.channel.index; value: channelCard.channel.ip }
-                                        DiagnosticCaption { text: "端口" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_port_" + channelCard.channel.index; value: channelCard.channel.port }
-                                        DiagnosticCaption { text: "公共地址 CA" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_asdu_" + channelCard.channel.index; value: channelCard.channel.asdu }
-                                        DiagnosticCaption { text: "建立时间" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_connected_at_" + channelCard.channel.index; value: channelCard.channel.connectedAt }
-                                        DiagnosticCaption { text: "发送帧数" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_tx_count_" + channelCard.channel.index; value: channelCard.channel.txCount }
-                                        DiagnosticCaption { text: "接收帧数" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_rx_count_" + channelCard.channel.index; value: channelCard.channel.rxCount }
-                                        DiagnosticCaption { text: "最近发送" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_last_tx_" + channelCard.channel.index; value: channelCard.channel.lastTx }
-                                        DiagnosticCaption { text: "最近接收" }
-                                        DiagnosticValue { objectName: "lbl_network_104_detail_last_rx_" + channelCard.channel.index; value: channelCard.channel.lastRx }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "目标 IP" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_ip_" + channelCard.channel.index; value: channelCard.channel.ip }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "端口" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_port_" + channelCard.channel.index; value: channelCard.channel.port }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "公共地址 CA" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_asdu_" + channelCard.channel.index; value: channelCard.channel.asdu }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "建立时间" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_connected_at_" + channelCard.channel.index; value: channelCard.channel.connectedAt }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "发送帧数" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_tx_count_" + channelCard.channel.index; value: channelCard.channel.txCount }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "接收帧数" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_rx_count_" + channelCard.channel.index; value: channelCard.channel.rxCount }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "最近发送" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_last_tx_" + channelCard.channel.index; value: channelCard.channel.lastTx }
+                                        DiagnosticCaption { Layout.preferredWidth: 80; text: "最近接收" }
+                                        DiagnosticValue { Layout.preferredWidth: 1; objectName: "lbl_network_104_detail_last_rx_" + channelCard.channel.index; value: channelCard.channel.lastRx }
                                     }
                                     Divider {}
                                     RowLayout {
                                         Layout.fillWidth: true; spacing: 14
-                                        DiagnosticCaption { text: "最近连接错误" }
+                                        DiagnosticCaption { text: "连接提示" }
                                         DiagnosticValue {
                                             objectName: "lbl_network_104_detail_error_" + channelCard.channel.index
                                             value: channelCard.channel.error
@@ -1529,6 +1553,7 @@ ColumnLayout {
                     }
                 }
                 CommunicationLogPanel {
+                    id: channelLogPanel
                     objectName: "pnl_network_104_logs"
                     flat: true; radius: 0
                     logController: page.network.communication.log

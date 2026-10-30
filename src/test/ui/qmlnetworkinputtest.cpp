@@ -1307,6 +1307,23 @@ private slots:
     }
 
 #ifdef Q_OS_LINUX
+    void directAccessAddsSecondReceiverOnce()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *direct = page.item("btn_network_access_direct"); QVERIFY(direct);
+        auto *switched = page.item("btn_network_access_switch"); QVERIFY(switched);
+        QCOMPARE(page.network->receivers().size(), 1);
+        QVERIFY(page.click(direct));
+        QTRY_COMPARE(page.network->receivers().size(), 2);
+        auto *second = page.item("le_network_receiver_a_1"); QVERIFY(second);
+        QVERIFY(second->isVisible()); QVERIFY(second->property("text").toString().isEmpty());
+        auto *remove = page.item("btn_network_remove_receiver_1"); QVERIFY(remove);
+        QVERIFY(page.click(remove)); QCOMPARE(page.network->receivers().size(), 1);
+        QVERIFY(page.click(switched)); QVERIFY(page.click(direct));
+        QCOMPARE(page.network->receivers().size(), 1);
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
     void singleNetworkDirectReceivers()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));

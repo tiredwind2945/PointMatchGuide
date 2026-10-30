@@ -242,6 +242,83 @@ private slots:
         }
     }
 #ifdef Q_OS_LINUX
+    void directReceiverDefaultPersistsOnlyWhenSaved()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        ImportPageState imports;
+        NetworkPageState state(&imports);
+        const auto reopen = [&] {
+            imports.closeProject();
+            imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+            return QTest::qWaitFor([&] { return state.ready() && !imports.busy(); });
+        };
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        QCOMPARE(state.receivers().size(), 1);
+        const auto original = state.receivers().first();
+        QSignalSpy fieldsChanged(&state, &NetworkPageState::fieldsChanged);
+        state.setField("directLink", true);
+        QVERIFY(!fieldsChanged.isEmpty());
+        QCOMPARE(state.receivers().size(), 2);
+        QCOMPARE(state.receivers().first(), original);
+        const auto added = state.receivers().last().toMap();
+        QCOMPARE(added.value("role").toString(), QString("remote"));
+        QVERIFY(added.value("enabled").toBool());
+        QVERIFY(added.value("ip").toString().isEmpty());
+        QVERIFY(added.value("directInterface").toString().isEmpty());
+        state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 2);
+        state.removeReceiver(1);
+        state.setField("directLink", false); state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 1);
+
+        // Closing without saving discards both the default and the visit marker.
+        QVERIFY(reopen());
+        QCOMPARE(state.receivers().size(), 1);
+        state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 2);
+        state.removeReceiver(1); state.setField("directLink", false);
+        fillServer(&state); state.setField("sync", false);
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        state.confirmNetwork(false);
+        QVERIFY(reopen());
+        QCOMPARE(state.receivers().size(), 1);
+        state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 1);
+    }
+
+    void directReceiverDefaultDoesNotChangeExistingMultipleReceivers()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        ImportPageState imports; NetworkPageState state(&imports);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        state.addReceiver();
+        state.setReceiver(1, "role", "backend");
+        state.setReceiver(1, "ip", "203.0.113.30");
+        const auto before = state.receivers();
+        state.setField("directLink", true);
+        QCOMPARE(state.receivers(), before);
+        state.removeReceiver(1);
+        state.setField("directLink", false); state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 1);
+        state.setField("directLink", false);
+        fillServer(&state); state.setField("sync", false);
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        state.confirmNetwork(false);
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        QCOMPARE(state.receivers().size(), 1);
+        state.setField("directLink", true);
+        QCOMPARE(state.receivers().size(), 1);
+    }
+
     void directCarrierSelection()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));
@@ -945,9 +1022,36 @@ private slots:
         auto *controller = communication->logs();
         QTRY_VERIFY(controller->eventTotalCount() > 0); QTRY_VERIFY(controller->frameTotalCount() >= 4);
         const int eventCount = controller->eventTotalCount(), frameCount = controller->frameTotalCount();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-            logTab->mapToScene(QPointF(logTab->width() / 2, logTab->height() / 2)).toPoint());
+        // A shortcut must replace stale scope, search and association filters so the
+        // selected channel's records are visible even after using the other log view.
+        QVERIFY(!controller->sessionOptions().isEmpty());
+        controller->setChannelFilter("104-1");
+        controller->setSessionFilter(controller->sessionOptions().first());
+        controller->setEventSearchText("no matching event");
+        controller->setFrameSearchText("no matching frame");
+        controller->setFollowSelectedEvent(true);
+        auto *channelLog = find(window->contentItem(), "btn_network_104_channel_log_1"); QVERIFY(channelLog);
+        QVERIFY(QMetaObject::invokeMethod(channelLog, "clicked"));
         QTRY_VERIFY(logs->isVisible()); QVERIFY(logs->property("active").toBool()); QVERIFY(!details->isVisible());
+        QCOMPARE(controller->channelFilter(), QString("104-2"));
+        QVERIFY(controller->sessionFilter().isEmpty());
+        QVERIFY(controller->eventSearchText().isEmpty()); QVERIFY(controller->frameSearchText().isEmpty());
+        QVERIFY(!controller->followSelectedEvent());
+        QTRY_VERIFY(controller->eventCount() > 0); QCOMPARE(controller->frameCount(), 0);
+        auto *channelFilter = find(logs, "cmb_communicationlog_channel"); QVERIFY(channelFilter);
+        QCOMPARE(channelFilter->property("filterValue").toString(), QString("104-2"));
+        QVERIFY(QMetaObject::invokeMethod(channelFilter, "chosen", Q_ARG(QString, QString())));
+        QTRY_VERIFY(controller->channelFilter().isEmpty());
+        QTRY_COMPARE(controller->eventCount(), eventCount); QTRY_COMPARE(controller->frameCount(), frameCount);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
+        QTRY_VERIFY(details->isVisible());
+        auto *firstChannelLog = find(window->contentItem(), "btn_network_104_channel_log_0"); QVERIFY(firstChannelLog);
+        QVERIFY(QMetaObject::invokeMethod(firstChannelLog, "clicked"));
+        QTRY_VERIFY(logs->isVisible()); QCOMPARE(controller->channelFilter(), QString("104-1"));
+        QTRY_COMPARE(controller->frameCount(), frameCount);
+        QVERIFY(QMetaObject::invokeMethod(channelFilter, "chosen", Q_ARG(QString, QString())));
+        QTRY_VERIFY(controller->channelFilter().isEmpty());
         QCOMPARE(logs->property("logController").value<QObject *>(), static_cast<QObject *>(controller));
         QVERIFY(find(logs, "lsv_communicationlog_events")); QVERIFY(find(logs, "lsv_communicationlog_frames"));
         auto *triage = find(logs, "btn_communicationlog_triage"); QVERIFY(triage); QVERIFY(!triage->isVisible());
@@ -993,10 +1097,47 @@ private slots:
         QTRY_VERIFY(separateWindow->isVisible());
         auto *separateLogs = find(separateWindow->contentItem(), "pnl_communication_logs"); QVERIFY(separateLogs);
         QCOMPARE(separateLogs->property("logController").value<QObject *>(), static_cast<QObject *>(controller));
+        controller->setChannelFilter("104-2");
+        auto *separateChannelFilter = find(separateLogs, "cmb_communicationlog_channel"); QVERIFY(separateChannelFilter);
+        QTRY_COMPARE(channelFilter->property("filterValue").toString(), QString("104-2"));
+        QTRY_COMPARE(separateChannelFilter->property("filterValue").toString(), QString("104-2"));
+        QVERIFY(QMetaObject::invokeMethod(separateChannelFilter, "chosen", Q_ARG(QString, QString())));
+        QTRY_VERIFY(controller->channelFilter().isEmpty());
+        QTRY_VERIFY(channelFilter->property("filterValue").toString().isEmpty());
         // The platform's offscreen plugin cannot reliably activate windows; exercise the
         // same activation signal emitted by the independent window when it gets focus.
         QVERIFY(QMetaObject::invokeMethod(separateWindow, "logViewActivated"));
         QTRY_VERIFY(separateLogs->property("active").toBool()); QVERIFY(!logs->property("active").toBool());
+        QVERIFY(separateLogs->setProperty("searchExpanded", true));
+        auto *separateSearch = find(separateLogs, "le_communicationlog_search"); QVERIFY(separateSearch);
+        QVERIFY(separateSearch->setProperty("text", "pending search"));
+        QVERIFY(QMetaObject::invokeMethod(separateSearch, "textEdited"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            logTab->mapToScene(QPointF(logTab->width() / 2, logTab->height() / 2)).toPoint());
+        QTRY_VERIFY(logs->property("active").toBool());
+        QCOMPARE(controller->eventSearchText(), QString("pending search"));
+        QCOMPARE(controller->frameSearchText(), QString("pending search"));
+        QTest::qWait(250);
+        QCOMPARE(controller->eventSearchText(), QString("pending search"));
+
+        QVERIFY(QMetaObject::invokeMethod(separateWindow, "logViewActivated"));
+        QTRY_VERIFY(separateLogs->property("active").toBool());
+        QVERIFY(separateSearch->setProperty("text", "stale pending search"));
+        QVERIFY(QMetaObject::invokeMethod(separateSearch, "textEdited"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
+        QTRY_VERIFY(details->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(firstChannelLog, "clicked"));
+        QTRY_VERIFY(logs->property("active").toBool());
+        QTest::qWait(250);
+        QCOMPARE(controller->channelFilter(), QString("104-1"));
+        QVERIFY(controller->eventSearchText().isEmpty()); QVERIFY(controller->frameSearchText().isEmpty());
+        QTRY_COMPARE(controller->frameCount(), frameCount);
+        controller->setChannelFilter({});
+        QVERIFY(QMetaObject::invokeMethod(separateWindow, "logViewActivated"));
+        QTRY_VERIFY(separateLogs->property("active").toBool());
         controller->setPaused(true);
         QVERIFY(logs->property("logController").value<QObject *>()->property("paused").toBool());
         QVERIFY(separateLogs->property("logController").value<QObject *>()->property("paused").toBool());

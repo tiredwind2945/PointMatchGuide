@@ -605,11 +605,12 @@ Panel {
     Timer {
         id: searchDelay
         interval: 200
-        onTriggered: {
-            const searchText = globalSearch.text;
-            root.logController.eventSearchText = searchText;
-            root.logController.frameSearchText = searchText;
-        }
+        onTriggered: root.commitSearch()
+    }
+    function commitSearch() {
+        const searchText = globalSearch.text;
+        root.logController.eventSearchText = searchText;
+        root.logController.frameSearchText = searchText;
     }
     Connections {
         target: root.logController
@@ -647,7 +648,15 @@ Panel {
         exportMenu.close(); moreMenu.close();
     }
     onActiveChanged: {
-        if (!active) closeDialogs();
+        if (!active) {
+            // Preserve a typed search when control moves to another panel, without
+            // allowing this panel's delayed write to overwrite that panel later.
+            if (searchDelay.running) {
+                searchDelay.stop();
+                commitSearch();
+            }
+            closeDialogs();
+        }
         if (active)
             followLatestIfActive();
     }

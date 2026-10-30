@@ -2,6 +2,8 @@
 #include "platform/network/common/iec61850timesyncconfig.h"
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/common/iec61850networkrequestbuilder.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 namespace {
@@ -31,11 +33,28 @@ private slots:
     void invalidInputs_data();
     void invalidInputs();
     void roundTripAndCorruptInput();
+    void directLinkVisitMarkerCodec();
     void dualSwitchPlan();
     void singleNetworkDirectPlan_data();
     void singleNetworkDirectPlan();
     void timeSyncValidationAndCodec();
 };
+
+void Iec61850ReceiverConfigTest::directLinkVisitMarkerCodec()
+{
+    auto config = Iec61850ReceiverConfigPolicy::defaults(false);
+    Iec61850ReceiverConfig decoded;
+    const auto unvisited = Iec61850ReceiverConfigPolicy::encode(config);
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(unvisited, &decoded));
+    QVERIFY(!decoded.directLinkVisited);
+    config.directLinkVisited = true;
+    const auto visited = Iec61850ReceiverConfigPolicy::encode(config);
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(visited, &decoded));
+    QVERIFY(decoded.directLinkVisited);
+    auto object = QJsonDocument::fromJson(visited.toUtf8()).object();
+    object.insert("directLinkVisited", "true");
+    QVERIFY(!Iec61850ReceiverConfigPolicy::decode(QString::fromUtf8(QJsonDocument(object).toJson()), &decoded));
+}
 
 void Iec61850ReceiverConfigTest::defaultsRespectMonitoringBackendSelection()
 {

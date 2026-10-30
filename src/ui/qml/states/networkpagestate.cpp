@@ -788,7 +788,16 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     }
     else if (key == "directLink") {
         if (value.toBool() && (s.dualNetworkEnabled || !directLinkSupported())) return;
+        const bool firstDirectLink = value.toBool() && !m_receivers.directLink
+            && !m_receivers.directLinkVisited;
         m_receivers.directLink = value.toBool();
+        if (firstDirectLink) {
+            m_receivers.directLinkVisited = true;
+            if (m_receivers.receivers.size() == 1) {
+                addReceiver();
+                return;
+            }
+        }
     }
     else if (key == "netcard" || key == "netcardB") {
         if (key == "netcard") s.netcard = text; else s.netcardB = text;

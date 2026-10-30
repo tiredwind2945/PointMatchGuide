@@ -15,6 +15,7 @@ struct Iec61850ReceiverEntry {
 
 struct Iec61850ReceiverConfig {
     bool directLink = false;
+    bool directLinkVisited = false; ///< 已处理首次切换直连时的默认设备卡片。
     QString switchInterface; ///< A 网承载网卡派生快照，不是独立的网卡选择。
     QString switchInterfaceB; ///< B 网承载网卡派生快照。
     QVector<Iec61850ReceiverEntry> receivers;

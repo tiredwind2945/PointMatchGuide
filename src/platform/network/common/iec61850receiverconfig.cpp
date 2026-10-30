@@ -85,11 +85,14 @@ QString Iec61850ReceiverConfigPolicy::encode(const Iec61850ReceiverConfig &confi
                                {"interface", receiver.directInterface.trimmed()},
                                {"enabled", receiver.enabled}});
     }
-    return QString::fromUtf8(QJsonDocument(QJsonObject{
+    QJsonObject object{
         {"version", 2}, {"mode", config.directLink ? "direct" : "switch"},
         {"switchInterfaceA", config.switchInterface.trimmed()},
         {"switchInterfaceB", config.switchInterfaceB.trimmed()}, {"receivers", rows}
-    }).toJson(QJsonDocument::Compact));
+    };
+    if (config.directLinkVisited)
+        object.insert(QStringLiteral("directLinkVisited"), true);
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
 bool Iec61850ReceiverConfigPolicy::decode(const QString &json, Iec61850ReceiverConfig *config)
@@ -103,8 +106,11 @@ bool Iec61850ReceiverConfigPolicy::decode(const QString &json, Iec61850ReceiverC
     if (!document.isObject() || (version != 1 && version != 2)
         || (mode != "direct" && mode != "switch") || !object.value("receivers").isArray())
         return false;
+    if (object.contains("directLinkVisited") && !object.value("directLinkVisited").isBool())
+        return false;
     Iec61850ReceiverConfig result;
     result.directLink = mode == "direct";
+    result.directLinkVisited = object.value("directLinkVisited").toBool();
     if (version == 1) {
         if (!object.value("switchInterface").isString())
             return false;
