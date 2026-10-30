@@ -58,6 +58,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::settleChannelOperation, Qt::QueuedConnection);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::changed, this, &NetworkPageState::channelDiagnosticsChanged);
+    connect(this, &NetworkPageState::changed, this, &NetworkPageState::accessDetailsChanged);
+    connect(this, &NetworkPageState::iedsChanged, this, &NetworkPageState::accessDetailsChanged);
+    connect(this, &NetworkPageState::sessionsChanged, this, &NetworkPageState::accessDetailsChanged);
     connect(this, &NetworkPageState::servicesStopRequested, this, [this] {
         m_masterReconnectEligible = false;
         for (auto *client : m_clients) if (client) client->setAutoReconnect(false);
@@ -454,12 +457,66 @@ QVariantList NetworkPageState::sessions() const
 {
     QVariantList out;
     for(auto it=m_sessions.cbegin();it!=m_sessions.cend();++it){
-        auto row=it.value();QStringList controls;int enabled=0;
+        auto row=it.value();QStringList controls;QVariantList structuredControls;int enabled=0;
         const auto rcbs=m_reportControls.value(it.key());
-        for(auto r=rcbs.cbegin();r!=rcbs.cend();++r){controls.append(r.key()+": "+(r.value()?"RptEna=1":"RptEna=0"));if(r.value())++enabled;}
-        controls.sort();row.insert("controls",controls.join(" · "));row.insert("enabledReports",enabled);out.append(row);
+        auto references=rcbs.keys(); references.sort();
+        for(const auto &reference:references){
+            const bool isEnabled=rcbs.value(reference);
+            controls.append(reference+": "+(isEnabled?"RptEna=1":"RptEna=0"));
+            structuredControls.append(QVariantMap{{"reference",reference},{"enabled",isEnabled}});
+            if(isEnabled)++enabled;
+        }
+        row.insert("controls",controls.join(" · "));row.insert("enabledReports",enabled);
+        row.insert("rcbs",structuredControls);row.insert("enabledRcbCount",enabled);out.append(row);
     }
     return out;
+}
+QString NetworkPageState::accessServiceState() const
+{
+    if (m_network.busy() && !m_restore) return QStringLiteral("starting");
+    if (m_server) {
+        switch (m_server->state()) {
+        case Server61850::Starting: return QStringLiteral("starting");
+        case Server61850::Stopping: return QStringLiteral("stopping");
+        case Server61850::Running: return QStringLiteral("running");
+        case Server61850::Stopped: break;
+        }
+    }
+    if (m_serverStarting) return QStringLiteral("starting");
+    return m_serverStartupFailed ? QStringLiteral("failed") : QStringLiteral("stopped");
+}
+QVariantList NetworkPageState::accessIeds() const
+{
+    QHash<QString, QVariantList> sessionsByIed;
+    QHash<QString, QHash<QString, QVariantList>> sessionsByLeg;
+    for (const auto &item : sessions()) {
+        const auto session = item.toMap();
+        const auto name = session.value("ied").toString();
+        sessionsByIed[name].append(session);
+        sessionsByLeg[name][session.value("leg").toString()].append(session);
+    }
+    const QSet<QString> selected(m_selectedIeds.cbegin(), m_selectedIeds.cend());
+    const auto &server = m_config.server;
+    QVariantList result;
+    for (const auto &item : m_config.ieds) {
+        const auto name = item.value("name").toString();
+        if (!selected.contains(name)) continue;
+        QVariantList legs;
+        for (const auto &leg : {QStringLiteral("A"), QStringLiteral("B")}) {
+            const auto ip = item.value(leg == QLatin1String("A") ? "ip" : "ip_b").toString();
+            const bool configured = server.dualNetworkEnabled
+                || (leg == QLatin1String("A") ? server.netType != QLatin1String("B")
+                                               : server.netType == QLatin1String("B"));
+            legs.append(QVariantMap{{"leg", leg}, {"ip", ip}, {"configured", configured},
+                                    {"enabled", configured && !ip.isEmpty()},
+                                    {"sessions", sessionsByLeg.value(name).value(leg)}});
+        }
+        const auto iedSessions = sessionsByIed.value(name);
+        result.append(QVariantMap{{"name", name}, {"accessPoint", item.value("access_point")},
+                                  {"connected", !iedSessions.isEmpty()}, {"sessions", iedSessions},
+                                  {"legs", legs}});
+    }
+    return result;
 }
 QString NetworkPageState::projectMode() const { return m_imports->projectModeId(); }
 bool NetworkPageState::canOperate() const { return m_imports->accounts()->canOperate() && !m_imports->accounts()->locked(); }
@@ -1037,7 +1094,7 @@ void NetworkPageState::launchServer(qintptr socket)
             setMessage(true, error.message); emit serviceStartupAborted(); emit changed();
         });
         connect(m_server,&Server61850::associationConnected,this,[this](const auto &a){
-            m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"submitted",qulonglong(0)},{"last",""}};
+            m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"submitted",qulonglong(0)},{"last",""},{"lastAt",""}};
             emit sessionsChanged(); emit changed();
         });
         connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){m_sessions.remove(a.associationId);m_reportControls.remove(a.associationId);emit sessionsChanged();emit changed();});
@@ -1048,8 +1105,10 @@ void NetworkPageState::launchServer(qintptr socket)
         connect(m_server,&Server61850::trafficSnapshot,this,[this](const auto &snapshot){
             for(const auto &r:snapshot.reports){
                 auto it=m_sessions.find(r.association.associationId);if(it==m_sessions.end())continue;
-                it.value()["submitted"]=qulonglong(r.submittedCount);
+                // Each traffic snapshot contains only reports since the previous snapshot.
+                it.value()["submitted"]=it.value().value("submitted").toULongLong() + r.submittedCount;
                 it.value()["last"]=r.lastSubmittedAt.toString("HH:mm:ss.zzz");
+                it.value()["lastAt"]=r.lastSubmittedAt.toString("yyyy-MM-dd HH:mm:ss.zzz");
             }
             if(!snapshot.reports.isEmpty())emit sessionsChanged();
         });

@@ -23,6 +23,8 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(QObject *communication READ communication CONSTANT)
     Q_PROPERTY(bool parametersFrozen READ parametersFrozen NOTIFY changed)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+    Q_PROPERTY(QVariantList accessIeds READ accessIeds NOTIFY accessDetailsChanged)
+    Q_PROPERTY(QString accessServiceState READ accessServiceState NOTIFY accessDetailsChanged)
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY changed)
     Q_PROPERTY(bool canOperate READ canOperate NOTIFY changed)
     Q_PROPERTY(bool canStopServices READ canStopServices NOTIFY canStopServicesChanged)
@@ -71,6 +73,8 @@ public:
     QObject *communication() { return &m_communication; }
     bool parametersFrozen() const;
     QVariantList sessions() const;
+    QVariantList accessIeds() const;
+    QString accessServiceState() const;
     QString projectMode() const;
     bool canOperate() const;
     bool canStopServices() const;
@@ -147,6 +151,7 @@ signals:
     void serviceStartupAborted();
     void configurationInvalid(bool serverSection);
     void sessionsChanged();
+    void accessDetailsChanged();
     void serverAvailable();
     void currentInitializationComplete();
     void servicesStopRequested();
