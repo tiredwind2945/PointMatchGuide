@@ -44,6 +44,7 @@ Panel {
     readonly property bool compact: height < 520
     // Keep the compact toolbar at the combined window's minimum width, including its slimmer margins.
     readonly property bool sideBySide: width >= 1024
+    readonly property bool narrowSearch: width < 900 && searchExpanded
     readonly property bool inlineDetails: !compact && detailsExpanded
     readonly property bool showSourcePerRow:
         (logController.channelOptions.length > 1 && logController.channelFilter === "")
@@ -951,14 +952,14 @@ Panel {
                     objectName: "cmb_communicationlog_session"
                     caption: qsTr("全部会话"); choices: root.logController.sessionOptions; labels: root.logController.sessionLabels
                     filterValue: root.logController.sessionFilter
-                    visible: root.sessionScopeAvailable
+                    visible: root.sessionScopeAvailable && !root.narrowSearch
                     Layout.preferredWidth: root.compact ? 176 : 214
                     Layout.minimumWidth: 120
                     onChosen: value => root.logController.sessionFilter = value
                 }
                 Cell {
                     objectName: "lbl_communicationlog_scope"
-                    visible: text !== ""
+                    visible: text !== "" && !root.narrowSearch
                     // Four-channel sessions use UUIDs; keep the original toolbar usable at minimum width.
                     Layout.maximumWidth: root.width * (root.sideBySide ? 0.24 : 0.12)
                     text: root.scopeDescription()
@@ -1102,12 +1103,20 @@ Panel {
             objectName: "pnl_communicationlog_scopefilters"
             Layout.fillWidth: true
             Layout.minimumHeight: 0
-            Layout.preferredHeight: root.channelScopeAvailable || root.groupScopeAvailable ? (root.compact ? 32 : 42) : 0
+            Layout.preferredHeight: visible ? (root.compact ? 32 : 42) : 0
             color: Theme.surface
-            visible: root.channelScopeAvailable || root.groupScopeAvailable
+            visible: root.channelScopeAvailable || root.groupScopeAvailable || (root.narrowSearch && root.sessionScopeAvailable)
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: root.gutter; anchors.rightMargin: root.gutter; spacing: root.compact ? 8 : 12
                 Cell { visible: !root.compact; text: qsTr("通信对象"); font.weight: Font.Medium }
+                FilterBox {
+                    objectName: "cmb_communicationlog_session_compact"
+                    visible: root.narrowSearch && root.sessionScopeAvailable
+                    caption: qsTr("全部会话"); choices: root.logController.sessionOptions; labels: root.logController.sessionLabels
+                    filterValue: root.logController.sessionFilter
+                    Layout.preferredWidth: 176; Layout.minimumWidth: 120
+                    onChosen: value => root.logController.sessionFilter = value
+                }
                 FilterBox {
                     id: channelFilterBox
                     objectName: "cmb_communicationlog_channel"

@@ -15,6 +15,17 @@ ColumnLayout {
     property real previewTopMargin: 16
     readonly property var currentMode: modes.find(mode => mode.key === network.projectMode) || ({})
     signal helpRequested()
+    signal communicationLogActivated()
+    signal communicationLogDeactivated()
+    property bool communicationLogActive: true
+    readonly property bool communicationLogVisible: channelDetails.visible && channelTabs.currentIndex === 1
+    onCommunicationLogVisibleChanged: if (communicationLogVisible) communicationLogActivated(); else communicationLogDeactivated()
+    Connections {
+        target: page.Window.window
+        function onActiveChanged() {
+            if (page.Window.window.active && page.communicationLogVisible) page.communicationLogActivated()
+        }
+    }
     readonly property var f: network.fields
     readonly property var receiverRows: network.receivers
     readonly property bool dualNetwork: f.dual
@@ -1270,114 +1281,173 @@ ColumnLayout {
         id: channelDetails; objectName: "dlg_network_104_details"; title: "104 连接详情"
         parent: Overlay.overlay
         colors: page.colors; modal: true
-        anchors.centerIn: parent; width: Math.min(900,parent.width-32); height: Math.min(620,parent.height-32)
+        anchors.centerIn: parent; width: Math.min(1360, parent.width - 32); height: Math.min(850, parent.height - 32)
         standardButtons: Dialog.Close
         acceptObjectName: "btn_network_104_details_close"
+        onAboutToShow: channelTabs.currentIndex = 0
         onClosed: if (page.visible && channelDetailsButton.visible) channelDetailsButton.forceActiveFocus(channelDetailsButton.returnFocusReason)
-        contentItem: ScrollView {
-            id: channelDetailsScroll
-            contentWidth: availableWidth; clip: true
-            ScrollBar.vertical: Ui.ScrollBar {
-                colors: page.colors; parent: channelDetailsScroll
-                x: channelDetailsScroll.mirrored ? 0 : channelDetailsScroll.width - width
-                y: channelDetailsScroll.topPadding; height: channelDetailsScroll.availableHeight
-            }
-            ColumnLayout {
-                width: parent.width; spacing: 14
-                Label {
-                    objectName: "lbl_network_104_details_scope"
-                    Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: page.network.projectMode === "master_station_simulation"
-                        ? "接收记录覆盖全部启用通道；“当前控制”用于遥控与遥调。"
-                        : "查看当前模式的启用通道；“当前对点”表示当前选定的通道。"
-                    color: page.colors.muted; font.pixelSize: 13
-                }
-                Label {
-                    objectName: "lbl_network_104_details_summary"
-                    Layout.fillWidth: true
-                    text: "已连接 " + page.channelDiagnostics.filter(channel => channel.connected).length + " / " + page.channelDiagnostics.length
-                        + "　连接失败 " + page.channelDiagnostics.filter(channel => channel.failed).length
-                    color: page.colors.ink; font.pixelSize: 13
-                }
-                Label {
-                    objectName: "lbl_network_104_details_empty"
-                    Layout.fillWidth: true; visible: page.channelDiagnostics.length === 0
-                    text: "尚未启用 104 通道。"; color: page.colors.muted; font.pixelSize: 13
+        contentItem: ColumnLayout {
+            spacing: 8
+            TabBar {
+                id: channelTabs
+                objectName: "tab_network_104_details"
+                Layout.fillWidth: true
+                Layout.maximumWidth: 228
+                implicitWidth: 228
+                implicitHeight: 40
+                padding: 3
+                spacing: 2
+                background: Rectangle {
+                    radius: 8
+                    color: page.colors.themeColor("#153463", "#f4f7fc", "#18212c")
                 }
                 Repeater {
-                    objectName: "grp_network_104_detail_entries"
-                    model: page.channelDiagnostics
-                    Rectangle {
-                        id: channelCard
-                        required property var modelData
-                        readonly property var channel: modelData
-                        objectName: "grp_network_104_detail_" + channel.index
-                        Layout.fillWidth: true
-                        implicitHeight: channelCardContent.implicitHeight + 32
-                        color: page.colors.surface; radius: 6; border.width: 1; border.color: page.colors.edge
-                        ColumnLayout {
-                            id: channelCardContent
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
-                            spacing: 12
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 10
-                                Label {
-                                    objectName: "lbl_network_104_detail_title_" + channelCard.channel.index
-                                    text: page.channelRole + (page.network.max104Channels > 1 ? " " + (Number(channelCard.channel.index) + 1) : "")
-                                    color: page.colors.ink; font.pixelSize: 14; font.bold: true
-                                }
-                                Rectangle {
-                                    visible: channelCard.channel.current
-                                    implicitWidth: currentChannelLabel.implicitWidth + 12; implicitHeight: currentChannelLabel.implicitHeight + 6
-                                    radius: 3; color: page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
-                                    Label {
-                                        id: currentChannelLabel
-                                        objectName: "lbl_network_104_detail_current_" + channelCard.channel.index
-                                        anchors.centerIn: parent
-                                        text: page.network.projectMode === "master_station_simulation" ? "当前控制" : "当前对点"
-                                        color: page.colors.accent; font.pixelSize: 11
+                    model: ["连接详情", "通信日志"]
+                    TabButton {
+                        id: channelTab
+                        required property int index
+                        required property string modelData
+                        objectName: index === 0 ? "btn_network_104_details_tab" : "btn_network_104_log_tab"
+                        text: modelData
+                        width: (channelTabs.availableWidth - channelTabs.spacing) / 2
+                        height: channelTabs.availableHeight
+                        hoverEnabled: true
+                        background: Rectangle {
+                            radius: 6
+                            color: channelTab.checked ? page.colors.surface
+                                : channelTab.hovered ? page.colors.themeColor("#1b4175", "#eaf1fc", "#243143") : "transparent"
+                            border.color: channelTab.visualFocus ? page.colors.accent
+                                : channelTab.checked ? page.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
+                        }
+                        contentItem: Text {
+                            text: channelTab.text
+                            color: channelTab.checked ? page.colors.accent : page.colors.muted
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: 13; font.bold: channelTab.checked
+                            elide: Text.ElideRight; textFormat: Text.PlainText
+                        }
+                    }
+                }
+            }
+            StackLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                currentIndex: channelTabs.currentIndex
+                ScrollView {
+                    id: channelDetailsScroll
+                    objectName: "grp_network_104_details"
+                    contentWidth: availableWidth; clip: true
+                    ScrollBar.vertical: Ui.ScrollBar {
+                        colors: page.colors; parent: channelDetailsScroll
+                        x: channelDetailsScroll.mirrored ? 0 : channelDetailsScroll.width - width
+                        y: channelDetailsScroll.topPadding; height: channelDetailsScroll.availableHeight
+                    }
+                    ColumnLayout {
+                        width: parent.width; spacing: 14
+                        Label {
+                            objectName: "lbl_network_104_details_scope"
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: page.network.projectMode === "master_station_simulation"
+                                ? "接收记录覆盖全部启用通道；“当前控制”用于遥控与遥调。"
+                                : "查看当前模式的启用通道；“当前对点”表示当前选定的通道。"
+                            color: page.colors.muted; font.pixelSize: 13
+                        }
+                        Label {
+                            objectName: "lbl_network_104_details_summary"
+                            Layout.fillWidth: true
+                            text: "已连接 " + page.channelDiagnostics.filter(channel => channel.connected).length + " / " + page.channelDiagnostics.length
+                                + "　连接失败 " + page.channelDiagnostics.filter(channel => channel.failed).length
+                            color: page.colors.ink; font.pixelSize: 13
+                        }
+                        Label {
+                            objectName: "lbl_network_104_details_empty"
+                            Layout.fillWidth: true; visible: page.channelDiagnostics.length === 0
+                            text: "尚未启用 104 通道。"; color: page.colors.muted; font.pixelSize: 13
+                        }
+                        Repeater {
+                            objectName: "grp_network_104_detail_entries"
+                            model: page.channelDiagnostics
+                            Rectangle {
+                                id: channelCard
+                                required property var modelData
+                                readonly property var channel: modelData
+                                objectName: "grp_network_104_detail_" + channel.index
+                                Layout.fillWidth: true
+                                implicitHeight: channelCardContent.implicitHeight + 32
+                                color: page.colors.surface; radius: 6; border.width: 1; border.color: page.colors.edge
+                                ColumnLayout {
+                                    id: channelCardContent
+                                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+                                    spacing: 12
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 10
+                                        Label {
+                                            objectName: "lbl_network_104_detail_title_" + channelCard.channel.index
+                                            text: page.channelRole + (page.network.max104Channels > 1 ? " " + (Number(channelCard.channel.index) + 1) : "")
+                                            color: page.colors.ink; font.pixelSize: 14; font.bold: true
+                                        }
+                                        Rectangle {
+                                            visible: channelCard.channel.current
+                                            implicitWidth: currentChannelLabel.implicitWidth + 12; implicitHeight: currentChannelLabel.implicitHeight + 6
+                                            radius: 3; color: page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")
+                                            Label {
+                                                id: currentChannelLabel
+                                                objectName: "lbl_network_104_detail_current_" + channelCard.channel.index
+                                                anchors.centerIn: parent
+                                                text: page.network.projectMode === "master_station_simulation" ? "当前控制" : "当前对点"
+                                                color: page.colors.accent; font.pixelSize: 11
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Label {
+                                            objectName: "lbl_network_104_detail_status_" + channelCard.channel.index
+                                            text: page.diagnosticText(channelCard.channel.status); textFormat: Text.PlainText
+                                            color: channelCard.channel.failed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                                                : channelCard.channel.connected ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1") : page.colors.muted
+                                            font.pixelSize: 12
+                                        }
                                     }
-                                }
-                                Item { Layout.fillWidth: true }
-                                Label {
-                                    objectName: "lbl_network_104_detail_status_" + channelCard.channel.index
-                                    text: page.diagnosticText(channelCard.channel.status); textFormat: Text.PlainText
-                                    color: channelCard.channel.failed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                                        : channelCard.channel.connected ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1") : page.colors.muted
-                                    font.pixelSize: 12
-                                }
-                            }
-                            GridLayout {
-                                Layout.fillWidth: true; columns: 4; columnSpacing: 14; rowSpacing: 10
-                                DiagnosticCaption { text: "目标 IP" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_ip_" + channelCard.channel.index; value: channelCard.channel.ip }
-                                DiagnosticCaption { text: "端口" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_port_" + channelCard.channel.index; value: channelCard.channel.port }
-                                DiagnosticCaption { text: "公共地址 CA" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_asdu_" + channelCard.channel.index; value: channelCard.channel.asdu }
-                                DiagnosticCaption { text: "建立时间" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_connected_at_" + channelCard.channel.index; value: channelCard.channel.connectedAt }
-                                DiagnosticCaption { text: "发送帧数" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_tx_count_" + channelCard.channel.index; value: channelCard.channel.txCount }
-                                DiagnosticCaption { text: "接收帧数" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_rx_count_" + channelCard.channel.index; value: channelCard.channel.rxCount }
-                                DiagnosticCaption { text: "最近发送" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_last_tx_" + channelCard.channel.index; value: channelCard.channel.lastTx }
-                                DiagnosticCaption { text: "最近接收" }
-                                DiagnosticValue { objectName: "lbl_network_104_detail_last_rx_" + channelCard.channel.index; value: channelCard.channel.lastRx }
-                            }
-                            Divider {}
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 14
-                                DiagnosticCaption { text: "最近连接错误" }
-                                DiagnosticValue {
-                                    objectName: "lbl_network_104_detail_error_" + channelCard.channel.index
-                                    value: channelCard.channel.error
-                                    color: channelCard.channel.error ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
+                                    GridLayout {
+                                        Layout.fillWidth: true; columns: 4; columnSpacing: 14; rowSpacing: 10
+                                        DiagnosticCaption { text: "目标 IP" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_ip_" + channelCard.channel.index; value: channelCard.channel.ip }
+                                        DiagnosticCaption { text: "端口" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_port_" + channelCard.channel.index; value: channelCard.channel.port }
+                                        DiagnosticCaption { text: "公共地址 CA" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_asdu_" + channelCard.channel.index; value: channelCard.channel.asdu }
+                                        DiagnosticCaption { text: "建立时间" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_connected_at_" + channelCard.channel.index; value: channelCard.channel.connectedAt }
+                                        DiagnosticCaption { text: "发送帧数" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_tx_count_" + channelCard.channel.index; value: channelCard.channel.txCount }
+                                        DiagnosticCaption { text: "接收帧数" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_rx_count_" + channelCard.channel.index; value: channelCard.channel.rxCount }
+                                        DiagnosticCaption { text: "最近发送" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_last_tx_" + channelCard.channel.index; value: channelCard.channel.lastTx }
+                                        DiagnosticCaption { text: "最近接收" }
+                                        DiagnosticValue { objectName: "lbl_network_104_detail_last_rx_" + channelCard.channel.index; value: channelCard.channel.lastRx }
+                                    }
+                                    Divider {}
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 14
+                                        DiagnosticCaption { text: "最近连接错误" }
+                                        DiagnosticValue {
+                                            objectName: "lbl_network_104_detail_error_" + channelCard.channel.index
+                                            value: channelCard.channel.error
+                                            color: channelCard.channel.error ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.muted
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
+                CommunicationLogPanel {
+                    objectName: "pnl_network_104_logs"
+                    flat: true; radius: 0
+                    logController: page.network.communication.log
+                    active: page.communicationLogVisible && page.communicationLogActive
+                    connectionSummary: page.network.channels.map((c, i) => c.enabled
+                        ? "通道 " + (i + 1) + " · " + c.ip + " · " + c.status : "").filter(s => s.length).join("\n")
+                    connectionSummaryDetail: "当前实时 104 状态；日志筛选不会改变实际控制目标。"
                 }
             }
         }

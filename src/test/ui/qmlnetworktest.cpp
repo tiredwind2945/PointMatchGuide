@@ -838,6 +838,7 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window); window->resize(1440, 900);
+        QVERIFY(showNetworkPage(window, workflow));
         auto *open = find(window->contentItem(), "btn_network_104_details"); QVERIFY(open); QVERIFY(open->isEnabled());
         QTest::qWait(50);
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, open->mapToScene(QPointF(open->width() / 2, open->height() / 2)).toPoint());
@@ -856,15 +857,102 @@ private slots:
         QCOMPARE(value("last_tx", 0), row.value("lastTx").toString()); QCOMPARE(value("last_rx", 0), row.value("lastRx").toString());
         auto *current = find(window->contentItem(), "lbl_network_104_detail_current_0"); QVERIFY(current); QVERIFY(current->isVisible());
         auto *other = find(window->contentItem(), "lbl_network_104_detail_current_1"); QVERIFY(other); QVERIFY(!other->isVisible());
+        auto *detailsTab = find(window->contentItem(), "btn_network_104_details_tab"); QVERIFY(detailsTab);
+        auto *logTab = find(window->contentItem(), "btn_network_104_log_tab"); QVERIFY(logTab);
+        auto *details = find(window->contentItem(), "grp_network_104_details"); QVERIFY(details);
+        auto *logs = find(window->contentItem(), "pnl_network_104_logs"); QVERIFY(logs);
+        QVERIFY(details->isVisible()); QVERIFY(!logs->isVisible()); QVERIFY(!logs->property("active").toBool());
+        auto *communication = qobject_cast<CommunicationDiagnosticsState *>(n->communication()); QVERIFY(communication);
+        auto *controller = communication->logs();
+        QTRY_VERIFY(controller->eventTotalCount() > 0); QTRY_VERIFY(controller->frameTotalCount() >= 4);
+        const int eventCount = controller->eventTotalCount(), frameCount = controller->frameTotalCount();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            logTab->mapToScene(QPointF(logTab->width() / 2, logTab->height() / 2)).toPoint());
+        QTRY_VERIFY(logs->isVisible()); QVERIFY(logs->property("active").toBool()); QVERIFY(!details->isVisible());
+        QCOMPARE(logs->property("logController").value<QObject *>(), static_cast<QObject *>(controller));
+        QVERIFY(find(logs, "lsv_communicationlog_events")); QVERIFY(find(logs, "lsv_communicationlog_frames"));
+        auto *triage = find(logs, "btn_communicationlog_triage"); QVERIFY(triage); QVERIFY(!triage->isVisible());
+        // This entry must supply its theme even before the separate log window is opened.
+        for (const int theme : {0, 1, 2, 0}) {
+            workflow.setTheme(theme);
+            QTRY_COMPARE(logs->property("ink").value<QColor>(), window->property("ink").value<QColor>());
+            QTRY_COMPARE(logs->property("ruleColor").value<QColor>(), window->property("edge").value<QColor>());
+        }
+        window->resize(820, 600);
+        QTRY_COMPARE(window->width(), 820); QTRY_COMPARE(window->height(), 600);
+        auto *more = find(logs, "btn_communicationlog_more"); QVERIFY(more); QVERIFY(more->isVisible());
+        QCoreApplication::processEvents();
+        const auto moreFits = [&] {
+            const QPointF pos = more->mapToItem(logs, QPointF());
+            return pos.x() >= 0 && pos.y() >= 0 && pos.x() + more->width() <= logs->width()
+                && pos.y() + more->height() <= logs->height();
+        };
+        QVERIFY(moreFits());
+        QVERIFY(!controller->sessionOptions().isEmpty());
+        controller->setSessionFilter(controller->sessionOptions().first());
+        auto *search = find(logs, "btn_communicationlog_search"); QVERIFY(search);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            search->mapToScene(QPointF(search->width() / 2, search->height() / 2)).toPoint());
+        QTRY_VERIFY(logs->property("searchExpanded").toBool());
+        QCoreApplication::processEvents();
+        const QPointF morePosition = more->mapToItem(logs, QPointF());
+        auto *scope = find(logs, "lbl_communicationlog_scope"); QVERIFY(scope);
+        QVERIFY2(moreFits(), qPrintable(QString("more x=%1 width=%2; panel width=%3; scope width=%4")
+                 .arg(morePosition.x()).arg(more->width()).arg(logs->width()).arg(scope->width())));
+        auto *compactSession = find(logs, "cmb_communicationlog_session_compact"); QVERIFY(compactSession);
+        QVERIFY(compactSession->isVisible());
+        const QPointF compactPosition = compactSession->mapToItem(logs, QPointF());
+        QVERIFY(compactPosition.x() >= 0 && compactPosition.x() + compactSession->width() <= logs->width());
+        QCOMPARE(compactSession->property("filterValue").toString(), controller->sessionFilter());
+        controller->setSessionFilter({});
+        QVERIFY(logs->setProperty("searchExpanded", false));
+        window->resize(1440, 900);
+        communication->showLogs();
+        auto *loader = window->findChild<QObject *>("loader_communication"); QVERIFY(loader);
+        QQuickWindow *separateWindow = nullptr;
+        QTRY_VERIFY((separateWindow = qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>())) != nullptr);
+        QTRY_VERIFY(separateWindow->isVisible());
+        auto *separateLogs = find(separateWindow->contentItem(), "pnl_communication_logs"); QVERIFY(separateLogs);
+        QCOMPARE(separateLogs->property("logController").value<QObject *>(), static_cast<QObject *>(controller));
+        // The platform's offscreen plugin cannot reliably activate windows; exercise the
+        // same activation signal emitted by the independent window when it gets focus.
+        QVERIFY(QMetaObject::invokeMethod(separateWindow, "logViewActivated"));
+        QTRY_VERIFY(separateLogs->property("active").toBool()); QVERIFY(!logs->property("active").toBool());
+        controller->setPaused(true);
+        QVERIFY(logs->property("logController").value<QObject *>()->property("paused").toBool());
+        QVERIFY(separateLogs->property("logController").value<QObject *>()->property("paused").toBool());
+        controller->setPaused(false);
+        QCOMPARE(controller->eventTotalCount(), eventCount); QCOMPARE(controller->frameTotalCount(), frameCount);
+        QVERIFY(n->active104()); QVERIFY(n->currentClient()->isConnected());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
+        QTRY_VERIFY(details->isVisible()); QVERIFY(!logs->isVisible()); QVERIFY(!logs->property("active").toBool());
+        QVERIFY(separateLogs->property("active").toBool());
+        QVERIFY(n->currentClient()->isConnected());
         const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
         if (!capture.isEmpty()) {
             QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".104-details.png"));
         }
         n->currentClient()->sendTestFrame(); QTRY_VERIFY(peer->bytesAvailable() >= 6); peer->read(6);
         QTRY_COMPARE(value("tx_count", 0), QString("3")); QCOMPARE(value("tx_count", 1), QString("0"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            logTab->mapToScene(QPointF(logTab->width() / 2, logTab->height() / 2)).toPoint());
+        QTRY_VERIFY(logs->property("active").toBool()); QVERIFY(!separateLogs->property("active").toBool());
+        window->requestActivate(); QTRY_VERIFY(window->isActive());
         auto *close = find(window->contentItem(), "btn_network_104_details_close"); QVERIFY(close);
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
         QTRY_VERIFY(!dialog->property("visible").toBool()); QTRY_VERIFY(open->hasActiveFocus());
+        QVERIFY(!logs->property("active").toBool()); QTRY_VERIFY(separateLogs->property("active").toBool());
+        QVERIFY(n->currentClient()->isConnected());
+        QVERIFY(controller->eventTotalCount() >= eventCount); QVERIFY(controller->frameTotalCount() >= frameCount);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            open->mapToScene(QPointF(open->width() / 2, open->height() / 2)).toPoint());
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QTRY_VERIFY(details->isVisible()); QVERIFY(!logs->isVisible()); QVERIFY(!logs->property("active").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        separateWindow->close();
         n->disconnect104(); QTRY_VERIFY(!n->active104());
         for (const auto &item : n->property("channelDiagnostics").toList()) {
             const auto stopped = item.toMap();

@@ -17,10 +17,12 @@ ApplicationWindow {
     transientParent: ownerWindow
     modality: Qt.NonModal
     readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+    readonly property int shadowMargin: customChrome && visibility !== Window.Maximized
+                                         && visibility !== Window.FullScreen ? 16 : 0
     flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
                                      | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
                                      | Qt.WindowCloseButtonHint : 0)
-    color: colors.color
+    color: customChrome ? "transparent" : colors.color
     font: ownerWindow.font
     palette: ownerWindow.palette
 
@@ -53,15 +55,53 @@ ApplicationWindow {
         visible: window.customChrome
         parent: window.Overlay.overlay
         z: 1000000
-        width: window.width
-        height: window.height
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: window.width - 2 * window.shadowMargin
+        height: window.height - 2 * window.shadowMargin
+        cornerRadius: 0
+        titleBarRadius: 12
+        resizeInset: window.shadowMargin
+    }
+    Rectangle {
+        parent: window.Overlay.overlay
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: parent.width - 2 * window.shadowMargin
+        height: parent.height - 2 * window.shadowMargin
+        z: 1000001
+        visible: window.shadowMargin > 0
+        color: "transparent"
+        radius: 12
+        border.color: window.colors.themeColor("#9bb0c8", "#b8c7da", "#526174")
+    }
+    Repeater {
+        model: window.shadowMargin > 0 ? 8 : 0
+        Rectangle {
+            required property int index
+            readonly property real spread: (index + 1) * 2
+            x: window.shadowMargin - spread
+            y: window.shadowMargin - spread
+            width: window.width - 2 * (window.shadowMargin - spread)
+            height: window.height - 2 * (window.shadowMargin - spread)
+            radius: 12 + spread
+            color: "#0a000000"
+        }
+    }
+    Rectangle {
+        x: window.shadowMargin
+        y: window.shadowMargin
+        width: window.width - 2 * window.shadowMargin
+        height: window.height - 2 * window.shadowMargin
+        radius: window.shadowMargin > 0 ? 12 : 0
+        color: window.colors.color
     }
     FileComparisonPanel {
         id: panel
         imports: window.imports
         colors: window.colors
         anchors.fill: parent
-        anchors.margins: 12
-        anchors.topMargin: (window.customChrome ? 46 : 0) + 12
+        anchors.margins: window.shadowMargin + 12
+        anchors.topMargin: window.shadowMargin + (window.customChrome ? 46 : 0) + 12
     }
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import "controls" as Ui
+import "controls/powercomm" as LogUi
 import QtQuick.Controls
 import QtQuick.Layouts
 
@@ -10,6 +11,9 @@ ApplicationWindow {
     required property QtObject imports
     Binding { objectName: "binding_workflow_navigation"; target: window.workflow; property: "navigation"; value: window.imports.workflowNavigation }
     objectName: "window_workflow"
+    property bool detailsLogOwnsView: false
+    Binding { target: LogUi.Theme; property: "mode"; value: window.standard ? "standard" : window.dark ? "dark" : "light" }
+    Binding { target: LogUi.Theme; property: "hostColors"; value: window }
     width: 1440
     height: 900
     minimumWidth: 820
@@ -150,6 +154,11 @@ ApplicationWindow {
     FolderDialog { id: projectFolder; title: "选择包含 project.db 的工程文件夹"; onAccepted: window.imports.openProject(selectedFolder) }
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"exportState":window.workflow.logExport,"colors":window}) }
     Loader { id: communicationWindow; objectName: "loader_communication" }
+    Binding { target: communicationWindow.item; property: "logViewActive"; value: !window.detailsLogOwnsView; when: communicationWindow.item !== null }
+    Connections {
+        target: communicationWindow.item
+        function onLogViewActivated() { window.detailsLogOwnsView = false }
+    }
     Connections {
         target: window.imports.network.communication
         function onOpenRequested() {
@@ -626,11 +635,17 @@ ApplicationWindow {
         Loader {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            id: networkLoader
             objectName: "page_network"
             visible: workflow.currentPage === 2
             Component.onCompleted: setSource("qrc:/qml/networkpage.qml", {"network": window.imports.network, "colors": window,
                 "modes": window.imports.projects.modes, "previewTopMargin": (window.customChrome ? 46 : 0) + 16})
-            onLoaded: item.helpRequested.connect(function() { window.showPageHelp() })
+            onLoaded: {
+                item.helpRequested.connect(function() { window.showPageHelp() })
+                item.communicationLogActivated.connect(function() { window.detailsLogOwnsView = true })
+                item.communicationLogDeactivated.connect(function() { window.detailsLogOwnsView = false })
+            }
+            Binding { target: networkLoader.item; property: "communicationLogActive"; value: window.detailsLogOwnsView; when: networkLoader.item !== null }
         }
         Loader {
             Layout.fillWidth: true; Layout.fillHeight: true

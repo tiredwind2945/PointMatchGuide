@@ -10,6 +10,9 @@ ApplicationWindow {
     required property QtObject state
     required property QtObject network
     required property QtObject colors
+    property bool logViewActive: true
+    signal logViewActivated()
+    onActiveChanged: if (active) logViewActivated()
     title: "通信日志"
     width: 1360; height: 940
     minimumWidth: 1000; minimumHeight: 700
@@ -27,8 +30,6 @@ ApplicationWindow {
     palette.base: Theme.surface
     palette.buttonText: Theme.primaryText
     palette.highlight: Theme.accent
-    Binding { target: Theme; property: "mode"; value: window.colors.standard ? "standard" : window.colors.dark ? "dark" : "light" }
-    Binding { target: Theme; property: "hostColors"; value: window.colors }
     onClosing: logPanel.closeDialogs()
 
     QtObject {
@@ -116,7 +117,7 @@ ApplicationWindow {
             SplitView.preferredHeight: sections.height * 0.42
             SplitView.minimumHeight: 250
             logController: window.state.log
-            active: window.visible
+            active: window.visible && window.logViewActive
             connectionSummary: window.network.channels.map((c, i) => c.enabled
                 ? "通道 " + (i + 1) + " · " + c.ip + " · " + c.status : "").filter(s => s.length).join("\n")
             connectionSummaryDetail: "当前实时 104 状态；日志筛选与排查通道不会改变实际控制目标。"
