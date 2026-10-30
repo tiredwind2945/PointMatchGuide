@@ -32,6 +32,8 @@ private slots:
     void invalidInputs();
     void roundTripAndCorruptInput();
     void dualSwitchPlan();
+    void singleNetworkDirectPlan_data();
+    void singleNetworkDirectPlan();
     void timeSyncValidationAndCodec();
 };
 
@@ -224,6 +226,49 @@ void Iec61850ReceiverConfigTest::dualSwitchPlan()
     sameCardB.netcard = networkA.netcard;
     QVERIFY(!ReceiverNetworkPlanPolicy::build(
         receivers, networkA, sameCardB, false, true, ieds, &plan).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::singleNetworkDirectPlan_data()
+{
+    QTest::addColumn<bool>("useB");
+    QTest::newRow("single-A") << false;
+    QTest::newRow("single-B") << true;
+}
+
+void Iec61850ReceiverConfigTest::singleNetworkDirectPlan()
+{
+    QFETCH(bool, useB);
+    auto receivers = exampleConfig();
+    receivers.directLink = true;
+    receivers.receivers[2].enabled = false;
+    receivers.receivers[2].directInterface.clear();
+    const Iec61850NetworkSettings a{"eth0", "172.16.0.100", "255.255.255.0", {}};
+    const Iec61850NetworkSettings b{"eth1", "172.17.0.100", "255.255.255.0", {}};
+    const QVector<Iec61850IedAddressRow> ieds{
+        {"IED1", "172.16.0.101", "172.17.0.101", true}};
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, a, b, useB, false, ieds, &plan).isEmpty());
+    QCOMPARE(plan.legs.size(), 1);
+    const auto &leg = plan.legs.first();
+    QCOMPARE(leg.name, QString(useB ? "B" : "A"));
+    QCOMPARE(leg.carrier, QString(useB ? "eth1" : "eth0"));
+    QCOMPARE(leg.addresses, (QStringList{useB ? "172.17.0.100" : "172.16.0.100",
+                                       useB ? "172.17.0.101" : "172.16.0.101"}));
+    QCOMPARE(leg.peers.size(), 2);
+    QCOMPARE(leg.peers[0].ip, QString(useB ? "172.17.0.1" : "172.16.0.1"));
+    QCOMPARE(leg.peers[0].interfaceName, QString("eth0"));
+    QCOMPARE(leg.peers[1].ip, QString(useB ? "172.17.0.2" : "172.16.0.2"));
+    QCOMPARE(leg.peers[1].interfaceName, QString("eth1"));
+
+    ReceiverNetworkPlan decoded;
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+    QCOMPARE(ReceiverNetworkPlanPolicy::encode(decoded), ReceiverNetworkPlanPolicy::encode(plan));
+    receivers.receivers[1].directInterface = "eth0";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, a, b, useB, false, ieds, &plan).isEmpty());
+    QVERIFY(plan.legs.isEmpty());
+    receivers.receivers[1].directInterface = "eth1";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, a, b, useB, true, ieds, &plan).isEmpty());
+    QVERIFY(plan.legs.isEmpty());
 }
 
 void Iec61850ReceiverConfigTest::timeSyncValidationAndCodec()

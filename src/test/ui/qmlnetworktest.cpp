@@ -241,6 +241,85 @@ private slots:
             QCOMPARE(state.fields(), editedFields);
         }
     }
+#ifdef Q_OS_LINUX
+    void directCarrierSelection()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        QVector<NetworkInterfaceInfo> interfaces;
+        NetworkInterfaceInfo first; first.name = "eth1"; first.ip = "192.0.2.10"; first.netmask = "255.255.255.0";
+        NetworkInterfaceInfo second; second.name = "eth2"; second.ip = "192.0.2.20"; second.netmask = "255.255.255.0";
+        interfaces << first << second;
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [&interfaces] { return interfaces; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        state.setField("netcard", "switch0"); state.setField("ip", "192.0.2.30"); state.setField("mask", "255.255.255.0");
+        state.setField("sync", true); state.setField("sntpIp", "192.0.2.90"); state.setField("sntpCard", "eth2");
+        state.setReceiver(0, "enabled", "false");
+        state.addReceiver(); state.setReceiver(1, "ip", "192.0.2.21"); state.setReceiver(1, "directInterface", "eth1");
+        state.addReceiver(); state.setReceiver(2, "ip", "192.0.2.22"); state.setReceiver(2, "directInterface", "eth2");
+        state.setField("directLink", true);
+
+        // Missing and stale selections, as well as unconfigured addresses, cannot start a plan.
+        state.setReceiver(1, "directInterface", ""); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("选择直连网卡"));
+        state.setReceiver(1, "directInterface", "missing0"); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("不存在"));
+        state.setReceiver(1, "directInterface", "eth1");
+        interfaces[0].ip.clear(); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("IPv4"));
+        interfaces[0].ip = first.ip; interfaces[0].netmask.clear(); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("掩码"));
+        interfaces[0].netmask = first.netmask;
+        state.setReceiver(1, "enabled", "false"); state.setReceiver(2, "enabled", "false"); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("启用"));
+        state.setReceiver(1, "enabled", "true"); state.setReceiver(2, "enabled", "true");
+
+        // Each active peer needs its own card and must share the selected carrier subnet.
+        state.setReceiver(2, "directInterface", "eth1"); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(!state.serverMessage().isEmpty());
+        state.setReceiver(2, "directInterface", "eth2"); state.setReceiver(2, "ip", "198.51.100.22"); state.startServer();
+        QVERIFY(state.preview().isEmpty()); QVERIFY(!state.serverMessage().isEmpty());
+        state.setReceiver(2, "ip", "192.0.2.22");
+
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        QVERIFY(state.preview().contains("承载网卡 eth1"));
+        QVERIFY(state.preview().contains("192.0.2.21/32 → eth1"));
+        QVERIFY(state.preview().contains("192.0.2.22/32 → eth2"));
+        QVERIFY(!state.preview().contains("192.0.2.90"));
+        auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        QCOMPARE(saved.server.netcard, QString("switch0")); QCOMPARE(saved.server.localIp, QString("192.0.2.30"));
+        QCOMPARE(saved.server.localMask, QString("255.255.255.0")); QCOMPARE(saved.server.timeSync, QString("SNTP"));
+        const auto carrier = QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8())
+                                 .object().value("directCarrier").toObject();
+        QCOMPARE(carrier.value("leg").toString(), QString("A"));
+        QCOMPARE(carrier.value("interface").toString(), QString("eth1"));
+        QCOMPARE(carrier.value("ip").toString(), QString("192.0.2.10"));
+        QCOMPARE(carrier.value("mask").toString(), QString("255.255.255.0"));
+        Iec61850ReceiverConfig config;
+        QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &config));
+        QVERIFY(config.directLink); QCOMPARE(config.receivers.size(), 3);
+        QCOMPARE(config.receivers[1].directInterface, QString("eth1")); QCOMPARE(config.receivers[2].directInterface, QString("eth2"));
+        state.confirmNetwork(false); state.setField("directLink", false);
+        QCOMPARE(state.fields().value("netcard").toString(), QString("switch0"));
+        QCOMPARE(state.fields().value("ip").toString(), QString("192.0.2.30"));
+        QVERIFY(state.fields().value("sync").toBool());
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        QVERIFY(state.fields().value("directLink").toBool());
+        QCOMPARE(state.receivers()[2].toMap().value("directInterface").toString(), QString("eth2"));
+        state.setField("directLink", false); state.setField("sync", false);
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        QVERIFY(state.preview().contains("承载网卡 switch0"));
+        saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        QVERIFY(!QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8()).object().contains("directCarrier"));
+        state.confirmNetwork(false);
+    }
+#endif
     void recoverySummary()
     {
         const QJsonObject address{{"kind", "address"}, {"key", "192.0.2.11"}, {"original", QJsonValue(QJsonValue::Null)},
@@ -2226,6 +2305,42 @@ private slots:
         QCOMPARE(ChannelConfigRepository::read(f.directory.path()).client.remotePort, original.client.remotePort);
         QVERIFY(q.exec("DROP TABLE protocol_61850_config")); QVERIFY(!ChannelConfigRepository::read(f.directory.path()).error.isEmpty());
     }
+#ifdef Q_OS_LINUX
+    void directNetworkHelperDisablesTimeSync()
+    {
+        ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports;
+        QJsonObject request; QString readError; int launches = 0;
+        NetworkInterfaceInfo carrier; carrier.name = "eth0"; carrier.ip = "192.0.2.19"; carrier.netmask = "255.255.255.128";
+        NetworkInterfaceInfo other; other.name = "eth1"; other.ip = "192.0.2.20"; other.netmask = "255.255.255.0";
+        NetworkPageState n(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                ++launches;
+                QFile file(path);
+                if (!file.open(QIODevice::ReadOnly)) readError = file.errorString();
+                else request = QJsonDocument::fromJson(file.readAll()).object();
+                process->start(QCoreApplication::applicationFilePath(),
+                               {"--fake-network-helper", "failure", path});
+            }, [carrier, other] { return QVector<NetworkInterfaceInfo>{carrier, other}; });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n.ready() && !n.parametersFrozen());
+        fillServer(&n); n.setReceiver(1, "ip", "192.0.2.22");
+        n.setReceiver(0, "directInterface", "eth0"); n.setReceiver(1, "directInterface", "eth1");
+        n.setField("sync", true); n.setField("sntpIp", "192.0.2.90"); n.setField("sntpCard", "eth1");
+        n.setField("directLink", true); n.startServer(); QTRY_VERIFY(!n.busy());
+        QVERIFY2(!n.preview().isEmpty(), qPrintable(n.serverMessage()));
+        QVERIFY2(!n.parametersFrozen(), qPrintable(n.serverMessage()));
+        n.confirmNetwork(true); QTRY_VERIFY(!n.busy());
+        QCOMPARE(launches, 1); QVERIFY2(readError.isEmpty(), qPrintable(readError));
+        QVERIFY(request.value("plan").toObject().value("direct").toBool());
+        ReceiverNetworkPlan plan;
+        QVERIFY(ReceiverNetworkPlanPolicy::decode(request.value("plan").toObject(), &plan));
+        QCOMPARE(plan.legs.size(), 1); QCOMPARE(plan.legs.first().carrier, QString("eth0"));
+        QCOMPARE(plan.legs.first().addresses.first(), QString("192.0.2.19"));
+        QCOMPARE(plan.legs.first().mask, QString("255.255.255.128"));
+        const auto sync = request.value("timeSync").toObject();
+        QVERIFY(sync.contains("enabled")); QVERIFY(!sync.value("enabled").toBool());
+        QVERIFY(!n.activeServer());
+    }
+#endif
     void helperTransport_data()
     {
         QTest::addColumn<QString>("mode");

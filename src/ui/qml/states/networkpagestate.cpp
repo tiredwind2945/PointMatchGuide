@@ -7,6 +7,8 @@
 #include "platform/network/common/iec61850networkvalidation.h"
 #include <QtConcurrentRun>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkInterface>
 #include <QSet>
 #include <QTimer>
@@ -18,6 +20,15 @@ using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
 
 namespace {
+constexpr bool directLinkSupported()
+{
+#ifdef Q_OS_LINUX
+    return true;
+#else
+    return false;
+#endif
+}
+
 QVector<NetworkInterfaceInfo> readNetworkInterfaces()
 {
     QVector<NetworkInterfaceInfo> interfaces;
@@ -338,7 +349,7 @@ void NetworkPageState::establishChannels()
         if (m_config.client.channels.value(i).enabled) endpoints << m_config.client.channels.at(i).remoteIp;
     const auto target = QStringLiteral("建立当前模式通道：104 %1；61850 网卡 %2，%3 台 IED")
         .arg(channel104Supported() ? endpoints.join(QStringLiteral("、")) : QStringLiteral("不需要"))
-        .arg(serverSupported() ? m_config.server.netcard : QStringLiteral("不需要")).arg(m_selectedIeds.size());
+        .arg(serverSupported() && !m_plan.legs.isEmpty() ? m_plan.legs.first().carrier : QStringLiteral("不需要")).arg(m_selectedIeds.size());
     if (!m_imports->accounts()->authorize(this, "ESTABLISH_CHANNELS", target, [this]{ establishChannels(); })) return;
     m_editFailedConfiguration = false;
     m_startupFailed = false;
@@ -621,8 +632,7 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
         && !Iec61850ReceiverConfigPolicy::decode(snapshot.server.receiverNetworkJson, &m_receivers)) {
         setLoadMessage(QStringLiteral("接收方配置损坏，请在原界面修复后重试。")); return;
     }
-    if (m_receivers.directLink) setMessage(true, QStringLiteral("当前为历史直连接入配置；本页保存后将使用交换机接入。"));
-    m_receivers.directLink = false;
+    if (!directLinkSupported()) m_receivers.directLink = false;
     if (snapshot.server.receiverNetworkJson.isEmpty()) {
         for (auto &receiver : m_receivers.receivers)
             receiver.ip = receiver.role == QLatin1String("remote")
@@ -646,7 +656,7 @@ QVariantMap NetworkPageState::fields() const
 {
     const auto &c = m_config.client; const auto &s = m_config.server;
     return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"commonAddressSize", c.commonAddressSize}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
-        {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"side", s.netType},
+        {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"directLink", m_receivers.directLink}, {"directLinkSupported", directLinkSupported()}, {"side", s.netType},
         {"ip", s.localIp}, {"mask", s.localMask}, {"ipB", s.localIpB}, {"maskB", s.localMaskB},
         {"port", s.mmsPort}, {"sync", Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync)},
         {"sntpIp", s.sntpServer}, {"sntpCard", s.sntpInterface}, {"selectedCount", m_selectedIeds.size()}};
@@ -706,7 +716,7 @@ void NetworkPageState::refreshIedRows()
 QVariantList NetworkPageState::receivers() const
 {
     QVariantList rows;
-    for (const auto &r : m_receivers.receivers) rows.append(QVariantMap{{"name", r.name}, {"role", r.role}, {"ip", r.ip}, {"ipB", r.ipB}, {"enabled", r.enabled}});
+    for (const auto &r : m_receivers.receivers) rows.append(QVariantMap{{"name", r.name}, {"role", r.role}, {"ip", r.ip}, {"ipB", r.ipB}, {"directInterface", r.directInterface}, {"enabled", r.enabled}});
     return rows;
 }
 void NetworkPageState::refreshInterfaces()
@@ -772,7 +782,14 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     }
     else if (key == "format") c.scoFormat = number;
     else if (key == "activeChannel") { if (number < 0 || number >= max104Channels()) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
-    else if (key == "dual") s.dualNetworkEnabled = value.toBool();
+    else if (key == "dual") {
+        if (value.toBool() && m_receivers.directLink) return;
+        s.dualNetworkEnabled = value.toBool();
+    }
+    else if (key == "directLink") {
+        if (value.toBool() && (s.dualNetworkEnabled || !directLinkSupported())) return;
+        m_receivers.directLink = value.toBool();
+    }
     else if (key == "netcard" || key == "netcardB") {
         if (key == "netcard") s.netcard = text; else s.netcardB = text;
         for (const auto &entry : m_interfaces) { const auto row = entry.toMap(); if (row.value("name") != value) continue;
@@ -784,6 +801,7 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     else if (key == "mask") s.localMask = text;
     else if (key == "maskB") s.localMaskB = text;
     else if (key == "sync") {
+        if (m_receivers.directLink) return;
         s.timeSync = Iec61850TimeSyncConfigPolicy::modeName(value.toBool());
         m_timeSyncStatus = value.toBool() ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
     }
@@ -865,6 +883,7 @@ void NetworkPageState::updateReceiver(int index, const QString &key, const QStri
     if (key == "role" && (value == "remote" || value == "backend")) row.role = value;
     else if (key == "ip") row.ip = value.trimmed();
     else if (key == "ipB") row.ipB = value.trimmed();
+    else if (key == "directInterface") row.directInterface = value.trimmed();
     else if (key == "enabled") row.enabled = value == "true";
     else return;
     if (notify) { emit receiversChanged(); emit changed(); }
@@ -936,6 +955,8 @@ QString NetworkPageState::validate104() const
 QString NetworkPageState::prepareServer()
 {
     auto &s = m_config.server;
+    if (m_receivers.directLink && !directLinkSupported())
+        return QStringLiteral("当前系统不支持多网卡直连。");
     if (m_selectedIeds.isEmpty()) return m_config.ieds.isEmpty()
         ? QStringLiteral("当前工程没有可模拟的 IED，请先导入 SCD 文件。")
         : QStringLiteral("当前 IED 模拟范围为空，请恢复工程范围。");
@@ -944,6 +965,33 @@ QString NetworkPageState::prepareServer()
     if (!configError.isEmpty()) return configError;
     m_receivers.switchInterface = s.netcard; m_receivers.switchInterfaceB = s.netcardB;
     const bool useB = s.netType == "B";
+    Iec61850NetworkSettings networkA{s.netcard, s.localIp, s.localMask, s.localGateway};
+    Iec61850NetworkSettings networkB{s.netcardB, s.localIpB, s.localMaskB, s.localGatewayB};
+    if (m_receivers.directLink) {
+        QString carrier;
+        bool hasEnabledReceiver = false;
+        for (const auto &receiver : m_receivers.receivers) {
+            if (receiver.enabled) { hasEnabledReceiver = true; carrier = receiver.directInterface.trimmed(); break; }
+        }
+        if (!hasEnabledReceiver)
+            return QStringLiteral("请至少启用一个接收方。");
+        if (carrier.isEmpty())
+            return QStringLiteral("请为第一个启用的接收方选择直连网卡。");
+        bool found = false;
+        Iec61850NetworkSettings directNetwork;
+        for (const auto &card : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
+            if (card.name != carrier) continue;
+            directNetwork = {card.name, card.ip, card.netmask, {}};
+            found = true;
+            break;
+        }
+        if (!found)
+            return QStringLiteral("直连承载网卡 %1 不存在，请刷新网卡列表并重新选择。").arg(carrier);
+        const auto networkError = Iec61850NetworkValidation::validate(directNetwork);
+        if (!networkError.isEmpty())
+            return QStringLiteral("直连承载网卡 %1 的 IPv4 地址或掩码无效：%2").arg(carrier, networkError);
+        if (useB) networkB = directNetwork; else networkA = directNetwork;
+    }
     QVector<Iec61850IedAddressRow> rows;
     QVector<Iec61850ServiceEndpoint> endpoints;
     for (const auto &ied : m_config.ieds) {
@@ -958,14 +1006,23 @@ QString NetworkPageState::prepareServer()
     if (endpoints.isEmpty()) return QStringLiteral("所选 IED 没有服务 IP，请核对 SCD 中的地址。");
     auto error = Iec61850DualNetworkPolicy::validateBindings(endpoints, s.dualNetworkEnabled);
     if (!error.isEmpty()) return error;
-    error = ReceiverNetworkPlanPolicy::build(m_receivers, {s.netcard,s.localIp,s.localMask,s.localGateway},
-        {s.netcardB,s.localIpB,s.localMaskB,s.localGatewayB}, useB, s.dualNetworkEnabled, rows, &m_plan);
+    error = ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB,
+        useB, s.dualNetworkEnabled, rows, &m_plan);
     if (!error.isEmpty()) return error;
-    m_sync = {Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync), s.sntpServer, s.sntpInterface};
+    // 直连暂不支持对时；保留交换机方案的设置，切回后仍可使用。
+    m_sync = {!m_receivers.directLink && Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync), s.sntpServer, s.sntpInterface};
     error = Iec61850TimeSyncConfigPolicy::validateInput(m_sync, false, useB && !s.dualNetworkEnabled ? s.netcardB : s.netcard);
     if (error.isEmpty()) error = Iec61850TimeSyncConfigPolicy::appendToPlan(m_sync, &m_plan);
     if (!error.isEmpty()) return error;
     s.selectedIeds = m_selectedIeds; s.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(m_receivers);
+    if (m_receivers.directLink) {
+        const auto &network = useB ? networkB : networkA;
+        auto config = QJsonDocument::fromJson(s.receiverNetworkJson.toUtf8()).object();
+        config.insert(QStringLiteral("directCarrier"), QJsonObject{
+            {"leg", useB ? QStringLiteral("B") : QStringLiteral("A")},
+            {"interface", network.netcard}, {"ip", network.ip}, {"mask", network.mask}});
+        s.receiverNetworkJson = QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact));
+    }
     s.remoteDeviceClientIp.clear(); s.monitoringBackendClientIp.clear();
     for (const auto &r : m_receivers.receivers) if (r.enabled) {
         auto &ip = r.role == "remote" ? s.remoteDeviceClientIp : s.monitoringBackendClientIp;
@@ -1012,7 +1069,7 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized)
     m_config.client.remoteIp = m_config.client.channels.value(m_config.client.activeChannel).remoteIp;
     QStringList endpoints;
     for (const auto &channel : m_config.client.channels) if (channel.enabled) endpoints.append(channel.remoteIp);
-    const auto authorizationTarget = serverSection ? QStringLiteral("启动 61850：网卡 %1，%2 台 IED，%3 个接收方").arg(m_config.server.netcard).arg(m_selectedIeds.size()).arg(receivers().size()) : QStringLiteral("连接 104：%1，端口 %2").arg(endpoints.join(QStringLiteral("、"))).arg(m_config.client.remotePort);
+    const auto authorizationTarget = serverSection ? QStringLiteral("启动 61850：网卡 %1，%2 台 IED，%3 个接收方").arg(m_plan.legs.first().carrier).arg(m_selectedIeds.size()).arg(receivers().size()) : QStringLiteral("连接 104：%1，端口 %2").arg(endpoints.join(QStringLiteral("、"))).arg(m_config.client.remotePort);
     if (!startupAuthorized && !m_imports->accounts()->authorize(this, serverSection ? "START_61850_SERVICE" : "APPLY_NETWORK_104", authorizationTarget, [this,serverSection]{save(serverSection);})) return;
     const auto copy = m_config;
     if (serverSection) { m_serverStartupFailed = false; m_serverStartupPending = false; }

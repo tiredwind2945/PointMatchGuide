@@ -1245,6 +1245,76 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void directAccessPlatformPolicy()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *direct = page.item("btn_network_access_direct"); QVERIFY(direct);
+#ifdef Q_OS_LINUX
+        QVERIFY(page.network->fields().value("directLinkSupported").toBool());
+        QVERIFY(direct->isVisible());
+        page.network->setField("directLink", true);
+        QVERIFY(page.network->fields().value("directLink").toBool());
+#elif defined(Q_OS_WIN)
+        QVERIFY(!page.network->fields().value("directLinkSupported").toBool());
+        QVERIFY(!direct->isVisible());
+        auto *switchAccess = page.item("btn_network_access_switch"); QVERIFY(switchAccess);
+        QVERIFY(!switchAccess->isVisible());
+        page.network->setField("directLink", true);
+        QVERIFY(!page.network->fields().value("directLink").toBool());
+        auto *sntp = page.item("grp_network_sntp"); QVERIFY(sntp); QVERIFY(sntp->isVisible());
+        page.network->setField("sync", true); QVERIFY(page.network->fields().value("sync").toBool());
+#endif
+    }
+
+#ifdef Q_OS_LINUX
+    void singleNetworkDirectReceivers()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *network = page.network;
+        network->setField("netcard", "eth0"); network->setField("ip", "192.0.2.10");
+        network->setField("mask", "255.255.255.0");
+        network->setReceiver(0, "ip", "192.0.2.21");
+        network->setReceiver(0, "directInterface", "eth0");
+        network->addReceiver(); network->setReceiver(1, "ip", "192.0.2.22");
+        network->setReceiver(1, "directInterface", "eth1");
+        network->setField("sync", true); network->setField("sntpIp", "192.0.2.90");
+        network->setField("sntpCard", "eth1");
+
+        auto *direct = page.item("btn_network_access_direct"); QVERIFY(direct);
+        auto *sntp = page.item("grp_network_sntp"); QVERIFY(sntp);
+        auto *serviceCard = page.item("cmb_network_card_a"); QVERIFY(serviceCard);
+        auto *serverProtocol = page.item("btn_network_server_protocol"); QVERIFY(serverProtocol);
+        QVERIFY(QMetaObject::invokeMethod(serverProtocol, "clicked"));
+        auto *mask = page.item("le_network_mask"); QVERIFY(mask);
+        auto *card0 = page.item("cmb_network_receiver_card_0"); QVERIFY(card0);
+        auto *card1 = page.item("cmb_network_receiver_card_1"); QVERIFY(card1);
+        QVERIFY(!network->fields().value("directLink").toBool());
+        QVERIFY(sntp->isVisible()); QVERIFY(serviceCard->isVisible()); QVERIFY(mask->isVisible()); QVERIFY(!card0->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(direct, "clicked"));
+        QTRY_VERIFY(network->fields().value("directLink").toBool());
+        QTRY_VERIFY(!sntp->isVisible()); QTRY_VERIFY(!serviceCard->isVisible()); QTRY_VERIFY(!mask->isVisible());
+        QTRY_VERIFY(card0->isVisible()); QTRY_VERIFY(card1->isVisible());
+        network->setField("sync", false);
+        QVERIFY(network->fields().value("sync").toBool());
+        network->setField("dual", true);
+        QVERIFY(!network->fields().value("dual").toBool());
+
+        network->setField("directLink", false);
+        QVERIFY(network->fields().value("sync").toBool()); QTRY_VERIFY(sntp->isVisible());
+        QTRY_VERIFY(serviceCard->isVisible()); QTRY_VERIFY(mask->isVisible());
+        network->setField("directLink", true);
+        QTRY_VERIFY(!serviceCard->isVisible());
+        QCOMPARE(network->receivers()[1].toMap().value("directInterface").toString(), QString("eth1"));
+        network->setField("directLink", false);
+        QVERIFY(network->fields().value("sync").toBool());
+        network->setField("dual", true); QVERIFY(network->fields().value("dual").toBool());
+        network->setField("directLink", true); QVERIFY(!network->fields().value("directLink").toBool());
+        network->setField("dual", false); network->setField("directLink", true);
+        QCOMPARE(network->receivers()[1].toMap().value("directInterface").toString(), QString("eth1"));
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+#endif
+
     void savedReceiverConfigurations_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<int>("count");
@@ -1269,7 +1339,7 @@ private slots:
             const auto ip = QString("192.0.2.%1").arg(30 + i), ipB = QString("198.51.100.%1").arg(30 + i);
             const bool enabled = i != 2;
             config.receivers.append({name, role, ip, ipB, {}, enabled});
-            expected.append(QVariantMap{{"name", name}, {"role", role}, {"ip", ip}, {"ipB", ipB}, {"enabled", enabled}});
+            expected.append(QVariantMap{{"name", name}, {"role", role}, {"ip", ip}, {"ipB", ipB}, {"directInterface", QString()}, {"enabled", enabled}});
         }
         auto server = snapshot.server;
         server.netcard = "eth0"; server.localIp = "192.0.2.10"; server.localMask = "255.255.255.0";

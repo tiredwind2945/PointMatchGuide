@@ -75,6 +75,13 @@ ColumnLayout {
         }
         return null
     }
+    function directCardInput() {
+        for (let i = 0; i < page.receiverRows.length; ++i) {
+            if (page.receiverRows[i].enabled)
+                return findInput(page, "cmb_network_receiver_card_" + i)
+        }
+        return findInput(page, "btn_network_add_receiver")
+    }
     function revealConfigurationError(serverSection) {
         if (!serverSection) {
             const channels = page.network.channels
@@ -100,12 +107,12 @@ ColumnLayout {
             revealInput(findInput(page, used.length > 0 ? "cmb_network_active" : page.network.max104Channels === 1 ? "chk_network_104_0" : "btn_network_add_channel"))
             return
         }
-        if (!page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
+        if (!page.f.directLink && !page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
         if (page.f.dual && (!page.f.netcardB || page.f.netcard === page.f.netcardB)) { revealInput(findInput(page, "cmb_network_card_b")); return }
         if (page.f.selectedCount === 0 || page.network.serverMessage.includes("IED")) {
             revealInput(page.f.selectedCount === 0 && page.network.iedCount > 0 ? restoreIeds : iedCount); return
         }
-        const names = ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
+        const names = page.f.directLink ? [] : ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
         for (const name of names) {
             const kind = name.startsWith("mask") ? "mask" : name === "sntpIp" ? "sntpIp" : "ip"
             if (page.network.addressInputError(kind, String(page.f[name] || ""))) {
@@ -122,6 +129,17 @@ ColumnLayout {
                     revealInput(findInput(page, "le_network_receiver_" + side + "_" + i)); return
                 }
             }
+        }
+        if (page.f.directLink) {
+            const cards = []
+            for (let i = 0; i < receivers.length; ++i) {
+                if (!receivers[i].enabled) continue
+                if (!receivers[i].directInterface || cards.includes(receivers[i].directInterface)) {
+                    revealInput(findInput(page, "cmb_network_receiver_card_" + i)); return
+                }
+                cards.push(receivers[i].directInterface)
+            }
+            revealInput(directCardInput())
         }
     }
     Component.onCompleted: {
@@ -706,11 +724,12 @@ ColumnLayout {
                                             Row {
                                                 anchors.centerIn: parent
                                                 Action { objectName: "btn_network_single"; implicitWidth: 48; implicitHeight: 28; leftPadding: 6; rightPadding: 6; topPadding: 4; bottomPadding: 4; text: "单网"; flat: true; checkable: true; checked: !page.f.dual; enabled: page.editServer; onClicked: page.network.setField("dual", false) }
-                                                Action { objectName: "btn_network_dual"; implicitWidth: 48; implicitHeight: 28; leftPadding: 6; rightPadding: 6; topPadding: 4; bottomPadding: 4; text: "双网"; flat: true; checkable: true; checked: page.f.dual; enabled: page.editServer; onClicked: page.network.setField("dual", true) }
+                                                Action { objectName: "btn_network_dual"; implicitWidth: 48; implicitHeight: 28; leftPadding: 6; rightPadding: 6; topPadding: 4; bottomPadding: 4; text: "双网"; flat: true; checkable: true; checked: page.f.dual; enabled: page.editServer && !page.f.directLink; onClicked: page.network.setField("dual", true) }
                                             }
                                         }
                                     }
                                     GridLayout {
+                                        visible: !page.f.directLink
                                         Layout.fillWidth: true; columns: serverCard.width >= 700 ? 2 : 1; columnSpacing: 14; rowSpacing: 12
                                         ColumnLayout {
                                             Layout.fillWidth: true; Layout.preferredWidth: 1; enabled: page.editServer
@@ -725,7 +744,7 @@ ColumnLayout {
                                         }
                                         Entry { visible: false; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
                                     }
-                                    Label { Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡；地址有误时请检查系统网卡配置并重新选择网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
+                                    Label { visible: !page.f.directLink; Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡；地址有误时请检查系统网卡配置并重新选择网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider {}
                                     RowLayout {
                                         Layout.fillWidth: true; Layout.topMargin: 4
@@ -872,12 +891,14 @@ ColumnLayout {
                                                 readOnly: true
                                             }
                                         }
-                                        Entry { label: "子网掩码 A"; field: "mask"; enabled: page.editServer; Layout.preferredWidth: 1 }
+                                        Entry { visible: !page.f.directLink; label: "子网掩码 A"; field: "mask"; enabled: page.editServer; Layout.preferredWidth: 1 }
                                         Entry { visible: page.f.dual; label: "子网掩码 B"; field: "maskB"; enabled: page.editServer; Layout.preferredWidth: 1 }
                                     }
                                 }
-                                Divider {}
+                                Divider { visible: !page.f.directLink }
                                 ColumnLayout {
+                                    objectName: "grp_network_sntp"
+                                    visible: !page.f.directLink
                                     Layout.fillWidth: true; Layout.fillHeight: false; Layout.margins: 24
                                     Layout.topMargin: 16; Layout.bottomMargin: 16; spacing: 8
                                     SectionToggle {
@@ -912,6 +933,30 @@ ColumnLayout {
                                 SectionHeading {
                                     title: "接入方案配置"
                                     Label { text: page.receiverRows.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: page.f.directLinkSupported && (!page.f.dual || page.f.directLink)
+                                    Label { text: "接入方式"; color: page.colors.muted; font.pixelSize: 13 }
+                                    Item { Layout.fillWidth: true }
+                                    Action {
+                                        objectName: "btn_network_access_switch"
+                                        text: "交换机接入"; flat: true; checkable: true
+                                        checked: !page.f.directLink; enabled: page.editServer
+                                        onClicked: page.network.setField("directLink", false)
+                                    }
+                                    Action {
+                                        objectName: "btn_network_access_direct"
+                                        text: "多网卡直连"; flat: true; checkable: true
+                                        visible: page.f.directLinkSupported
+                                        checked: page.f.directLink; enabled: page.editServer && !page.f.dual
+                                        onClicked: page.network.setField("directLink", true)
+                                    }
+                                }
+                                Label {
+                                    visible: page.f.directLink
+                                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12
+                                    text: "每台启用的设备须使用不同网卡，系统自动选择其中一张承载服务地址；各设备与服务地址须处于同一网段。直连时不启用 SNTP；切回交换机接入后可恢复原对时设置。若需双网，请先切回交换机接入。"
                                 }
                                 Repeater {
                                     model: page.receiverRows.length
@@ -997,6 +1042,25 @@ ColumnLayout {
                                                         onEditingFinished: { page.network.setReceiver(index, "ipB", text); draftPending = false; editedLength = -1 }
                                                     }
                                                 }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: 2
+                                                    visible: page.f.directLink && page.f.directLinkSupported
+                                                    Label { text: "直连网卡"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    NetCombo {
+                                                        objectName: "cmb_network_receiver_card_" + index
+                                                        onCard: true; Layout.fillWidth: true; implicitWidth: 100
+                                                        requiredSelection: true
+                                                        model: page.network.interfaces; textRole: "title"; valueRole: "name"
+                                                        currentIndex: {
+                                                            const cards = page.network.interfaces
+                                                            for (let i = 0; i < cards.length; ++i)
+                                                                if (cards[i].name === receiver.directInterface) return i
+                                                            return -1
+                                                        }
+                                                        displayText: currentIndex >= 0 ? currentText : (receiver.directInterface || "请选择网卡")
+                                                        onActivated: page.network.setReceiver(index, "directInterface", currentValue)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1035,7 +1099,7 @@ ColumnLayout {
                         for (let i = 0; i < page.network.max104Channels; ++i) {
                             if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
                         }
-                        revealInput(findInput(page, "cmb_network_card_a"))
+                        revealInput(page.f.directLink ? directCardInput() : findInput(page, "cmb_network_card_a"))
                     }
                 }
             }

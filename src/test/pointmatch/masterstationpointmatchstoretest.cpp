@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include "pointmatch/masterstationpointmatch/store/masterstationrepository.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/iedstore.h"
@@ -242,6 +243,37 @@ bool repositoryContract()
         "默认零偏移应兼容既有冻结依据");
     ok &= require(!snapshot.basis.value("104").toObject().contains("commonAddressSize"),
         "默认两字节公共地址应兼容既有冻结依据");
+    auto directMms = mms;
+    directMms.dualNetworkEnabled = false;
+    directMms.localIp = "198.51.100.2"; directMms.localMask = "255.255.255.0";
+    directMms.localGateway = "198.51.100.1";
+    QJsonObject direct{{"mode", "direct"}, {"directCarrier", QJsonObject{
+        {"leg", "A"}, {"interface", "direct0"}, {"ip", "192.0.2.2"}, {"mask", "255.255.255.0"}}}};
+    const auto saveDirect = [&] {
+        directMms.receiverNetworkJson = QString::fromUtf8(QJsonDocument(direct).toJson(QJsonDocument::Compact));
+        return channels.saveProtocol61850Config(1, directMms);
+    };
+    ok &= require(saveDirect(), "直连承载网卡依据应保存");
+    const auto directSnapshot = MasterStationRepository::read(directory.path());
+    const auto directBasis = directSnapshot.basis.value("61850").toObject();
+    ok &= require(directSnapshot.error.isEmpty() && directBasis.value("interfaceA").toString() == "direct0"
+        && directBasis.value("ipA").toString() == "192.0.2.2"
+        && directBasis.value("maskA").toString() == "255.255.255.0"
+        && directBasis.value("gatewayA").toString().isEmpty(), "任务依据应记录实际直连 A 网地址而非交换机设置");
+    auto carrier = direct.value("directCarrier").toObject();
+    carrier["ip"] = "192.0.2.3"; direct["directCarrier"] = carrier;
+    ok &= require(saveDirect() && MasterStationRepository::read(directory.path()).basis != directSnapshot.basis,
+        "直连承载地址变化应改变任务依据");
+    directMms.netType = "B"; carrier["leg"] = "B"; direct["directCarrier"] = carrier;
+    ok &= require(saveDirect(), "B 网直连承载依据应保存");
+    const auto directB = MasterStationRepository::read(directory.path()).basis.value("61850").toObject();
+    ok &= require(directB.value("interfaceB").toString() == "direct0" && directB.value("ipB").toString() == "192.0.2.3"
+        && directB.value("maskB").toString() == "255.255.255.0", "B 网任务依据应记录实际直连地址");
+    direct.remove("directCarrier");
+    ok &= require(saveDirect() && MasterStationRepository::read(directory.path()).error.contains("承载网卡依据"),
+        "缺失直连承载依据时应拒绝生成误导性任务依据");
+    ok &= require(channels.saveProtocol61850Config(1, mms) && MasterStationRepository::read(directory.path()).basis == snapshot.basis,
+        "切回交换机后任务依据应保持原配置");
     bool gate=false,invalidGate=false;
     for(const auto &route:snapshot.routes) {
         gate |= route.communicationControl && route.mapping.masterPointId==gateMaster && route.mapping.rcdPointId==gateId

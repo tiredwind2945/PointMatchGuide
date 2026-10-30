@@ -352,7 +352,27 @@ MasterStationSnapshot MasterStationRepository::read(const QString& directory, in
     }
     if (out.error.isEmpty()) {
         const auto files = project.getProjectFiles(0, &out.error);
-        if (out.error.isEmpty()) buildTaskBasis(out, metadata, files, iedRecords, config104, config61850);
+        auto basisConfig = config61850;
+        const auto receiverConfig = QJsonDocument::fromJson(config61850.receiverNetworkJson.toUtf8()).object();
+        if (receiverConfig.value("mode").toString() == QLatin1String("direct")) {
+            const auto carrier = receiverConfig.value("directCarrier").toObject();
+            const auto leg = carrier.value("leg").toString();
+            const auto card = carrier.value("interface").toString();
+            const auto ip = carrier.value("ip").toString();
+            const auto mask = carrier.value("mask").toString();
+            if (config61850.dualNetworkEnabled || leg != config61850.netType
+                || (leg != QLatin1String("A") && leg != QLatin1String("B"))
+                || card.isEmpty() || ip.isEmpty() || mask.isEmpty()) {
+                out.error = QStringLiteral("直连通道缺少有效的承载网卡依据，请重新建立通道。");
+            } else if (leg == QLatin1String("B")) {
+                basisConfig.netcardB = card; basisConfig.localIpB = ip;
+                basisConfig.localMaskB = mask; basisConfig.localGatewayB.clear();
+            } else {
+                basisConfig.netcard = card; basisConfig.localIp = ip;
+                basisConfig.localMask = mask; basisConfig.localGateway.clear();
+            }
+        }
+        if (out.error.isEmpty()) buildTaskBasis(out, metadata, files, iedRecords, config104, basisConfig);
     }
     if (out.error.isEmpty()) out.runs = results.loadRunSummaries(1, &out.error);
     if (out.error.isEmpty()) out.latestRun = runId > 0 ? results.loadRun(runId, &out.error) : results.loadLatestRun(1, &out.error);
