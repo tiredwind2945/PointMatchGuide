@@ -1245,6 +1245,46 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void refreshInterfacesAcrossAccessModes()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
+        auto *localHeading = page.item("grp_network_local_heading"); QVERIFY(localHeading);
+        auto *accessHeading = page.item("grp_network_access_heading"); QVERIFY(accessHeading);
+        auto *refresh = page.item("btn_network_refresh"); QVERIFY(refresh);
+        auto *single = page.item("btn_network_single"); QVERIFY(single);
+        auto *dual = page.item("btn_network_dual"); QVERIFY(dual);
+        auto *direct = page.item("btn_network_access_direct"); QVERIFY(direct);
+        auto *switchAccess = page.item("btn_network_access_switch"); QVERIFY(switchAccess);
+        QSignalSpy changed(page.network, &NetworkPageState::changed);
+        QVERIFY(changed.isValid());
+        auto verifyRefresh = [&] {
+            QVERIFY(accessHeading->isVisible()); QVERIFY(refresh->isVisible()); QVERIFY(refresh->isEnabled());
+            changed.clear(); QVERIFY(page.click(refresh)); QVERIFY(!changed.isEmpty());
+        };
+        QVERIFY(localHeading->isVisible()); QVERIFY(single->isVisible()); QVERIFY(dual->isVisible());
+        verifyRefresh();
+
+#ifdef Q_OS_LINUX
+        QVERIFY(page.click(direct)); QTRY_VERIFY(page.network->fields().value("directLink").toBool());
+        QVERIFY(!localHeading->isVisible()); QVERIFY(!single->isVisible()); QVERIFY(!dual->isVisible());
+        QVERIFY(page.capture(".direct-headings"));
+        verifyRefresh();
+        QVERIFY(page.click(switchAccess)); QTRY_VERIFY(!page.network->fields().value("directLink").toBool());
+        QVERIFY(localHeading->isVisible()); QVERIFY(single->isVisible()); QVERIFY(dual->isVisible());
+#else
+        QVERIFY(!direct->isVisible()); QVERIFY(!switchAccess->isVisible());
+#endif
+        QVERIFY(page.click(dual)); QTRY_VERIFY(page.network->fields().value("dual").toBool());
+        QVERIFY(localHeading->isVisible()); QVERIFY(!direct->isVisible()); QVERIFY(!switchAccess->isVisible());
+        verifyRefresh();
+        QVERIFY(page.click(single)); QTRY_VERIFY(!page.network->fields().value("dual").toBool());
+        QVERIFY(localHeading->isVisible()); verifyRefresh();
+        page.window->resize(page.window->minimumWidth(), 1000);
+        QTRY_COMPARE(page.window->width(), page.window->minimumWidth());
+        verifyRefresh();
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
     void directAccessPlatformPolicy()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));

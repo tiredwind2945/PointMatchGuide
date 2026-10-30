@@ -448,7 +448,12 @@ ColumnLayout {
                     id: clientColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { objectName: "grp_network_104_header"; title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接通信网关机 / 远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
+                    PanelHeader {
+                        id: clientHeader; objectName: "grp_network_104_header"
+                        Layout.preferredHeight: page.f.directLink && page.wide && page.network.serverSupported
+                            ? Math.max(implicitHeight, serverHeader.implicitHeight) : implicitHeight
+                        title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接通信网关机 / 远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg"
+                    }
                     Divider {}
                     ScrollView {
                         id: clientScroll
@@ -651,7 +656,12 @@ ColumnLayout {
                     id: serverColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { title: "61850 服务端"; subtitle: "模拟 IED，向接收设备提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg" }
+                    PanelHeader {
+                        id: serverHeader
+                        Layout.preferredHeight: page.f.directLink && page.wide && page.network.channel104Supported
+                            ? Math.max(implicitHeight, clientHeader.implicitHeight) : implicitHeight
+                        title: "61850 服务端"; subtitle: "模拟 IED，向接收设备提供数据"; imageSource: page.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg"
+                    }
                     Divider {}
                     ScrollView {
                         id: serverScroll
@@ -677,47 +687,9 @@ ColumnLayout {
                                     Layout.topMargin: 16; Layout.bottomMargin: 16; spacing: 8
                                     Layout.alignment: Qt.AlignTop
                                     SectionHeading {
+                                        objectName: "grp_network_local_heading"
+                                        visible: !page.f.directLink
                                         title: "本机网络"
-                                        Action {
-                                            id: refreshCards
-                                            objectName: "btn_network_refresh"
-                                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
-                                            implicitWidth: 34; implicitHeight: 34
-                                            leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
-                                            flat: true; display: AbstractButton.IconOnly
-                                            icon.width: 20; icon.height: 20
-                                            icon.source: "qrc:/qml/assets/networkrefresh.svg"
-                                            Accessible.name: "刷新网卡"
-                                            ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
-                                            enabled: page.editServer
-                                            onClicked: page.network.refreshInterfaces()
-                                            background: Rectangle {
-                                                radius: 6
-                                                color: refreshCards.down || refreshCards.hovered || refreshCards.visualFocus
-                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-                                            }
-                                        }
-                                        Action {
-                                            id: cleanupNetwork
-                                            objectName: "btn_network_cleanup"
-                                            visible: page.network.recoveryPending
-                                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
-                                            implicitWidth: 34; implicitHeight: 34
-                                            leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
-                                            flat: true; display: AbstractButton.IconOnly
-                                            icon.source: "qrc:/qml/assets/networkcleanup.svg"
-                                            icon.width: 20; icon.height: 20
-                                            Accessible.name: "清理临时网络配置"
-                                            ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
-                                            enabled: page.network.canOperate && page.network.ready && !page.network.busy
-                                                && !page.network.activeServer && !page.network.active104 && !page.network.preview
-                                            onClicked: page.network.restoreNetwork()
-                                            background: Rectangle {
-                                                radius: 6
-                                                color: cleanupNetwork.down || cleanupNetwork.hovered || cleanupNetwork.visualFocus
-                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-                                            }
-                                        }
                                         Rectangle {
                                             implicitWidth: 102; implicitHeight: 34; radius: 6
                                             color: page.colors.themeColor("#1a315f", "#f7f9fc", "#151c23")
@@ -745,11 +717,14 @@ ColumnLayout {
                                         Entry { visible: false; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
                                     }
                                     Label { visible: !page.f.directLink; Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡；地址有误时请检查系统网卡配置并重新选择网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
-                                    Divider {}
+                                    Divider { visible: !page.f.directLink }
                                     RowLayout {
-                                        Layout.fillWidth: true; Layout.topMargin: 4
+                                        Layout.fillWidth: true; Layout.topMargin: page.f.directLink ? 0 : 4
                                         SectionToggle {
                                             id: details; objectName: "btn_network_ieds"
+                                            implicitHeight: page.f.directLink ? 34 : Math.max(28, contentItem.implicitHeight)
+                                            Binding { target: details; property: "topPadding"; value: 0; when: page.f.directLink }
+                                            Binding { target: details; property: "bottomPadding"; value: 0; when: page.f.directLink }
                                             text: "模拟 IED · " + (page.f.dual ? "双网" : "单网")
                                             contentItem: RowLayout {
                                                 spacing: 8
@@ -934,23 +909,72 @@ ColumnLayout {
                                     title: "接入方案配置"
                                     Label { text: page.receiverRows.length + " 台"; font.pixelSize: 13; color: page.colors.muted }
                                 }
-                                RowLayout {
+                                GridLayout {
+                                    objectName: "grp_network_access_heading"
                                     Layout.fillWidth: true
-                                    visible: page.f.directLinkSupported && (!page.f.dual || page.f.directLink)
-                                    Label { text: "接入方式"; color: page.colors.muted; font.pixelSize: 13 }
-                                    Item { Layout.fillWidth: true }
-                                    Action {
-                                        objectName: "btn_network_access_switch"
-                                        text: "交换机接入"; flat: true; checkable: true
-                                        checked: !page.f.directLink; enabled: page.editServer
-                                        onClicked: page.network.setField("directLink", false)
+                                    columns: width >= 350 ? 2 : 1
+                                    columnSpacing: 0; rowSpacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: "接入方式"; color: page.colors.muted; font.pixelSize: 13 }
+                                        Action {
+                                            id: refreshCards
+                                            objectName: "btn_network_refresh"
+                                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                                            implicitWidth: 34; implicitHeight: 34
+                                            leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
+                                            flat: true; display: AbstractButton.IconOnly
+                                            icon.width: 20; icon.height: 20
+                                            icon.source: "qrc:/qml/assets/networkrefresh.svg"
+                                            Accessible.name: "刷新网卡"
+                                            ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
+                                            enabled: page.editServer
+                                            onClicked: page.network.refreshInterfaces()
+                                            background: Rectangle {
+                                                radius: 6
+                                                color: refreshCards.down || refreshCards.hovered || refreshCards.visualFocus
+                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
+                                            }
+                                        }
+                                        Action {
+                                            id: cleanupNetwork
+                                            objectName: "btn_network_cleanup"
+                                            visible: page.network.recoveryPending
+                                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                                            implicitWidth: 34; implicitHeight: 34
+                                            leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
+                                            flat: true; display: AbstractButton.IconOnly
+                                            icon.source: "qrc:/qml/assets/networkcleanup.svg"
+                                            icon.width: 20; icon.height: 20
+                                            Accessible.name: "清理临时网络配置"
+                                            ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
+                                            enabled: page.network.canOperate && page.network.ready && !page.network.busy
+                                                && !page.network.activeServer && !page.network.active104 && !page.network.preview
+                                            onClicked: page.network.restoreNetwork()
+                                            background: Rectangle {
+                                                radius: 6
+                                                color: cleanupNetwork.down || cleanupNetwork.hovered || cleanupNetwork.visualFocus
+                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
                                     }
-                                    Action {
-                                        objectName: "btn_network_access_direct"
-                                        text: "多网卡直连"; flat: true; checkable: true
-                                        visible: page.f.directLinkSupported
-                                        checked: page.f.directLink; enabled: page.editServer && !page.f.dual
-                                        onClicked: page.network.setField("directLink", true)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        visible: page.f.directLinkSupported && (!page.f.dual || page.f.directLink)
+                                        Item { Layout.fillWidth: true }
+                                        Action {
+                                            objectName: "btn_network_access_switch"
+                                            text: "交换机接入"; flat: true; checkable: true
+                                            checked: !page.f.directLink; enabled: page.editServer
+                                            onClicked: page.network.setField("directLink", false)
+                                        }
+                                        Action {
+                                            objectName: "btn_network_access_direct"
+                                            text: "多网卡直连"; flat: true; checkable: true
+                                            checked: page.f.directLink; enabled: page.editServer && !page.f.dual
+                                            onClicked: page.network.setField("directLink", true)
+                                        }
                                     }
                                 }
                                 Label {
