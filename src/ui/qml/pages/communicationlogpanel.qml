@@ -1,4 +1,4 @@
-// Ported from PowerCommTools CommunicationLogPanel.qml; injected controller, live 104 scope.
+// Shared communication log panel; the owning page supplies the controller and scope.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -11,6 +11,8 @@ Panel {
     // 同一日志控制器可能被多个页面展示。只有当前可交互的面板可以
     // 自动滚动、确认新增计数或响应控制器发出的定位请求。
     property bool active: true
+    // Some protocols expose events without a reliable packet capture.
+    property bool eventsOnly: false
     property int currentTab: 0
     property bool autoScroll: true
     property bool detailsExpanded: false
@@ -36,7 +38,7 @@ Panel {
         || logController.sessionFilter.length > 0
     readonly property bool groupScopeAvailable: logController.sessionGroupOptions.length > 0
         || logController.sessionGroupFilter.length > 0
-    readonly property bool searchesDiffer: logController.eventSearchText !== logController.frameSearchText
+    readonly property bool searchesDiffer: !eventsOnly && logController.eventSearchText !== logController.frameSearchText
     readonly property bool frameFiltersActive: logController.frameSearchText !== ""
         || logController.frameDirectionFilter !== ""
         || logController.frameLayerFilter !== ""
@@ -171,7 +173,7 @@ Panel {
         if (parts.length === 0 && logController.statusMessage)
             parts.push(logController.statusMessage);
         if (parts.length === 0)
-            parts.push(qsTr("协议日志 · 不代表网络交付"));
+            parts.push(eventsOnly ? qsTr("通信事件 · 不代表对端实收") : qsTr("协议日志 · 不代表网络交付"));
         return parts.join(" · ");
     }
     function followLatestIfActive() {
@@ -233,7 +235,7 @@ Panel {
         // 否则 104 客户端的“组 N · 尝试 N · 会话 N · 端点”会在标题里重复“会话”字样。
         const parts = [];
         if (logController.channelFilter)
-            parts.push(qsTr("通道 %1").arg(logController.channelFilter));
+            parts.push(eventsOnly ? logController.channelFilter : qsTr("通道 %1").arg(logController.channelFilter));
         if (logController.sessionGroupFilter)
             parts.push(logController.sessionGroupLabels[logController.sessionGroupFilter]
                        || logController.sessionGroupFilter);
@@ -243,7 +245,7 @@ Panel {
     }
     function sourceDescription(channelId, sessionId, remoteEndpoint) {
         const channel = logController.channelOptions.length > 1
-            ? qsTr("通道 %1 · ").arg(channelId || qsTr("未记录")) : "";
+            ? (eventsOnly ? qsTr("%1 · ") : qsTr("通道 %1 · ")).arg(channelId || qsTr("未记录")) : "";
         return channel + qsTr("对端 %1 · 会话 %2")
             .arg(remoteEndpoint || qsTr("未记录")).arg(sessionId || qsTr("未记录"));
     }
@@ -382,7 +384,19 @@ Panel {
         id: eventDetails
         readonly property var record: root.logController.selectedEventData
         readonly property var evidence: root.logController.selectedEventEvidence
-        readonly property var contextFields: evidence.contextFields || []
+        readonly property var contextFields: {
+            const fields = (evidence.contextFields || []).slice();
+            if (!root.eventsOnly) return fields;
+            const metadata = record.metadata || {};
+            const identityFields = [["ied", qsTr("IED"), metadata.ied], ["networkLeg", qsTr("网络"), metadata.networkLeg],
+                                    ["accessPoint", qsTr("AP"), metadata.accessPoint], ["associationId", qsTr("会话编号"), metadata.associationId]];
+            for (const [key, label, value] of identityFields) {
+                if (value !== undefined && value !== null && String(value).length > 0
+                        && !(key === "associationId" && String(value) === "0"))
+                    fields.push({key: key, label: label, value: String(value)});
+            }
+            return fields;
+        }
         readonly property real preferredContentHeight: evidenceContent.implicitHeight + (actionRow.visible ? actionRow.implicitHeight + spacing : 0)
         spacing: 6
         ScrollView {
@@ -405,18 +419,19 @@ Panel {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("请求 / 关联号：%1    会话：%2").arg(eventDetails.record.correlationId || qsTr("未记录")).arg(eventDetails.record.session || qsTr("未记录"))
+                    text: root.eventsOnly ? qsTr("会话：%1").arg(eventDetails.record.session || qsTr("未记录"))
+                        : qsTr("请求 / 关联号：%1    会话：%2").arg(eventDetails.record.correlationId || qsTr("未记录")).arg(eventDetails.record.session || qsTr("未记录"))
                     wrapMode: Text.WrapAnywhere
                     color: Theme.secondaryText
                     font.pixelSize: Theme.fontSmall
                 }
                 GridLayout {
                     Layout.fillWidth: true
-                    columns: eventDetails.width >= 560 ? 2 : 1
+                    columns: !root.eventsOnly && eventDetails.width >= 560 ? 2 : 1
                     columnSpacing: 20
                     rowSpacing: 10
                     Repeater {
-                        model: [eventDetails.contextFields, eventDetails.evidence.diagnosticFields || []]
+                        model: root.eventsOnly ? [eventDetails.contextFields] : [eventDetails.contextFields, eventDetails.evidence.diagnosticFields || []]
                         ColumnLayout {
                             required property var modelData
                             required property int index
@@ -438,6 +453,7 @@ Panel {
                                     Layout.fillWidth: true
                                     spacing: 10
                                     Label {
+                                        objectName: modelData.key ? "lbl_communicationlog_event_context_" + modelData.key : ""
                                         text: modelData.label
                                         Layout.preferredWidth: 62
                                         Layout.alignment: Qt.AlignTop
@@ -445,6 +461,7 @@ Panel {
                                         font.pixelSize: Theme.fontSmall
                                     }
                                     TextEdit {
+                                        objectName: modelData.key ? "txb_communicationlog_event_context_" + modelData.key : ""
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                         text: modelData.value
@@ -461,6 +478,7 @@ Panel {
                 }
                 Label {
                     Layout.fillWidth: true
+                    visible: !root.eventsOnly
                     text: qsTr("协议 TX 记录不等于链路已发送；关联 RX 不等于业务应答成功。")
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
@@ -494,8 +512,8 @@ Panel {
             visible: !!eventDetails.record.sequence
             spacing: 8
             Action { objectName: "btn_communicationlog_copyeventdetails"; text: qsTr("复制完整详情"); implicitHeight: 24; onClicked: root.logController.copySelectedEventDetails() }
-            Action { objectName: "btn_communicationlog_showrelated"; text: qsTr("查看关联报文"); visible: root.logController.selectedEventHasRelatedFrames && eventDetails.evidence.sessionAvailable === true; enabled: visible; accent: true; outlined: root.logController.frameViewScope === "related"; implicitHeight: 24; onClicked: { searchDelay.stop(); root.logController.showRelatedFrames(); } }
-            Action { objectName: "btn_communicationlog_showsession"; text: qsTr("同会话上下文"); visible: eventDetails.evidence.sessionAvailable === true; enabled: visible; accent: true; outlined: root.logController.frameViewScope === "session"; implicitHeight: 24; onClicked: { searchDelay.stop(); root.logController.showSessionFrames(); } }
+            Action { objectName: "btn_communicationlog_showrelated"; text: qsTr("查看关联报文"); visible: !root.eventsOnly && root.logController.selectedEventHasRelatedFrames && eventDetails.evidence.sessionAvailable === true; enabled: visible; accent: true; outlined: root.logController.frameViewScope === "related"; implicitHeight: 24; onClicked: { searchDelay.stop(); root.logController.showRelatedFrames(); } }
+            Action { objectName: "btn_communicationlog_showsession"; text: qsTr("同会话上下文"); visible: !root.eventsOnly && eventDetails.evidence.sessionAvailable === true; enabled: visible; accent: true; outlined: root.logController.frameViewScope === "session"; implicitHeight: 24; onClicked: { searchDelay.stop(); root.logController.showSessionFrames(); } }
             Item { Layout.fillWidth: true }
         }
     }
@@ -610,7 +628,7 @@ Panel {
     function commitSearch() {
         const searchText = globalSearch.text;
         root.logController.eventSearchText = searchText;
-        root.logController.frameSearchText = searchText;
+        if (!root.eventsOnly) root.logController.frameSearchText = searchText;
     }
     Connections {
         target: root.logController
@@ -874,10 +892,10 @@ Panel {
     AppMenu {
         id: exportMenu
         AppMenuItem { text: qsTr("导出事件…"); iconName: "download"; enabled: root.logController.eventCount > 0 && !root.logController.exporting; onTriggered: root.beginExport(0) }
-        AppMenuItem { text: qsTr("导出报文…"); iconName: "download"; enabled: root.logController.frameCount > 0 && !root.logController.exporting; onTriggered: root.beginExport(1) }
+        AppMenuItem { text: qsTr("导出报文…"); visible: !root.eventsOnly; iconName: "download"; enabled: root.logController.frameCount > 0 && !root.logController.exporting; onTriggered: root.beginExport(1) }
         AppMenuItem { objectName: "btn_communicationlog_retryexport"; text: qsTr("重试上次导出…"); iconName: "refresh"; enabled: root.logController.preparedExportAvailable && !root.logController.exporting; onTriggered: root.retryPreparedExport() }
-        MenuRule {}
-        AppMenuItem { objectName: "btn_communicationlog_resavesnapshot"; text: qsTr("再次保存现场快照…"); iconName: "save"; enabled: root.logController.snapshotAvailable && !root.logController.exporting; onTriggered: snapshotDialog.open() }
+        MenuRule { visible: !root.eventsOnly }
+        AppMenuItem { objectName: "btn_communicationlog_resavesnapshot"; visible: !root.eventsOnly; text: qsTr("再次保存现场快照…"); iconName: "save"; enabled: root.logController.snapshotAvailable && !root.logController.exporting; onTriggered: snapshotDialog.open() }
     }
     AppMenu {
         id: moreMenu
@@ -890,13 +908,13 @@ Panel {
         }
         MenuRule {}
         AppMenuItem { text: qsTr("重置所有筛选"); iconName: "refresh"; onTriggered: root.resetFilters() }
-        AppMenuItem { text: qsTr("定位关联事件"); iconName: "link"; enabled: root.logController.selectedFrameCorrelationId.length > 0; onTriggered: root.logController.showRelatedEvents() }
+        AppMenuItem { text: qsTr("定位关联事件"); visible: !root.eventsOnly; iconName: "link"; enabled: root.logController.selectedFrameCorrelationId.length > 0; onTriggered: root.logController.showRelatedEvents() }
         AppMenuItem { text: qsTr("收起详情"); iconName: "chevron"; visible: root.inlineDetails; onTriggered: root.detailsExpanded = false }
-        MenuRule {}
-        AppMenuItem { objectName: "btn_communicationlog_logsettings"; text: qsTr("日志设置…"); iconName: "settings"; visible: !root.logController.offline; onTriggered: root.openLogSettings() }
+        MenuRule { visible: !root.eventsOnly }
+        AppMenuItem { objectName: "btn_communicationlog_logsettings"; text: qsTr("日志设置…"); iconName: "settings"; visible: !root.eventsOnly && !root.logController.offline; onTriggered: root.openLogSettings() }
         MenuRule {}
         AppMenuItem { text: qsTr("清空全部事件"); iconName: "trash"; destructive: true; visible: !root.logController.offline; onTriggered: root.logController.clearEvents() }
-        AppMenuItem { text: qsTr("清空全部报文"); iconName: "trash"; destructive: true; visible: !root.logController.offline; onTriggered: root.logController.clearFrames() }
+        AppMenuItem { text: qsTr("清空全部报文"); iconName: "trash"; destructive: true; visible: !root.eventsOnly && !root.logController.offline; onTriggered: root.logController.clearFrames() }
     }
     Popup {
         id: eventFilters
@@ -937,7 +955,7 @@ Panel {
                 // 标题与展开按钮算同一组：间距收紧，避免图标漂在标题右远处。
                 RowLayout {
                     spacing: 4
-                    Cell { text: qsTr("通信日志"); font.pixelSize: root.compact ? Theme.fontSection : 16; font.weight: Font.Bold }
+                    Cell { text: root.eventsOnly ? qsTr("通信事件") : qsTr("通信日志"); font.pixelSize: root.compact ? Theme.fontSection : 16; font.weight: Font.Bold }
                     // 只负责版面：占满页面 / 恢复原高度，不牵动日志内容与筛选。
                     Action {
                         objectName: "btn_communicationlog_maximize"
@@ -1040,7 +1058,7 @@ Panel {
                     color: root.ink; placeholderTextColor: Theme.mutedText
                     selectByMouse: true
                     text: root.searchesDiffer ? "" : root.logController.eventSearchText
-                    placeholderText: root.searchesDiffer ? qsTr("两侧搜索不同，输入可同时替换") : qsTr("同时搜索事件和报文")
+                    placeholderText: root.eventsOnly ? qsTr("搜索通信事件") : root.searchesDiffer ? qsTr("两侧搜索不同，输入可同时替换") : qsTr("同时搜索事件和报文")
                     onTextEdited: searchDelay.restart()
                     ModernIcon { name: "search"; iconColor: Theme.secondaryText; iconSize: 18; anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter }
                     background: Rectangle {
@@ -1086,6 +1104,7 @@ Panel {
                 }
                 Action {
                     objectName: "btn_communicationlog_snapshot"
+                    visible: !root.eventsOnly
                     text: root.sideBySide ? qsTr("现场快照…") : ""
                     implicitWidth: root.sideBySide ? 104 : 32
                     Accessible.name: qsTr("保存现场快照")
@@ -1130,7 +1149,7 @@ Panel {
                     id: channelFilterBox
                     objectName: "cmb_communicationlog_channel"
                     visible: root.channelScopeAvailable
-                    caption: qsTr("全部通道"); choices: root.logController.channelOptions; filterValue: root.logController.channelFilter
+                    caption: root.eventsOnly ? qsTr("全部 IED / 网络") : qsTr("全部通道"); choices: root.logController.channelOptions; filterValue: root.logController.channelFilter
                     Layout.preferredWidth: 140
                     onChosen: value => root.logController.channelFilter = value
                 }
@@ -1148,7 +1167,7 @@ Panel {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.ruleColor }
         }
         RowLayout {
-            visible: !root.sideBySide
+            visible: !root.eventsOnly && !root.sideBySide
             Layout.fillWidth: true
             Action { text: qsTr("通信事件"); accent: root.currentTab === 0; onClicked: root.currentTab = 0 }
             Action { text: qsTr("协议报文"); accent: root.currentTab === 1; onClicked: root.currentTab = 1 }
@@ -1172,8 +1191,9 @@ Panel {
             }
             ColumnLayout {
                 id: eventPane
-                visible: root.sideBySide || root.currentTab === 0
-                SplitView.preferredWidth: panes.width * 0.493
+                visible: root.eventsOnly || root.sideBySide || root.currentTab === 0
+                SplitView.fillWidth: root.eventsOnly
+                SplitView.preferredWidth: root.eventsOnly ? panes.width : panes.width * 0.493
                 SplitView.minimumWidth: root.sideBySide ? 440 : 0
                 SplitView.fillHeight: true
                 spacing: 0
@@ -1325,7 +1345,7 @@ ListView {
                 }
             }
             ColumnLayout {
-                visible: root.sideBySide || root.currentTab === 1
+                visible: !root.eventsOnly && (root.sideBySide || root.currentTab === 1)
                 SplitView.fillWidth: true; SplitView.fillHeight: true
                 SplitView.minimumWidth: root.sideBySide ? 440 : 0
                 spacing: 0
@@ -1493,7 +1513,7 @@ ListView {
                     objectName: "lbl_communicationlog_counts"
                     Layout.preferredWidth: root.compact ? 170 : 210
                     Layout.maximumWidth: root.compact ? 170 : 210
-                    text: root.logController.followSelectedEvent ? qsTr("当前关联条件：所选事件") : root.logController.relatedEventsOnly ? qsTr("当前关联条件：所选报文") : qsTr("事件 %1/%2 · 报文 %3/%4").arg(root.logController.eventCount).arg(root.logController.eventTotalCount).arg(root.logController.frameCount).arg(root.logController.frameTotalCount)
+                    text: root.eventsOnly ? qsTr("事件 %1/%2").arg(root.logController.eventCount).arg(root.logController.eventTotalCount) : root.logController.followSelectedEvent ? qsTr("当前关联条件：所选事件") : root.logController.relatedEventsOnly ? qsTr("当前关联条件：所选报文") : qsTr("事件 %1/%2 · 报文 %3/%4").arg(root.logController.eventCount).arg(root.logController.eventTotalCount).arg(root.logController.frameCount).arg(root.logController.frameTotalCount)
                     color: Theme.secondaryText
                     ToolTip.visible: countsHover.hovered
                     ToolTip.text: text
@@ -1547,7 +1567,7 @@ ListView {
                         visible: !root.logController.offline && (!root.autoScroll || root.eventFollowSuspended || root.frameFollowSuspended)
                         text: qsTr("恢复跟随")
                         accent: true
-                        hint: qsTr("恢复事件和报文的自动跟随；暂停显示时仍需恢复显示")
+                        hint: root.eventsOnly ? qsTr("恢复事件的自动跟随；暂停显示时仍需恢复显示") : qsTr("恢复事件和报文的自动跟随；暂停显示时仍需恢复显示")
                         onClicked: root.resumeLiveFollow()
                     }
                 }

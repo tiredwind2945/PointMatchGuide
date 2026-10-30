@@ -12,6 +12,7 @@
 #include <QNetworkInterface>
 #include <QSet>
 #include <QTimer>
+#include <QUuid>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
@@ -61,6 +62,13 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
       m_interfaceReader(interfaceReader ? std::move(interfaceReader) : InterfaceReader(readNetworkInterfaces))
 {
     connect(m_communication.logs(), &CommunicationLogController::exportingChanged, this, &NetworkPageState::changed);
+    m_mmsLogs.setProtocolDisplayName(QStringLiteral("IEC 61850 通信事件"));
+    connect(&m_mmsLogs, &CommunicationLogController::exportingChanged, this, &NetworkPageState::changed);
+    m_mmsSummaryTimer.setInterval(30000);
+    connect(&m_mmsSummaryTimer, &QTimer::timeout, this, [this] {
+        for (const auto id : m_sessions.keys()) logMmsReportSummary(id);
+    });
+    m_mmsSummaryTimer.start();
     m_iedFilter.setSourceModel(&m_iedModel);
     m_iedFilter.setFilterRole(NetworkIedModel::SearchARole);
     m_iedFilter.setFilterCaseSensitivity(Qt::CaseInsensitive);
@@ -246,6 +254,8 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
             refreshRecovery(); emit changed(); return;
         }
         m_serverStartupFailed = !ok && !m_restore;
+        if (!ok && !m_restore)
+            logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("网络准备失败，服务未启动"), text, QStringLiteral("error"), {}, QStringLiteral("本机网络准备"));
         if (ok && !m_restore) launchServer(socket);
         else if (!ok) { m_serverStarting = false; m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务"); emit serviceStartupAborted(); }
         else { m_serverStarting = false; m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理"); }
@@ -573,6 +583,12 @@ void NetworkPageState::setLoadMessage(const QString &message)
 void NetworkPageState::reload()
 {
     m_communication.resetProject(m_imports->hasProject() ? m_imports->projectDirectory() : QString(), projectMode());
+    const auto directory = m_imports->hasProject() ? m_imports->projectDirectory() : QString();
+    if (directory != m_mmsProjectDirectory) {
+        m_mmsProjectDirectory = directory;
+        m_mmsRunDirectory.clear();
+        m_mmsLogs.resetProjectHistory();
+    }
     cancelStartup();
     m_channelErrors.fill({});
     m_lastTx.fill({}); m_lastRx.fill({});
@@ -1121,6 +1137,10 @@ void NetworkPageState::confirmNetwork(bool accepted)
     m_preview.clear();
     if (!m_restore) m_serverStartupFailed = false;
     m_serverStarting = !m_restore;
+    if (!m_restore) {
+        m_mmsRunDirectory = m_imports->projectDirectory();
+        logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("正在准备网络并启动服务"), {}, QStringLiteral("info"), {}, QStringLiteral("本机网络准备"));
+    }
     m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
     emit changed();
     m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
@@ -1133,11 +1153,68 @@ void NetworkPageState::restoreNetwork()
     if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("清理本机临时网络配置"),[this]{restoreNetwork();})) return;
     m_restore = true; m_preview = m_recovery.preview(); emit changed();
 }
+bool NetworkPageState::acceptsMmsEvents() const
+{
+    return !m_mmsRunDirectory.isEmpty() && m_imports->hasProject()
+        && m_mmsRunDirectory == m_imports->projectDirectory();
+}
+
+void NetworkPageState::logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
+                                   const QString &category, const QString &label, const QString &summary,
+                                   const QString &detail, const QString &severity, const QDateTime &observedAt,
+                                   const QString &source)
+{
+    if (!acceptsMmsEvents()) return;
+    CommunicationEventRecord record;
+    record.protocol = QStringLiteral("IEC 61850");
+    record.channelId = association.iedName.isEmpty() ? QStringLiteral("61850 服务")
+        : association.iedName + (association.networkLeg.isEmpty() ? QString() : QStringLiteral(" · %1网").arg(association.networkLeg));
+    if (association.associationId)
+        record.sessionId = m_sessions.value(association.associationId).value("logSession").toString();
+    record.localEndpoint = association.localIp;
+    record.remoteEndpoint = association.remoteIp;
+    record.severity = severity;
+    record.categoryKey = category;
+    record.categoryLabel = label;
+    record.summary = summary;
+    record.detail = detail;
+    record.observedAtUtc = observedAt;
+    record.sourceText = source.isEmpty() ? QStringLiteral("61850 服务公共门面") : source;
+    record.metadata = {{"ied", association.iedName}, {"networkLeg", association.networkLeg},
+                       {"accessPoint", association.accessPoint}, {"associationId", QString::number(association.associationId)}};
+    if (!record.sessionId.isEmpty())
+        record.metadata.insert(QStringLiteral("sessionLabel"), QStringLiteral("%1 · 会话 %2 · %3")
+            .arg(association.remoteIp, QString::number(association.associationId), record.sessionId.left(8)));
+    m_mmsLogs.enqueueEvent(std::move(record));
+}
+
+void NetworkPageState::logMmsReportSummary(quint64 associationId)
+{
+    auto it = m_sessions.find(associationId);
+    if (it == m_sessions.end()) return;
+    auto &session = it.value();
+    const auto count = session.value("submitted").toULongLong();
+    if (count == session.value("loggedSubmitted").toULongLong()) return;
+    PowerComm::Iec61850::AssociationInfo association{associationId, session.value("remoteIp").toString(),
+        session.value("localIp").toString(), session.value("ied").toString(),
+        session.value("leg").toString(), session.value("accessPoint").toString()};
+    logMmsEvent(association, QStringLiteral("report"), QStringLiteral("Report 汇总"),
+                QStringLiteral("当前统计段内已观察到 Report 提交累计 %1 次").arg(count),
+                QStringLiteral("最近提交：%1。统计来自已接收的批量快照，可能不完整；提交仅表示进入本地发送路径，不能证明对端收到。")
+                    .arg(session.value("lastAt").toString()), QStringLiteral("info"), {}, QStringLiteral("本机快照汇总"));
+    session["loggedSubmitted"] = count;
+}
+
 void NetworkPageState::launchServer(qintptr socket)
 {
     if (!m_server) {
         m_server = new Server61850(this);
         connect(m_server, &Server61850::stateChanged, this, [this](Server61850::ServerState state) {
+            if (!acceptsMmsEvents()) return;
+            const QString stateText = state == Server61850::Starting ? QStringLiteral("服务启动中")
+                : state == Server61850::Running ? QStringLiteral("服务已启动")
+                : state == Server61850::Stopping ? QStringLiteral("服务停止中") : QStringLiteral("服务已停止");
+            logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), stateText);
             if (m_cancelingStartup && state == Server61850::Running) {
                 m_server->stopServer();
                 emit changed(); return;
@@ -1150,25 +1227,61 @@ void NetworkPageState::launchServer(qintptr socket)
             m_serverStatus = state == Server61850::Running ? QStringLiteral("服务端运行中")
                 : state == Server61850::Starting ? QStringLiteral("服务端启动中…")
                 : state == Server61850::Stopping ? QStringLiteral("服务端停止中…") : QStringLiteral("服务端已停止");
-            if (state == Server61850::Stopped) { m_network.stopTimeSync();m_sessions.clear();m_reportControls.clear();emit sessionsChanged(); }
+            if (state == Server61850::Stopped) {
+                for (const auto id : m_sessions.keys()) logMmsReportSummary(id);
+                m_network.stopTimeSync(); m_sessions.clear(); m_reportControls.clear(); emit sessionsChanged();
+            }
             if (state == Server61850::Stopped || state == Server61850::Stopping) emit serviceStartupAborted();
             emit changed();
         });
         connect(m_server, &Server61850::errorOccurred, this, [this](const PowerComm::Error &error) {
+            if (!acceptsMmsEvents()) return;
             // Queued model errors after a stop do not belong to a startup attempt.
             if (m_serverStartupPending) m_serverStartupFailed = true;
+            logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务错误"), error.message, QStringLiteral("error"));
             setMessage(true, error.message); emit serviceStartupAborted(); emit changed();
         });
         connect(m_server,&Server61850::associationConnected,this,[this](const auto &a){
-            m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"submitted",qulonglong(0)},{"last",""},{"lastAt",""}};
+            if (!acceptsMmsEvents()) return;
+            const auto previous = m_sessions.value(a.associationId);
+            const bool refreshed = m_sessions.contains(a.associationId);
+            if (refreshed) logMmsReportSummary(a.associationId);
+            const bool sameIdentity = refreshed && previous.value("ied").toString() == a.iedName
+                && previous.value("accessPoint").toString() == a.accessPoint
+                && previous.value("leg").toString() == a.networkLeg
+                && previous.value("remoteIp").toString() == a.remoteIp
+                && previous.value("localIp").toString() == a.localIp;
+            const auto logSession = sameIdentity ? previous.value("logSession").toString()
+                : QUuid::createUuid().toString(QUuid::WithoutBraces);
+            m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"localIp",a.localIp},{"logSession",logSession},{"submitted",qulonglong(0)},{"last",""},{"lastAt",""}};
+            logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"),
+                        refreshed ? QStringLiteral("接收方接入状态已刷新") : QStringLiteral("接收方已接入"),
+                        refreshed ? QStringLiteral("Report 提交统计段已重置。") : QString());
             emit sessionsChanged(); emit changed();
         });
-        connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){m_sessions.remove(a.associationId);m_reportControls.remove(a.associationId);emit sessionsChanged();emit changed();});
+        connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){
+            if (!acceptsMmsEvents()) return;
+            if (!m_sessions.contains(a.associationId)) return;
+            logMmsReportSummary(a.associationId);
+            logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"), QStringLiteral("接收方已断开"));
+            m_sessions.remove(a.associationId); m_reportControls.remove(a.associationId); emit sessionsChanged(); emit changed();
+        });
         connect(m_server,&Server61850::reportControlStateChanged,this,[this](const auto &r){
+            if (!acceptsMmsEvents()) return;
             if(!m_sessions.contains(r.association.associationId))return;
-            m_reportControls[r.association.associationId][r.reportReference]=r.reportEnabled;emit sessionsChanged();
+            auto &controls = m_reportControls[r.association.associationId];
+            if (controls.contains(r.reportReference) && controls.value(r.reportReference) == r.reportEnabled) {
+                emit sessionsChanged();
+                return;
+            }
+            controls[r.reportReference]=r.reportEnabled;
+            logMmsEvent(r.association, QStringLiteral("rcb"), QStringLiteral("报告控制块"),
+                        r.reportEnabled ? QStringLiteral("RCB 已启用") : QStringLiteral("RCB 已停用"), r.reportReference,
+                        QStringLiteral("info"), r.changedAt);
+            emit sessionsChanged();
         });
         connect(m_server,&Server61850::trafficSnapshot,this,[this](const auto &snapshot){
+            if (!acceptsMmsEvents()) return;
             for(const auto &r:snapshot.reports){
                 auto it=m_sessions.find(r.association.associationId);if(it==m_sessions.end())continue;
                 // Each traffic snapshot contains only reports since the previous snapshot.
@@ -1193,7 +1306,7 @@ void NetworkPageState::launchServer(qintptr socket)
     if (socket >= 0) m_server->setExternalListenSocket(socket);
     m_serverStartupPending = true;
     const auto result = m_server->startServer("0.0.0.0", s.mmsPort);
-    if (!result) { m_serverStartupPending = false; m_serverStarting = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); emit serviceStartupAborted(); }
+    if (!result) { logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务启动失败"), result.error().message, QStringLiteral("error")); m_serverStartupPending = false; m_serverStarting = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); emit serviceStartupAborted(); }
 }
 void NetworkPageState::stopServer()
 {

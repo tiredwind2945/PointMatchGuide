@@ -21,6 +21,7 @@ class NetworkPageState final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QObject *communication READ communication CONSTANT)
+    Q_PROPERTY(QObject *mmsLogs READ mmsLogs CONSTANT)
     Q_PROPERTY(bool parametersFrozen READ parametersFrozen NOTIFY changed)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
     Q_PROPERTY(QVariantList accessIeds READ accessIeds NOTIFY accessDetailsChanged)
@@ -71,6 +72,7 @@ public:
                               QmlNetworkOperation::Launcher launcher = {}, InterfaceReader interfaceReader = {});
     ~NetworkPageState() override;
     QObject *communication() { return &m_communication; }
+    QObject *mmsLogs() { return &m_mmsLogs; }
     bool parametersFrozen() const;
     QVariantList sessions() const;
     QVariantList accessIeds() const;
@@ -93,7 +95,7 @@ public:
     bool editingFailedConfiguration() const { return m_editFailedConfiguration; }
     QString startupStatus() const;
     QString startupDetail() const;
-    bool protectsProject() const { return m_communication.logs()->exporting() || startupInProgress() || m_cancelingStartup || m_stoppingServices || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
+    bool protectsProject() const { return m_communication.logs()->exporting() || m_mmsLogs.exporting() || startupInProgress() || m_cancelingStartup || m_stoppingServices || m_busy || m_serverStarting || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
     int channelCount() const { return m_channelCount; }
     int max104Channels() const;
@@ -175,6 +177,12 @@ signals:
     void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
                                   const QDateTime &receivedAt);
 private:
+    bool acceptsMmsEvents() const;
+    void logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
+                     const QString &category, const QString &label, const QString &summary,
+                     const QString &detail = {}, const QString &severity = QStringLiteral("info"),
+                     const QDateTime &observedAt = {}, const QString &source = {});
+    void logMmsReportSummary(quint64 associationId);
     void updateField(const QString &key, const QVariant &value, bool notify);
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
@@ -195,6 +203,10 @@ private:
     void setMessage(bool serverSection, const QString &message);
     void setLoadMessage(const QString &message);
     CommunicationDiagnosticsState m_communication;
+    CommunicationLogController m_mmsLogs;
+    QTimer m_mmsSummaryTimer;
+    QString m_mmsProjectDirectory;
+    QString m_mmsRunDirectory;
     ImportPageState *m_imports;
     NetworkIedModel m_iedModel;
     QSortFilterProxyModel m_iedFilter;

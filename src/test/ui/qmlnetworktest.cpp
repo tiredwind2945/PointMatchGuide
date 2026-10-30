@@ -21,6 +21,7 @@
 #include <QDir>
 #include <cstdio>
 #include <QJsonDocument>
+#include <QJsonArray>
 
 class QmlNetworkTest : public QObject
 {
@@ -1437,6 +1438,16 @@ private slots:
         QCOMPARE(n.property("serverConnectionStatus").toString(), n.serverConnectionStatus());
         QCOMPARE(n.property("serverConnectionPhase").toString(), n.serverConnectionPhase());
         using Server = PowerComm::Iec61850::Iec61850Server;
+        auto *mmsLogs = qobject_cast<CommunicationLogController *>(n.mmsLogs()); QVERIFY(mmsLogs);
+        const auto eventCountFor = [&](const QString &category, const QString &association = QString()) {
+            int count = 0;
+            for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+                const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+                if (record && record->categoryKey == category && (association.isEmpty() || record->metadata.value("associationId").toString() == association))
+                    ++count;
+            }
+            return count;
+        };
         bool blockedDuringCoreStart = false;
         connect(&n, &NetworkPageState::serverAvailable, &n, [&] {
             connect(n.server(), &Server::stateChanged, &n, [&](Server::ServerState state) {
@@ -1453,6 +1464,14 @@ private slots:
         QCOMPARE(n.serverConnectionPhase(), QString("pending"));
         QTRY_VERIFY(!n.busy()); QVERIFY(!n.serverStarting()); QCOMPARE(launches, 1); QVERIFY(!n.activeServer());
         QVERIFY(n.serverMessage().contains("simulated helper failure"));
+        QTRY_VERIFY(eventCountFor("service") >= 2);
+        bool sawPreparationFailure = false;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->severity == "error" && record->detail.contains("simulated helper failure"))
+                sawPreparationFailure = true;
+        }
+        QVERIFY(sawPreparationFailure);
         QCOMPARE(n.serverConnectionStatus(), QString("启动失败"));
         QCOMPARE(n.serverConnectionPhase(), QString("failed"));
         QCOMPARE(n.accessServiceState(), QString("failed"));
@@ -1511,6 +1530,8 @@ private slots:
         QCOMPARE(n.serverConnectionPhase(), QString("connected"));
         QVERIFY(associationEvent("associationConnected", first));
         QCOMPARE(n.sessions().size(), 2);
+        QTRY_COMPARE(eventCountFor("association", "1"), 1);
+        QTRY_COMPARE(eventCountFor("association", "2"), 1);
         details = n.accessIeds(); ied = details.first().toMap();
         const auto legs = ied.value("legs").toList();
         QCOMPARE(legs[0].toMap().value("sessions").toList().size(), 1);
@@ -1519,9 +1540,14 @@ private slots:
         rcb.association = first; rcb.reportReference = "IED1/LLN0.RP.one"; rcb.reportEnabled = true;
         QVERIFY(QMetaObject::invokeMethod(n.server(), "reportControlStateChanged", Qt::DirectConnection,
             Q_ARG(PowerComm::Iec61850::ReportControlState, rcb)));
+        QTRY_COMPARE(eventCountFor("rcb", "1"), 1);
+        // Repeated notifications of the same observed RCB state are not changes.
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "reportControlStateChanged", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::ReportControlState, rcb)));
         rcb.reportReference = "IED1/LLN0.RP.two"; rcb.reportEnabled = false;
         QVERIFY(QMetaObject::invokeMethod(n.server(), "reportControlStateChanged", Qt::DirectConnection,
             Q_ARG(PowerComm::Iec61850::ReportControlState, rcb)));
+        QTRY_COMPARE(eventCountFor("rcb", "1"), 2);
         PowerComm::Iec61850::ServerTrafficSnapshot traffic;
         PowerComm::Iec61850::AssociationReportSummary report;
         report.association = first; report.submittedCount = 12;
@@ -1567,6 +1593,49 @@ private slots:
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                 button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
             QTRY_VERIFY(dialog->property("visible").toBool());
+            auto *detailsTab = find(window->contentItem(), "btn_network_sessions_details_tab"); QVERIFY(detailsTab);
+            auto *eventsTab = find(window->contentItem(), "btn_network_sessions_events_tab"); QVERIFY(eventsTab);
+            auto *events = find(window->contentItem(), "pnl_network_61850_events"); QVERIFY(events);
+            QVERIFY(!events->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                eventsTab->mapToScene(QPointF(eventsTab->width() / 2, eventsTab->height() / 2)).toPoint());
+            QTRY_VERIFY(events->isVisible());
+            QVERIFY(events->property("active").toBool());
+            QCOMPARE(events->property("logController").value<QObject *>(), static_cast<QObject *>(mmsLogs));
+            auto *hint = find(window->contentItem(), "lbl_network_61850_events_hint"); QVERIFY(hint);
+            QVERIFY(hint->property("text").toString().contains("不代表"));
+            QVERIFY(find(events, "lsv_communicationlog_events"));
+            auto *frames = find(events, "lsv_communicationlog_frames");
+            QVERIFY(!frames || !frames->isVisible());
+            auto *triage = find(events, "btn_communicationlog_triage");
+            QVERIFY(!triage || !triage->isVisible());
+            mmsLogs->setChannelFilter("IED1 · A网");
+            mmsLogs->setEventSearchText("接收方已接入");
+            QTRY_COMPARE(mmsLogs->eventCount(), 1);
+            QVERIFY(QMetaObject::invokeMethod(events, "selectEvent", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0)));
+            const auto contextValue = [&](const QString &name) {
+                return find(events, "txb_communicationlog_event_context_" + name);
+            };
+            QTRY_VERIFY(contextValue("ied"));
+            QTRY_VERIFY(contextValue("networkLeg"));
+            QTRY_VERIFY(contextValue("accessPoint"));
+            QTRY_VERIFY(contextValue("associationId"));
+            QCOMPARE(contextValue("ied")->property("text").toString(), QString("IED1"));
+            QCOMPARE(contextValue("networkLeg")->property("text").toString(), QString("A"));
+            QCOMPARE(contextValue("accessPoint")->property("text").toString(), QString("S1"));
+            QCOMPARE(contextValue("associationId")->property("text").toString(), QString("1"));
+            mmsLogs->setChannelFilter({});
+            mmsLogs->setEventSearchText("网络准备失败");
+            QTRY_COMPARE(mmsLogs->eventCount(), 1);
+            QVERIFY(QMetaObject::invokeMethod(events, "selectEvent", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0)));
+            QTRY_VERIFY(!contextValue("ied") && !contextValue("networkLeg")
+                && !contextValue("accessPoint") && !contextValue("associationId"));
+            mmsLogs->resetFilters();
+            QVERIFY(events->setProperty("detailsExpanded", false));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                detailsTab->mapToScene(QPointF(detailsTab->width() / 2, detailsTab->height() / 2)).toPoint());
+            QTRY_VERIFY(!events->isVisible());
+            QVERIFY(!events->property("active").toBool());
             QTRY_VERIFY(find(window->contentItem(), "btn_network_sessions_session_1"));
             QTRY_VERIFY(find(window->contentItem(), "btn_network_sessions_session_2"));
             auto *count = find(window->contentItem(), "lbl_network_sessions_report_count"); QVERIFY(count);
@@ -1601,15 +1670,105 @@ private slots:
             dialog->setProperty("visible", false);
         }
         QVERIFY(associationEvent("associationDisconnected", first));
+        QTRY_COMPARE(eventCountFor("association", "1"), 2);
+        QTRY_COMPARE(eventCountFor("report", "1"), 1);
+        QCOMPARE(eventCountFor("rcb", "1"), 2);
+        bool sawReportSummary = false;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey != "report" || record->metadata.value("associationId").toString() != "1") continue;
+            sawReportSummary = true;
+            QVERIFY(record->summary.contains("当前统计段内"));
+            QVERIFY(record->summary.contains("18"));
+            QVERIFY(record->detail.contains("不能证明对端收到"));
+            QCOMPARE(record->remoteEndpoint, QString("192.0.2.21"));
+            QCOMPARE(record->channelId, QString("IED1 · A网"));
+            QVERIFY(record->observedAtUtc.isValid());
+        }
+        QVERIFY(sawReportSummary);
+        // Disconnected sessions remain searchable and exportable in the event history.
+        QString sessionId;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->metadata.value("associationId").toString() == "1") { sessionId = record->sessionId; break; }
+        }
+        QVERIFY(!sessionId.isEmpty());
+        mmsLogs->setSessionFilter(sessionId);
+        QVERIFY(mmsLogs->eventCount() >= 5);
+        for (int i = 0; i < mmsLogs->eventCount(); ++i)
+            QCOMPARE(mmsLogs->eventModelObject()->recordAt(i)->sessionId, sessionId);
+        mmsLogs->setEventSearchText("192.0.2.21");
+        QVERIFY(mmsLogs->eventCount() > 0);
+        const QString eventExport = f.directory.filePath("mms-events.json");
+        QVERIFY(mmsLogs->exportCurrent("events", QUrl::fromLocalFile(eventExport), "json"));
+        QTRY_VERIFY(!mmsLogs->exporting());
+        QFile exportedEvents(eventExport); QVERIFY(exportedEvents.open(QIODevice::ReadOnly));
+        const auto exported = QJsonDocument::fromJson(exportedEvents.readAll()).object();
+        QVERIFY(!exported.value("events").toArray().isEmpty());
+        QVERIFY(exported.value("frames").toArray().isEmpty());
+        for (const auto &value : exported.value("events").toArray()) {
+            const auto event = value.toObject();
+            QCOMPARE(event.value("sessionId").toString(), sessionId);
+            QCOMPARE(event.value("remoteEndpoint").toString(), QString("192.0.2.21"));
+        }
+        mmsLogs->resetFilters();
         QCOMPARE(n.sessions().size(), 1);
         QCOMPARE(n.accessIeds().first().toMap().value("sessions").toList().first().toMap().value("id").toString(), QString("2"));
         // Late RCB notifications for a closed association must not reappear on reconnection.
         QVERIFY(QMetaObject::invokeMethod(n.server(), "reportControlStateChanged", Qt::DirectConnection,
             Q_ARG(PowerComm::Iec61850::ReportControlState, rcb)));
+        QTest::qWait(50);
+        QCOMPARE(eventCountFor("rcb", "1"), 2);
         QVERIFY(associationEvent("associationConnected", first));
         QVERIFY(n.sessions().first().toMap().value("rcbs").toList().isEmpty());
         QCOMPARE(n.sessions().first().toMap().value("submitted").toULongLong(), qulonglong(0));
-        QVERIFY(associationEvent("associationDisconnected", first));
+        QTRY_COMPARE(eventCountFor("association", "1"), 3);
+        QString reconnectedSession;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey == "association" && record->metadata.value("associationId").toString() == "1"
+                && record->summary == "接收方已接入") reconnectedSession = record->sessionId;
+        }
+        QVERIFY(!reconnectedSession.isEmpty()); QVERIFY(reconnectedSession != sessionId);
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::ServerTrafficSnapshot, traffic)));
+        QCOMPARE(n.sessions().first().toMap().value("submitted").toULongLong(), qulonglong(3));
+        QVERIFY(associationEvent("associationConnected", first));
+        QCOMPARE(n.sessions().first().toMap().value("submitted").toULongLong(), qulonglong(0));
+        QTRY_COMPARE(eventCountFor("association", "1"), 4);
+        QTRY_COMPARE(eventCountFor("report", "1"), 2);
+        QString refreshedSession;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey == "association" && record->metadata.value("associationId").toString() == "1"
+                && record->summary == "接收方接入状态已刷新") {
+                refreshedSession = record->sessionId;
+                QVERIFY(record->detail.contains("统计段已重置"));
+            }
+        }
+        QCOMPARE(refreshedSession, reconnectedSession);
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "trafficSnapshot", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::ServerTrafficSnapshot, traffic)));
+        auto changedIdentity = first; changedIdentity.remoteIp = "192.0.2.22";
+        QVERIFY(associationEvent("associationConnected", changedIdentity));
+        QTRY_COMPARE(eventCountFor("association", "1"), 5);
+        QTRY_COMPARE(eventCountFor("report", "1"), 3);
+        const CommunicationEventRecord *lastRefreshedSummary = nullptr;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey == "report" && record->sessionId == refreshedSession)
+                lastRefreshedSummary = record;
+        }
+        QVERIFY(lastRefreshedSummary);
+        QVERIFY(lastRefreshedSummary->summary.contains("当前统计段内"));
+        QVERIFY(lastRefreshedSummary->summary.contains("3 次"));
+        QString changedSession;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->categoryKey == "association" && record->remoteEndpoint == "192.0.2.22") changedSession = record->sessionId;
+        }
+        QVERIFY(!changedSession.isEmpty()); QVERIFY(changedSession != reconnectedSession);
+        QVERIFY(associationEvent("associationDisconnected", changedIdentity));
         QCOMPARE(n.serverConnectionStatus(), QString("已连接"));
         QCOMPARE(n.serverConnectionPhase(), QString("connected"));
         PowerComm::Error error;
@@ -1676,7 +1835,30 @@ private slots:
                 QCOMPARE(n.serverConnectionPhase(), QString("neutral"));
             }
         }
+        QTRY_VERIFY(mmsLogs->eventTotalCount() > 0);
+        const int retainedCount = mmsLogs->eventTotalCount();
+        imports.refresh(); QTRY_VERIFY(!imports.busy() && n.ready());
+        QCOMPARE(mmsLogs->eventTotalCount(), retainedCount);
+        auto *oldServer = n.server(); QVERIFY(oldServer);
         imports.closeProject(); QVERIFY(!imports.hasProject());
+        QCOMPARE(mmsLogs->eventTotalCount(), 0);
+        error.message = "关闭工程后迟到的服务错误";
+        QVERIFY(QMetaObject::invokeMethod(oldServer, "errorOccurred", Qt::DirectConnection, Q_ARG(PowerComm::Error, error)));
+        QVERIFY(QMetaObject::invokeMethod(oldServer, "associationConnected", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::AssociationInfo, first)));
+        QTest::qWait(100);
+        QCOMPARE(mmsLogs->eventTotalCount(), 0);
+        QVERIFY(n.sessions().isEmpty());
+        ProjectFixture another; QVERIFY(configure(another));
+        imports.openProject(QUrl::fromLocalFile(another.directory.path())); QTRY_VERIFY(n.ready());
+        const auto messageBeforeLateError = n.serverMessage();
+        QVERIFY(QMetaObject::invokeMethod(oldServer, "errorOccurred", Qt::DirectConnection, Q_ARG(PowerComm::Error, error)));
+        QVERIFY(QMetaObject::invokeMethod(oldServer, "associationConnected", Qt::DirectConnection,
+            Q_ARG(PowerComm::Iec61850::AssociationInfo, second)));
+        QTest::qWait(100);
+        QCOMPARE(mmsLogs->eventTotalCount(), 0);
+        QVERIFY(n.sessions().isEmpty());
+        QCOMPARE(n.serverMessage(), messageBeforeLateError);
         QCOMPARE(n.serverConnectionStatus(), QString("未启动"));
         QCOMPARE(n.serverConnectionPhase(), QString("neutral"));
     }
