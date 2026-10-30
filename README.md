@@ -147,8 +147,8 @@ cmake -S src -B .build/qt6-release \
 cmake --build .build/qt6-release --target pointmatchguide --parallel
 ```
 
-默认目标仍为 `pointmatchguide`，入口已切到 `src/app/qmlmain.cpp`。Release 程序输出到
-`install/bin/pointmatchguide[.exe]`；Linux 共享库位于 `install/lib`，Windows DLL 与程序同目录。
+默认目标仍为 `pointmatchguide`，入口已切到 `src/app/qmlmain.cpp`。单配置生成器的 Release 程序输出到
+`install/bin/pointmatchguide[.exe]`；Visual Studio 多配置生成器输出到 `install/bin/Release/pointmatchguide.exe`。Linux 共享库位于 `install/lib`，Windows DLL 与程序同目录。
 单配置生成器默认 Release；Debug 使用 `install/bin/debug` 与 `install/lib/debug`。
 `DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用对应的构建目录。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
@@ -192,6 +192,8 @@ git push origin v1.3.0
 标签记录源码版本，当前打包缓存检查不等于完整程序来源校验。
 
 Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
+
+Windows 本机入口为 `install/bin/build.bat`，默认使用 Visual Studio 2022 x64、自动检测 Qt 6.8+ 并构建 Release 主程序到 `.build/qt6-release`，可直接用于下方默认打包命令。成功编译后脚本将 Qt 运行依赖部署到 `install/bin`，并更新该目录下的 `pointmatchguide.exe`。支持 `Debug`、`-qt <目录>`、`-jobs <并行数>` 和 `--dry-run`；也可通过 `QT6_ROOT` 或 `CMAKE_PREFIX_PATH` 指定 Qt，设置 `PMG_NO_PAUSE=1` 可用于非交互执行。
 
 `PointMatchGuideQml` 配置命名空间用于保存主题、最近工程和本机报告审计。
 

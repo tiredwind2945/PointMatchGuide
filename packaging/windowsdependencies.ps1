@@ -172,8 +172,9 @@ function Get-PmgQmlModules {
     param([string]$SourceDirectory, [string]$QmlDirectory, [string]$Scanner)
     # These types are registered by the executable and have no SDK module directory.
     $runtimeModules = @('PointMatch.Window', 'PointMatch.Document', 'PointMatch.Clipboard')
-    $json = (Invoke-PmgTool -Path $Scanner -Arguments @('-rootPath', $SourceDirectory, '-importPath', $QmlDirectory) | Out-String)
-    try { $modules = @($json | ConvertFrom-Json -ErrorAction Stop) } catch { throw "Invalid qmlimportscanner result: $_" }
+    # Preserve scanner output verbatim: Out-String wraps long JSON lines at the console width.
+    $json = (Invoke-PmgTool -Path $Scanner -Arguments @('-rootPath', $SourceDirectory, '-importPath', $QmlDirectory)) -join "`n"
+    try { $modules = $json | ConvertFrom-Json -ErrorAction Stop } catch { throw "Invalid qmlimportscanner result: $_" }
     $required = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     # Basic is selected in qmlmain.cpp rather than imported in a QML source.
     [void]$required.Add('QtQuick.Controls.Basic')
@@ -197,7 +198,8 @@ function Get-PmgQmlModules {
             if ($module.name -cmatch '^QtQuick\.Controls\.(macOS|iOS)(\.impl)?$' -and -not $required.Contains($module.name)) { continue }
             throw "QML module is unresolved: $($module.name)"
         }
-        $sourcePath = [IO.Path]::GetFullPath($module.path)
+        try { $sourcePath = [IO.Path]::GetFullPath($module.path) }
+        catch { throw "Invalid QML module path for $($module.name): $($module.path) ($_)" }
         if (-not $sourcePath.StartsWith($qmlRoot, [StringComparison]::OrdinalIgnoreCase)) {
             throw "QML module is outside the selected Qt SDK: $sourcePath"
         }
