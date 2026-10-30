@@ -1466,12 +1466,22 @@ private slots:
         QVERIFY(n.serverMessage().contains("simulated helper failure"));
         QTRY_VERIFY(eventCountFor("service") >= 2);
         bool sawPreparationFailure = false;
+        bool sawStartupConfiguration = false;
         for (int i = 0; i < mmsLogs->eventCount(); ++i) {
             const auto *record = mmsLogs->eventModelObject()->recordAt(i);
             if (record->severity == "error" && record->detail.contains("simulated helper failure"))
                 sawPreparationFailure = true;
+            if (record->summary == "正在准备网络并启动服务") {
+                sawStartupConfiguration = true;
+                QVERIFY(record->detail.contains("0.0.0.0:102"));
+                QVERIFY(record->detail.contains("IED1"));
+                QVERIFY(record->detail.contains("192.0.2.11"));
+                QVERIFY(record->detail.contains("配置不代表"));
+                QCOMPARE(record->metadata.value("eventScope").toString(), QString("service"));
+            }
         }
         QVERIFY(sawPreparationFailure);
+        QVERIFY(sawStartupConfiguration);
         QCOMPARE(n.serverConnectionStatus(), QString("启动失败"));
         QCOMPARE(n.serverConnectionPhase(), QString("failed"));
         QCOMPARE(n.accessServiceState(), QString("failed"));
@@ -1609,7 +1619,36 @@ private slots:
             QVERIFY(!frames || !frames->isVisible());
             auto *triage = find(events, "btn_communicationlog_triage");
             QVERIFY(!triage || !triage->isVisible());
+            auto *connectionChanges = find(events, "chk_communicationlog_connectionchanges"); QVERIFY(connectionChanges);
+            auto *serviceEvents = find(events, "chk_communicationlog_serviceevents"); QVERIFY(serviceEvents);
+            QVERIFY(!serviceEvents->isVisible());
+            mmsLogs->setEventConnectionChangesOnly(true);
+            QTRY_VERIFY(serviceEvents->isVisible());
+            mmsLogs->setEventConnectionChangesOnly(false);
             mmsLogs->setChannelFilter("IED1 · A网");
+            QTRY_VERIFY(connectionChanges->isVisible() && serviceEvents->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                connectionChanges->mapToScene(QPointF(connectionChanges->width() / 2, connectionChanges->height() / 2)).toPoint());
+            QVERIFY(mmsLogs->eventConnectionChangesOnly());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                serviceEvents->mapToScene(QPointF(serviceEvents->width() / 2, serviceEvents->height() / 2)).toPoint());
+            QVERIFY(mmsLogs->includeServiceEvents());
+            const auto capture61850 = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
+            if (!capture61850.isEmpty()) {
+                window->resize(1600, 900); QTest::qWait(150);
+                QVERIFY(window->grabWindow().save(capture61850 + ".61850-events-wide.png"));
+                window->resize(900, 700); QTest::qWait(150);
+                QVERIFY(window->grabWindow().save(capture61850 + ".61850-events-narrow.png"));
+                auto *exportButton = find(events, "btn_communicationlog_export"); QVERIFY(exportButton);
+                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                    exportButton->mapToScene(QPointF(exportButton->width() / 2, exportButton->height() / 2)).toPoint());
+                QTest::qWait(150);
+                QVERIFY(window->grabWindow().save(capture61850 + ".61850-export-menu.png"));
+                QTest::keyClick(window, Qt::Key_Escape);
+                window->resize(1600, 900); QTest::qWait(150);
+            }
+            mmsLogs->setEventConnectionChangesOnly(false);
+            mmsLogs->setIncludeServiceEvents(false);
             mmsLogs->setEventSearchText("接收方已接入");
             QTRY_COMPARE(mmsLogs->eventCount(), 1);
             QVERIFY(QMetaObject::invokeMethod(events, "selectEvent", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0)));
@@ -1673,6 +1712,15 @@ private slots:
         QTRY_COMPARE(eventCountFor("association", "1"), 2);
         QTRY_COMPARE(eventCountFor("report", "1"), 1);
         QCOMPARE(eventCountFor("rcb", "1"), 2);
+        bool sawUnknownDisconnectReason = false;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            if (record->metadata.value("associationId").toString() == "1"
+                && record->metadata.value("eventKind").toString() == "associationDisconnected") {
+                sawUnknownDisconnectReason = record->detail.contains("未由公共接口提供");
+            }
+        }
+        QVERIFY(sawUnknownDisconnectReason);
         bool sawReportSummary = false;
         for (int i = 0; i < mmsLogs->eventCount(); ++i) {
             const auto *record = mmsLogs->eventModelObject()->recordAt(i);
@@ -1697,6 +1745,16 @@ private slots:
         QVERIFY(mmsLogs->eventCount() >= 5);
         for (int i = 0; i < mmsLogs->eventCount(); ++i)
             QCOMPARE(mmsLogs->eventModelObject()->recordAt(i)->sessionId, sessionId);
+        mmsLogs->setEventConnectionChangesOnly(true);
+        QCOMPARE(mmsLogs->eventCount(), 2);
+        mmsLogs->setIncludeServiceEvents(true);
+        QVERIFY(mmsLogs->eventCount() > 2);
+        mmsLogs->setEventSearchText("网络准备失败");
+        QCOMPARE(mmsLogs->eventCount(), 1);
+        QCOMPARE(mmsLogs->eventModelObject()->recordAt(0)->metadata.value("eventScope").toString(), QString("service"));
+        mmsLogs->setIncludeServiceEvents(false);
+        QCOMPARE(mmsLogs->eventCount(), 0);
+        mmsLogs->setEventConnectionChangesOnly(false);
         mmsLogs->setEventSearchText("192.0.2.21");
         QVERIFY(mmsLogs->eventCount() > 0);
         const QString eventExport = f.directory.filePath("mms-events.json");
@@ -1774,10 +1832,42 @@ private slots:
         PowerComm::Error error;
         error.domain = PowerComm::ErrorDomain::Iec61850; error.code = PowerComm::ErrorCode::InvalidArgument;
         error.message = "测试注入的模型错误，不改变 MMS 连接状态。";
+        error.context.insert("operation", "test-error-context");
         QVERIFY(QMetaObject::invokeMethod(n.server(), "errorOccurred", Qt::DirectConnection, Q_ARG(PowerComm::Error, error)));
         QCOMPARE(n.serverMessage(), error.message);
         QCOMPARE(n.serverConnectionStatus(), QString("已连接"));
         QCOMPARE(n.serverConnectionPhase(), QString("connected"));
+        QTRY_VERIFY(mmsLogs->eventCount() > 0);
+        mmsLogs->setEventSearchText(error.message);
+        QTRY_COMPARE(mmsLogs->eventCount(), 1);
+        const auto *errorEvent = mmsLogs->eventModelObject()->recordAt(0); QVERIFY(errorEvent);
+        QCOMPARE(errorEvent->metadata.value("errorDomain").toInt(), int(error.domain));
+        QCOMPARE(errorEvent->metadata.value("errorCode").toInt(), int(error.code));
+        QCOMPARE(errorEvent->metadata.value("errorContext").toMap().value("operation").toString(), QString("test-error-context"));
+        QVERIFY(errorEvent->detail.contains("Iec61850"));
+        QVERIFY(errorEvent->detail.contains("InvalidArgument"));
+        QVERIFY(errorEvent->detail.contains("test-error-context"));
+        mmsLogs->selectEventRow(0);
+        QVERIFY(mmsLogs->selectedEventData().value("fullTimestamp").toString().contains('T'));
+        QVERIFY(!mmsLogs->retainedEventTimeRange().isEmpty());
+        mmsLogs->setPaused(true);
+        error.message = "暂停时产生的服务错误";
+        QVERIFY(QMetaObject::invokeMethod(n.server(), "errorOccurred", Qt::DirectConnection, Q_ARG(PowerComm::Error, error)));
+        QCOMPARE(mmsLogs->pendingEventCount(), 1);
+        QVERIFY(mmsLogs->captureSnapshot());
+        QVERIFY(mmsLogs->snapshotSummary().contains("包含待刷新记录"));
+        const QString snapshotPath = f.directory.filePath("mms-snapshot.json");
+        QVERIFY(mmsLogs->exportSnapshot(QUrl::fromLocalFile(snapshotPath)));
+        QTRY_VERIFY(!mmsLogs->exporting());
+        QFile snapshotFile(snapshotPath); QVERIFY(snapshotFile.open(QIODevice::ReadOnly));
+        const auto snapshotJson = QJsonDocument::fromJson(snapshotFile.readAll()).object();
+        bool sawPendingError = false;
+        for (const auto &value : snapshotJson.value("events").toArray())
+            if (value.toObject().value("detail").toString().contains(error.message)) sawPendingError = true;
+        QVERIFY(sawPendingError);
+        QCOMPARE(mmsLogs->pendingEventCount(), 1);
+        mmsLogs->setPaused(false);
+        mmsLogs->resetFilters();
         QVERIFY(associationEvent("associationDisconnected", second));
         QVERIFY(n.sessions().isEmpty());
         QCOMPARE(n.serverConnectionStatus(), QString("未连接"));
@@ -1786,6 +1876,52 @@ private slots:
         QCOMPARE(n.serverConnectionStatus(), QString("未连接"));
         QCOMPARE(n.serverConnectionPhase(), QString("neutral"));
         QVERIFY(associationEvent("associationConnected", first));
+        using namespace PowerComm::Iec61850;
+        const auto diagnosticTime = QDateTime::fromString("2026-10-30T04:12:34Z", Qt::ISODate);
+        AssociationDiagnostic rejected{AssociationDiagnosticKind::ConnectionRejected,
+            AssociationDiagnosticReason::LocalAddressMismatch,
+            {0, "203.0.113.5", "192.0.2.99", {}, {}, {}}, diagnosticTime};
+        AssociationDiagnostic abort{AssociationDiagnosticKind::LocalAbortRequested,
+            AssociationDiagnosticReason::NetworkDisabled, first, diagnosticTime};
+        AssociationDiagnostic indication{AssociationDiagnosticKind::DisconnectIndication,
+            AssociationDiagnosticReason::AcseAbortIndication, first, diagnosticTime};
+        AssociationDiagnostic omitted;
+        omitted.kind = AssociationDiagnosticKind::RejectionsOmitted;
+        omitted.omittedCount = 12; omitted.observedAt = diagnosticTime;
+        for (const auto &diagnostic : {rejected, abort, indication, omitted})
+            QVERIFY(QMetaObject::invokeMethod(n.server(), "associationDiagnostic", Qt::DirectConnection,
+                Q_ARG(PowerComm::Iec61850::AssociationDiagnostic, diagnostic)));
+        QTRY_VERIFY(eventCountFor("association", "0") >= 1);
+        QTRY_VERIFY(eventCountFor("association", "1") >= 5);
+        bool sawRejected = false, sawAbort = false, sawIndication = false, sawOmitted = false;
+        for (int i = 0; i < mmsLogs->eventCount(); ++i) {
+            const auto *record = mmsLogs->eventModelObject()->recordAt(i);
+            const auto kind = record->metadata.value("eventKind").toString();
+            if (kind == "associationRejected") {
+                sawRejected = true;
+                QVERIFY(record->sessionId.isEmpty());
+                QCOMPARE(record->remoteEndpoint, QString("203.0.113.5"));
+                QCOMPARE(record->localEndpoint, QString("192.0.2.99"));
+                QCOMPARE(record->metadata.value("reason").toString(), QString("localAddressMismatch"));
+                QCOMPARE(record->observedAtUtc.toUTC(), diagnosticTime);
+            } else if (kind == "rejectionsOmitted") {
+                sawOmitted = true;
+                QVERIFY(record->sessionId.isEmpty());
+                QCOMPARE(record->metadata.value("omittedCount").toString(), QString("12"));
+                QCOMPARE(record->metadata.value("eventScope").toString(), QString("service"));
+            } else if (kind == "localAbortRequested") {
+                sawAbort = true;
+                QVERIFY(!record->sessionId.isEmpty());
+                QVERIFY(record->detail.contains("不代表连接已断开"));
+                QCOMPARE(record->metadata.value("reason").toString(), QString("networkDisabled"));
+            } else if (kind == "disconnectIndication") {
+                sawIndication = true;
+                QVERIFY(!record->sessionId.isEmpty());
+                QVERIFY(record->detail.contains("不能据此判定主动方或根因"));
+            }
+        }
+        QVERIFY(sawRejected); QVERIFY(sawAbort); QVERIFY(sawIndication); QVERIFY(sawOmitted);
+        QCOMPARE(n.sessions().size(), 1); // A request and indication do not themselves remove the session.
         const auto channels = n.channels(); const auto fields = n.fields();
         n.removeChannel(0); QCOMPARE(n.channelCount(), 2); QCOMPARE(n.channels(), channels); QCOMPARE(n.fields(), fields);
         n.stopServer();
@@ -1836,6 +1972,7 @@ private slots:
             }
         }
         QTRY_VERIFY(mmsLogs->eventTotalCount() > 0);
+        QTRY_COMPARE(mmsLogs->pendingEventCount(), 0);
         const int retainedCount = mmsLogs->eventTotalCount();
         imports.refresh(); QTRY_VERIFY(!imports.busy() && n.ready());
         QCOMPARE(mmsLogs->eventTotalCount(), retainedCount);

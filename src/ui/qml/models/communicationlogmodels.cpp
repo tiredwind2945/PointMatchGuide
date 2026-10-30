@@ -403,6 +403,20 @@ void CommunicationEventModel::setAnomaliesOnly(bool enabled)
     rebuildVisible();
 }
 
+void CommunicationEventModel::setConnectionChangesOnly(bool enabled)
+{
+    if (m_connectionChangesOnly == enabled) return;
+    m_connectionChangesOnly = enabled;
+    rebuildVisible();
+}
+
+void CommunicationEventModel::setIncludeServiceEvents(bool enabled)
+{
+    if (m_includeServiceEvents == enabled) return;
+    m_includeServiceEvents = enabled;
+    rebuildVisible();
+}
+
 void CommunicationEventModel::setCategoryFilter(const QString &categoryKey)
 {
     if (m_categoryFilter == categoryKey)
@@ -526,6 +540,8 @@ QVariantMap CommunicationEventModel::filterState() const
             {QStringLiteral("associationSession"), m_associationSession},
             {QStringLiteral("search"), m_searchText}, {QStringLiteral("severity"), m_severityFilter},
             {QStringLiteral("anomaliesOnly"), m_anomaliesOnly},
+            {QStringLiteral("connectionChangesOnly"), m_connectionChangesOnly},
+            {QStringLiteral("includeServiceEvents"), m_includeServiceEvents},
             {QStringLiteral("category"), m_categoryFilter}, {QStringLiteral("correlation"), m_correlationFilter}};
 }
 
@@ -537,17 +553,31 @@ bool CommunicationEventModel::matches(const CommunicationEventRecord &record) co
         return false;
     if (!m_associationSession.isEmpty() && record.sessionId != m_associationSession)
         return false;
-    if (!m_channelFilter.isEmpty() && record.channelId != m_channelFilter)
-        return false;
-    if (!m_sessionFilter.isEmpty() && record.sessionId != m_sessionFilter)
-        return false;
-    if (!m_sessionGroupFilter.isEmpty()
-        && record.metadata.value(QStringLiteral("sessionGroupId")).toString() != m_sessionGroupFilter)
-        return false;
+    const bool serviceContext = m_includeServiceEvents
+        && record.protocol == QStringLiteral("IEC 61850")
+        && record.metadata.value(QStringLiteral("eventScope")).toString() == QStringLiteral("service");
+    if (!serviceContext) {
+        if (!m_channelFilter.isEmpty() && record.channelId != m_channelFilter)
+            return false;
+        if (!m_sessionFilter.isEmpty() && record.sessionId != m_sessionFilter)
+            return false;
+        if (!m_sessionGroupFilter.isEmpty()
+            && record.metadata.value(QStringLiteral("sessionGroupId")).toString() != m_sessionGroupFilter)
+            return false;
+    }
     if (!m_severityFilter.isEmpty()
         && record.severity.compare(m_severityFilter, Qt::CaseInsensitive) != 0)
         return false;
     if (m_anomaliesOnly && !record.isAnomaly())
+        return false;
+    const QString eventKind = record.metadata.value(QStringLiteral("eventKind")).toString();
+    if (m_connectionChangesOnly && !serviceContext && eventKind != QStringLiteral("associationConnected")
+        && eventKind != QStringLiteral("associationDisconnected")
+        && eventKind != QStringLiteral("associationRejected")
+        && eventKind != QStringLiteral("localAbortRequested")
+        && eventKind != QStringLiteral("disconnectIndication")
+        && eventKind != QStringLiteral("rejectionsOmitted")
+        && eventKind != QStringLiteral("disconnectIndicationsOmitted"))
         return false;
     if (!m_categoryFilter.isEmpty() && record.categoryKey != m_categoryFilter)
         return false;

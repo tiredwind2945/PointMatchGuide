@@ -181,7 +181,8 @@ private:
     void logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
                      const QString &category, const QString &label, const QString &summary,
                      const QString &detail = {}, const QString &severity = QStringLiteral("info"),
-                     const QDateTime &observedAt = {}, const QString &source = {});
+                     const QDateTime &observedAt = {}, const QString &source = {},
+                     const QVariantMap &metadata = {});
     void logMmsReportSummary(quint64 associationId);
     void updateField(const QString &key, const QVariant &value, bool notify);
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);

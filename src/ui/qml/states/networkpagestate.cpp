@@ -5,6 +5,7 @@
 #include "pointmatch/common/core/projectmode.h"
 #include "platform/network/common/iec61850dualnetworkpolicy.h"
 #include "platform/network/common/iec61850networkvalidation.h"
+#include "logging/communication/communicationlogcopytext.h"
 #include <QtConcurrentRun>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -21,6 +22,60 @@ using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
 
 namespace {
+QString mmsErrorDetail(const PowerComm::Error &error)
+{
+    static const char *const domains[] = {"None", "Common", "Data", "Iec103", "Iec104", "Iec61850", "Goose", "TimeSync", "Modbus"};
+    static const char *const codes[] = {"None", "InvalidArgument", "NotFound", "IoError", "ParseError", "ValidationError",
+                                       "InvalidState", "Timeout", "ConnectionFailed", "ConnectionClosed", "ProtocolError",
+                                       "Unsupported", "Cancelled", "InternalError"};
+    const int domain = int(error.domain);
+    const int code = int(error.code);
+    const QString domainName = domain >= 0 && domain < int(sizeof(domains) / sizeof(domains[0]))
+        ? QString::fromLatin1(domains[domain]) : QStringLiteral("Unknown");
+    const QString codeName = code >= 0 && code < int(sizeof(codes) / sizeof(codes[0]))
+        ? QString::fromLatin1(codes[code]) : QStringLiteral("Unknown");
+    QString detail = QStringLiteral("%1\n错误域：%2 (%3)\n错误码：%4 (%5)")
+        .arg(error.message, domainName, QString::number(domain), codeName, QString::number(code));
+    if (!error.context.isEmpty())
+        detail += QStringLiteral("\n错误上下文：%1").arg(CommunicationLogText::metadataValueText(error.context));
+    return detail;
+}
+
+QVariantMap mmsErrorMetadata(const PowerComm::Error &error)
+{
+    return {{QStringLiteral("errorDomain"), int(error.domain)}, {QStringLiteral("errorCode"), int(error.code)},
+            {QStringLiteral("errorContext"), error.context}};
+}
+
+QVector<PowerComm::Iec61850::IedNetworkBinding> mmsBindings(const ChannelConfigSnapshot &config,
+                                                               const QStringList &selectedIeds)
+{
+    const auto &server = config.server;
+    QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
+    for (const auto &ied : config.ieds) {
+        const QString name = ied.value("name").toString();
+        if (!selectedIeds.contains(name)) continue;
+        const QString ap = ied.value("access_point").toString();
+        const QString a = ied.value("ip").toString();
+        const QString b = ied.value("ip_b").toString();
+        if ((server.dualNetworkEnabled || server.netType != "B") && !a.isEmpty()) bindings.append({a, name, "A", ap});
+        if ((server.dualNetworkEnabled || server.netType == "B") && !b.isEmpty()) bindings.append({b, name, "B", ap});
+    }
+    return bindings;
+}
+
+QString mmsStartupDetail(int port, const QVector<PowerComm::Iec61850::IedNetworkBinding> &bindings)
+{
+    QStringList bindingLines;
+    for (const auto &binding : bindings) {
+        bindingLines.append(QStringLiteral("IED %1 / AP %2 / %3网 / 服务 IP %4")
+            .arg(binding.iedName, binding.accessPoint.isEmpty() ? QStringLiteral("未指定") : binding.accessPoint,
+                 binding.networkLeg, binding.serviceIp));
+    }
+    return QStringLiteral("监听配置：0.0.0.0:%1\nIED 服务地址配置：\n%2\n配置不代表地址可达或对端已连接。")
+        .arg(port).arg(bindingLines.join(QLatin1Char('\n')));
+}
+
 constexpr bool directLinkSupported()
 {
 #ifdef Q_OS_LINUX
@@ -1139,7 +1194,9 @@ void NetworkPageState::confirmNetwork(bool accepted)
     m_serverStarting = !m_restore;
     if (!m_restore) {
         m_mmsRunDirectory = m_imports->projectDirectory();
-        logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("正在准备网络并启动服务"), {}, QStringLiteral("info"), {}, QStringLiteral("本机网络准备"));
+        logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("正在准备网络并启动服务"),
+                    mmsStartupDetail(m_config.server.mmsPort, mmsBindings(m_config, m_selectedIeds)),
+                    QStringLiteral("info"), {}, QStringLiteral("本机网络准备"));
     }
     m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
     emit changed();
@@ -1162,7 +1219,7 @@ bool NetworkPageState::acceptsMmsEvents() const
 void NetworkPageState::logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
                                    const QString &category, const QString &label, const QString &summary,
                                    const QString &detail, const QString &severity, const QDateTime &observedAt,
-                                   const QString &source)
+                                   const QString &source, const QVariantMap &metadata)
 {
     if (!acceptsMmsEvents()) return;
     CommunicationEventRecord record;
@@ -1180,8 +1237,13 @@ void NetworkPageState::logMmsEvent(const PowerComm::Iec61850::AssociationInfo &a
     record.detail = detail;
     record.observedAtUtc = observedAt;
     record.sourceText = source.isEmpty() ? QStringLiteral("61850 服务公共门面") : source;
-    record.metadata = {{"ied", association.iedName}, {"networkLeg", association.networkLeg},
-                       {"accessPoint", association.accessPoint}, {"associationId", QString::number(association.associationId)}};
+    record.metadata = metadata;
+    if (category == QLatin1String("service"))
+        record.metadata.insert(QStringLiteral("eventScope"), QStringLiteral("service"));
+    record.metadata.insert(QStringLiteral("ied"), association.iedName);
+    record.metadata.insert(QStringLiteral("networkLeg"), association.networkLeg);
+    record.metadata.insert(QStringLiteral("accessPoint"), association.accessPoint);
+    record.metadata.insert(QStringLiteral("associationId"), QString::number(association.associationId));
     if (!record.sessionId.isEmpty())
         record.metadata.insert(QStringLiteral("sessionLabel"), QStringLiteral("%1 · 会话 %2 · %3")
             .arg(association.remoteIp, QString::number(association.associationId), record.sessionId.left(8)));
@@ -1238,7 +1300,7 @@ void NetworkPageState::launchServer(qintptr socket)
             if (!acceptsMmsEvents()) return;
             // Queued model errors after a stop do not belong to a startup attempt.
             if (m_serverStartupPending) m_serverStartupFailed = true;
-            logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务错误"), error.message, QStringLiteral("error"));
+            logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务错误"), mmsErrorDetail(error), QStringLiteral("error"), {}, {}, mmsErrorMetadata(error));
             setMessage(true, error.message); emit serviceStartupAborted(); emit changed();
         });
         connect(m_server,&Server61850::associationConnected,this,[this](const auto &a){
@@ -1256,14 +1318,75 @@ void NetworkPageState::launchServer(qintptr socket)
             m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"localIp",a.localIp},{"logSession",logSession},{"submitted",qulonglong(0)},{"last",""},{"lastAt",""}};
             logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"),
                         refreshed ? QStringLiteral("接收方接入状态已刷新") : QStringLiteral("接收方已接入"),
-                        refreshed ? QStringLiteral("Report 提交统计段已重置。") : QString());
+                        refreshed ? QStringLiteral("Report 提交统计段已重置。") : QString(),
+                        QStringLiteral("info"), {}, {}, {{QStringLiteral("eventKind"), refreshed
+                            ? QStringLiteral("associationRefreshed") : QStringLiteral("associationConnected")}});
             emit sessionsChanged(); emit changed();
+        });
+        connect(m_server, &Server61850::associationDiagnostic, this, [this](const auto &diagnostic) {
+            using namespace PowerComm::Iec61850;
+            if (!acceptsMmsEvents()) return;
+            if (diagnostic.kind == AssociationDiagnosticKind::RejectionsOmitted
+                || diagnostic.kind == AssociationDiagnosticKind::DisconnectIndicationsOmitted) {
+                const bool rejected = diagnostic.kind == AssociationDiagnosticKind::RejectionsOmitted;
+                logMmsEvent({}, QStringLiteral("association"), QStringLiteral("连接"),
+                            rejected ? QStringLiteral("部分接入拒绝事件未逐条记录") : QStringLiteral("部分协议栈断开指示未逐条记录"),
+                            QStringLiteral("因事件过于密集，本次省略 %1 条；无法确定其具体会话或原因。")
+                                .arg(diagnostic.omittedCount),
+                            QStringLiteral("warning"), diagnostic.observedAt, {},
+                            {{QStringLiteral("eventKind"), rejected ? QStringLiteral("rejectionsOmitted") : QStringLiteral("disconnectIndicationsOmitted")},
+                             {QStringLiteral("eventScope"), QStringLiteral("service")},
+                             {QStringLiteral("omittedCount"), QString::number(diagnostic.omittedCount)}});
+                return;
+            }
+            QString reason, detail;
+            switch (diagnostic.reason) {
+            case AssociationDiagnosticReason::LocalAddressMismatch:
+                reason = QStringLiteral("localAddressMismatch");
+                detail = QStringLiteral("本端目标地址未匹配可用的 IED。");
+                break;
+            case AssociationDiagnosticReason::NetworkDisabled:
+                reason = QStringLiteral("networkDisabled");
+                detail = QStringLiteral("本端已禁用该 IED 的网络腿。");
+                break;
+            case AssociationDiagnosticReason::AcseReleaseIndication:
+                reason = QStringLiteral("acseReleaseIndication");
+                detail = QStringLiteral("协议栈报告 Release 指示；断开原因及主动方未知。");
+                break;
+            case AssociationDiagnosticReason::AcseAbortIndication:
+                reason = QStringLiteral("acseAbortIndication");
+                detail = QStringLiteral("协议栈报告 Abort 指示，可能由传输或协议异常产生；不能据此判定主动方或根因。");
+                break;
+            default:
+                reason = QStringLiteral("unknown");
+                detail = QStringLiteral("未提供更多原因。");
+            }
+            QString kind, summary, severity = QStringLiteral("info");
+            switch (diagnostic.kind) {
+            case AssociationDiagnosticKind::ConnectionRejected:
+                kind = QStringLiteral("associationRejected"); summary = QStringLiteral("本端拒绝接入"); severity = QStringLiteral("warning");
+                break;
+            case AssociationDiagnosticKind::LocalAbortRequested:
+                kind = QStringLiteral("localAbortRequested"); summary = QStringLiteral("本端请求中止连接");
+                detail += QStringLiteral("请求中止不代表连接已断开，也不表示对端已收到。");
+                break;
+            case AssociationDiagnosticKind::DisconnectIndication:
+                kind = QStringLiteral("disconnectIndication"); summary = QStringLiteral("协议栈报告断开指示");
+                break;
+            default:
+                return;
+            }
+            logMmsEvent(diagnostic.association, QStringLiteral("association"), QStringLiteral("连接"),
+                        summary, detail, severity, diagnostic.observedAt, {},
+                        {{QStringLiteral("eventKind"), kind}, {QStringLiteral("reason"), reason}});
         });
         connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){
             if (!acceptsMmsEvents()) return;
             if (!m_sessions.contains(a.associationId)) return;
             logMmsReportSummary(a.associationId);
-            logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"), QStringLiteral("接收方已断开"));
+            logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"), QStringLiteral("接收方已断开"),
+                        QStringLiteral("断开原因及主动方未由公共接口提供。"), QStringLiteral("info"), {}, {},
+                        {{QStringLiteral("eventKind"), QStringLiteral("associationDisconnected")}});
             m_sessions.remove(a.associationId); m_reportControls.remove(a.associationId); emit sessionsChanged(); emit changed();
         });
         connect(m_server,&Server61850::reportControlStateChanged,this,[this](const auto &r){
@@ -1294,19 +1417,14 @@ void NetworkPageState::launchServer(qintptr socket)
         emit serverAvailable();
     }
     const auto &s = m_config.server;
-    QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
-    for (const auto &ied : m_config.ieds) {
-        const QString name = ied.value("name").toString(); if (!m_selectedIeds.contains(name)) continue;
-        if ((s.dualNetworkEnabled || s.netType != "B") && !ied.value("ip").toString().isEmpty()) bindings.append({ied.value("ip").toString(), name, "A", ied.value("access_point").toString()});
-        if ((s.dualNetworkEnabled || s.netType == "B") && !ied.value("ip_b").toString().isEmpty()) bindings.append({ied.value("ip_b").toString(), name, "B", ied.value("access_point").toString()});
-    }
+    const auto bindings = mmsBindings(m_config, m_selectedIeds);
     QStringList enabled; for (const auto &binding : bindings) if (!enabled.contains(binding.iedName)) enabled << binding.iedName;
     m_server->setScdFile(s.scdFile); m_server->setIedFilter(enabled); m_server->setIedBindings(bindings);
     m_server->setBatchedMonitoringEnabled(true);
     if (socket >= 0) m_server->setExternalListenSocket(socket);
     m_serverStartupPending = true;
     const auto result = m_server->startServer("0.0.0.0", s.mmsPort);
-    if (!result) { logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务启动失败"), result.error().message, QStringLiteral("error")); m_serverStartupPending = false; m_serverStarting = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); emit serviceStartupAborted(); }
+    if (!result) { logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("服务启动失败"), mmsErrorDetail(result.error()), QStringLiteral("error"), {}, {}, mmsErrorMetadata(result.error())); m_serverStartupPending = false; m_serverStarting = false; m_serverStartupFailed = true; setMessage(true, result.error().message); m_network.stopTimeSync(); emit serviceStartupAborted(); }
 }
 void NetworkPageState::stopServer()
 {

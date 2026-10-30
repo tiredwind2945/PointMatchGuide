@@ -45,6 +45,13 @@ QString displayValue(const QString &value)
     return value.isEmpty() ? QStringLiteral("-") : value;
 }
 
+QString localTimestampWithOffset(const QDateTime &value)
+{
+    if (!value.isValid()) return {};
+    const auto local = value.toLocalTime();
+    return local.toOffsetFromUtc(local.offsetFromUtc()).toString(Qt::ISODateWithMs);
+}
+
 template<typename Record>
 void fillObservationTime(Record &record)
 {
@@ -330,6 +337,7 @@ void CommunicationLogController::setEventSearchText(const QString &text)
 void CommunicationLogController::setEventSeverityFilter(const QString &severity)
 {
     setEventAnomaliesOnly(false);
+    setEventConnectionChangesOnly(false);
     if (m_eventSeverityFilter == severity)
         return;
     m_eventSeverityFilter = severity;
@@ -343,6 +351,7 @@ void CommunicationLogController::setEventAnomaliesOnly(bool enabled)
         return;
     m_eventAnomaliesOnly = enabled;
     if (enabled) {
+        setEventConnectionChangesOnly(false);
         m_eventSeverityFilter.clear();
         m_eventModel.setSeverityFilter({});
     }
@@ -350,8 +359,32 @@ void CommunicationLogController::setEventAnomaliesOnly(bool enabled)
     emit eventFilterChanged();
 }
 
+void CommunicationLogController::setEventConnectionChangesOnly(bool enabled)
+{
+    if (m_eventConnectionChangesOnly == enabled) return;
+    m_eventConnectionChangesOnly = enabled;
+    if (enabled) {
+        setEventAnomaliesOnly(false);
+        m_eventSeverityFilter.clear();
+        m_eventModel.setSeverityFilter({});
+        m_eventCategoryFilter.clear();
+        m_eventModel.setCategoryFilter({});
+    }
+    m_eventModel.setConnectionChangesOnly(enabled);
+    emit eventFilterChanged();
+}
+
+void CommunicationLogController::setIncludeServiceEvents(bool enabled)
+{
+    if (m_includeServiceEvents == enabled) return;
+    m_includeServiceEvents = enabled;
+    m_eventModel.setIncludeServiceEvents(enabled);
+    emit eventFilterChanged();
+}
+
 void CommunicationLogController::setEventCategoryFilter(const QString &categoryKey)
 {
+    if (!categoryKey.isEmpty()) setEventConnectionChangesOnly(false);
     if (m_eventCategoryFilter == categoryKey)
         return;
     m_eventCategoryFilter = categoryKey;
@@ -434,6 +467,19 @@ QString CommunicationLogController::selectedEventSummary() const
     return record ? record->summary : QString();
 }
 
+QString CommunicationLogController::retainedEventTimeRange() const
+{
+    QDateTime earliest;
+    QDateTime latest;
+    for (const auto &record : m_eventModel.retainedRecords()) {
+        if (!record.observedAtUtc.isValid()) continue;
+        if (!earliest.isValid() || record.observedAtUtc < earliest) earliest = record.observedAtUtc;
+        if (!latest.isValid() || record.observedAtUtc > latest) latest = record.observedAtUtc;
+    }
+    if (!earliest.isValid()) return {};
+    return tr("%1 至 %2").arg(localTimestampWithOffset(earliest), localTimestampWithOffset(latest));
+}
+
 QString CommunicationLogController::selectedEventDetail() const
 {
     const auto *record = m_eventModel.recordBySequence(m_selectedEventSequence);
@@ -466,6 +512,7 @@ QVariantMap CommunicationLogController::selectedEventData() const
             {QStringLiteral("remoteEndpoint"), record->remoteEndpoint},
             {QStringLiteral("localEndpoint"), record->localEndpoint},
             {QStringLiteral("timestamp"), record->observedAtUtc.toLocalTime().toString(QStringLiteral("HH:mm:ss.zzz"))},
+            {QStringLiteral("fullTimestamp"), localTimestampWithOffset(record->observedAtUtc)},
             {QStringLiteral("timestampSource"), timeSourceText(record->timestampSource)},
             {QStringLiteral("category"), record->categoryLabel},
             {QStringLiteral("summary"), record->summary},
@@ -984,6 +1031,7 @@ void CommunicationLogController::resetFilters()
     setSessionFilter({});
     setEventSearchText({});
     setEventSeverityFilter({});
+    setIncludeServiceEvents(false);
     setEventCategoryFilter({});
     setFrameSearchText({});
     setFrameDirectionFilter({});
@@ -1009,6 +1057,7 @@ void CommunicationLogController::resetEventFilters()
     setSessionFilter({});
     setEventSearchText({});
     setEventSeverityFilter({});
+    setIncludeServiceEvents(false);
     setEventCategoryFilter({});
     m_eventCorrelationFilter.clear();
     m_eventModel.setCorrelationFilter({});

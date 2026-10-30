@@ -36,6 +36,8 @@ class CommunicationLogController : public QObject
     Q_PROPERTY(QString eventSearchText READ eventSearchText WRITE setEventSearchText NOTIFY eventFilterChanged)
     Q_PROPERTY(QString eventSeverityFilter READ eventSeverityFilter WRITE setEventSeverityFilter NOTIFY eventFilterChanged)
     Q_PROPERTY(bool eventAnomaliesOnly READ eventAnomaliesOnly WRITE setEventAnomaliesOnly NOTIFY eventFilterChanged)
+    Q_PROPERTY(bool eventConnectionChangesOnly READ eventConnectionChangesOnly WRITE setEventConnectionChangesOnly NOTIFY eventFilterChanged)
+    Q_PROPERTY(bool includeServiceEvents READ includeServiceEvents WRITE setIncludeServiceEvents NOTIFY eventFilterChanged)
     Q_PROPERTY(QString eventCategoryFilter READ eventCategoryFilter WRITE setEventCategoryFilter NOTIFY eventFilterChanged)
     Q_PROPERTY(QString frameSearchText READ frameSearchText WRITE setFrameSearchText NOTIFY frameFilterChanged)
     Q_PROPERTY(QString frameDirectionFilter READ frameDirectionFilter WRITE setFrameDirectionFilter NOTIFY frameFilterChanged)
@@ -49,6 +51,7 @@ class CommunicationLogController : public QObject
     Q_PROPERTY(int previewByteLimit READ previewByteLimit WRITE setPreviewByteLimit NOTIFY previewByteLimitChanged)
     Q_PROPERTY(int eventCount READ eventCount NOTIFY countsChanged)
     Q_PROPERTY(int eventTotalCount READ eventTotalCount NOTIFY countsChanged)
+    Q_PROPERTY(QString retainedEventTimeRange READ retainedEventTimeRange NOTIFY countsChanged)
     Q_PROPERTY(int frameCount READ frameCount NOTIFY countsChanged)
     Q_PROPERTY(int frameTotalCount READ frameTotalCount NOTIFY countsChanged)
     // 当前可见报文是否具备抓包导出条件；界面据此决定是否提供 PCAP/PCAPNG 选项。
@@ -148,6 +151,10 @@ public:
     void setEventSeverityFilter(const QString &severity);
     bool eventAnomaliesOnly() const { return m_eventAnomaliesOnly; }
     void setEventAnomaliesOnly(bool enabled);
+    bool eventConnectionChangesOnly() const { return m_eventConnectionChangesOnly; }
+    void setEventConnectionChangesOnly(bool enabled);
+    bool includeServiceEvents() const { return m_includeServiceEvents; }
+    void setIncludeServiceEvents(bool enabled);
     QString eventCategoryFilter() const { return m_eventCategoryFilter; }
     void setEventCategoryFilter(const QString &categoryKey);
     QString frameSearchText() const { return m_frameSearchText; }
@@ -172,6 +179,7 @@ public:
 
     int eventCount() const { return m_eventModel.rowCount(); }
     int eventTotalCount() const { return m_eventModel.totalCount(); }
+    QString retainedEventTimeRange() const;
     int frameCount() const { return m_frameModel.rowCount(); }
     int frameTotalCount() const { return m_frameModel.totalCount(); }
     bool frameCaptureExportAvailable() const { return m_frameModel.captureExportAvailable(); }
@@ -379,6 +387,8 @@ private:
     QString m_eventSearchText;
     QString m_eventSeverityFilter;
     bool m_eventAnomaliesOnly = false;
+    bool m_eventConnectionChangesOnly = false;
+    bool m_includeServiceEvents = false;
     QString m_eventCategoryFilter;
     QString m_frameSearchText;
     QString m_frameDirectionFilter;

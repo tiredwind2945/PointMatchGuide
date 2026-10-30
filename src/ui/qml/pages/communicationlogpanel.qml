@@ -38,6 +38,8 @@ Panel {
         || logController.sessionFilter.length > 0
     readonly property bool groupScopeAvailable: logController.sessionGroupOptions.length > 0
         || logController.sessionGroupFilter.length > 0
+    readonly property bool serviceContextAvailable: eventsOnly && (logController.channelFilter !== ""
+        || logController.sessionFilter !== "" || logController.eventConnectionChangesOnly)
     readonly property bool searchesDiffer: !eventsOnly && logController.eventSearchText !== logController.frameSearchText
     readonly property bool frameFiltersActive: logController.frameSearchText !== ""
         || logController.frameDirectionFilter !== ""
@@ -418,6 +420,16 @@ Panel {
                     font.pixelSize: root.bodySize
                 }
                 Label {
+                    objectName: "lbl_communicationlog_eventtime"
+                    Layout.fillWidth: true
+                    visible: root.eventsOnly
+                    text: qsTr("时间：%1 · 时间来源：%2").arg(eventDetails.record.fullTimestamp || qsTr("未记录"))
+                        .arg(eventDetails.record.timestampSource || qsTr("未记录"))
+                    wrapMode: Text.WrapAnywhere
+                    color: Theme.secondaryText
+                    font.pixelSize: Theme.fontSmall
+                }
+                Label {
                     Layout.fillWidth: true
                     text: root.eventsOnly ? qsTr("会话：%1").arg(eventDetails.record.session || qsTr("未记录"))
                         : qsTr("请求 / 关联号：%1    会话：%2").arg(eventDetails.record.correlationId || qsTr("未记录")).arg(eventDetails.record.session || qsTr("未记录"))
@@ -719,19 +731,33 @@ Panel {
             snapshotFileDialog.open();
         }
         onRejected: root.logController.discardSnapshot()
-        contentItem: Label {
-            objectName: "lbl_communicationlog_snapshot"
-            text: root.logController.snapshotSummary
-            wrapMode: Text.Wrap
-            color: root.ink
-            font.pixelSize: root.bodySize
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                objectName: "lbl_communicationlog_snapshot"
+                Layout.fillWidth: true
+                text: root.logController.snapshotSummary
+                wrapMode: Text.Wrap
+                color: root.ink
+                font.pixelSize: root.bodySize
+            }
+            Label {
+                objectName: "lbl_communicationlog_snapshotlimit"
+                visible: root.eventsOnly
+                Layout.fillWidth: true
+                text: qsTr("此页面仅采集通信事件，快照不包含完整 MMS 报文。")
+                wrapMode: Text.Wrap
+                color: Theme.secondaryText
+                font.pixelSize: Theme.fontSmall
+            }
         }
     }
     FileDialog {
         id: snapshotFileDialog
         objectName: "dlg_communicationlog_snapshotsave"
         fileMode: FileDialog.SaveFile
-        title: qsTr("保存现场快照：全部缓存与待刷新事件、报文")
+        title: root.eventsOnly ? qsTr("保存现场快照：全部缓存与待刷新事件")
+                               : qsTr("保存现场快照：全部缓存与待刷新事件、报文")
         nameFilters: [qsTr("JSON 文件 (*.json)")]
         defaultSuffix: "json"
         onAccepted: root.logController.exportSnapshot(selectedFile)
@@ -894,8 +920,16 @@ Panel {
         AppMenuItem { text: qsTr("导出事件…"); iconName: "download"; enabled: root.logController.eventCount > 0 && !root.logController.exporting; onTriggered: root.beginExport(0) }
         AppMenuItem { text: qsTr("导出报文…"); visible: !root.eventsOnly; iconName: "download"; enabled: root.logController.frameCount > 0 && !root.logController.exporting; onTriggered: root.beginExport(1) }
         AppMenuItem { objectName: "btn_communicationlog_retryexport"; text: qsTr("重试上次导出…"); iconName: "refresh"; enabled: root.logController.preparedExportAvailable && !root.logController.exporting; onTriggered: root.retryPreparedExport() }
-        MenuRule { visible: !root.eventsOnly }
-        AppMenuItem { objectName: "btn_communicationlog_resavesnapshot"; visible: !root.eventsOnly; text: qsTr("再次保存现场快照…"); iconName: "save"; enabled: root.logController.snapshotAvailable && !root.logController.exporting; onTriggered: snapshotDialog.open() }
+        MenuRule {}
+        AppMenuItem {
+            objectName: "btn_communicationlog_eventsnapshot"
+            visible: root.eventsOnly
+            text: qsTr("保存现场快照…")
+            iconName: "save"
+            enabled: !root.logController.exporting && (root.logController.eventTotalCount + root.logController.pendingEventCount > 0)
+            onTriggered: root.beginSnapshot()
+        }
+        AppMenuItem { objectName: "btn_communicationlog_resavesnapshot"; text: qsTr("再次保存现场快照…"); iconName: "save"; enabled: root.logController.snapshotAvailable && !root.logController.exporting; onTriggered: snapshotDialog.open() }
     }
     AppMenu {
         id: moreMenu
@@ -1095,11 +1129,13 @@ Panel {
                 }
                 Toggle { objectName: "chk_communicationlog_autoscroll"; text: qsTr("自动跟随"); checked: root.autoScroll; onClicked: { if (root.autoScroll) root.autoScroll = false; else root.resumeLiveFollow(); } }
                 Action {
+                    id: exportAction
+                    objectName: "btn_communicationlog_export"
                     outlined: false
                     text: qsTr("导出…")
                     implicitWidth: root.compact ? 72 : 92
                     rightPadding: 26
-                    onClicked: exportMenu.popup()
+                    onClicked: exportMenu.popup(exportAction, 0, exportAction.height)
                     ModernIcon { name: "chevron"; rotation: 90; iconSize: 12; iconColor: root.ink; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter }
                 }
                 Action {
@@ -1118,10 +1154,11 @@ Panel {
                 }
                 Rectangle { width: 1; height: 22; color: root.ruleColor }
                 Action {
+                    id: moreAction
                     objectName: "btn_communicationlog_more"
                     implicitWidth: 30
                     Accessible.name: qsTr("更多操作")
-                    onClicked: moreMenu.popup()
+                    onClicked: moreMenu.popup(moreAction, 0, moreAction.height)
                     contentItem: ModernIcon { name: "more"; iconSize: 20; iconColor: root.ink; rotation: 90 }
                 }
             }
@@ -1134,6 +1171,7 @@ Panel {
             Layout.preferredHeight: visible ? (root.compact ? 32 : 42) : 0
             color: Theme.surface
             visible: root.channelScopeAvailable || root.groupScopeAvailable || (root.narrowSearch && root.sessionScopeAvailable)
+                || root.serviceContextAvailable
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: root.gutter; anchors.rightMargin: root.gutter; spacing: root.compact ? 8 : 12
                 Cell { visible: !root.compact; text: qsTr("通信对象"); font.weight: Font.Medium }
@@ -1161,6 +1199,15 @@ Panel {
                     Layout.preferredWidth: root.compact ? 170 : 230
                     Layout.minimumWidth: 120
                     onChosen: value => root.logController.sessionGroupFilter = value
+                }
+                Toggle {
+                    objectName: "chk_communicationlog_serviceevents"
+                    visible: root.serviceContextAvailable
+                    text: qsTr("包含服务事件")
+                    checked: root.logController.includeServiceEvents
+                    onClicked: root.logController.includeServiceEvents = !root.logController.includeServiceEvents
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("同时显示服务级事件；仍受搜索、级别和分类等筛选约束")
                 }
                 Item { Layout.fillWidth: true }
             }
@@ -1204,6 +1251,15 @@ Panel {
                         anchors.fill: parent; anchors.leftMargin: root.gutter; anchors.rightMargin: 12; spacing: 12
                         Cell { text: (root.logController.relatedEventsOnly ? qsTr("关联事件  %1") : qsTr("通信事件  %1")).arg(root.logController.eventCount); font.pixelSize: root.compact ? Theme.fontSmall : Theme.fontSection; font.weight: Font.Bold; color: Theme.primaryText; Layout.fillWidth: true }
                         Toggle {
+                            objectName: "chk_communicationlog_connectionchanges"
+                            visible: root.eventsOnly
+                            text: qsTr("连接变化")
+                            checked: root.logController.eventConnectionChangesOnly
+                            onClicked: root.logController.eventConnectionChangesOnly = !root.logController.eventConnectionChangesOnly
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("显示接入、拒绝、本端中止请求和断开等事件；勾选包含服务事件时也显示服务级事件。断开不一定表示故障。")
+                        }
+                        Toggle {
                             objectName: "chk_communicationlog_anomalies"
                             text: qsTr("仅看异常")
                             checked: root.logController.eventAnomaliesOnly
@@ -1231,6 +1287,7 @@ Panel {
                     visible: root.logController.eventSearchText !== ""
                         || root.logController.eventSeverityFilter !== ""
                         || root.logController.eventAnomaliesOnly
+                        || (root.eventsOnly && root.logController.eventConnectionChangesOnly)
                         || root.logController.eventCategoryFilter !== ""
                         || root.logController.channelFilter !== ""
                         || root.logController.sessionFilter !== ""
@@ -1240,6 +1297,9 @@ Panel {
                         objectName: "lbl_communicationlog_eventfilters"
                         text: (root.logController.eventSearchText ? qsTr("搜索：%1 · ").arg(root.logController.eventSearchText) : "")
                             + (root.logController.eventAnomaliesOnly ? qsTr("仅看异常（警告和错误） · ") : "")
+                            + (root.eventsOnly && root.logController.eventConnectionChangesOnly ? qsTr("连接变化 · ") : "")
+                            + (root.serviceContextAvailable
+                               ? (root.logController.includeServiceEvents ? qsTr("包含服务事件 · ") : qsTr("不含服务事件 · ")) : "")
                             + (root.logController.eventSeverityFilter ? qsTr("级别：%1 · ").arg(root.severityText(root.logController.eventSeverityFilter)) : "")
                             + (root.logController.eventCategoryFilter ? qsTr("分类：%1 · ").arg(root.logController.eventCategoryLabels[root.logController.eventCategoryFilter] || root.logController.eventCategoryFilter) : "")
                             + qsTr("已筛选 %1 / %2 条").arg(root.logController.eventCount).arg(root.logController.eventTotalCount)
@@ -1253,6 +1313,21 @@ Panel {
                         ToolTip.text: text
                     }
                     Action { objectName: "btn_communicationlog_cleareventfilters"; text: qsTr("清除事件筛选"); implicitHeight: 26; onClicked: { searchDelay.stop(); root.logController.resetEventFilters(); } }
+                }
+                Cell {
+                    objectName: "lbl_communicationlog_retainedrange"
+                    visible: root.active && root.eventsOnly && root.logController.retainedEventTimeRange !== ""
+                    Layout.fillWidth: true
+                    Layout.leftMargin: root.gutter
+                    Layout.rightMargin: root.gutter
+                    Layout.preferredHeight: visible ? 24 : 0
+                    text: root.active && root.eventsOnly
+                        ? qsTr("已保留事件范围：%1（不含待刷新和已淘汰记录）").arg(root.logController.retainedEventTimeRange) : ""
+                    color: Theme.secondaryText
+                    font.pixelSize: Theme.fontSmall
+                    ToolTip.visible: retainedRangeHover.hovered
+                    ToolTip.text: text
+                    HoverHandler { id: retainedRangeHover }
                 }
                 Rectangle {
                     visible: !root.compact

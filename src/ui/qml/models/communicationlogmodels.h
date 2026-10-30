@@ -60,6 +60,8 @@ public:
     void setSearchText(const QString &text);
     void setSeverityFilter(const QString &severity);
     void setAnomaliesOnly(bool enabled);
+    void setConnectionChangesOnly(bool enabled);
+    void setIncludeServiceEvents(bool enabled);
     void setCategoryFilter(const QString &categoryKey);
     void setCorrelationFilter(const QString &correlationId);
 
@@ -109,6 +111,8 @@ private:
     QString m_searchText;
     QString m_severityFilter;
     bool m_anomaliesOnly = false;
+    bool m_connectionChangesOnly = false;
+    bool m_includeServiceEvents = false;
     QString m_categoryFilter;
     QString m_correlationFilter;
     QSet<QString> m_optionKeys;

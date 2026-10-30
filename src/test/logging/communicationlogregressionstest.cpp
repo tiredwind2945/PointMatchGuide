@@ -68,7 +68,71 @@ private slots:
     void failedFrameAssociationPreservesFilteredRows_data();
     void failedFrameAssociationPreservesFilteredRows();
     void acknowledgesOnlyRequestedRecordKinds();
+    void mmsConnectionAndServiceFilters();
 };
+
+void CommunicationLogRegressionTest::mmsConnectionAndServiceFilters()
+{
+    CommunicationLogController controller;
+    controller.setBufferingLimits(20, 20, 1);
+    auto add = [&](const QString &channel, const QString &session, const QString &kind,
+                   const QString &scope, const QString &summary, const QString &time) {
+        auto record = eventRecord();
+        record.protocol = QStringLiteral("IEC 61850");
+        record.channelId = channel;
+        record.sessionId = session;
+        record.categoryKey = scope == QStringLiteral("service") ? scope : QStringLiteral("association");
+        record.summary = summary;
+        record.observedAtUtc = QDateTime::fromString(time, Qt::ISODate);
+        record.metadata = {{QStringLiteral("eventKind"), kind}, {QStringLiteral("eventScope"), scope}};
+        return controller.enqueueEvent(record);
+    };
+    QVERIFY(add("61850 服务", {}, {}, "service", "service started", "2026-10-30T00:00:00Z"));
+    QVERIFY(add("IED A", "s1", "associationConnected", {}, "client connected", "2026-10-30T02:00:00Z"));
+    QVERIFY(add("IED A", "s1", "associationRefreshed", {}, "client refreshed", "2026-10-30T01:00:00Z"));
+    QVERIFY(add("IED A", "s1", "associationDisconnected", {}, "client disconnected", "2026-10-30T03:00:00Z"));
+    QVERIFY(add("IED B", "s2", "associationConnected", {}, "other connected", "2026-10-30T04:00:00Z"));
+    QVERIFY(add("IED A", "s1", "localAbortRequested", {}, "local abort requested", "2026-10-30T05:00:00Z"));
+    QVERIFY(add("IED A", "s1", "disconnectIndication", {}, "stack indication", "2026-10-30T06:00:00Z"));
+    QVERIFY(add("61850 服务", {}, "associationRejected", {}, "client rejected", "2026-10-30T07:00:00Z"));
+    QTRY_COMPARE(controller.eventTotalCount(), 8);
+    controller.setChannelFilter("IED A");
+    controller.setSessionFilter("s1");
+    QCOMPARE(controller.eventCount(), 5);
+    controller.setEventConnectionChangesOnly(true);
+    QCOMPARE(controller.eventCount(), 4);
+    controller.setIncludeServiceEvents(true);
+    QCOMPARE(controller.eventCount(), 5);
+    controller.setEventSearchText("service");
+    QCOMPARE(controller.eventCount(), 1);
+    controller.selectEventRow(0);
+    const auto shownTime = QDateTime::fromString(controller.selectedEventData().value("fullTimestamp").toString(), Qt::ISODateWithMs);
+    QVERIFY(shownTime.timeSpec() != Qt::LocalTime);
+    QCOMPARE(shownTime.toUTC(), QDateTime::fromString("2026-10-30T00:00:00Z", Qt::ISODate));
+    QVERIFY(controller.retainedEventTimeRange().contains("至"));
+    const auto filters = controller.diagnosticSnapshot().context.value("filters").toMap().value("eventModel").toMap();
+    QVERIFY(filters.value("connectionChangesOnly").toBool());
+    QVERIFY(filters.value("includeServiceEvents").toBool());
+    controller.setEventSearchText({});
+    controller.setEventAnomaliesOnly(true);
+    QVERIFY(!controller.eventConnectionChangesOnly());
+    QCOMPARE(controller.eventCount(), 0);
+    controller.setEventConnectionChangesOnly(true);
+    QVERIFY(!controller.eventAnomaliesOnly());
+    QCOMPARE(controller.eventCount(), 5);
+    controller.resetEventFilters();
+    QVERIFY(!controller.eventConnectionChangesOnly());
+    QVERIFY(!controller.includeServiceEvents());
+    QCOMPARE(controller.eventCount(), 8);
+    controller.setEventConnectionChangesOnly(true);
+    controller.setIncludeServiceEvents(true);
+    QCOMPARE(controller.eventCount(), 7);
+    controller.resetFilters();
+    QVERIFY(!controller.eventConnectionChangesOnly());
+    QVERIFY(!controller.includeServiceEvents());
+    controller.clearEvents();
+    QVERIFY(controller.retainedEventTimeRange().isEmpty());
+}
 
 void CommunicationLogRegressionTest::relatedEventNavigationClearsFiltersAndKeepsExactScope()
 {
