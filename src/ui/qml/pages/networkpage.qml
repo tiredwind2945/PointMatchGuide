@@ -250,6 +250,7 @@ ColumnLayout {
         }
     }
     component Action: Ui.Button { colors: page.colors }
+    component ToolbarAction: Action { implicitHeight: 36 }
     component SectionHeading: Item {
         id: heading
         property string title
@@ -404,6 +405,193 @@ ColumnLayout {
         visible: !page.network.channel104Supported && !page.network.serverSupported
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
         color: page.colors.muted
+    }
+    Rectangle {
+        objectName: "bar_network_startup"
+        Layout.fillWidth: true; implicitHeight: Math.max(64, startupLayout.implicitHeight + 20)
+        visible: page.network.channel104Supported || page.network.serverSupported
+        color: page.colors.surface; radius: 8; border.color: page.colors.edge
+        GridLayout {
+            id: startupLayout
+            anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 10; anchors.bottomMargin: 10
+            columns: page.wide ? 3 : 1; columnSpacing: 24; rowSpacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.preferredWidth: 2; spacing: 3
+                Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
+                Label { objectName: "lbl_network_startup_detail"; Layout.fillWidth: true; text: page.network.startupDetail; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                ToolbarAction {
+                    objectName: "btn_network_edit_failed"
+                    flat: true; text: "修改失败配置"; padding: 0
+                    visible: page.network.startupFailed && !page.network.startupInProgress && !page.network.editingFailedConfiguration
+                    enabled: page.network.canOperate && !page.network.busy && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: {
+                        page.network.editFailedConfiguration()
+                        const channels = page.network.channels
+                        for (let i = 0; i < page.network.max104Channels; ++i) {
+                            if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
+                        }
+                        revealInput(page.f.directLink ? directCardInput() : findInput(page, "cmb_network_card_a"))
+                    }
+                }
+            }
+            Rectangle {
+                objectName: "grp_network_protocol_status"
+                Layout.fillWidth: !page.wide
+                Layout.minimumWidth: protocolStatuses.implicitWidth + 28
+                implicitWidth: protocolStatuses.implicitWidth + 28
+                implicitHeight: protocolStatuses.implicitHeight + 8
+                radius: 6; color: "transparent"; border.width: 1; border.color: page.colors.edge
+                RowLayout {
+                    id: protocolStatuses
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 4; anchors.bottomMargin: 4
+                    spacing: 16
+                    ToolbarAction {
+                        id: modePreviewButton
+                        objectName: "btn_network_data_flow"
+                        text: "数据流向"; flat: true; implicitHeight: 36
+                        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                        leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                        enabled: !!page.currentMode.key
+                        Accessible.description: "悬停查看当前模式的数据流向，点击固定展开，按 Esc 关闭"
+                        onHoveredChanged: {
+                            if (hovered) {
+                                modePreviewClose.stop()
+                                if (!modePreview.visible) modePreviewDelay.restart()
+                            } else {
+                                modePreviewDelay.stop()
+                                modePreview.scheduleClose()
+                            }
+                        }
+                        onClicked: {
+                            modePreviewDelay.stop()
+                            modePreviewClose.stop()
+                            if (modePreview.visible && modePreview.pinned) modePreview.close()
+                            else {
+                                modePreview.pinned = true
+                                modePreview.open()
+                                modePreview.forceActiveFocus()
+                            }
+                        }
+                    }
+                    Rectangle {
+                        objectName: "sep_network_data_flow"
+                        Layout.preferredWidth: 16; Layout.preferredHeight: 1
+                        color: page.colors.edge
+                        Accessible.ignored: true
+                    }
+                    RowLayout {
+                        id: clientStatusGroup
+                        objectName: "grp_network_104_status"
+                        readonly property int connectedCount: page.enabledChannels.filter(channel => channel.connected).length
+                        readonly property int failedCount: page.enabledChannels.filter(channel => channel.failed).length
+                        readonly property color statusColor: failedCount > 0 ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                            : connectedCount > 0 && connectedCount === page.enabledChannels.length ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                            : page.network.startupInProgress ? page.colors.accent : page.colors.muted
+                        visible: page.network.channel104Supported; spacing: 10
+                        Label { text: "104"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
+                        RowLayout {
+                            spacing: 6
+                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: clientStatusGroup.statusColor; Accessible.ignored: true }
+                            Label {
+                                objectName: "lbl_network_104_status"
+                                text: clientStatusGroup.connectedCount + " / " + page.enabledChannels.length + " 已连接"
+                                    + (clientStatusGroup.failedCount > 0 ? " · " + clientStatusGroup.failedCount + " 失败" : "")
+                                color: clientStatusGroup.statusColor; font.pixelSize: 12
+                            }
+                        }
+                        ToolbarAction {
+                            id: channelDetailsButton; objectName: "btn_network_104_details"
+                            property int returnFocusReason: Qt.OtherFocusReason
+                            focusBorderVisible: visualFocus
+                            text: "连接详情"; flat: true; implicitHeight: 36
+                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                            onClicked: { returnFocusReason = focusReason; channelDetails.open() }
+                            // Clicking an already focused control does not produce a new FocusIn event.
+                            TapHandler { onPressedChanged: if (pressed) channelDetailsButton.focusReason = Qt.MouseFocusReason }
+                            Accessible.description: "查看各启用通道的地址、连接状态、报文统计和连接提示"
+                            ToolTip.visible: hovered || activeFocus
+                            ToolTip.text: Accessible.description
+                        }
+                    }
+                    Rectangle {
+                        objectName: "sep_network_protocol_status"
+                        visible: page.network.channel104Supported && page.network.serverSupported
+                        Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: page.colors.edge
+                    }
+                    RowLayout {
+                        id: serverStatusGroup
+                        objectName: "grp_network_61850_status"
+                        readonly property color statusColor: page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                            : page.network.serverConnectionPhase === "failed" ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
+                            : page.network.serverStarting ? page.colors.accent : page.colors.muted
+                        visible: page.network.serverSupported; spacing: 10
+                        Label { text: "61850"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
+                        RowLayout {
+                            spacing: 6
+                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: serverStatusGroup.statusColor; Accessible.ignored: true }
+                            Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
+                        }
+                        ToolbarAction {
+                            id: sessionsButton; objectName: "btn_network_sessions"
+                            property int returnFocusReason: Qt.OtherFocusReason
+                            focusBorderVisible: visualFocus
+                            text: "接入详情"; flat: true; implicitHeight: 36
+                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
+                            onClicked: { returnFocusReason = focusReason; page.network.showMmsDiagnostics() }
+                            TapHandler { onPressedChanged: if (pressed) sessionsButton.focusReason = Qt.MouseFocusReason }
+                            Accessible.description: "查看接收设备、IED、MMS 会话和报告订阅状态"
+                            ToolTip.visible: hovered || activeFocus
+                            ToolTip.text: Accessible.description
+                        }
+                    }
+                    Item { visible: !page.wide; Layout.fillWidth: true }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
+                ToolbarAction {
+                    id: moreOperations; objectName: "btn_network_more"
+                    text: "更多操作"
+                    visible: page.network.projectMode === "station_remote_check" && (page.network.active104 || page.network.activeServer)
+                    enabled: page.network.canStopServices
+                    onClicked: operations.popup(moreOperations, 0, -operations.height)
+                    Ui.Menu {
+                        id: operations; objectName: "menu_network_operations"; colors: page.colors
+                        onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
+                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
+                    }
+                }
+                ToolbarAction {
+                    objectName: "btn_network_retry_failed"
+                    text: "重试失败项"; flat: true
+                    visible: page.network.startupFailed && (page.network.active104 || page.network.activeServer)
+                    enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.cancelingStartup && !page.network.stoppingServices && !page.network.parametersFrozen && !page.network.preview
+                    onClicked: page.network.establishChannels()
+                }
+                ToolbarAction {
+                    id: establishButton; objectName: "btn_network_establish"
+                    primary: true; Layout.fillWidth: !page.wide; Layout.minimumWidth: 164
+                    text: page.network.cancelingStartup ? "正在取消…" : page.network.stoppingServices ? "正在断开…"
+                        : page.network.startupInProgress ? "取消建立"
+                        : (page.network.active104 || page.network.activeServer) ? "断开全部通道"
+                        : page.network.busy ? "正在处理…" : "建立通道"
+                    enabled: page.network.canOperate && !page.network.cancelingStartup && !page.network.stoppingServices
+                        && (page.network.startupInProgress ? !page.network.preview
+                            : (page.network.active104 || page.network.activeServer) ? page.network.canStopServices
+                            : page.network.ready && !page.network.busy && !page.network.parametersFrozen && !page.network.preview)
+                    onClicked: {
+                        if (page.network.startupInProgress) page.network.cancelEstablishChannels()
+                        else if (page.network.active104 || page.network.activeServer) {
+                            if (page.network.parametersFrozen) stopConfirmation.open()
+                            else page.network.stopAllServices()
+                        } else page.network.establishChannels()
+                    }
+                }
+            }
+        }
     }
     ScrollView {
         id: channelScroll
@@ -1081,193 +1269,6 @@ ColumnLayout {
             }
         }
     }
-    Rectangle {
-        objectName: "bar_network_startup"
-        Layout.fillWidth: true; implicitHeight: startupLayout.implicitHeight + 28
-        visible: page.network.channel104Supported || page.network.serverSupported
-        color: page.colors.surface; radius: 10; border.color: page.colors.edge
-        GridLayout {
-            id: startupLayout
-            anchors.fill: parent; anchors.margins: 14
-            columns: page.wide ? 3 : 1; columnSpacing: 24; rowSpacing: 10
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.preferredWidth: 2; spacing: 3
-                Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
-                Label { objectName: "lbl_network_startup_detail"; Layout.fillWidth: true; text: page.network.startupDetail; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
-                Action {
-                    objectName: "btn_network_edit_failed"
-                    flat: true; text: "修改失败配置"; padding: 0
-                    visible: page.network.startupFailed && !page.network.startupInProgress && !page.network.editingFailedConfiguration
-                    enabled: page.network.canOperate && !page.network.busy && !page.network.parametersFrozen && !page.network.preview
-                    onClicked: {
-                        page.network.editFailedConfiguration()
-                        const channels = page.network.channels
-                        for (let i = 0; i < page.network.max104Channels; ++i) {
-                            if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
-                        }
-                        revealInput(page.f.directLink ? directCardInput() : findInput(page, "cmb_network_card_a"))
-                    }
-                }
-            }
-            Rectangle {
-                objectName: "grp_network_protocol_status"
-                Layout.fillWidth: !page.wide
-                Layout.minimumWidth: protocolStatuses.implicitWidth + 28
-                implicitWidth: protocolStatuses.implicitWidth + 28
-                implicitHeight: protocolStatuses.implicitHeight + 8
-                radius: 6; color: "transparent"; border.width: 1; border.color: page.colors.edge
-                RowLayout {
-                    id: protocolStatuses
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 4; anchors.bottomMargin: 4
-                    spacing: 16
-                    Action {
-                        id: modePreviewButton
-                        objectName: "btn_network_data_flow"
-                        text: "数据流向"; flat: true; implicitHeight: 32
-                        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-                        leftPadding: 2; rightPadding: 2; font.pixelSize: 12
-                        enabled: !!page.currentMode.key
-                        Accessible.description: "悬停查看当前模式的数据流向，点击固定展开，按 Esc 关闭"
-                        onHoveredChanged: {
-                            if (hovered) {
-                                modePreviewClose.stop()
-                                if (!modePreview.visible) modePreviewDelay.restart()
-                            } else {
-                                modePreviewDelay.stop()
-                                modePreview.scheduleClose()
-                            }
-                        }
-                        onClicked: {
-                            modePreviewDelay.stop()
-                            modePreviewClose.stop()
-                            if (modePreview.visible && modePreview.pinned) modePreview.close()
-                            else {
-                                modePreview.pinned = true
-                                modePreview.open()
-                                modePreview.forceActiveFocus()
-                            }
-                        }
-                    }
-                    Rectangle {
-                        objectName: "sep_network_data_flow"
-                        Layout.preferredWidth: 16; Layout.preferredHeight: 1
-                        color: page.colors.edge
-                        Accessible.ignored: true
-                    }
-                    RowLayout {
-                        id: clientStatusGroup
-                        objectName: "grp_network_104_status"
-                        readonly property int connectedCount: page.enabledChannels.filter(channel => channel.connected).length
-                        readonly property int failedCount: page.enabledChannels.filter(channel => channel.failed).length
-                        readonly property color statusColor: failedCount > 0 ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                            : connectedCount > 0 && connectedCount === page.enabledChannels.length ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
-                            : page.network.startupInProgress ? page.colors.accent : page.colors.muted
-                        visible: page.network.channel104Supported; spacing: 10
-                        Label { text: "104"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
-                        RowLayout {
-                            spacing: 6
-                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: clientStatusGroup.statusColor; Accessible.ignored: true }
-                            Label {
-                                objectName: "lbl_network_104_status"
-                                text: clientStatusGroup.connectedCount + " / " + page.enabledChannels.length + " 已连接"
-                                    + (clientStatusGroup.failedCount > 0 ? " · " + clientStatusGroup.failedCount + " 失败" : "")
-                                color: clientStatusGroup.statusColor; font.pixelSize: 12
-                            }
-                        }
-                        Action {
-                            id: channelDetailsButton; objectName: "btn_network_104_details"
-                            property int returnFocusReason: Qt.OtherFocusReason
-                            focusBorderVisible: visualFocus
-                            text: "连接详情"; flat: true; implicitHeight: 32
-                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
-                            onClicked: { returnFocusReason = focusReason; channelDetails.open() }
-                            // Clicking an already focused control does not produce a new FocusIn event.
-                            TapHandler { onPressedChanged: if (pressed) channelDetailsButton.focusReason = Qt.MouseFocusReason }
-                            Accessible.description: "查看各启用通道的地址、连接状态、报文统计和连接提示"
-                            ToolTip.visible: hovered || activeFocus
-                            ToolTip.text: Accessible.description
-                        }
-                    }
-                    Rectangle {
-                        objectName: "sep_network_protocol_status"
-                        visible: page.network.channel104Supported && page.network.serverSupported
-                        Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: page.colors.edge
-                    }
-                    RowLayout {
-                        id: serverStatusGroup
-                        objectName: "grp_network_61850_status"
-                        readonly property color statusColor: page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
-                            : page.network.serverConnectionPhase === "failed" ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                            : page.network.serverStarting ? page.colors.accent : page.colors.muted
-                        visible: page.network.serverSupported; spacing: 10
-                        Label { text: "61850"; color: page.colors.ink; font.pixelSize: 13; font.bold: true }
-                        RowLayout {
-                            spacing: 6
-                            Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: serverStatusGroup.statusColor; Accessible.ignored: true }
-                            Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
-                        }
-                        Action {
-                            id: sessionsButton; objectName: "btn_network_sessions"
-                            property int returnFocusReason: Qt.OtherFocusReason
-                            focusBorderVisible: visualFocus
-                            text: "接入详情"; flat: true; implicitHeight: 32
-                            implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-                            leftPadding: 2; rightPadding: 2; font.pixelSize: 12
-                            onClicked: { returnFocusReason = focusReason; page.network.showMmsDiagnostics() }
-                            TapHandler { onPressedChanged: if (pressed) sessionsButton.focusReason = Qt.MouseFocusReason }
-                            Accessible.description: "查看接收设备、IED、MMS 会话和报告订阅状态"
-                            ToolTip.visible: hovered || activeFocus
-                            ToolTip.text: Accessible.description
-                        }
-                    }
-                    Item { visible: !page.wide; Layout.fillWidth: true }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
-                Action {
-                    id: moreOperations; objectName: "btn_network_more"
-                    text: "更多操作"
-                    visible: page.network.projectMode === "station_remote_check" && (page.network.active104 || page.network.activeServer)
-                    enabled: page.network.canStopServices
-                    onClicked: operations.popup(moreOperations, 0, -operations.height)
-                    Ui.Menu {
-                        id: operations; objectName: "menu_network_operations"; colors: page.colors
-                        onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
-                    }
-                }
-                Action {
-                    objectName: "btn_network_retry_failed"
-                    text: "重试失败项"; flat: true
-                    visible: page.network.startupFailed && (page.network.active104 || page.network.activeServer)
-                    enabled: page.network.canOperate && page.network.ready && !page.network.busy && !page.network.startupInProgress && !page.network.cancelingStartup && !page.network.stoppingServices && !page.network.parametersFrozen && !page.network.preview
-                    onClicked: page.network.establishChannels()
-                }
-                Action {
-                    id: establishButton; objectName: "btn_network_establish"
-                    primary: true; Layout.fillWidth: !page.wide; Layout.minimumWidth: 164
-                    text: page.network.cancelingStartup ? "正在取消…" : page.network.stoppingServices ? "正在断开…"
-                        : page.network.startupInProgress ? "取消建立"
-                        : (page.network.active104 || page.network.activeServer) ? "断开全部通道"
-                        : page.network.busy ? "正在处理…" : "建立通道"
-                    enabled: page.network.canOperate && !page.network.cancelingStartup && !page.network.stoppingServices
-                        && (page.network.startupInProgress ? !page.network.preview
-                            : (page.network.active104 || page.network.activeServer) ? page.network.canStopServices
-                            : page.network.ready && !page.network.busy && !page.network.parametersFrozen && !page.network.preview)
-                    onClicked: {
-                        if (page.network.startupInProgress) page.network.cancelEstablishChannels()
-                        else if (page.network.active104 || page.network.activeServer) {
-                            if (page.network.parametersFrozen) stopConfirmation.open()
-                            else page.network.stopAllServices()
-                        } else page.network.establishChannels()
-                    }
-                }
-            }
-        }
-    }
     Timer {
         id: modePreviewDelay
         interval: 300
@@ -1287,20 +1288,20 @@ ColumnLayout {
         id: modePreview
         objectName: "popup_network_data_flow"
         property bool pinned: false
-        property real availableAbove: 0
+        property real availableBelow: 0
         parent: modePreviewButton
         modal: false; focus: pinned
         padding: 12; margins: 16; topMargin: page.previewTopMargin
-        // Keep the complete illustration above the status bar and inside the window.
-        width: Math.min(1000, Overlay.overlay.width - 32, Math.max(0, availableAbove - 52) * 1.5)
+        // Keep the illustration below the top bar and inside the window.
+        width: Math.min(1000, Overlay.overlay.width - 32, Math.max(0, availableBelow - 52) * 1.5)
         height: width * 2 / 3 + 52
-        x: 0; y: -height - 8
+        x: 0; y: modePreviewButton.height + 8
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         function scheduleClose() {
             if (!pinned && !modePreviewButton.hovered && !modePreviewHover.hovered) modePreviewClose.restart()
         }
         function updateAvailableSpace() {
-            availableAbove = modePreviewButton.mapToItem(Overlay.overlay, 0, 0).y - topMargin - 8
+            availableBelow = Overlay.overlay.height - modePreviewButton.mapToItem(Overlay.overlay, 0, modePreviewButton.height).y - margins - 8
         }
         onAboutToShow: {
             updateAvailableSpace()

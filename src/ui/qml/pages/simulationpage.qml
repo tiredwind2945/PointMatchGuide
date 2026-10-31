@@ -119,34 +119,43 @@ Column {
         }
     }
     Ui.WorkbenchToolbar {
+        colors: page.colors
         id: taskCard
         objectName: "grp_simulation_toolbar"
         width: page.width
-        singleRow: true
+        singleRow: false
         executionContent: RowLayout {
             id: executionTools
             spacing: 4; Layout.alignment: Qt.AlignLeft
-            RowLayout {
-                spacing: 4; Layout.alignment: Qt.AlignLeft
-                Action {
-                    objectName: "btn_simulation_start"
-                    text: page.automatic.needsLogVerification ? "▷ 重新开始" : "▷ 开始"; primary: true; enabled: page.automatic.canStart
-                    toolTipText: page.automatic.startHint; Accessible.description: toolTipText
-                    onClicked: page.automatic.start()
-                }
-                Action {
-                    objectName: "btn_simulation_pause"
-                    text: page.automatic.paused ? "▷ 继续" : page.automatic.pausing ? "暂停中" : "Ⅱ 暂停"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.pausing
-                    toolTipText: page.automatic.paused ? "继续后续阶段，不重发已完成阶段。" : "完成当前点合分后暂停，不开始下一点。"
-                    Accessible.description: toolTipText
-                    onClicked: page.automatic.paused ? page.automatic.resume() : page.automatic.pause()
-                }
-                Action {
-                    objectName: "btn_simulation_stop"
-                    text: "□ 结束"; enabled: page.automatic.running && !page.automatic.finishing
-                    toolTipText: "完成当前点合分后停止后续点，等待终态校核及证据保存后继续核对后台日志。"
-                    Accessible.description: toolTipText
-                    onClicked: page.automatic.finishSending()
+            Rectangle {
+                objectName: "grp_simulation_execution"
+                implicitWidth: executionButtons.implicitWidth + 12
+                implicitHeight: executionButtons.implicitHeight + 12
+                radius: 8; color: "transparent"; border.color: page.colors.edge
+                RowLayout {
+                    id: executionButtons
+                    anchors.fill: parent; anchors.margins: 6
+                    spacing: 6
+                    Action {
+                        objectName: "btn_simulation_start"
+                        text: page.automatic.needsLogVerification ? "▷ 重新开始" : "▷ 开始"; primary: true; enabled: page.automatic.canStart
+                        toolTipText: page.automatic.startHint; Accessible.description: toolTipText
+                        onClicked: page.automatic.start()
+                    }
+                    Action {
+                        objectName: "btn_simulation_pause"
+                        text: page.automatic.paused ? "▷ 继续" : page.automatic.pausing ? "暂停中" : "Ⅱ 暂停"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.pausing
+                        toolTipText: page.automatic.paused ? "继续后续阶段，不重发已完成阶段。" : "完成当前点合分后暂停，不开始下一点。"
+                        Accessible.description: toolTipText
+                        onClicked: page.automatic.paused ? page.automatic.resume() : page.automatic.pause()
+                    }
+                    Action {
+                        objectName: "btn_simulation_stop"
+                        text: "□ 结束"; enabled: page.automatic.running && !page.automatic.finishing
+                        toolTipText: "完成当前点合分后停止后续点，等待终态校核及证据保存后继续核对后台日志。"
+                        Accessible.description: toolTipText
+                        onClicked: page.automatic.finishSending()
+                    }
                 }
             }
             Rectangle {

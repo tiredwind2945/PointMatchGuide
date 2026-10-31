@@ -56,6 +56,18 @@ ColumnLayout {
         ToolTip.text: text
         HoverHandler { id: hover }
     }
+    component SummaryCount: RowLayout {
+        required property string caption
+        required property int count
+        required property color valueColor
+        readonly property string text: caption + "  " + (page.validation.completed ? count : "—")
+        spacing: 4
+        Label { text: parent.caption; color: page.colors.muted; font.pixelSize: 13 }
+        Label {
+            text: page.validation.completed ? parent.count : "—"
+            color: parent.valueColor; font.pixelSize: 13; font.bold: true
+        }
+    }
     Component {
         id: validationSummary
         ColumnLayout {
@@ -66,7 +78,7 @@ ColumnLayout {
                 text: page.validation.running ? "校验中…"
                     : page.validation.completed && page.validation.checkedAt ? "最近校验：" + page.validation.checkedAt
                     : "最近校验：未完成"
-                color: page.colors.muted; font.pixelSize: 12
+                color: page.colors.muted; font.pixelSize: 13
                 Accessible.name: text + "；" + page.validation.status
                 ToolTip.visible: summaryHover.hovered
                 ToolTip.text: page.validation.status
@@ -74,46 +86,44 @@ ColumnLayout {
             }
             RowLayout {
                 spacing: 12
-                Label {
+                SummaryCount {
                     objectName: "lbl_validation_error_count"
-                    text: "文件错误  " + (page.validation.completed ? page.validation.stats.fileErrors : "—")
-                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                    font.bold: true
+                    caption: "文件错误"; count: page.validation.stats.fileErrors || 0
+                    valueColor: !page.validation.completed || count === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                 }
-                Label {
+                SummaryCount {
                     objectName: "lbl_validation_point_count"
-                    text: "问题点  " + (page.validation.completed ? page.validation.stats.problemPoints : "—")
-                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                    font.bold: true
+                    caption: "问题点"; count: page.validation.stats.problemPoints || 0
+                    valueColor: !page.validation.completed || count === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                 }
-                Label {
+                SummaryCount {
                     objectName: "lbl_validation_warning_count"
-                    text: "警告  " + (page.validation.completed ? page.validation.stats.warnings : "—")
-                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.themeColor("#ffd082", "#c77800", "#ffae26")
-                    font.bold: true
+                    caption: "警告"; count: page.validation.stats.warnings || 0
+                    valueColor: !page.validation.completed || count === 0 ? page.colors.muted : page.colors.themeColor("#ffd082", "#c77800", "#ffae26")
                 }
             }
         }
     }
     Rectangle {
+        objectName: "bar_validation_summary"
         Layout.fillWidth: true
-        implicitHeight: sources.implicitHeight + 24
+        implicitHeight: Math.max(64, sources.implicitHeight + 20)
         color: page.colors.surface; radius: 8; border.color: page.colors.edge
         ColumnLayout {
             id: sources
-            anchors.fill: parent; anchors.margins: 12; spacing: 10
+            anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 10; anchors.bottomMargin: 10; spacing: 10
             RowLayout {
                 ColumnLayout {
                     Layout.fillWidth: page.narrow; Layout.minimumWidth: 0
                     Layout.preferredWidth: Math.min(scopeFiles.implicitWidth + 24, page.width * 0.28)
                     spacing: 3
-                    Label { objectName: "lbl_validation_scope_title"; text: "本次校验范围"; font.bold: true; color: page.colors.ink }
+                    Label { objectName: "lbl_validation_scope_title"; text: "本次校验范围"; font.pixelSize: 13; font.bold: true; color: page.colors.ink }
                     Label {
                         id: scopeFiles
                         objectName: "lbl_validation_scope_files"
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: page.loadedFiles.length ? page.loadedFiles.map(file => file.title).join("、") : "尚未导入文件"
-                        color: page.colors.muted; elide: Text.ElideRight
+                        color: page.colors.muted; font.pixelSize: 13; elide: Text.ElideRight
                     }
                 }
                 Item {
@@ -135,7 +145,7 @@ ColumnLayout {
                     objectName: "btn_validation_scope"
                     colors: page.colors
                     checkable: true; checked: false
-                    flat: true; implicitHeight: 40
+                    flat: true; implicitHeight: 36
                     text: checked ? "收起范围 ▴" : "展开范围 ▾"
                     Accessible.name: checked ? "收起本次校验范围" : "展开本次校验范围"
                 }
@@ -144,21 +154,21 @@ ColumnLayout {
                     Layout.leftMargin: 6; Layout.rightMargin: 6
                     color: page.colors.edge
                 }
-                Ui.Button {objectName:"btn_mapping_maintenance";colors:page.colors;text:"映射维护";onClicked:{page.imports.mappings.reload();mappingDialog.open()}}
-                Ui.Button {objectName:"btn_file_comparison";colors:page.colors;text:"版本比较";onClicked:{page.imports.fileComparison.reload();comparisonDialog.open()}}
+                Ui.Button {implicitHeight:36;objectName:"btn_mapping_maintenance";colors:page.colors;text:"映射维护";onClicked:{page.imports.mappings.reload();mappingDialog.open()}}
+                Ui.Button {implicitHeight:36;objectName:"btn_file_comparison";colors:page.colors;text:"版本比较";onClicked:{page.imports.fileComparison.reload();comparisonDialog.open()}}
                 Rectangle {
                     Layout.preferredWidth: 1; Layout.preferredHeight: 24
                     Layout.leftMargin: 6; Layout.rightMargin: 6
                     color: page.colors.edge
                 }
                 Ui.Button {
-                    colors: page.colors; primary: true
+                    colors: page.colors; primary: true; implicitHeight: 36
                     objectName: "btn_validate"
                     text: page.validation.running ? "校验中…" : page.validation.completed ? "重新校验" : "开始校验"
                     enabled: page.validation.canStart
                     onClicked: page.validation.start()
                 }
-                Ui.Button {objectName:"btn_validation_export";colors:page.colors;text:page.exportTitle;enabled:page.validation.canExport;onClicked:exportDialog.open()}
+                Ui.Button {implicitHeight:36;objectName:"btn_validation_export";colors:page.colors;text:page.exportTitle;enabled:page.validation.canExport;onClicked:exportDialog.open()}
             }
             Loader {
                 active: page.narrow

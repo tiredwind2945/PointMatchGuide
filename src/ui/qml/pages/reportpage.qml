@@ -28,33 +28,44 @@ ColumnLayout {
     Component.onCompleted: report.setActive(visible)
     spacing: 10
     component Action: Ui.Button { colors: page.colors }
+    component HeaderAction: Action { implicitHeight: 36 }
     function applyFilter() { report.filter(resultFilter, type.currentIndex ? type.currentText : "", search.text) }
     Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
-    RowLayout {
+    Rectangle {
+        objectName: "bar_report_header"
         Layout.fillWidth: true
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Label { objectName: "lbl_page_title"; Layout.fillWidth: true; elide: Text.ElideRight; text: "执行报告"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
-            Label { Layout.fillWidth: true; elide: Text.ElideRight; text: page.report.summary.stationAutomatic ? "本轮主站遥信、网关机实收与后台日志核对结果" : page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; color: page.colors.muted }
-        }
-        Item { Layout.fillWidth: true }
-        Action { text: "返回工作台"; enabled: page.workflow.navigation[3].available; onClicked: page.workflow.currentPage=3 }
-        Action { objectName: "btn_report_refresh"; text: page.report.busy ? "处理中…" : "刷新"; enabled: !page.report.busy; onClicked: page.report.refresh() }
-        Action { text: "校验报告"; enabled: !page.report.busy; onClicked: verifyFile.open() }
-        Action {
-            objectName: "btn_report_excel"; text: "导出完整 Excel"; primary: true
-            enabled: page.report.canExport; onClicked: excelFile.open()
-            Accessible.description: page.fullExportDescription
-            ToolTip.visible: hovered || activeFocus
-            ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
-        }
-        Action {
-            objectName: "btn_report_pdf"; text: "导出完整 PDF"
-            enabled: page.report.canExport; onClicked: pdfFile.open()
-            Accessible.description: page.fullExportDescription
-            ToolTip.visible: hovered || activeFocus
-            ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
+        implicitHeight: Math.max(64, reportHeader.implicitHeight + 20)
+        radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        GridLayout {
+            id: reportHeader
+            anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 10; anchors.bottomMargin: 10
+            columns: width >= 900 ? 2 : 1
+            columnSpacing: 12; rowSpacing: 8
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 3
+                Label { objectName: "lbl_page_title"; Layout.fillWidth: true; elide: Text.ElideRight; text: "执行报告"; font.pixelSize: 13; font.bold: true; color: page.colors.ink }
+                Label { Layout.fillWidth: true; elide: Text.ElideRight; text: page.report.summary.stationAutomatic ? "本轮主站遥信、网关机实收与后台日志核对结果" : page.preAcceptance ? "查看厂站侧人工预验收批次、接收记录及确认结论" : page.station ? "查看当前工程最近保存结果，定位异常点位" : "查看本地执行记录，外部验收结果需另行核对"; font.pixelSize: 13; color: page.colors.muted }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight; spacing: 6
+                HeaderAction { objectName: "btn_report_back"; text: "返回工作台"; enabled: page.workflow.navigation[3].available; onClicked: page.workflow.currentPage=3 }
+                HeaderAction { objectName: "btn_report_refresh"; text: page.report.busy ? "处理中…" : "刷新"; enabled: !page.report.busy; onClicked: page.report.refresh() }
+                HeaderAction { objectName: "btn_report_verify"; text: "校验报告"; enabled: !page.report.busy; onClicked: verifyFile.open() }
+                HeaderAction {
+                    objectName: "btn_report_excel"; text: "导出完整 Excel"; primary: true
+                    enabled: page.report.canExport; onClicked: excelFile.open()
+                    Accessible.description: page.fullExportDescription
+                    ToolTip.visible: hovered || activeFocus
+                    ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
+                }
+                HeaderAction {
+                    objectName: "btn_report_pdf"; text: "导出完整 PDF"
+                    enabled: page.report.canExport; onClicked: pdfFile.open()
+                    Accessible.description: page.fullExportDescription
+                    ToolTip.visible: hovered || activeFocus
+                    ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
+                }
+            }
         }
     }
     Ui.Combo {

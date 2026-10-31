@@ -2949,6 +2949,16 @@ private slots:
         auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
         auto *feedback = find(window->contentItem(), "lbl_network_startup_detail"); QVERIFY(feedback);
         auto *bar = find(window->contentItem(), "bar_network_startup"); QVERIFY(bar);
+        for (const auto &name : {"btn_network_establish", "btn_network_data_flow", "btn_network_104_details", "btn_network_sessions"}) {
+            auto *button = find(window->contentItem(), name); QVERIFY(button);
+            if (button->isVisible()) QCOMPARE(button->height(), 36.0);
+        }
+        auto *channelScroll = find(window->contentItem(), "scv_network_page"); QVERIFY(channelScroll);
+        window->resize(1600, 900);
+        QTest::qWait(50);
+        QCOMPARE(bar->height(), 64.0);
+        QTRY_VERIFY(bar->mapToScene(QPointF(0, bar->height())).y() <= channelScroll->mapToScene(QPointF()).y());
+        QTRY_VERIFY(qAbs(bar->width() - channelScroll->width()) < 1);
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
         auto *invalid = window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(invalid);
         QQuickItem *invalidMessage = nullptr;

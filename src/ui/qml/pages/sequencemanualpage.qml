@@ -56,7 +56,9 @@ Ui.WorkbenchViewport {
         Component.onCompleted: state.filter(pointType, displayTools.searchText, false)
         function applyFilter() { state.filter(pointType, displayTools.searchText, state.failuresOnly) }
         Ui.WorkbenchToolbar {
+            colors: page.colors
             id: filters; objectName: "bar_sequence_filters"
+            singleRow: false
             Layout.fillWidth: true
             executionContent: RowLayout {
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignLeft
@@ -76,25 +78,31 @@ Ui.WorkbenchViewport {
                     color: page.colors.edge
                     Accessible.ignored: true
                 }
-                RowLayout {
-                    id: actions
+                Rectangle {
                     objectName: "bar_sequence_actions"
-                    spacing: 4
-                    Ui.Button {
-                        colors: page.colors; objectName: "btn_sequence_manual_start"; compact: true
-                        text: "▷ 开始"; primary: true; enabled: page.state.canStart
-                        onClicked: page.state.start()
-                        Accessible.name: "开始顺序转发批次"
-                        toolTipText: page.state.startHint
-                    }
-                    Ui.Button {
-                        colors: page.colors; objectName: "btn_sequence_manual_finish"; compact: true
-                        text: "□ 结束"
-                        enabled: page.state.active && !page.state.sending && page.imports.accounts.canOperate
-                        onClicked: page.state.finish()
-                        Accessible.name: "结束顺序转发批次"
-                        toolTipText: "结束当前批次并保存记录；未转发或遥信值覆盖不完整时需确认。"
-                            + (page.state.message.length ? "\n" + page.state.message : "")
+                    implicitWidth: executionButtons.implicitWidth + 12
+                    implicitHeight: executionButtons.implicitHeight + 12
+                    radius: 8; color: "transparent"; border.color: page.colors.edge
+                    RowLayout {
+                        id: executionButtons
+                        anchors.fill: parent; anchors.margins: 6
+                        spacing: 6
+                        Ui.Button {
+                            colors: page.colors; objectName: "btn_sequence_manual_start"; compact: true
+                            text: "▷ 开始"; primary: true; enabled: page.state.canStart
+                            onClicked: page.state.start()
+                            Accessible.name: "开始顺序转发批次"
+                            toolTipText: page.state.startHint
+                        }
+                        Ui.Button {
+                            colors: page.colors; objectName: "btn_sequence_manual_finish"; compact: true
+                            text: "□ 结束"
+                            enabled: page.state.active && !page.state.sending && page.imports.accounts.canOperate
+                            onClicked: page.state.finish()
+                            Accessible.name: "结束顺序转发批次"
+                            toolTipText: "结束当前批次并保存记录；未转发或遥信值覆盖不完整时需确认。"
+                                + (page.state.message.length ? "\n" + page.state.message : "")
+                        }
                     }
                 }
                 RowLayout {

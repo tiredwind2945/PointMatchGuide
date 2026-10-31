@@ -262,10 +262,11 @@ private slots:
         const auto bounds = QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()));
         QVERIFY(QRectF(0, 0, page.window->width(), page.window->height()).contains(bounds));
         QVERIFY(bounds.top() >= page.item("frm_window_titlebar")->height());
-        QVERIFY(bounds.bottom() < button->mapToScene({}).y());
+        QVERIFY(bounds.top() > button->mapToScene(QPointF(0, button->height())).y());
+        QTRY_VERIFY(loader->width() >= 250 && loader->height() >= 150);
         // Crossing the gap and reading the illustration keeps it open without stealing focus.
         QVERIFY(!popup->property("activeFocus").toBool());
-        QTest::mouseMove(page.window, QPoint(buttonCenter.x(), button->mapToScene({}).y() - 4));
+        QTest::mouseMove(page.window, QPoint(buttonCenter.x(), button->mapToScene(QPointF(0, button->height())).y() + 4));
         QTest::mouseMove(page.window, bounds.center().toPoint());
         QTest::qWait(350);
         QVERIFY(popup->property("visible").toBool());
@@ -305,7 +306,8 @@ private slots:
             QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(button->mapToScene({}), QSizeF(button->width(), button->height()))));
             QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()))));
             QTRY_VERIFY(preview->mapToScene({}).y() >= page.item("frm_window_titlebar")->height());
-            QTRY_VERIFY(preview->mapToScene(QPointF(0, preview->height())).y() < button->mapToScene({}).y());
+            QTRY_VERIFY(preview->mapToScene({}).y() > button->mapToScene(QPointF(0, button->height())).y());
+            QTRY_VERIFY(loader->width() >= 250 && loader->height() >= 150);
             QTest::qWait(100);
             QVERIFY(page.capture(".dataflow.resized"));
             QSqlQuery query(page.fixture.db);

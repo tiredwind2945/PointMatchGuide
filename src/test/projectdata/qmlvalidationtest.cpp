@@ -328,7 +328,14 @@ private slots:
             auto *warnings = window->findChild<QQuickItem *>("lbl_validation_warning_count");
             auto *scopeTitle = window->findChild<QQuickItem *>("lbl_validation_scope_title");
             auto *scopeFiles = window->findChild<QQuickItem *>("lbl_validation_scope_files");
+            auto *bar = window->findChild<QQuickItem *>("bar_validation_summary");
             QVERIFY(summary && time && errors && problems && warnings && scopeTitle && scopeFiles);
+            QVERIFY(bar);
+            for (const auto &name : {"btn_validation_scope", "btn_mapping_maintenance", "btn_file_comparison", "btn_validate", "btn_validation_export"}) {
+                auto *button = window->findChild<QQuickItem *>(name); QVERIFY(button);
+                QCOMPARE(button->height(), 36.0);
+            }
+            if (width >= 1400) QCOMPARE(bar->height(), 64.0);
             QTRY_VERIFY(summary->isVisible() && time->isVisible() && warnings->isVisible());
             QCOMPARE(scopeTitle->property("text").toString(), QString("本次校验范围"));
             QCOMPARE(scopeFiles->property("text").toString(), QString("SCD、RCD、主站点表"));

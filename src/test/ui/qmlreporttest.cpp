@@ -400,6 +400,52 @@ private slots:
         }
         QSqlDatabase::removeDatabase(name);
     }
+    void reportHeaderLayout(){
+        ProjectFixture f; QVERIFY(configure(f));
+        ImportPageState imports; WorkflowState workflow;
+        workflow.setTheme(0);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject());
+        auto *report = qobject_cast<ReportPageState *>(imports.report()); QVERIFY(report);
+        report->refresh(); QTRY_VERIFY(report->canExport());
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *binding = window->findChild<QObject *>("binding_workflow_navigation"); QVERIFY(binding);
+        QVERIFY(binding->setProperty("when", false));
+        QVariantList navigation = imports.workflowNavigation();
+        for (auto &entry : navigation) { auto step = entry.toMap(); step.insert("available", true); entry = step; }
+        workflow.setNavigation(navigation); workflow.setCurrentPage(4);
+        const auto find = [](auto &&self, QQuickItem *item, const QString &name) -> QQuickItem * {
+            if (item->objectName() == name) return item;
+            for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
+            return nullptr;
+        };
+        auto *bar = find(find, window->contentItem(), "bar_report_header"); QVERIFY(bar);
+        auto *title = find(find, window->contentItem(), "lbl_page_title"); QVERIFY(title);
+        QList<QQuickItem *> buttons;
+        for (const auto &name : {"btn_report_back", "btn_report_refresh", "btn_report_verify", "btn_report_excel", "btn_report_pdf"}) {
+            auto *button = find(find, window->contentItem(), name); QVERIFY(button); buttons.append(button);
+        }
+        const auto bounds = [](QQuickItem *item) { return QRectF(item->mapToScene(QPointF()), item->size()); };
+        const auto capture = qEnvironmentVariable("PMG_REPORT_HEADER_CAPTURE_DIR");
+        for (const auto &size : {QSize(1440, 900), QSize(820, 600)}) {
+            window->resize(size); QTest::qWait(100);
+            QVERIFY(bar->isVisible());
+            if (size.width() == 1440) QCOMPARE(bar->height(), 64.0);
+            for (auto *button : buttons) {
+                QVERIFY(button->isVisible()); QCOMPARE(button->height(), 36.0);
+                QVERIFY2(bounds(bar).contains(bounds(button)), qPrintable(button->objectName()));
+                QVERIFY(!bounds(title).intersects(bounds(button)));
+            }
+            for (int i = 0; i < buttons.size(); ++i)
+                for (int j = 0; j < i; ++j) QVERIFY(!bounds(buttons[i]).intersects(bounds(buttons[j])));
+            if (!capture.isEmpty()) QVERIFY(window->grabWindow().save(QDir(capture).filePath(QString("report-%1.png").arg(size.width()))));
+        }
+        QVERIFY(warnings.isEmpty());
+    }
     void qmlAndLifecycle(){
         ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto*report=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(imports.hasProject());report->refresh();QTRY_VERIFY(report->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(4);

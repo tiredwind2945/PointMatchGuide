@@ -50,7 +50,9 @@ ColumnLayout {
     Component.onCompleted: state.filter(type.currentIndex + 1, displayTools.searchText, state.failuresOnly)
     spacing: 12
     Ui.WorkbenchToolbar {
+        colors: panel.colors
         objectName: "bar_preacceptance_controls"
+        singleRow: false
         Layout.fillWidth: true
         executionContent: RowLayout {
             Layout.fillWidth: true
@@ -67,25 +69,33 @@ ColumnLayout {
                 currentIndex: 0
                 onActivated: index => panel.state.filter(index + 1, displayTools.searchText, false)
             }
-            RowLayout {
-                spacing: 4
-                Ui.Button {
-                    colors: panel.colors; compact: true
-                    objectName: "btn_preacceptance_start"
-                    text: "▷ 开始"; primary: true
-                    enabled: panel.state.canStart
-                    Accessible.name: "开始人工预验收"
-                    toolTipText: panel.state.startHint
-                    onClicked: panel.state.start()
-                }
-                Ui.Button {
-                    colors: panel.colors; compact: true
-                    objectName: "btn_preacceptance_finish"
-                    text: panel.state.persistenceFailed ? "重试保存" : "□ 结束"
-                    enabled: panel.state.active
-                    Accessible.name: panel.state.persistenceFailed ? "重试保存验收记录" : "结束本轮人工预验收"
-                    toolTipText: panel.state.persistenceFailed ? "重试保存待提交的验收记录。" : "结束本轮人工预验收并保留已保存记录。"
-                    onClicked: panel.state.persistenceFailed ? panel.state.retrySave() : endRun.open()
+            Rectangle {
+                objectName: "grp_preacceptance_execution"
+                implicitWidth: executionButtons.implicitWidth + 12
+                implicitHeight: executionButtons.implicitHeight + 12
+                radius: 8; color: "transparent"; border.color: panel.colors.edge
+                RowLayout {
+                    id: executionButtons
+                    anchors.fill: parent; anchors.margins: 6
+                    spacing: 6
+                    Ui.Button {
+                        colors: panel.colors; compact: true
+                        objectName: "btn_preacceptance_start"
+                        text: "▷ 开始"; primary: true
+                        enabled: panel.state.canStart
+                        Accessible.name: "开始人工预验收"
+                        toolTipText: panel.state.startHint
+                        onClicked: panel.state.start()
+                    }
+                    Ui.Button {
+                        colors: panel.colors; compact: true
+                        objectName: "btn_preacceptance_finish"
+                        text: panel.state.persistenceFailed ? "重试保存" : "□ 结束"
+                        enabled: panel.state.active
+                        Accessible.name: panel.state.persistenceFailed ? "重试保存验收记录" : "结束本轮人工预验收"
+                        toolTipText: panel.state.persistenceFailed ? "重试保存待提交的验收记录。" : "结束本轮人工预验收并保留已保存记录。"
+                        onClicked: panel.state.persistenceFailed ? panel.state.retrySave() : endRun.open()
+                    }
                 }
             }
             Ui.Button {

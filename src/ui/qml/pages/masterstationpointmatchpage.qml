@@ -97,8 +97,10 @@ ColumnLayout {
     }
     spacing: 12
     Ui.WorkbenchToolbar {
+        colors: page.colors
         id: filters
         objectName: "grp_master_station_toolbar"
+        singleRow: false
         Layout.fillWidth: true
         executionContent: RowLayout {
             id: executionTools
@@ -121,7 +123,7 @@ ColumnLayout {
             RowLayout {
                 id: actions
                 objectName: "bar_master_station_actions"
-                spacing: 4
+                spacing: 8
                 Switch {
                     id: followReceived
                     objectName: "chk_master_station_follow"
@@ -129,7 +131,7 @@ ColumnLayout {
                     checked: true
                     implicitHeight: type.implicitHeight
                     padding: 4
-                    spacing: 8
+                    spacing: 4
                     font.pixelSize: 13
                     hoverEnabled: true
                     onCheckedChanged: if (!checked) { page.receivedPointId = 0; followDelay.stop() }
@@ -167,15 +169,25 @@ ColumnLayout {
                     Layout.leftMargin: 2; Layout.rightMargin: 2
                     color: page.colors.edge
                 }
-                Ui.Button {
-                    colors: page.colors; objectName: "btn_master_station_start"; compact: true
-                    text: "▷ 开始"; primary: true; enabled: page.state.canStart
-                    toolTipText: page.state.startHint
-                    Accessible.description: toolTipText
-                    onClicked: { page.receivedPointId = 0; followDelay.stop(); page.state.start() }
+                Rectangle {
+                    objectName: "grp_master_station_execution"
+                    implicitWidth: executionButtons.implicitWidth + 12
+                    implicitHeight: executionButtons.implicitHeight + 12
+                    radius: 8; color: "transparent"; border.color: page.colors.edge
+                    RowLayout {
+                        id: executionButtons
+                        anchors.fill: parent; anchors.margins: 6; spacing: 6
+                        Ui.Button {
+                            colors: page.colors; objectName: "btn_master_station_start"; compact: true
+                            text: "▷ 开始"; primary: true; enabled: page.state.canStart
+                            toolTipText: page.state.startHint
+                            Accessible.description: toolTipText
+                            onClicked: { page.receivedPointId = 0; followDelay.stop(); page.state.start() }
+                        }
+                        Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; compact: true; text: page.state.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.state.running && !page.state.stopping && page.imports.accounts.canOperate; onClicked: page.state.pause() }
+                        Ui.Button { colors: page.colors; objectName: "btn_master_station_stop"; compact: true; text: page.state.persistenceFailed ? "重试保存" : "□ 结束"; enabled: page.state.canStop; onClicked: page.state.stop() }
+                    }
                 }
-                Ui.Button { colors: page.colors; objectName: "btn_master_station_pause"; compact: true; text: page.state.paused ? "▷ 继续" : "Ⅱ 暂停"; enabled: page.state.running && !page.state.stopping && page.imports.accounts.canOperate; onClicked: page.state.pause() }
-                Ui.Button { colors: page.colors; objectName: "btn_master_station_stop"; compact: true; text: page.state.persistenceFailed ? "重试保存" : "□ 结束"; enabled: page.state.canStop; onClicked: page.state.stop() }
 
             }
         }

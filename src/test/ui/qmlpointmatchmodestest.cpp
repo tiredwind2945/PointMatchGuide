@@ -3364,6 +3364,7 @@ private slots:
         workflow.setCurrentPage(3);
         QTRY_VERIFY(findVisualItem(window->contentItem(), "bar_master_station_actions"));
         auto* actions = findVisualItem(window->contentItem(), "bar_master_station_actions");
+        auto* toolbar = findVisualItem(window->contentItem(), "grp_master_station_toolbar"); QVERIFY(toolbar);
         auto* page = findVisualItem(window->contentItem(), "page_master_station_point_match");
         QVERIFY(page);
         QVERIFY(!hasText(page, "主厂站自动对点"));
@@ -3424,7 +3425,7 @@ private slots:
             for (auto* badge : { connection104, connection61850 }) {
                 QVERIFY(badge->width() >= 105); QCOMPARE(badge->height(), qreal(28));
             }
-            QVERIFY(qAbs(previousRight - actions->mapToScene(QPointF(actions->width(), 0)).x()) < 1);
+            QVERIFY(qAbs(previousRight + 6 - actions->mapToScene(QPointF(actions->width(), 0)).x()) < 1);
             const QRectF actionBounds(actions->mapToScene(QPointF()), QSizeF(actions->width(), actions->height()));
             qreal displayCenterY = -1;
             qreal displayPreviousRight = -1;
@@ -3443,10 +3444,11 @@ private slots:
             }
             const auto searchWidth = findVisualItem(page, "le_master_station_search")->width();
             if (size.width() == 820)
-                QVERIFY(searchWidth > 0 && searchWidth < 360);
+                QVERIFY(searchWidth > 0 && searchWidth <= 240);
             else
-                QCOMPARE(searchWidth, qreal(360));
-            QVERIFY(qAbs(displayCenterY - centerY) < 1);
+                QCOMPARE(searchWidth, qreal(240));
+            if (toolbar->property("stacked").toBool()) QVERIFY(displayCenterY > centerY);
+            else QVERIFY(qAbs(displayCenterY - centerY) < 1);
             const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");
             if (!capture.isEmpty())
                 QVERIFY(window->grabWindow().save(QDir(capture).filePath(

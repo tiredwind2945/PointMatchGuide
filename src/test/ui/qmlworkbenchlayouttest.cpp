@@ -241,6 +241,11 @@ private slots:
             : sequence ? "btn_sequence_manual_finish" : "btn_master_station_stop";
         auto* finish = findVisualItem(toolbar, finishName);
         QVERIFY(finish);
+        const QString groupName = station ? "grp_simulation_execution" : acceptance ? "grp_preacceptance_execution"
+            : sequence ? "bar_sequence_actions" : "grp_master_station_execution";
+        auto* executionGroup = findVisualItem(toolbar, groupName); QVERIFY(executionGroup);
+        auto* follow = (!station && !acceptance && !sequence) ? findVisualItem(toolbar, "chk_master_station_follow") : nullptr;
+        if (!station && !acceptance && !sequence) QVERIFY(follow);
         QList<QQuickItem*> controls{start, finish, search, clear, filter};
         if (station || (!acceptance && !sequence)) {
             auto* pause = findVisualItem(toolbar, "btn_" + prefix + "_pause");
@@ -268,16 +273,27 @@ private slots:
                 QTest::qWait(100);
                 const QRectF windowBounds(QPointF(), QSizeF(window->size()));
                 QVERIFY(windowBounds.contains(bounds(toolbar)));
+                const bool stacked = toolbar->property("stacked").toBool();
+                QVERIFY(bounds(executionGroup).contains(bounds(start)));
+                QVERIFY(bounds(executionGroup).contains(bounds(finish)));
+                QCOMPARE(executionGroup->height(), 48.0);
+                if (follow) {
+                    auto* type = findVisualItem(toolbar, "tab_master_station_type"); QVERIFY(type);
+                    QVERIFY(bounds(executionGroup).left() - bounds(follow).right() >= 8);
+                    QVERIFY(bounds(follow).left() - bounds(type).right() >= 8);
+                }
                 for (int i = 0; i < controls.size(); ++i) {
                     auto* item = controls[i];
                     QVERIFY2(item->isVisible() && item->width() > 0, qPrintable(item->objectName()));
                     QVERIFY2(windowBounds.contains(bounds(item)), qPrintable(item->objectName()));
-                    QCOMPARE(item->height(), start->height());
+                    QVERIFY2(bounds(toolbar).contains(bounds(item)), qPrintable(item->objectName()));
+                    QCOMPARE(item->height(), 36.0);
                     for (int j = 0; j < i; ++j)
                         QVERIFY2(!bounds(item).intersects(bounds(controls[j])), qPrintable(item->objectName()));
                 }
-                QCOMPARE(bounds(search).top(), bounds(start).top());
-                QVERIFY(search->width() <= 360);
+                if (stacked) QVERIFY(bounds(search).top() > bounds(start).bottom());
+                else QCOMPARE(bounds(search).center().y(), bounds(start).center().y());
+                QVERIFY(search->width() <= 240);
                 if (size.width() == 820)
                     QVERIFY(search->width() < 360);
                 QVERIFY(filter->setProperty("exceptionsOnly",true));QTest::qWait(50);
@@ -290,6 +306,7 @@ private slots:
                 QVERIFY(windowBounds.contains(bounds(toolbar)));
                 for (auto* item : controls) {
                     QVERIFY2(windowBounds.contains(bounds(item)), qPrintable(item->objectName()));
+                    QVERIFY2(bounds(toolbar).contains(bounds(item)), qPrintable(item->objectName()));
                     if (item->objectName().startsWith("btn_")) {
                         auto* content = item->property("contentItem").value<QQuickItem*>();
                         QVERIFY(content);
@@ -297,7 +314,8 @@ private slots:
                     }
                 }
                 QVERIFY(!bounds(clear).intersects(bounds(filter)) && !bounds(search).intersects(bounds(clear)));
-                QCOMPARE(bounds(search).top(),bounds(start).top());
+                if (stacked) QVERIFY(bounds(search).top() > bounds(start).bottom());
+                else QCOMPARE(bounds(search).center().y(), bounds(start).center().y());
                 QVERIFY(finish->setProperty("text", finishText));
                 QVERIFY(filter->setProperty("exceptionsOnly",false));QTest::qWait(50);
                 const auto capture = qEnvironmentVariable("PMG_QML_MODES_CAPTURE_DIR");

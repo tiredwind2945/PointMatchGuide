@@ -1707,7 +1707,9 @@ QtObject {
                 "btn_simulation_settings","btn_backend_import","le_simulation_search","btn_simulation_clear","btn_simulation_filter"}){
                 auto *control=find(toolbar,name);QVERIFY(control);controls.append(control);
                 QVERIFY(QRectF(QPointF(),QSizeF(size)).contains(bounds(control)));
-                QCOMPARE(bounds(control).top(),bounds(controls.first()).top());
+                if(toolbar->property("stacked").toBool() && controls.size()>5)
+                    QVERIFY(bounds(control).top()>bounds(controls.first()).bottom());
+                else QCOMPARE(bounds(control).center().y(),bounds(controls.first()).center().y());
             }
             for(int i=0;i<controls.size();++i)for(int j=0;j<i;++j)
                 QVERIFY(!bounds(controls[i]).intersects(bounds(controls[j])));
