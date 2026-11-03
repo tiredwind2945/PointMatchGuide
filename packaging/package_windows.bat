@@ -102,6 +102,7 @@ try {
             throw "Required Qt plugin not deployed: $plugin"
         }
     }
+    Copy-PmgMissingQmlComponents -Modules $qmlModules -QmlDirectory (Join-Path $binDir 'qml')
     Assert-PmgQmlDeployment -Modules $qmlModules -QmlDirectory (Join-Path $binDir 'qml')
     # Qt plugins (including all nested QML DLLs) are independent dynamic-load entries.
     $runtimeEntries = @((Join-Path $binDir 'pointmatchguide.exe')) + @(

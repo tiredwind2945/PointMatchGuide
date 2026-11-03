@@ -45,6 +45,8 @@ try {
     Set-Content -LiteralPath (Join-Path $output 'unused.dll') -Value 'unused'
     Set-Content -LiteralPath (Join-Path $fixture 'src/ui/qml/main.qml') -Value @('import QtQuick', 'import QtQuick.Controls', 'import PointMatch.Window 1.0', 'import PointMatch.Document 1.0')
     Set-Content -LiteralPath (Join-Path $fixture 'src/ui/widgets/qml/combo.qml') -Value @('import QtQuick.Shapes', 'import PointMatch.Clipboard 1.0')
+    New-Item -ItemType Directory -Path (Join-Path $sdkQml 'QtQuick/Controls/Basic') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $sdkQml 'QtQuick/Controls/Basic/Button.qml') -Value 'Button {}'
     foreach ($name in @('qmake.exe', 'windeployqt.exe', 'qtpaths.exe', 'qmlimportscanner.exe', 'Qt6Core.dll', 'Qt6Quick.dll', 'Qt6Svg.dll')) {
         Set-Content -LiteralPath (Join-Path $sdkBin $name) -Value $name
     }
@@ -125,7 +127,6 @@ function Invoke-PmgTool {
             Set-Content -LiteralPath (Join-Path $directory 'qmldir') -Value $module.name
             if ($module.plugin) { Set-Content -LiteralPath (Join-Path $directory "$($module.plugin).dll") -Value 'QML plugin' }
         }
-        Set-Content -LiteralPath (Join-Path $bin 'qml/QtQuick/Controls/Basic/Button.qml') -Value 'Button {}'
         if ($env:PMG_WINDOWS_FAILMODE -eq 'qml') { Remove-Item -LiteralPath (Join-Path $bin 'qml/QtQuick/Controls/Basic/basicplugin.dll') }
         return 'QML deployment fixture'
     }

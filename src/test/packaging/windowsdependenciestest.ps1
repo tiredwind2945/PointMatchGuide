@@ -36,6 +36,10 @@ function Expect-ActionFailure([scriptblock]$Action, [string]$Expected) {
     throw "Expected failure: $Expected"
 }
 try {
+    $toolOutput = @(Invoke-PmgTool -Path $env:ComSpec -Arguments @('/c', 'echo result & echo warning 1>&2 & exit /b 0'))
+    Assert-True ($toolOutput.Count -eq 1 -and $toolOutput[0].Trim() -eq 'result') 'Native stderr warning corrupted stdout or failed the tool'
+    Expect-ActionFailure { Invoke-PmgTool -Path $env:ComSpec -Arguments @('/c', 'echo failure 1>&2 & exit /b 7') } 'exit 7'
+    Write-Host 'PASS: native stderr warnings and nonzero exit codes'
     foreach ($name in @('app.exe', 'ZXing.dll', 'QXlsxQt6.dll', 'Private.dll', 'unused.dll')) {
         Set-Content -LiteralPath (Join-Path $source $name) -Value $name
     }
@@ -234,7 +238,14 @@ try {
     Assert-PmgQmlDeployment -Modules $resolvedModules -QmlDirectory $qmlDestination
     Remove-Item -LiteralPath (Join-Path $qmlDestination 'QtQuick/Controls/Basic/Button.qml')
     Expect-ActionFailure { Assert-PmgQmlDeployment -Modules $resolvedModules -QmlDirectory $qmlDestination } 'QML component is missing'
-    Set-Content -LiteralPath (Join-Path $qmlDestination 'QtQuick/Controls/Basic/Button.qml') -Value 'Button {}'
+    $sdkComponent = Join-Path $qtQml 'QtQuick/Controls/Basic/Button.qml'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $sdkComponent) -Force | Out-Null
+    Expect-ActionFailure { Copy-PmgMissingQmlComponents -Modules $resolvedModules -QmlDirectory $qmlDestination } 'missing from the selected Qt SDK'
+    Set-Content -LiteralPath $sdkComponent -Value 'Button {}'
+    Copy-PmgMissingQmlComponents -Modules $resolvedModules -QmlDirectory $qmlDestination
+    Assert-PmgQmlDeployment -Modules $resolvedModules -QmlDirectory $qmlDestination
+    $outsideModule = [pscustomobject]@{ path = (Join-Path $qtQml 'QtQuick'); PackagePath = 'QtQuick'; components = @((Join-Path $qtQml 'outside.qml')) }
+    Expect-ActionFailure { Copy-PmgMissingQmlComponents -Modules @($outsideModule) -QmlDirectory $qmlDestination } 'outside its module'
     Remove-Item -LiteralPath (Join-Path $qmlDestination 'QtQuick/qtquick2plugin.dll')
     Expect-ActionFailure { Assert-PmgQmlDeployment -Modules $resolvedModules -QmlDirectory $qmlDestination } 'QML plugin is missing'
     $script:scannerResult = ConvertTo-Json -InputObject @($modules | Where-Object { $_.name -ne 'QtQuick.Controls.Basic' }) -Depth 5

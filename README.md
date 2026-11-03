@@ -281,7 +281,7 @@ bash packaging/package_linux.sh --build --build-dir=.build/linux-qt6-release
 bash packaging/package_linux.sh --dir
 ```
 
-Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件包还需要 7-Zip；`-QtBin`、`-SevenZip`、`-Dumpbin` 可指定工具路径。`windeployqt --qmldir` 扫描产品 QML，随后递归检查主程序、QML 和 Qt 插件的 DLL 导入，收集工程私有库及本地 VC 运行库；SQL 驱动只保留 QSQLITE。
+Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件包还需要 7-Zip；`-QtBin`、`-SevenZip`、`-Dumpbin` 可指定工具路径。`windeployqt --qmldir` 扫描产品 QML，脚本从同一 SDK 补齐扫描器列出但部署工具遗漏的 QML 组件，并检查部署完整性；随后递归检查主程序、QML 和 Qt 插件的 DLL 导入，收集工程私有库及本地 VC 运行库；SQL 驱动只保留 QSQLITE。
 
 Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖。默认输入法策略 `auto` 部署同一 SDK 中已有的 IBus / Compose 和 Fcitx / Fcitx5 插件，默认仍优先 IBus、其次 Compose；桌面设置的 `QT_IM_MODULE=fcitx` 可使用包内 Fcitx 插件。`--input-method=fcitx` 要求所选 SDK 已安装匹配的 Qt 6 插件，并将 Fcitx 设为默认。
 

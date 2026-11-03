@@ -1,14 +1,7 @@
 @echo off
 setlocal EnableExtensions
-for %%I in ("%~dp0..\..") do set "PROJECT_DIR=%%~fI"
-if not exist "%PROJECT_DIR%\.build" mkdir "%PROJECT_DIR%\.build"
-if not exist "%PROJECT_DIR%\.build" (echo Cannot create build log directory.& exit /b 1)
-set "BUILD_LOG=%PROJECT_DIR%\.build\build-windows.log"
-echo Building. Full log: %BUILD_LOG%
-call :run_build %* > "%BUILD_LOG%" 2>&1
+call :run_build %*
 set "BUILD_RESULT=%ERRORLEVEL%"
-type "%BUILD_LOG%"
-echo Full log: %BUILD_LOG%
 if not "%BUILD_RESULT%"=="0" echo Build failed with exit code %BUILD_RESULT%.
 if not "%PMG_NO_PAUSE%"=="1" pause
 exit /b %BUILD_RESULT%
@@ -67,6 +60,7 @@ for /f "tokens=1,* delims==" %%A in ('findstr /b /c:"Qt6_DIR:PATH=" "%BUILD_DIR%
 if not defined OUTPUT_ROOT (echo DEP_ROOT missing from CMake cache.& goto failed)
 for %%I in ("%OUTPUT_ROOT%") do set "OUTPUT_ROOT=%%~fI"
 if /i "%CONFIG%"=="Debug" (set "OUTPUT_EXE=%OUTPUT_ROOT%\bin\debug\Debug\pointmatchguide.exe") else (set "OUTPUT_EXE=%OUTPUT_ROOT%\bin\Release\pointmatchguide.exe")
+echo Building pointmatchguide with %JOBS% parallel jobs...
 cmake --build "%BUILD_DIR%" --config %CONFIG% --target pointmatchguide --parallel %JOBS%
 if errorlevel 1 goto failed
 if not exist "%OUTPUT_EXE%" (echo Build succeeded but executable not found: %OUTPUT_EXE%& goto failed)

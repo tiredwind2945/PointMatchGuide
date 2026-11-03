@@ -1,9 +1,15 @@
 # Read build metadata and PE imports without loading the application or its DLLs.
 function Invoke-PmgTool {
     param([string]$Path, [string[]]$Arguments)
+    # Windows PowerShell can turn native stderr into a terminating error even
+    # when the tool succeeds. Keep diagnostics separate from stdout data.
+    $ErrorActionPreference = 'Continue'
     $output = & $Path @Arguments 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Tool failed (${Path}, exit ${LASTEXITCODE}): $output" }
-    return $output
+    foreach ($line in $output) {
+        if ($line -is [System.Management.Automation.ErrorRecord]) { Write-Host $line }
+        else { $line }
+    }
 }
 
 function Read-PmgCMakeCache {
@@ -205,6 +211,28 @@ function Get-PmgQmlModules {
         }
         $module | Add-Member -NotePropertyName PackagePath -NotePropertyValue $sourcePath.Substring($qmlRoot.Length) -Force
         $module
+    }
+}
+
+function Copy-PmgMissingQmlComponents {
+    param([object[]]$Modules, [string]$QmlDirectory)
+    foreach ($module in $Modules) {
+        $prefix = [IO.Path]::GetFullPath($module.path).TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
+        $moduleDirectory = Join-Path $QmlDirectory $module.PackagePath
+        foreach ($component in $module.components) {
+            $source = [IO.Path]::GetFullPath($component)
+            if (-not $source.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "QML component is outside its module: $component"
+            }
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+                throw "QML component is missing from the selected Qt SDK: $component"
+            }
+            $destination = Join-Path $moduleDirectory $source.Substring($prefix.Length)
+            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+                Copy-Item -LiteralPath $source -Destination $destination -ErrorAction Stop
+            }
+        }
     }
 }
 
