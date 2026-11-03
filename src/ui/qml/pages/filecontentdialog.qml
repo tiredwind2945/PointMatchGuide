@@ -4,15 +4,12 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as FileDialogs
 import "controls" as Ui
 
-Ui.ThemedDialog {
+ApplicationWindow {
     id: dialog
     required property QtObject state
+    required property QtObject colors
+    required property Window ownerWindow
     property var file: ({})
-    readonly property var hostWindow: parent ? parent.Window.window : null
-    readonly property int minimumViewerWidth: 1080
-    readonly property int minimumViewerHeight: 760
-    property int originalMinimumWidth: 0
-    property int originalMinimumHeight: 0
     property var widths: []
     property var hiddenColumns: ({})
     property int selectedRow: -1
@@ -31,33 +28,79 @@ Ui.ThemedDialog {
     Ui.TableCopyMenu { id: tableCopyMenu; colors: dialog.colors }
     objectName: "dlg_import_file"
     title: (file.title || "") + " · 文件点位"
-    modal: true
-    closePolicy: state.exporting ? Popup.NoAutoClose : Popup.CloseOnEscape
-    anchors.centerIn: parent
-    topPadding: 4
-    bottomPadding: 4
-    width: Math.max(minimumViewerWidth, Math.min(1400, parent.width - 32))
-    height: Math.max(minimumViewerHeight, Math.min(820, parent.height - 100))
-    Binding {
-        target: dialog.header
-        property: "implicitHeight"
-        value: 54
+    width: 1400
+    height: 820
+    minimumWidth: 1112
+    minimumHeight: 792
+    visible: false
+    transientParent: ownerWindow
+    modality: Qt.NonModal
+    readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+    readonly property int shadowMargin: customChrome && visibility !== Window.Maximized
+                                         && visibility !== Window.FullScreen ? 16 : 0
+    flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+                                     | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+                                     | Qt.WindowCloseButtonHint : 0)
+    color: customChrome ? "transparent" : colors.color
+    font: ownerWindow.font
+    palette: ownerWindow.palette
+    onClosing: function(event) {
+        if (state.exporting) event.accepted = false
+        else state.clear()
     }
-    Binding {
-        target: dialog.hostWindow
-        property: "minimumWidth"
-        value: Math.max(dialog.originalMinimumWidth, dialog.minimumViewerWidth + 40)
-        when: dialog.visible && dialog.hostWindow !== null
-        restoreMode: Binding.RestoreBindingOrValue
+    Connections {
+        target: dialog.ownerWindow
+        function onVisibleChanged() {
+            if (!dialog.ownerWindow.visible) dialog.close()
+        }
     }
-    Binding {
-        target: dialog.hostWindow
-        property: "minimumHeight"
-        value: Math.max(dialog.originalMinimumHeight, dialog.minimumViewerHeight + 100)
-        when: dialog.visible && dialog.hostWindow !== null
-        restoreMode: Binding.RestoreBindingOrValue
+    Ui.WindowChrome {
+        window: dialog
+        colors: dialog.colors
+        visible: dialog.customChrome
+        closeEnabled: !dialog.state.exporting
+        parent: dialog.Overlay.overlay
+        z: 1000000
+        x: dialog.shadowMargin; y: dialog.shadowMargin
+        width: dialog.width - 2 * dialog.shadowMargin
+        height: dialog.height - 2 * dialog.shadowMargin
+        cornerRadius: 0
+        titleBarRadius: 12
+        resizeInset: dialog.shadowMargin
     }
-    footer: Rectangle {
+    Rectangle {
+        parent: dialog.Overlay.overlay
+        x: dialog.shadowMargin; y: dialog.shadowMargin
+        width: parent.width - 2 * dialog.shadowMargin
+        height: parent.height - 2 * dialog.shadowMargin
+        z: 1000001
+        visible: dialog.shadowMargin > 0
+        color: "transparent"; radius: 12
+        border.color: dialog.colors.themeColor("#9bb0c8", "#b8c7da", "#526174")
+    }
+    Repeater {
+        model: dialog.shadowMargin > 0 ? 8 : 0
+        Rectangle {
+            required property int index
+            readonly property real spread: (index + 1) * 2
+            x: dialog.shadowMargin - spread; y: dialog.shadowMargin - spread
+            width: dialog.width - 2 * (dialog.shadowMargin - spread)
+            height: dialog.height - 2 * (dialog.shadowMargin - spread)
+            radius: 12 + spread
+            color: "#0a000000"
+        }
+    }
+    Rectangle {
+        x: dialog.shadowMargin; y: dialog.shadowMargin
+        width: dialog.width - 2 * dialog.shadowMargin
+        height: dialog.height - 2 * dialog.shadowMargin
+        radius: dialog.shadowMargin > 0 ? 12 : 0
+        color: dialog.colors.surface
+    }
+    Rectangle {
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+        anchors.leftMargin: dialog.shadowMargin; anchors.rightMargin: dialog.shadowMargin
+        anchors.bottomMargin: dialog.shadowMargin
         height: 60; color: dialog.colors.surface
         Ui.Button {
             colors: dialog.colors
@@ -82,19 +125,18 @@ Ui.ThemedDialog {
     }
     function showFile(selectedFile) {
         if (state.exporting) return
-        if (!visible && hostWindow) {
-            originalMinimumWidth = hostWindow.minimumWidth
-            originalMinimumHeight = hostWindow.minimumHeight
-        }
-        if (hostWindow) {
-            hostWindow.width = Math.max(hostWindow.width, minimumViewerWidth + 40)
-            hostWindow.height = Math.max(hostWindow.height, minimumViewerHeight + 100)
+        if (!visible) {
+            x = ownerWindow.x + Math.max(0, (ownerWindow.width - width) / 2)
+            y = ownerWindow.y + Math.max(0, (ownerWindow.height - height) / 2)
         }
         file = selectedFile
         clearFilters()
         fileInformation.checked = false
         state.openFile(file.fileType)
-        open()
+        show()
+        if (visibility === Window.Minimized) showNormal()
+        raise()
+        requestActivate()
         Qt.callLater(() => search.forceActiveFocus())
     }
     function clearSelection() {
@@ -224,8 +266,19 @@ Ui.ThemedDialog {
             onTriggered: dialog.resetColumnWidths()
         }
     }
-    onClosed: state.clear()
-    contentItem: ColumnLayout {
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: dialog.visible && !dialog.state.exporting
+        onActivated: dialog.close()
+    }
+    ColumnLayout {
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.leftMargin: dialog.shadowMargin + 20
+        anchors.rightMargin: dialog.shadowMargin + 20
+        anchors.topMargin: dialog.shadowMargin + (dialog.customChrome ? 46 : 0) + 4
+        anchors.bottomMargin: dialog.shadowMargin + 64
         spacing: 8
         RowLayout {
             Layout.fillWidth: true

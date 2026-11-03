@@ -577,13 +577,10 @@ ColumnLayout {
             }
         }
     }
-    Loader {
+    FileContentWindow {
         id: details
-        visible: false
-        function showFile(file) {
-            if (!item) setSource("qrc:/qml/filecontentdialog.qml", {"state": page.imports.fileContent, "colors": page.colors, "parent": page.Overlay.overlay})
-            if (item) item.showFile(file)
-        }
-        function close() { if (item) item.close() }
+        state: page.imports.fileContent
+        colors: page.colors
+        ownerWindow: page.Window.window
     }
 }

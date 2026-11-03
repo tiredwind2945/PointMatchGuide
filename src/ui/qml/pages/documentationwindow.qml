@@ -19,15 +19,64 @@ ApplicationWindow {
     modality: Qt.NonModal
     // Keep the reader usable while the main window's project dialog is open.
     transientParent: null
-    color: colors.color
+    readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+    readonly property int shadowMargin: customChrome && visibility !== Window.Maximized
+                                         && visibility !== Window.FullScreen ? 16 : 0
+    flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+                                     | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+                                     | Qt.WindowCloseButtonHint : 0)
+    color: customChrome ? "transparent" : colors.color
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
     font.pixelSize: 15
-    palette.window: color
+    palette.window: colors.color
     palette.windowText: colors.ink
     palette.text: colors.ink
     palette.base: colors.surface
     palette.highlight: colors.accent
     palette.highlightedText: "white"
+    Ui.WindowChrome {
+        window: reader
+        colors: reader.colors
+        visible: reader.customChrome
+        parent: reader.Overlay.overlay
+        z: 1000000
+        x: reader.shadowMargin; y: reader.shadowMargin
+        width: reader.width - 2 * reader.shadowMargin
+        height: reader.height - 2 * reader.shadowMargin
+        cornerRadius: 0
+        titleBarRadius: 12
+        resizeInset: reader.shadowMargin
+    }
+    Rectangle {
+        parent: reader.Overlay.overlay
+        x: reader.shadowMargin; y: reader.shadowMargin
+        width: parent.width - 2 * reader.shadowMargin
+        height: parent.height - 2 * reader.shadowMargin
+        z: 1000001
+        visible: reader.shadowMargin > 0
+        color: "transparent"; radius: 12
+        border.color: reader.colors.themeColor("#9bb0c8", "#b8c7da", "#526174")
+    }
+    Repeater {
+        model: reader.shadowMargin > 0 ? 8 : 0
+        Rectangle {
+            required property int index
+            readonly property real spread: (index + 1) * 2
+            x: reader.shadowMargin - spread; y: reader.shadowMargin - spread
+            width: reader.width - 2 * (reader.shadowMargin - spread)
+            height: reader.height - 2 * (reader.shadowMargin - spread)
+            radius: 12 + spread
+            color: "#0a000000"
+        }
+    }
+    Rectangle {
+        objectName: "surface_documentation_window"
+        x: reader.shadowMargin; y: reader.shadowMargin
+        width: reader.width - 2 * reader.shadowMargin
+        height: reader.height - 2 * reader.shadowMargin
+        radius: reader.shadowMargin > 0 ? 12 : 0
+        color: reader.colors.color
+    }
     property string findStatus: ""
     property int nextFindPosition: 0
     property string displayedTopic: ""
@@ -309,7 +358,8 @@ ApplicationWindow {
     }
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 20
+        anchors.margins: reader.shadowMargin + 20
+        anchors.topMargin: reader.shadowMargin + (reader.customChrome ? 46 : 0) + 20
         spacing: 20
         Rectangle {
             Layout.preferredWidth: reader.width < 900 ? 182 : 228

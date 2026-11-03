@@ -2,6 +2,7 @@
 #include "projectdata/import/filecontenttask.h"
 #include "ui/qml/states/filecontentstate.h"
 #include "ui/qml/states/importpagestate.h"
+#include "ui/qml/states/workflowstate.h"
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QSemaphore>
@@ -63,11 +64,12 @@ class QmlFileContentTest final : public QObject
     static void prepareQmlHost(QQmlComponent &component)
     {
         component.setData(
-            "import QtQuick\nimport QtQuick.Controls\n"
+            "import QtQuick\nimport QtQuick.Controls\nimport \"qrc:/qml\" as Pages\n"
             "ApplicationWindow {\n"
             "    id: host\n"
             "    required property QtObject contentState\n"
             "    width: 1200; height: 900; visible: true\n"
+            "    readonly property bool dark: false\n"
             "    readonly property color surface: 'white'\n"
             "    readonly property color ink: '#172030'\n"
             "    readonly property color muted: '#667080'\n"
@@ -75,10 +77,7 @@ class QmlFileContentTest final : public QObject
             "    readonly property color edge: '#ccd0da'\n"
             "    readonly property color primaryFill: '#2360aa'\n"
             "    function themeColor(dark, light, black) { return light }\n"
-            "    Loader {\n"
-            "        objectName: 'file_content_loader'\n"
-            "        Component.onCompleted: setSource('qrc:/qml/filecontentdialog.qml', {'state':host.contentState,'colors':host,'parent':host.contentItem})\n"
-            "    }\n"
+            "    Pages.FileContentWindow { state: host.contentState; colors: host; ownerWindow: host }\n"
             "}", QUrl("qrc:/qml/filecontenttest.qml"));
     }
     static QQuickItem *findVisualItem(QQuickItem *parent, const QString &name)
@@ -99,12 +98,9 @@ class QmlFileContentTest final : public QObject
             prepareQmlHost(component);
             root.reset(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(&state))}}));
         }
-        QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(root.get()); }
-        QObject *dialog() const
-        {
-            auto *loader = root ? root->findChild<QObject *>("file_content_loader") : nullptr;
-            return loader ? loader->property("item").value<QObject *>() : nullptr;
-        }
+        QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(dialog()); }
+        QQuickWindow *ownerWindow() const { return qobject_cast<QQuickWindow *>(root.get()); }
+        QObject *dialog() const { return root ? root->findChild<QObject *>("dlg_import_file") : nullptr; }
     };
     static FileContentSnapshot reviewSnapshot(int fileType, int rowCount = 96)
     {
@@ -385,9 +381,7 @@ private slots:
         prepareQmlHost(component);
         std::unique_ptr<QObject> root(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(state))}}));
         QVERIFY2(root, qPrintable(component.errorString()));
-        auto *loader = root->findChild<QObject *>("file_content_loader"); QVERIFY(loader);
-        QTRY_VERIFY(loader->property("item").value<QObject *>());
-        auto *dialog = loader->property("item").value<QObject *>();
+        auto *dialog = root->findChild<QObject *>("dlg_import_file"); QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant, QVariant(QVariantMap{{"fileType", 1}, {"title", "SCD"}}))));
         QTRY_VERIFY(!state->loading());
         auto *metadata = dialog->findChild<QObject *>("txb_file_content_ied_metadata"); QVERIFY(metadata);
@@ -402,6 +396,93 @@ private slots:
         QVERIFY(!exportButton->property("enabled").toBool());
         QVERIFY(iedFilter->setProperty("currentIndex", 0));
         QVERIFY(exportButton->property("enabled").toBool());
+    }
+    void qmlTitleBarClosesEachFileType_data()
+    {
+        QTest::addColumn<int>("fileType");
+        QTest::addColumn<QString>("title");
+        QTest::newRow("scd") << 1 << QString("SCD");
+        QTest::newRow("rcd") << 2 << QString("RCD");
+        QTest::newRow("master") << 3 << QString("主站点表");
+        QTest::newRow("cime") << 4 << QString("CIME");
+    }
+    void qmlTitleBarClosesEachFileType()
+    {
+        QFETCH(int, fileType);
+        QFETCH(QString, title);
+        ProjectFixture fixture; QVERIFY(fixture.init());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        const auto snapshot = sample(fileType);
+        FileContentState state(&imports, [snapshot](const QString &, int) { return snapshot; });
+        DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
+        auto *window = host.window(); QVERIFY(window);
+        QTRY_VERIFY(host.dialog());
+        auto *dialog = host.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", fileType}, {"title", title}}))));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QTRY_VERIFY(!state.loading());
+        QCOMPARE(window->transientParent(), host.ownerWindow());
+        QCOMPARE(window->modality(), Qt::NonModal);
+        QVERIFY(window->findChild<QObject *>("area_window_drag"));
+        auto *titleLabel = findVisualItem(window->contentItem(), "lbl_window_title");
+        auto *close = findVisualItem(window->contentItem(), "btn_window_close");
+        auto *maximize = findVisualItem(window->contentItem(), "btn_window_maximize");
+        auto *minimize = findVisualItem(window->contentItem(), "btn_window_minimize");
+        QVERIFY(titleLabel && close && maximize && minimize);
+        QCOMPARE(titleLabel->property("text").toString(), title + QStringLiteral(" · 文件点位"));
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QVERIFY(QMetaObject::invokeMethod(minimize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Minimized);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
+            QVariant(QVariantMap{{"fileType", fileType}, {"title", title}}))));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QTRY_VERIFY(!state.loading());
+        QVERIFY(close->isVisible() && close->isEnabled());
+        clickItem(window, close);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(state.currentFile().isEmpty());
+    }
+    void qmlViewerFollowsProjectAndOwnerLifetime()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        WorkflowState workflow;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)},
+                                     {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *owner = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(owner);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        auto *viewer = owner->findChild<QQuickWindow *>("dlg_import_file"); QVERIFY(viewer);
+        auto *button = findVisualItem(owner->contentItem(), "btn_file_details_0"); QVERIFY(button);
+        QTRY_VERIFY(button->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(viewer->isVisible());
+        auto *content = qobject_cast<FileContentState *>(imports.fileContent()); QVERIFY(content);
+        QTRY_VERIFY(!content->loading());
+        QVERIFY(!content->currentFile().isEmpty());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.hasProject());
+        QTRY_VERIFY(!viewer->isVisible());
+        QVERIFY(content->currentFile().isEmpty());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        button = findVisualItem(owner->contentItem(), "btn_file_details_0"); QVERIFY(button);
+        QTRY_VERIFY(button->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(viewer->isVisible());
+        QTRY_VERIFY(!owner->property("shutdownBlocked").toBool());
+        QVERIFY(owner->close());
+        QTRY_VERIFY(!viewer->isVisible());
+        QCOMPARE(warnings.size(), 0);
     }
     void qmlTableScrollBars_data()
     {
@@ -438,11 +519,9 @@ private slots:
         prepareQmlHost(component);
         std::unique_ptr<QObject> root(component.createWithInitialProperties({{"contentState", QVariant::fromValue(static_cast<QObject *>(&state))}}));
         QVERIFY2(root, qPrintable(component.errorString()));
-        auto *window = qobject_cast<QQuickWindow *>(root.get()); QVERIFY(window);
-        window->resize(820, 600);
-        auto *loader = root->findChild<QObject *>("file_content_loader"); QVERIFY(loader);
-        QTRY_VERIFY(loader->property("item").value<QObject *>());
-        auto *dialog = loader->property("item").value<QObject *>();
+        auto *dialog = root->findChild<QObject *>("dlg_import_file"); QVERIFY(dialog);
+        auto *window = qobject_cast<QQuickWindow *>(dialog); QVERIFY(window);
+        window->resize(1112, 792);
         QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant, QVariant(QVariantMap{{"fileType", 2}, {"title", "RCD"}}))));
         QTRY_VERIFY(!state.loading());
         QVERIFY2(state.error().isEmpty(), qPrintable(state.error()));
@@ -548,18 +627,20 @@ private slots:
             [](const TableReport &, const QString &) { return QString(); });
         DialogHost host(state); QVERIFY2(host.root, qPrintable(host.component.errorString()));
         auto *window = host.window(); QVERIFY(window);
-        window->setMinimumSize(QSize(640, 480));
-        window->resize(820, 600);
+        auto *owner = host.ownerWindow(); QVERIFY(owner);
+        owner->setMinimumSize(QSize(640, 480));
+        owner->resize(820, 600);
+        const QSize ownerSize = owner->size();
+        window->resize(1112, 792);
         QTRY_VERIFY(host.dialog());
         auto *dialog = host.dialog();
         QVERIFY(QMetaObject::invokeMethod(dialog, "showFile", Q_ARG(QVariant,
             QVariant(QVariantMap{{"fileType", fileType}, {"title", fileType == 1 ? "SCD" : "RCD"}}))));
         QTRY_VERIFY(!state.loading());
-        QTRY_VERIFY(window->minimumWidth() >= 1120 && window->minimumHeight() >= 860);
-        QTRY_VERIFY(window->width() >= 1120 && window->height() >= 860);
-        QTRY_VERIFY(dialog->property("width").toReal() >= 1080 && dialog->property("height").toReal() >= 760);
-        QVERIFY(dialog->property("width").toReal() <= window->width());
-        QVERIFY(dialog->property("height").toReal() <= window->height());
+        QCOMPARE(window->minimumWidth(), 1112);
+        QCOMPARE(window->minimumHeight(), 792);
+        QCOMPARE(owner->size(), ownerSize);
+        QCOMPARE(owner->minimumSize(), QSize(640, 480));
         auto *points = findVisualItem(window->contentItem(), "lsv_file_content_points"); QVERIFY(points);
         QTRY_COMPARE(points->property("count").toInt(), snapshot.rows.size());
         QTRY_VERIFY2(points->height() >= 120, "The minimum window size must retain several usable table rows");
@@ -597,8 +678,7 @@ private slots:
             "Export status must not move details behind the footer");
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QTRY_COMPARE(window->minimumWidth(), 640);
-        QTRY_COMPARE(window->minimumHeight(), 480);
+        QCOMPARE(owner->minimumSize(), QSize(640, 480));
     }
     void qmlEmptyStateAndClearFilters_data()
     {
@@ -784,6 +864,12 @@ private slots:
         QCOMPARE(title->property("text").toString(), beforeTitle);
         QCOMPARE(resets.size(), 0);
         QVERIFY(!exportButton->property("enabled").toBool());
+        auto *titleClose = findVisualItem(window->contentItem(), "btn_window_close"); QVERIFY(titleClose);
+        QVERIFY(!titleClose->isEnabled());
+        clickItem(window, titleClose);
+        QVERIFY(dialog->property("visible").toBool());
+        QVERIFY(!window->close());
+        QVERIFY(window->isVisible());
         QVERIFY(!state.property("exportUnavailableReason").toString().isEmpty());
         proceed.release();
         QTRY_VERIFY(!state.exporting());
@@ -794,6 +880,7 @@ private slots:
         QCOMPARE(resets.size(), 0);
         QVERIFY(dialog->property("detailExpanded").toBool());
         QVERIFY(exportButton->property("enabled").toBool());
+        QVERIFY(titleClose->isEnabled());
         QVERIFY(state.property("exportUnavailableReason").toString().isEmpty());
     }
 };

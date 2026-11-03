@@ -401,6 +401,7 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/documentationstate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/documentationstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/documentationwindow.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/mappingwindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/filecomparisonwindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.h
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/markdowndocumentstyle.cpp

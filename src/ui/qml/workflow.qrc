@@ -9,6 +9,7 @@
 <file alias="filecheckpanel.qml">pages/filecheckpanel.qml</file>
 <file alias="coherencepanel.qml">pages/coherencepanel.qml</file>
 <file alias="validationpage.qml">pages/validationpage.qml</file>
+<file alias="FileContentWindow.qml">pages/filecontentdialog.qml</file>
 <file alias="filecontentdialog.qml">pages/filecontentdialog.qml</file>
 <file alias="importpage.qml">pages/importpage.qml</file>
 <file alias="assets/mode/stationremotecheck.png">../../resources/mode/devices/stationremotecheck.png</file>
@@ -77,6 +78,7 @@
 <file alias="assets/eye.svg">../../resources/import/eye.svg</file>
 <file alias="workflowshell.qml">pages/workflowshell.qml</file>
 <file alias="documentationwindow.qml">pages/documentationwindow.qml</file>
+<file alias="MappingWindow.qml">pages/mappingwindow.qml</file>
 <file alias="FileComparisonWindow.qml">pages/filecomparisonwindow.qml</file>
 <file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/services.svg">../../resources/theme/services.svg</file>

@@ -690,11 +690,14 @@ private slots:
         findField->setProperty("text", QStringLiteral("NO_SUCH_PROTOCOL_FIELD_314159"));
 
         QList<QColor> documentBackgrounds;
+        auto *documentSurface = findVisualItem(documentationWindow->contentItem(), QStringLiteral("surface_documentation_window"));
+        QVERIFY(documentSurface);
         for (int theme : {0, 1, 2}) {
             workflow.setTheme(theme);
             QTRY_COMPARE(body->property("color").value<QColor>(), window->property("ink").value<QColor>());
-            QVERIFY(!documentBackgrounds.contains(documentationWindow->color()));
-            documentBackgrounds.append(documentationWindow->color());
+            const QColor background = documentSurface->property("color").value<QColor>();
+            QVERIFY(!documentBackgrounds.contains(background));
+            documentBackgrounds.append(background);
             if (!captureDirectory.isEmpty()) {
                 documentationWindow->setHeight(800);
                 findField->setProperty("text", QString());
@@ -1710,6 +1713,44 @@ private slots:
         QVERIFY(!content->loading()); QCOMPARE(content->total(), 0);
         QVERIFY(content->headers().isEmpty());
     }
+    void communicationStatusFollowsPage()
+    {
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path()));
+        WorkflowState state;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&state)},
+                                     {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        // Exercise presentation independently of workflow prerequisite validation.
+        auto *binding = window->findChild<QObject *>(QStringLiteral("binding_workflow_navigation"));
+        QVERIFY(binding && binding->setProperty("when", false));
+        WorkflowPrerequisites prerequisites;
+        prerequisites.hasProject = true;
+        prerequisites.mode = ProjectMode::kStationRemoteCheck;
+        prerequisites.fileTypes = {1, 2, 4};
+        prerequisites.reportAvailable = true;
+        state.setNavigation(prerequisites.navigation());
+        auto *statusBar = findVisualItem(window->contentItem(), QStringLiteral("bar_workflow_status"));
+        auto *communication = findVisualItem(window->contentItem(), QStringLiteral("lbl_workflow_communication"));
+        auto *taskStatus = findVisualItem(window->contentItem(), QStringLiteral("lbl_workflow_task_status"));
+        QVERIFY(statusBar && communication && taskStatus);
+        QVERIFY(!communication->property("text").toString().isEmpty());
+        for (int page : {4, 0, 1, 4, 1, 0}) {
+            state.setCurrentPage(page);
+            QCOMPARE(state.currentPage(), page);
+            QTRY_VERIFY(statusBar->isVisible());
+            QTRY_VERIFY(taskStatus->isVisible());
+            QTRY_COMPARE(communication->isVisible(), page == 4);
+        }
+    }
     void windowTitleFollowsActiveProject()
     {
         WorkflowState state;
@@ -1865,7 +1906,9 @@ private slots:
             QTRY_VERIFY(!content->loading());
             QVERIFY2(content->error().isEmpty(), qPrintable(content->error()));
             QCOMPARE(content->total(), 3);
-            auto *pointsView = findItem(findItem, window->contentItem(), QStringLiteral("lsv_file_content_points"));
+            auto *viewerWindow = qobject_cast<QQuickWindow *>(dialog);
+            QVERIFY(viewerWindow);
+            auto *pointsView = findItem(findItem, viewerWindow->contentItem(), QStringLiteral("lsv_file_content_points"));
             QVERIFY(pointsView);
             QTRY_COMPARE(pointsView->property("count").toInt(), 3);
             auto *searchField = dialog->findChild<QObject *>(QStringLiteral("le_file_content_search"));
@@ -1876,7 +1919,7 @@ private slots:
             QTRY_COMPARE(pointsView->property("count").toInt(), 3);
             if (cycle == 0 && qEnvironmentVariableIsSet("PMG_QML_CONTENT_CAPTURE")) {
                 QTest::qWait(100);
-                QVERIFY(window->grabWindow().save(qEnvironmentVariable("PMG_QML_CONTENT_CAPTURE")));
+                QVERIFY(viewerWindow->grabWindow().save(qEnvironmentVariable("PMG_QML_CONTENT_CAPTURE")));
             }
             QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
             imports.importCime(QUrl::fromLocalFile(cime));

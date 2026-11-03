@@ -7,6 +7,8 @@ ScrollView {
     id: viewport
     required property QtObject imports
     required property QtObject colors
+    readonly property bool confirmationOpen: reset.visible || confirm.visible
+    function closeDialogs() { reset.close(); confirm.close() }
     contentWidth: availableWidth
     clip: true
     rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width : 0
@@ -118,6 +120,7 @@ ScrollView {
             Ui.Field {
                 id: notes
                 colors: panel.colors
+                objectName: "le_mapping_notes"
                 Layout.fillWidth: true
                 text: panel.state.selection.notes || ""
                 enabled: panel.state.editable
@@ -135,6 +138,7 @@ ScrollView {
             }
             Ui.Button {
                 colors: panel.colors
+                objectName: "btn_mapping_reset"
                 text: "重置关联"
                 enabled: panel.state.editable && panel.state.selection.id > 0
                 onClicked: reset.open()
@@ -154,6 +158,7 @@ ScrollView {
         }
         Ui.PromptDialog {
             id: reset
+            objectName: "dlg_mapping_reset"
             colors: panel.colors
             parent: Overlay.overlay
             anchors.centerIn: parent

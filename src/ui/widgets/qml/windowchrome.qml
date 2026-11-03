@@ -9,6 +9,7 @@ Item {
     property int cornerRadius: 12
     property int titleBarRadius: 0
     property int resizeInset: 0
+    property bool closeEnabled: true
     readonly property bool maximized: window.visibility === Window.Maximized
     function toggleMaximized() {
         if (maximized) window.showNormal()
@@ -86,6 +87,7 @@ Item {
                     required property string modelData
                     objectName: "btn_window_" + modelData
                     width: 40; height: 32; padding: 8
+                    enabled: modelData !== "close" || chrome.closeEnabled
                     focusPolicy: Qt.NoFocus
                     readonly property bool chromeHovered: hovered || (modelData === "maximize" && nativeChrome.maximizeHovered)
                     down: pressed || (modelData === "maximize" && nativeChrome.maximizePressed && nativeChrome.maximizeHovered)

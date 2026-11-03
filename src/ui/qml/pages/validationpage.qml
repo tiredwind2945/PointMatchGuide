@@ -39,7 +39,7 @@ ColumnLayout {
     }
     readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
     FileDialog {id:exportDialog;objectName:"dlg_validation_export";title:page.exportTitle;fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
-    Ui.ThemedDialog {id:mappingDialog;colors:page.colors;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
+    MappingWindow { id: mappingDialog; imports: page.imports; colors: page.colors; ownerWindow: viewport.Window.window }
     FileComparisonWindow { id: comparisonDialog; imports: page.imports; colors: page.colors; ownerWindow: viewport.Window.window }
     spacing: 10
     Ui.TableCopyMenu { id: tableCopyMenu; colors: page.colors }
@@ -154,7 +154,7 @@ ColumnLayout {
                     Layout.leftMargin: 6; Layout.rightMargin: 6
                     color: page.colors.edge
                 }
-                Ui.Button {implicitHeight:36;objectName:"btn_mapping_maintenance";colors:page.colors;text:"映射维护";onClicked:{page.imports.mappings.reload();mappingDialog.open()}}
+                Ui.Button {implicitHeight:36;objectName:"btn_mapping_maintenance";colors:page.colors;text:"映射维护";onClicked:{if (!mappingDialog.visible) page.imports.mappings.reload();mappingDialog.open()}}
                 Ui.Button {implicitHeight:36;objectName:"btn_file_comparison";colors:page.colors;text:"版本比较";onClicked:{page.imports.fileComparison.reload();comparisonDialog.open()}}
                 Rectangle {
                     Layout.preferredWidth: 1; Layout.preferredHeight: 24

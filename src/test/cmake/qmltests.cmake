@@ -20,6 +20,9 @@ add_executable(pmg_qmlshell_test ${PMG_SOURCE_ROOT}/test/ui/qmlshelltest.cpp)
 pmg_add_qml_workflow(pmg_qmlshell_test)
 target_link_libraries(pmg_qmlshell_test PRIVATE Qt6::Test)
 add_test(NAME qmlshell COMMAND pmg_qmlshell_test)
+add_test(NAME qmlworkflowstatus COMMAND pmg_qmlshell_test communicationStatusFollowsPage)
+set_tests_properties(qmlworkflowstatus PROPERTIES TIMEOUT 30 LABELS "ui;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlshell PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 

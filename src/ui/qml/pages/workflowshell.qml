@@ -202,6 +202,7 @@ ApplicationWindow {
             documentationWindow.item.show()
             if (documentationWindow.item.visibility === Window.Minimized)
                 documentationWindow.item.showNormal()
+            documentationWindow.item.raise()
             documentationWindow.item.requestActivate()
         }
     }
@@ -725,7 +726,7 @@ ApplicationWindow {
             }
             Label {
                 objectName: "lbl_workflow_communication"
-                visible: statusBar.modeContent === null
+                visible: statusBar.modeContent === null && window.workflow.currentPage !== 0 && window.workflow.currentPage !== 1
                 Layout.maximumWidth: statusRow.width * 0.35
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight

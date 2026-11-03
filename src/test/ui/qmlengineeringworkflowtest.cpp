@@ -1061,13 +1061,8 @@ private slots:
                 QTRY_VERIFY(dialog->property("visible").toBool());
                 QTest::qWait(50);
                 auto* comparisonWindow = qobject_cast<QQuickWindow*>(dialog);
-                if (pair.first == "btn_file_comparison")
-                {
-                    QVERIFY(comparisonWindow);
-                    QCOMPARE(comparisonWindow->transientParent(), window);
-                }
-                else
-                    QVERIFY(dialog->property("width").toReal() <= window->width());
+                QVERIFY(comparisonWindow);
+                QCOMPARE(comparisonWindow->transientParent(), window);
                 if (!capture.isEmpty())
                     QVERIFY((comparisonWindow ? comparisonWindow : window)->grabWindow().save(
                         capture + QString("-%1-%2.png").arg(pair.second).arg(width)));
@@ -1231,6 +1226,84 @@ private slots:
         QTRY_VERIFY(!imports.hasProject());
         QVERIFY(!state->canExport());
         QCOMPARE(state->table()->rowCount(), 0);
+    }
+    void mappingWindowControlsAndLifetime()
+    {
+        ProjectFixture f;
+        QVERIFY(prepare(f, true));
+        MappingMaintenanceWrite request;
+        request.rcdId = 1; request.masterId = 1; request.notes = "原备注";
+        QVERIFY(MappingMaintenance::write(f.directory.path(), request).isEmpty());
+        WorkflowState workflow;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow", QVariant::fromValue(&workflow)}, {"imports", QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* owner = qobject_cast<QQuickWindow*>(engine.rootObjects().first()); QVERIFY(owner);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        workflow.setCurrentPage(1);
+        auto* button = owner->findChild<QObject*>("btn_mapping_maintenance");
+        auto* window = owner->findChild<QQuickWindow*>("dlg_mapping_maintenance");
+        QVERIFY(button && window);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QCOMPARE(window->transientParent(), owner);
+        QCOMPARE(window->modality(), Qt::NonModal);
+        QVERIFY(window->findChild<QObject*>("area_window_drag"));
+        auto* maximize = findVisualItem(window->contentItem(), "btn_window_maximize");
+        auto* minimize = findVisualItem(window->contentItem(), "btn_window_minimize");
+        auto* close = findVisualItem(window->contentItem(), "btn_window_close");
+        QVERIFY(maximize && minimize && close);
+        auto* mapping = qobject_cast<MappingPageState*>(imports.mappings()); QVERIFY(mapping);
+        QTRY_VERIFY(mapping->editable());
+        QVERIFY(mapping->table()->rowCount() > 0);
+        mapping->select(0);
+        auto* notes = window->findChild<QObject*>("le_mapping_notes"); QVERIFY(notes);
+        QVERIFY(notes->setProperty("text", "未保存的备注"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(notes->property("text").toString(), QString("未保存的备注"));
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        QVERIFY(QMetaObject::invokeMethod(maximize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QVERIFY(QMetaObject::invokeMethod(minimize, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Minimized);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QCOMPARE(notes->property("text").toString(), QString("未保存的备注"));
+        auto* reset = window->findChild<QObject*>("btn_mapping_reset"); QVERIFY(reset);
+        QVERIFY(QMetaObject::invokeMethod(reset, "clicked"));
+        auto* confirmation = window->findChild<QObject*>("dlg_mapping_reset"); QVERIFY(confirmation);
+        QTRY_VERIFY(confirmation->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(close, "clicked"));
+        QTRY_VERIFY(!window->isVisible());
+        QVERIFY(!confirmation->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QTRY_VERIFY(!mapping->busy());
+        ProjectFixture other;
+        QVERIFY(prepare(other, true));
+        imports.openProject(QUrl::fromLocalFile(other.directory.path()));
+        QTRY_COMPARE(imports.projectDirectory(), other.directory.path());
+        QTRY_VERIFY(!window->isVisible());
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QTRY_VERIFY(!mapping->busy());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.hasProject());
+        QTRY_VERIFY(!window->isVisible());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject() && !imports.busy());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(window->isVisible());
+        QTRY_VERIFY(!owner->property("shutdownBlocked").toBool());
+        QVERIFY(owner->close());
+        QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(warnings.size(), 0);
     }
     void fileComparisonWindowControlsAndLifetime()
     {
