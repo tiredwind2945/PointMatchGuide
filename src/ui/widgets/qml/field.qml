@@ -22,7 +22,7 @@ Controls.TextField {
     background: Rectangle {
         radius: 6
         color: control.readOnly || !control.enabled ? (control.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : control.colors.surface
-        border.color: control.activeFocus || control.hovered ? control.colors.accent : control.colors.edge
-        border.width: control.activeFocus ? 2 : 1
+        border.color: control.hovered ? control.colors.accent : control.colors.edge
+        border.width: 1
     }
 }

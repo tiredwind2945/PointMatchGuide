@@ -126,8 +126,7 @@ Item {
                                 radius: 6
                                 color: sessionTab.checked ? page.colors.surface
                                     : sessionTab.hovered ? page.colors.themeColor("#1b4175", "#eaf1fc", "#243143") : "transparent"
-                                border.color: sessionTab.visualFocus ? page.colors.accent
-                                    : sessionTab.checked ? page.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
+                                border.color: sessionTab.checked ? page.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
                             }
                             contentItem: Text {
                                 text: sessionTab.text

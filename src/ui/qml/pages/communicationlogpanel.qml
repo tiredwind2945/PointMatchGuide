@@ -305,9 +305,25 @@ Panel {
                    : actionControl.down ? Qt.darker(Theme.accentSoft, 1.12)
                      : actionControl.hovered ? Qt.darker(Theme.accentSoft, 1.06)
                      : Theme.accentSoft
-            // 键盘焦点才画焦点环：鼠标点过之后不再留一圈蓝色外框。
-            border.width: actionControl.outlined || actionControl.visualFocus ? 1 : 0
-            border.color: actionControl.accent || actionControl.visualFocus ? Theme.accent : root.ruleColor
+            border.width: actionControl.outlined ? 1 : 0
+            border.color: actionControl.accent ? Theme.accent : root.ruleColor
+        }
+    }
+    component LimitSpinBox: SpinBox {
+        id: limitControl
+        contentItem: TextInput {
+            text: limitControl.displayText
+            clip: width < implicitWidth
+            padding: 6
+            font: limitControl.font
+            color: limitControl.palette.text
+            selectionColor: limitControl.palette.highlight
+            selectedTextColor: limitControl.palette.highlightedText
+            horizontalAlignment: Qt.AlignHCenter
+            verticalAlignment: Qt.AlignVCenter
+            readOnly: !limitControl.editable
+            validator: limitControl.validator
+            inputMethodHints: limitControl.inputMethodHints
         }
     }
     component FilterBox: AppComboBox {
@@ -329,7 +345,7 @@ Panel {
             implicitHeight: Theme.controlHeight
             radius: Theme.radiusSmall
             color: filterControl.enabled ? Theme.surfaceMuted : Theme.surface
-            border.width: filterControl.activeFocus || filterControl.hovered || filterControl.popup.visible ? 1 : 0
+            border.width: filterControl.hovered || filterControl.popup.visible ? 1 : 0
             border.color: Theme.accent
         }
     }
@@ -824,7 +840,7 @@ Panel {
                     color: root.ink
                     font.pixelSize: root.bodySize
                 }
-                SpinBox {
+                LimitSpinBox {
                     id: eventLimitBox
                     objectName: "spb_communicationlog_eventlimit"
                     from: 200
@@ -839,7 +855,7 @@ Panel {
                     color: root.ink
                     font.pixelSize: root.bodySize
                 }
-                SpinBox {
+                LimitSpinBox {
                     id: frameLimitBox
                     objectName: "spb_communicationlog_framelimit"
                     from: 200
@@ -1072,7 +1088,7 @@ Panel {
                     objectName: "btn_communicationlog_search"
                     implicitWidth: 30
                     visible: !root.searchExpanded
-                    outlined: hovered || activeFocus
+                    outlined: hovered
                     Accessible.name: qsTr("搜索")
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("显示搜索框")
@@ -1099,9 +1115,9 @@ Panel {
                     onTextEdited: searchDelay.restart()
                     ModernIcon { name: "search"; iconColor: Theme.secondaryText; iconSize: 18; anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter }
                     background: Rectangle {
-                        color: globalSearch.activeFocus || globalSearch.hovered ? Theme.surface : Theme.surfaceMuted
+                        color: globalSearch.hovered ? Theme.surface : Theme.surfaceMuted
                         radius: Theme.radiusSmall
-                        border.width: globalSearch.activeFocus || globalSearch.hovered ? 1 : 0
+                        border.width: globalSearch.hovered ? 1 : 0
                         border.color: Theme.accent
                     }
                 }
@@ -1119,8 +1135,6 @@ Panel {
                     background: Rectangle {
                         radius: width / 2
                         color: searchCollapse.hovered ? Theme.accentSoft : "transparent"
-                        border.width: searchCollapse.visualFocus ? 2 : 0
-                        border.color: Theme.accent
                     }
                 }
                 Rectangle { width: 1; height: root.compact ? 18 : 22; color: root.ruleColor }

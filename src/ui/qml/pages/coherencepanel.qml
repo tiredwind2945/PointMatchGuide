@@ -106,7 +106,7 @@ ColumnLayout {
             model: ["全部", "遥信", "遥测"]
             delegate: Ui.Tab {
                 required property string modelData
-                colors: panel.colors; focusBorder: false
+                colors: panel.colors
                 objectName: "btn_coherence_type_" + modelData
                 text: modelData; checked: panel.typeFilter === (modelData === "全部" ? "" : modelData)
                 onClicked: panel.typeFilter = modelData === "全部" ? "" : modelData
@@ -314,6 +314,7 @@ ColumnLayout {
                                 anchors.fill: parent; anchors.margins: 14
                                 Label { text: modelData; font.bold: true; color: panel.colors.ink }
                                 TextArea {
+                                    background: Rectangle { color: "transparent" }
                                     Layout.fillWidth: true; Layout.fillHeight: true
                                     readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
                                     color: panel.colors.ink
@@ -326,6 +327,7 @@ ColumnLayout {
                     }
                 }
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     id: detailText
                     objectName: "txt_coherence_detail"
                     Layout.fillWidth: true; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText

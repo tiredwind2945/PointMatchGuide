@@ -111,6 +111,7 @@ ColumnLayout {
                                         objectName: "btn_import_help_" + card.modelData.fileType
                                         icon.source: "qrc:/qml/assets/info.svg"; icon.color: page.colors.muted; icon.width: 16; icon.height: 16
                                         implicitWidth: 24; implicitHeight: 24
+                                        background: Rectangle { color: "transparent" }
                                         Accessible.name: card.modelData.title + " 文件说明"
                                         onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelp.message = (card.modelData.required ? "本模式必需。" : "本模式可选。") + card.modelData.purpose + "。\n\n" + card.modelData.help; fileHelp.open() }
                                     }
@@ -471,6 +472,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 85
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     text: page.imports.recognitionSummary
                     readOnly: true
                     selectByMouse: true
@@ -561,6 +563,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap

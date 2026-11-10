@@ -30,8 +30,8 @@ ComboBox {
         implicitHeight: Theme.controlHeight
         radius: Theme.radiusSmall
         color: !control.enabled ? Theme.surfaceMuted : control.down ? Theme.accentSoft : Theme.surface
-        border.width: control.visualFocus ? 2 : 1
-        border.color: control.activeFocus || control.hovered || control.popup.visible
+        border.width: 1
+        border.color: control.hovered || control.popup.visible
                       ? Theme.accent : Theme.controlBorder
     }
     delegate: ItemDelegate {

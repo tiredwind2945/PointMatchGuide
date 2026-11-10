@@ -61,7 +61,5 @@ MenuItem {
         radius: Theme.radiusSmall
         color: control.enabled && (control.highlighted || control.hovered || control.down)
                ? (control.destructive ? Theme.dangerSoft : Theme.accentSoft) : "transparent"
-        border.width: control.visualFocus ? 1 : 0
-        border.color: control.destructive ? Theme.danger : Theme.accent
     }
 }

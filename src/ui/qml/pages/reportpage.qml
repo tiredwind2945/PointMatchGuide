@@ -229,7 +229,7 @@ ColumnLayout {
         contentItem: ScrollView {
             objectName: "scv_report_details"
             clip: true; contentWidth: availableWidth
-            TextArea { objectName: "txb_report_details"; text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink; Accessible.name: "完整验收证据" }
+            TextArea { background: Rectangle { color: "transparent" } objectName: "txb_report_details"; text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink; Accessible.name: "完整验收证据" }
         }
     }
 }

@@ -6,7 +6,6 @@ Controls.Button {
     required property QtObject colors
     property bool primary: highlighted
     property bool outlined: false
-    property bool focusBorderVisible: activeFocus
     property string toolTipText: ""
     property bool compact: false
     implicitWidth: Math.max(80, contentItem.implicitWidth + leftPadding + rightPadding)
@@ -27,6 +26,7 @@ Controls.Button {
     palette.text: primary ? "white" : colors.accent
     palette.brightText: primary ? "white" : colors.accent
     palette.windowText: primary ? "white" : colors.accent
+    palette.highlight: primary ? "white" : colors.accent
     // Observe the enabled container so disabled buttons can still explain their prerequisite.
     HoverHandler {
         id: tipHover
@@ -49,8 +49,8 @@ Controls.Button {
         color: control.primary ? (control.down ? Qt.darker(control.colors.primaryFill, 1.2) : control.hovered ? Qt.lighter(control.colors.primaryFill, 1.1) : control.colors.primaryFill)
             : control.down || control.hovered || control.checked ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f"))
             : control.flat ? "transparent" : control.colors.surface
-        border.color: control.focusBorderVisible || control.outlined ? control.colors.accent
+        border.color: control.outlined ? control.colors.accent
             : control.primary ? color : control.flat ? "transparent" : control.colors.edge
-        border.width: control.focusBorderVisible ? 2 : 1
+        border.width: 1
     }
 }

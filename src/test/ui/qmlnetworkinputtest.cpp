@@ -608,6 +608,31 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void protocolFocusChangesDoNotRefreshThePage()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", 1800, 1000, {}, 50));
+        QVERIFY(page.click(page.item("btn_network_protocol")));
+        QTest::qWait(100);
+        QSignalSpy changed(page.network, &NetworkPageState::changed);
+        QVERIFY(changed.isValid());
+        for (const auto &name : {QString("le_network_port104"), QString("le_network_asdu"),
+                                 QString("le_network_timeout"), QString("le_network_port104")}) {
+            auto *input = page.item(name); QVERIFY2(input, qPrintable(name));
+            QVERIFY2(page.focus(input), qPrintable(name));
+            QCOMPARE(changed.size(), 0);
+        }
+        auto *length = page.item("cmb_network_ca_length"); QVERIFY(length); QVERIFY(page.reveal(length));
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
+                          length->mapToScene(QPointF(length->width() / 2, length->height() / 2)).toPoint());
+        QTest::keyClick(page.window, Qt::Key_Escape);
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(page.type(page.item("le_network_port104"), "2405"));
+        QVERIFY(page.focus(page.item("le_network_asdu")));
+        QCOMPARE(page.network->fields().value("port104").toInt(), 2405);
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(page.warnings.isEmpty());
+    }
+
     void addressDraftsDoNotRefreshThePagePerKeystroke()
     {
         NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
@@ -1286,6 +1311,36 @@ private slots:
         verifyRefresh();
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
+
+#ifdef Q_OS_LINUX
+    void accessModeChangesOnlyNotifyAffectedConfiguration()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_point_match", 1800, 1000, {}, 50));
+        auto *direct = page.item("btn_network_access_direct"); QVERIFY(direct);
+        auto *switched = page.item("btn_network_access_switch"); QVERIFY(switched);
+        const auto initialReceivers = page.network->receivers();
+        QCOMPARE(initialReceivers.size(), 1);
+        QSignalSpy changed(page.network, &NetworkPageState::changed);
+        QSignalSpy fields(page.network, &NetworkPageState::fieldsChanged);
+        QSignalSpy receivers(page.network, &NetworkPageState::receiversChanged);
+        QVERIFY(page.click(direct));
+        QVERIFY(page.network->fields().value("directLink").toBool());
+        QCOMPARE(page.network->receivers().size(), 2);
+        QCOMPARE(page.network->receivers().first(), initialReceivers.first());
+        QCOMPARE(changed.size(), 0); QCOMPARE(fields.size(), 1); QCOMPARE(receivers.size(), 1);
+        QVERIFY(page.click(direct));
+        QVERIFY(direct->property("checked").toBool());
+        QCOMPARE(changed.size(), 0); QCOMPARE(fields.size(), 2); QCOMPARE(receivers.size(), 1);
+        QVERIFY(page.click(switched));
+        QVERIFY(!page.network->fields().value("directLink").toBool());
+        QCOMPARE(changed.size(), 0); QCOMPARE(fields.size(), 3); QCOMPARE(receivers.size(), 1);
+        QVERIFY(page.click(direct));
+        QVERIFY(page.network->fields().value("directLink").toBool());
+        QCOMPARE(page.network->receivers().size(), 2);
+        QCOMPARE(changed.size(), 0); QCOMPARE(fields.size(), 4); QCOMPARE(receivers.size(), 1);
+        QVERIFY(page.warnings.isEmpty());
+    }
+#endif
 
     void directAccessPlatformPolicy()
     {

@@ -228,9 +228,8 @@ ColumnLayout {
                 : fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
             border.color: fieldControl.validationError.length > 0
                 ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                : fieldControl.activeFocus ? page.colors.accent
                 : fieldControl.requiredValueMissing ? page.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : page.colors.edge
-            border.width: fieldControl.activeFocus || fieldControl.requiredValueMissing ? 2 : 1
+            border.width: fieldControl.requiredValueMissing ? 2 : 1
         }
     }
     component NetCombo: Ui.Combo {
@@ -244,9 +243,8 @@ ColumnLayout {
             radius: 6
             color: fieldControl.requiredValueMissing ? page.colors.themeColor("#34394d", "#fff8e8", "#342c20")
                 : fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
-            border.color: fieldControl.activeFocus ? page.colors.accent
-                : fieldControl.requiredValueMissing ? page.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : page.colors.edge
-            border.width: fieldControl.activeFocus || fieldControl.requiredValueMissing ? 2 : 1
+            border.color: fieldControl.requiredValueMissing ? page.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : page.colors.edge
+            border.width: fieldControl.requiredValueMissing ? 2 : 1
         }
     }
     component Action: Ui.Button { colors: page.colors }
@@ -285,8 +283,6 @@ ColumnLayout {
             contentItem: Item {}
             background: Rectangle {
                 color: "transparent"; radius: 4
-                border.width: parent.visualFocus ? 1 : 0
-                border.color: page.colors.accent
             }
             onClicked: heading.clicked()
         }
@@ -323,7 +319,7 @@ ColumnLayout {
             Shape {
                 anchors.fill: parent
                 ShapePath {
-                    strokeColor: addAction.activeFocus ? page.colors.accent : page.colors.edge
+                    strokeColor: page.colors.edge
                     strokeWidth: 1; strokeStyle: ShapePath.DashLine; dashPattern: [4, 3]
                     fillColor: "transparent"
                     startX: 1; startY: 1
@@ -374,7 +370,10 @@ ColumnLayout {
                 : addressKind.length > 0 ? Qt.ImhFormattedNumbersOnly | Qt.ImhNoPredictiveText : Qt.ImhNone
             selectByMouse: true
             onTextEdited: if (addressKind.length > 0 || entry.field === "receiveIoaOffset") page.network.setFieldDraft(entry.field, text)
-            onEditingFinished: { page.network.setField(entry.field, text); draftPending = false; editedLength = -1 }
+            onEditingFinished: {
+                if (draftPending) page.network.setField(entry.field, text)
+                draftPending = false; editedLength = -1
+            }
         }
     }
     component CardSelect: NetCombo {
@@ -502,7 +501,6 @@ ColumnLayout {
                         ToolbarAction {
                             id: channelDetailsButton; objectName: "btn_network_104_details"
                             property int returnFocusReason: Qt.OtherFocusReason
-                            focusBorderVisible: visualFocus
                             text: "连接详情"; flat: true; implicitHeight: 36
                             implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                             leftPadding: 2; rightPadding: 2; font.pixelSize: 12
@@ -535,7 +533,6 @@ ColumnLayout {
                         ToolbarAction {
                             id: sessionsButton; objectName: "btn_network_sessions"
                             property int returnFocusReason: Qt.OtherFocusReason
-                            focusBorderVisible: visualFocus
                             text: "接入详情"; flat: true; implicitHeight: 36
                             implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                             leftPadding: 2; rightPadding: 2; font.pixelSize: 12
@@ -752,7 +749,6 @@ ColumnLayout {
                                                     background: Rectangle {
                                                         radius: 5
                                                         color: removeChannel.down ? page.colors.themeColor("#4b3d37", "#fbe7e9", "#432934") : removeChannel.hovered ? page.colors.themeColor("#4b253c", "#fff0f2", "#382029") : "transparent"
-                                                        border.color: removeChannel.visualFocus ? page.colors.accent : "transparent"
                                                     }
                                                 }
                                             }
@@ -1103,7 +1099,7 @@ ColumnLayout {
                                             onClicked: page.network.refreshInterfaces()
                                             background: Rectangle {
                                                 radius: 6
-                                                color: refreshCards.down || refreshCards.hovered || refreshCards.visualFocus
+                                                color: refreshCards.down || refreshCards.hovered
                                                     ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                             }
                                         }
@@ -1124,7 +1120,7 @@ ColumnLayout {
                                             onClicked: page.network.restoreNetwork()
                                             background: Rectangle {
                                                 radius: 6
-                                                color: cleanupNetwork.down || cleanupNetwork.hovered || cleanupNetwork.visualFocus
+                                                color: cleanupNetwork.down || cleanupNetwork.hovered
                                                     ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                             }
                                         }
@@ -1192,7 +1188,6 @@ ColumnLayout {
                                                     background: Rectangle {
                                                         radius: 5
                                                         color: removeReceiver.down ? (page.colors.themeColor("#4b3d37", "#fbe7e9", "#432934")) : removeReceiver.hovered ? (page.colors.themeColor("#4b253c", "#fff0f2", "#382029")) : "transparent"
-                                                        border.color: removeReceiver.visualFocus ? page.colors.accent : "transparent"
                                                     }
                                                 }
                                             }
@@ -1389,8 +1384,7 @@ ColumnLayout {
                             radius: 6
                             color: channelTab.checked ? page.colors.surface
                                 : channelTab.hovered ? page.colors.themeColor("#1b4175", "#eaf1fc", "#243143") : "transparent"
-                            border.color: channelTab.visualFocus ? page.colors.accent
-                                : channelTab.checked ? page.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
+                            border.color: channelTab.checked ? page.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
                         }
                         contentItem: Text {
                             text: channelTab.text

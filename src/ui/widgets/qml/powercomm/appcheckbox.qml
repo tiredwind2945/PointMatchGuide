@@ -21,14 +21,6 @@ CheckBox {
                : control.down ? Theme.accentSoft : Theme.surface
         border.color: control.checkState !== Qt.Unchecked || control.hovered
                       ? Theme.accent : Theme.controlBorder
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -3
-            radius: 8
-            color: "transparent"
-            border.color: Theme.accent
-            visible: control.visualFocus
-        }
         ModernIcon {
             anchors.centerIn: parent
             name: "check"

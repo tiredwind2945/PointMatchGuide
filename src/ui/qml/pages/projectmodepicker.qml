@@ -79,8 +79,8 @@ ColumnLayout {
                         background: Rectangle {
                             radius: 14
                             color: card.hovered ? picker.colors.themeColor("#103365", "#fbfcff", "#151f2b") : picker.colors.surface
-                            border.width: card.checked || card.activeFocus ? 2 : 1
-                            border.color: card.checked || card.activeFocus ? picker.colors.accent : picker.colors.edge
+                            border.width: card.checked ? 2 : 1
+                            border.color: card.checked ? picker.colors.accent : picker.colors.edge
                         }
                         contentItem: ColumnLayout {
                             id: cardContent

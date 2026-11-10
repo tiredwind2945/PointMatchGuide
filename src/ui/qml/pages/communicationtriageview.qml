@@ -177,8 +177,8 @@ Item {
         implicitHeight: 26
         radius: 4
         color: selected ? Theme.accentSoft : Theme.surface
-        border.width: chip.activeFocus ? 2 : 1
-        border.color: selected || chip.activeFocus ? Theme.accent : Theme.controlBorder
+        border.width: 1
+        border.color: selected ? Theme.accent : Theme.controlBorder
         // 胶囊本身就是选择入口：必须能 Tab 到，并用回车/空格激活，
         // 否则只有鼠标能用，键盘和读屏都无法切换场景。
         activeFocusOnTab: true
@@ -409,7 +409,7 @@ Item {
                                     Label {
                                         objectName: "btn_104_triage_evidence"
                                         text: qsTr("查看报文")
-                                        color: evidenceHover.hovered || activeFocus
+                                        color: evidenceHover.hovered
                                                ? Theme.accent : Theme.accentDark
                                         font.pixelSize: Theme.fontSmall
                                         font.underline: true

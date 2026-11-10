@@ -321,7 +321,7 @@ ApplicationWindow {
                     background: Rectangle {
                         radius: 6
                         color: reader.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
-                        border.color: searchResult.hovered || searchResult.activeFocus ? reader.colors.accent : reader.colors.edge
+                        border.color: searchResult.hovered ? reader.colors.accent : reader.colors.edge
                     }
                     contentItem: ColumnLayout {
                         id: resultContent
@@ -438,7 +438,6 @@ ApplicationWindow {
                                 radius: 6
                                 color: topicButton.selected || topicButton.hovered
                                     ? reader.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : "transparent"
-                                border.color: topicButton.activeFocus ? reader.colors.accent : "transparent"
                             }
                             contentItem: Label {
                                 text: modelData.title

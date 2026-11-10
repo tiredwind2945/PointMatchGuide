@@ -17,7 +17,6 @@ Controls.MenuItem {
         radius: 6
         color: control.down ? (control.colors.themeColor("#123f75", "#dbeafe", "#172c47"))
             : control.highlighted || control.hovered ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-        border.color: control.visualFocus ? control.colors.accent : "transparent"
     }
     indicator: Rectangle {
         x: control.mirrored ? control.width - width - control.rightPadding : control.leftPadding

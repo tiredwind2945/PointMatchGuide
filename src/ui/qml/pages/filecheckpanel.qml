@@ -235,6 +235,7 @@ ColumnLayout {
         contentItem: ScrollView {
             clip: true
             TextArea {
+                background: Rectangle { color: "transparent" }
                 id: detailText
                 objectName: "txt_filecheck_detail"
                 text: detail.record.detail || ""; textFormat: TextEdit.PlainText

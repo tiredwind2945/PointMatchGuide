@@ -29,6 +29,8 @@ Button {
     font.pixelSize: compact ? Theme.fontSmall : Theme.fontBody
     font.weight: Font.DemiBold
     palette.buttonText: primary ? "white" : (subtle ? Theme.secondaryText : Theme.accentDark)
+    palette.windowText: primary ? "white" : (subtle ? Theme.secondaryText : Theme.accentDark)
+    palette.highlight: primary ? "white" : (subtle ? Theme.secondaryText : Theme.accentDark)
 
     background: Rectangle {
         radius: root.windowControlStyle ? 7 : Theme.radiusSmall
@@ -45,9 +47,8 @@ Button {
                    : root.primary
                      ? root.accentColor
                      : root.subtle ? Theme.surfaceMuted : Theme.surface
-        border.width: root.visualFocus ? 2 : (root.windowControlStyle ? 0 : 1)
-        border.color: root.visualFocus ? Theme.accentDark
-                                      : root.primary ? root.accentColor : Theme.border
+        border.width: root.windowControlStyle ? 0 : 1
+        border.color: root.primary ? root.accentColor : Theme.border
         opacity: root.enabled ? 1.0 : 0.48
     }
 

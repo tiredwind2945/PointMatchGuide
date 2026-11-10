@@ -40,8 +40,8 @@ Controls.ComboBox {
     background: Rectangle {
         radius: 6
         color: control.down ? (control.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : control.colors.surface
-        border.color: control.activeFocus || control.hovered || control.popup.visible ? control.colors.accent : control.colors.edge
-        border.width: control.activeFocus ? 2 : 1
+        border.color: control.hovered || control.popup.visible ? control.colors.accent : control.colors.edge
+        border.width: 1
     }
     delegate: MenuItem {
         colors: control.colors

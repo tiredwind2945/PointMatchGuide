@@ -531,7 +531,7 @@ Column {
         id: details; objectName: "dlg_simulation_point_details"; parent: Overlay.overlay; colors: page.colors; anchors.centerIn: parent; modal: true
         title: "本轮遥信完整记录"; width: Math.min(900, page.width - 24); height: Math.min(600, page.height - 24); standardButtons: Dialog.Close
         onClosed: Qt.callLater(viewport.showLogPrompt)
-        contentItem: ScrollView { TextArea { text: page.automatic.detail; readOnly: true; selectByMouse: true; wrapMode: Text.Wrap; color: page.colors.ink } }
+        contentItem: ScrollView { TextArea { background: Rectangle { color: "transparent" } text: page.automatic.detail; readOnly: true; selectByMouse: true; wrapMode: Text.Wrap; color: page.colors.ink } }
     }
 }
 }

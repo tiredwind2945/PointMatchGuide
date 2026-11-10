@@ -27,8 +27,8 @@ Controls.SpinBox {
     background: Rectangle {
         radius: 6
         color: control.colors.surface
-        border.color: control.activeFocus || control.hovered ? control.colors.accent : control.colors.edge
-        border.width: control.activeFocus ? 2 : 1
+        border.color: control.hovered ? control.colors.accent : control.colors.edge
+        border.width: 1
     }
     up.indicator: Rectangle {
         x: control.mirrored ? 1 : control.width - width - 1

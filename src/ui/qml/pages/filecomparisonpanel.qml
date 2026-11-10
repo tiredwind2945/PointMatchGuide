@@ -149,7 +149,7 @@ ScrollView {
             visible: panel.state.reacceptance.length > 0
         }
         RowLayout {
-            Button { objectName: "btn_retest_refresh"; text: "刷新重验任务"; enabled: !panel.state.busy; onClicked: panel.state.reload() }
+            Ui.Button { colors: panel.colors; objectName: "btn_retest_refresh"; text: "刷新重验任务"; enabled: !panel.state.busy; onClicked: panel.state.reload() }
             Label { text: "新版本导入后自动建单，重新验收后刷新查看结果。"; color: panel.colors.ink }
         }
         ScrollView {
@@ -157,6 +157,7 @@ ScrollView {
             Layout.preferredHeight: 140
             visible: panel.state.retestTasks.length > 0
             TextArea {
+                background: Rectangle { color: "transparent" }
                 objectName: "txb_retest_tasks"
                 readOnly: true
                 textFormat: TextEdit.PlainText
@@ -180,6 +181,7 @@ ScrollView {
             Layout.fillWidth: true
             Layout.preferredHeight: 100
             TextArea {
+                background: Rectangle { color: "transparent" }
                 text: panel.state.detail
                 readOnly: true
                 selectByMouse: true

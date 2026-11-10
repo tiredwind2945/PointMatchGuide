@@ -10,11 +10,10 @@ ToolButton {
     padding: 5
     font.pixelSize: Theme.fontBody
     palette.buttonText: enabled ? Theme.accentDark : Theme.mutedText
+    palette.highlight: enabled ? Theme.accentDark : Theme.mutedText
     background: Rectangle {
         radius: Theme.radiusSmall
         color: control.down || control.checked ? Theme.accentSoft
                : control.hovered ? Theme.surfaceBlue : "transparent"
-        border.width: control.visualFocus ? 2 : 0
-        border.color: Theme.accent
     }
 }

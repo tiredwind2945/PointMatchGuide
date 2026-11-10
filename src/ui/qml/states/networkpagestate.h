@@ -198,6 +198,7 @@ private:
     void updateField(const QString &key, const QVariant &value, bool notify);
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
+    void appendReceiver();
     void refreshIedRows();
     void scheduleChannelDiagnostics();
     void reload();

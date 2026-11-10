@@ -329,6 +329,7 @@ ApplicationWindow {
                     background: Rectangle { color: "transparent" }
                 }
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     objectName: "txb_file_content_ied_metadata"
                     Layout.fillWidth: true
                     visible: dialog.file.fileType === 1 && dialog.state.iedMetadata.length > 0
@@ -629,6 +630,7 @@ ApplicationWindow {
                     z: 1
                 }
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     objectName: "txb_file_content_detail"
                     width: detailScroll.availableWidth
                     readOnly: true; selectByMouse: true

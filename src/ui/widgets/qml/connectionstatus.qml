@@ -57,14 +57,6 @@ Rectangle {
                     Keys.onReturnPressed: if (interactive) strip.entryClicked(protocol)
                     Keys.onSpacePressed: if (interactive) strip.entryClicked(protocol)
                     TapHandler { enabled: badge.interactive; onTapped: strip.entryClicked(badge.protocol) }
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        visible: badge.activeFocus && badge.interactive
-                        color: "transparent"
-                        border.color: strip.colors.accent
-                        radius: 4
-                    }
                     Row {
                         id: labels
                         anchors.verticalCenter: parent.verticalCenter

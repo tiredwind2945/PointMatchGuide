@@ -1038,16 +1038,23 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     }
     else if (key == "directLink") {
         if (value.toBool() && (s.dualNetworkEnabled || !directLinkSupported())) return;
+        if (m_receivers.directLink == value.toBool()) {
+            // A click on the selected checkable button still toggles its visual state.
+            if (notify) emit fieldsChanged();
+            return;
+        }
         const bool firstDirectLink = value.toBool() && !m_receivers.directLink
             && !m_receivers.directLinkVisited;
         m_receivers.directLink = value.toBool();
         if (firstDirectLink) {
             m_receivers.directLinkVisited = true;
             if (m_receivers.receivers.size() == 1) {
-                addReceiver();
-                return;
+                appendReceiver();
+                emit receiversChanged();
             }
         }
+        if (notify) emit fieldsChanged();
+        return;
     }
     else if (key == "netcard" || key == "netcardB") {
         if (key == "netcard") s.netcard = text; else s.netcardB = text;
@@ -1150,10 +1157,14 @@ void NetworkPageState::updateReceiver(int index, const QString &key, const QStri
 void NetworkPageState::addReceiver()
 {
     if (!editable(true) || m_receivers.receivers.size() >= 32) return;
+    appendReceiver(); emit receiversChanged(); emit changed();
+}
+void NetworkPageState::appendReceiver()
+{
     int id = 1; QString name; QSet<QString> names;
     for (const auto &r : m_receivers.receivers) names.insert(r.name);
     do { name = QStringLiteral("接收方 %1").arg(id++); } while (names.contains(name));
-    m_receivers.receivers.append({name, "remote", {}, {}, {}, true}); emit receiversChanged(); emit changed();
+    m_receivers.receivers.append({name, "remote", {}, {}, {}, true});
 }
 void NetworkPageState::removeReceiver(int index)
 {

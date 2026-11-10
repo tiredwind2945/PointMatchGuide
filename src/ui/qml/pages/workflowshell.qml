@@ -436,7 +436,7 @@ ApplicationWindow {
                                     background: Rectangle {
                                         radius: 7
                                         color: navigation.checked ? window.surface : navigation.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-                                        border.color: navigation.activeFocus ? window.accent : navigation.checked ? window.edge : "transparent"
+                                        border.color: navigation.checked ? window.edge : "transparent"
                                     }
                                     contentItem: Row {
                                         spacing: window.width > 1100 ? 10 : 5
@@ -474,7 +474,8 @@ ApplicationWindow {
                         }
                     }
                 }
-                Button {
+                Ui.Button {
+                    colors: window
                     objectName: "btn_account"
                     visible: window.imports.accounts.enabled && window.imports.accounts.authenticated
                     text: window.imports.accounts.username + " · " + window.imports.accounts.role
@@ -505,7 +506,7 @@ ApplicationWindow {
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered || servicesPopup.visible ? window.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : window.surface
-                        border.color: parent.activeFocus ? window.accent : window.edge
+                        border.color: window.edge
                     }
                     Accessible.name: "工具与服务"
                     Accessible.description: "SFTP 文件传输：" + window.imports.fileTransfer.statusText
@@ -543,7 +544,7 @@ ApplicationWindow {
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
-                        border.color: parent.activeFocus ? window.accent : window.edge
+                        border.color: window.edge
                     }
                     icon.source: "qrc:/qml/assets/log.svg"
                     icon.color: window.ink
@@ -562,7 +563,7 @@ ApplicationWindow {
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
-                        border.color: parent.activeFocus ? window.accent : window.edge
+                        border.color: window.edge
                     }
                     icon.source: "qrc:/qml/assets/help.svg"
                     icon.color: window.ink

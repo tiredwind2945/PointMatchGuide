@@ -59,8 +59,7 @@ Controls.Control {
                     radius: 7
                     color: segment.checked ? control.colors.surface
                                            : segment.hovered ? control.colors.themeColor("#1b4175", "#eaf1fc", "#243143") : "transparent"
-                    border.color: segment.visualFocus ? control.colors.accent
-                                                      : segment.checked ? control.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
+                    border.color: segment.checked ? control.colors.themeColor("#2f6498", "#d5e4ff", "#3b5575") : "transparent"
                 }
             }
         }

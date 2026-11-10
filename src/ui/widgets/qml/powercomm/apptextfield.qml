@@ -19,8 +19,7 @@ TextField {
         implicitHeight: Theme.controlHeight
         radius: Theme.radiusSmall
         color: !control.enabled || control.readOnly ? Theme.surfaceMuted : Theme.surface
-        border.width: control.activeFocus ? 2 : 1
-        border.color: control.activeFocus ? Theme.accent
-                      : control.hovered ? Theme.controlBorderHover : Theme.controlBorder
+        border.width: 1
+        border.color: control.hovered ? Theme.controlBorderHover : Theme.controlBorder
     }
 }

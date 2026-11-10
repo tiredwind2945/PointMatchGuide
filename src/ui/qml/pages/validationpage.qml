@@ -227,7 +227,6 @@ ColumnLayout {
                         model: ["校验总览", "文件校验", "一致性校验"]
                         delegate: Ui.Tab {
                             colors: page.colors
-                            focusBorder: false
                             required property int index
                             required property string modelData
                             objectName: "btn_validation_tab_" + index
@@ -373,7 +372,7 @@ ColumnLayout {
             Ui.Button { colors: page.colors; text: "关闭"; onClicked: detail.close() }
         }
         contentItem: ScrollView {
-            TextArea { id: detailText; objectName: "txt_validation_detail"; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink }
+            TextArea { background: Rectangle { color: "transparent" } id: detailText; objectName: "txt_validation_detail"; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink }
         }
     }
 }

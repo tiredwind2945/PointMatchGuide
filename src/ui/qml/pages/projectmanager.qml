@@ -368,6 +368,7 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 TextArea {
+                    background: Rectangle { color: "transparent" }
                     text: dialog.projects.scdRecognitionSummary
                     readOnly: true
                     selectByMouse: true

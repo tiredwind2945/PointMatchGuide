@@ -18,14 +18,6 @@ Controls.CheckBox {
         radius: 5
         color: control.checkState !== Qt.Unchecked ? control.colors.accent : control.colors.surface
         border.color: control.checkState !== Qt.Unchecked || control.hovered ? control.colors.accent : control.colors.muted
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -3
-            radius: 8
-            color: "transparent"
-            border.color: control.colors.accent
-            visible: control.visualFocus
-        }
         // Geometry keeps the check crisp without a platform-dependent glyph.
         Item {
             anchors.centerIn: parent
