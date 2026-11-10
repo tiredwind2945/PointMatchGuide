@@ -28,7 +28,10 @@ ColumnLayout {
     readonly property var f: network.fields
     readonly property var receiverRows: network.receivers
     readonly property bool dualNetwork: f.dual
-    onDualNetworkChanged: if (iedSearch) network.filterIeds(iedSearch.text, dualNetwork)
+    onDualNetworkChanged: if (iedSearch) {
+        iedSearchDelay.stop()
+        network.filterIeds(iedSearch.text, dualNetwork)
+    }
     readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.active104 && !network.preview
     readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.startupInProgress && !network.activeServer && !network.preview
     readonly property bool wide: page.width >= 1052
@@ -143,6 +146,11 @@ ColumnLayout {
     Component.onCompleted: {
         network.filterIeds(iedSearch.text, dualNetwork)
         network.refreshRecovery()
+    }
+    Timer {
+        id: iedSearchDelay
+        interval: 120
+        onTriggered: page.network.filterIeds(iedSearch.text, page.dualNetwork)
     }
     spacing: 10
     component NetInput: Ui.Field {
@@ -766,7 +774,10 @@ ColumnLayout {
                                                 placeholderText: page.masterMatch ? "填写主站对点模块 IP 地址" : "填写对端 104 服务 IP"
                                                 selectByMouse: true
                                                 onTextEdited: page.network.setChannelDraft(index, channel.enabled, text)
-                                                onEditingFinished: { page.network.setChannel(index, channel.enabled, text); draftPending = false; editedLength = -1 }
+                                                onEditingFinished: {
+                                                    if (draftPending) page.network.setChannel(index, channel.enabled, text)
+                                                    draftPending = false; editedLength = -1
+                                                }
                                             }
                                         }
                                     }
@@ -931,7 +942,7 @@ ColumnLayout {
                                         RowLayout {
                                             NetInput {
                                                 id: iedSearch; objectName: "le_network_ied_search"
-                                                onTextChanged: page.network.filterIeds(text, page.dualNetwork)
+                                                onTextChanged: iedSearchDelay.restart()
                                                 Layout.fillWidth: true; placeholderText: "搜索 IED 或 IP"
                                             }
                                             Ui.CheckBox {
@@ -1213,7 +1224,10 @@ ColumnLayout {
                                                         configuredAddress: receiver.ip
                                                         placeholderText: "填写接收设备 IP"
                                                         onTextEdited: page.network.setReceiverDraft(index, "ip", text)
-                                                        onEditingFinished: { page.network.setReceiver(index, "ip", text); draftPending = false; editedLength = -1 }
+                                                        onEditingFinished: {
+                                                            if (draftPending) page.network.setReceiver(index, "ip", text)
+                                                            draftPending = false; editedLength = -1
+                                                        }
                                                     }
                                                 }
                                                 ColumnLayout {
@@ -1229,7 +1243,10 @@ ColumnLayout {
                                                         configuredAddress: receiver.ipB
                                                         placeholderText: "填写 B 网设备 IP"
                                                         onTextEdited: page.network.setReceiverDraft(index, "ipB", text)
-                                                        onEditingFinished: { page.network.setReceiver(index, "ipB", text); draftPending = false; editedLength = -1 }
+                                                        onEditingFinished: {
+                                                            if (draftPending) page.network.setReceiver(index, "ipB", text)
+                                                            draftPending = false; editedLength = -1
+                                                        }
                                                     }
                                                 }
                                                 ColumnLayout {

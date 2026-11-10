@@ -90,7 +90,7 @@ QStringList Iec61850DualNetworkPolicy::resolveSelectedIeds(
         selected.insert(ied);
     QStringList result;
     for (const QString &ied : allIeds) {
-        if (selected.contains(ied) && !result.contains(ied))
+        if (selected.remove(ied))
             result.append(ied);
     }
     return result;

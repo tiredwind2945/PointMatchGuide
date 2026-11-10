@@ -1,6 +1,8 @@
 #include "backendverificationrepository.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/mappingstore.h"
+#include "store/metadata/reacceptancestore.h"
+#include "pointmatch/stationremotecheck/core/stationautosummary.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QSqlError>
@@ -11,8 +13,47 @@
 #include <QSet>
 #include <QFile>
 #include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMap>
 
 namespace {
+QString automaticBasis(const BackendVerificationContext &context)
+{
+    QMap<int,int> files;
+    for(const auto &value:context.basis.value("files").toArray()) {
+        const auto file=value.toObject();const int type=file.value("file_type").toInt();
+        if(type!=1 && type!=2 && type!=4)continue;
+        const int id=file.value("id").toInt();if(id<=0 || files.contains(type))return {};
+        files.insert(type,id);
+    }
+    if(!files.contains(1) || !files.contains(2) || !files.contains(4))return {};
+    QJsonArray ids;for(int id:files)ids.append(id);
+    return QString::fromUtf8(QJsonDocument(ids).toJson(QJsonDocument::Compact));
+}
+bool saveAutomaticAcceptance(QSqlDatabase db,const BackendVerificationSnapshot &snapshot)
+{
+    if(snapshot.context.sourceKind!="STATION_AUTO_YX")return true;
+    const auto frozen=automaticBasis(snapshot.context);
+    if(frozen.isEmpty() || snapshot.context.basis.value("outputSequence").toString()!="0-1-0"
+        || snapshot.context.channels.isEmpty() || !StationAutoSummary::completed(snapshot))return true;
+    QHash<int,QHash<QString,QString>> phases;
+    for(const auto &event:snapshot.lifecycle)if(event.action=="AUTO_RESULT") {
+        const auto result=QJsonDocument::fromJson(event.reason.toUtf8()).object();
+        phases[result.value("masterId").toInt()][result.value("stage").toString()]=result.value("status").toString();
+    }
+    for(const auto &row:StationAutoSummary::rows(snapshot)) {
+        const auto &point=row.mapping;
+        if(point.rcdPointId<=0 || point.masterIoa<=0 || point.masterIoa>0xffffff || !row.mappingReason.isEmpty())continue;
+        bool full=true;for(const auto &stage:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"})
+            full &= phases.value(point.masterPointId).value(stage)=="PASS";
+        const bool passed=row.status=="PASS" && full;
+        if(!passed && (row.localStatus=="UNTESTED" || row.localStatus=="SKIP" || row.localStatus=="SENDING"))continue;
+        if(!ReacceptanceStore::recordStationAuto(db,snapshot.runId,snapshot.checkRevisionId,point.masterPointType,
+            point.masterIoa,point.masterPointName,point.scdReference,passed?QStringLiteral("PASS"):QStringLiteral("FAIL"),frozen))return false;
+    }
+    return true;
+}
 QString fileHash(const QString &path,QString *error)
 {
     QFile file(path);if(!file.open(QIODevice::ReadOnly)){if(error)*error=QStringLiteral("后台日志副本无法读取：%1").arg(file.errorString());return {};}
@@ -122,7 +163,13 @@ QString BackendVerificationRepository::replaceHistory(const QString &directory,i
         if(!error.isEmpty())return error;if(state!="CAPTURED" && state!="VERIFIED")return QStringLiteral("该轮次未完整采集，不能替换日志。");
         QString digestError;const auto digest=fileHash(source,&digestError);if(!digestError.isEmpty())return digestError;
         if(!sha256.isEmpty() && digest!=sha256)return QStringLiteral("后台日志副本在登记前发生变化，旧修订已保留。");
-        return store.replaceHistoryEvents(runId,events,source,true,digest,operatorName)?QString():QStringLiteral("后台日志保存失败，旧日志和结果已保留。");});
+        if(!db.transaction())return db.lastError().text();
+        const auto previous=store.loadMetadata(runId,&error);
+        if(!error.isEmpty() || !store.replaceHistoryEvents(runId,events,source,true,digest,operatorName)
+            || (previous.context.sourceKind=="STATION_AUTO_YX" && !ReacceptanceStore::invalidateStationAuto(db,runId,previous.checkRevisionId))) {
+            db.rollback();return QStringLiteral("后台日志保存失败，旧日志和结果已保留。");
+        }
+        if(!db.commit())return db.lastError().text();return QString();});
 }
 QString BackendVerificationRepository::replaceResults(const QString &directory,int runId,const QVector<BackendVerifyResult>&results,
     const QString &checkKind,double threshold,int windowSeconds,int toleranceMs,const QString &operatorName)
@@ -132,7 +179,15 @@ QString BackendVerificationRepository::replaceResults(const QString &directory,i
         const auto snapshot=store.loadMetadata(runId,&error);if(!error.isEmpty())return error;
         const auto digest=fileHash(snapshot.sourceFile,&error);if(!error.isEmpty())return error;
         if(snapshot.sourceSha256.isEmpty() || digest!=snapshot.sourceSha256)return QStringLiteral("后台日志副本 SHA-256 不符，拒绝追加核对结论。");
-        return store.replaceResults(runId,results,checkKind,threshold,windowSeconds,toleranceMs,operatorName)?QString():QStringLiteral("比对结果保存失败，未覆盖原有记录。");});
+        if(!db.transaction())return db.lastError().text();
+        if(!store.replaceResults(runId,results,checkKind,threshold,windowSeconds,toleranceMs,operatorName)) {
+            db.rollback();return QStringLiteral("比对结果保存失败，未覆盖原有记录。");
+        }
+        const auto saved=store.loadSnapshot(runId,&error);
+        if(!error.isEmpty() || !saveAutomaticAcceptance(db,saved)) {
+            db.rollback();return QStringLiteral("版本重验结果保存失败，核对修订未提交。");
+        }
+        if(!db.commit())return db.lastError().text();return QString();});
 }
 
 BackendVerificationSnapshot BackendVerificationRepository::readSoe(const QString &directory,const QString &kind,const QString &id)

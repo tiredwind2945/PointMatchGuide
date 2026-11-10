@@ -202,7 +202,7 @@ private:
     void refreshIedRows();
     void scheduleChannelDiagnostics();
     void reload();
-    void save(bool serverSection, bool startupAuthorized = false);
+    void save(bool serverSection, bool startupAuthorized = false, bool serverPlanPrepared = false);
     void advanceStartup();
     void cancelStartup();
     void settleChannelOperation();

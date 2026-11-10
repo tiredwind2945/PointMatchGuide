@@ -16,6 +16,8 @@
 #include "report/reportpdfwriter.h"
 #include "store/configuration/pointmatchconfigstore.h"
 #include "store/configuration/channelconfigstore.h"
+#include "store/metadata/reacceptancestore.h"
+#include "store/metadata/projectdatabase.h"
 #include <QStandardPaths>
 #include <QQuickStyle>
 #include <QQmlApplicationEngine>
@@ -158,6 +160,79 @@ class StationRemoteAutoTest final : public QObject {
     }
 private slots:
     void initTestCase(){QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");}
+    void automaticVersionReacceptance_data(){
+        QTest::addColumn<int>("fileType");
+        QTest::newRow("SCD")<<1;QTest::newRow("RCD")<<2;QTest::newRow("master")<<4;
+    }
+    void automaticVersionReacceptance(){
+        QFETCH(int,fileType);ProjectFixture fixture;QVERIFY(configure(fixture));
+        const auto directory=fixture.directory.path();
+        const auto log=fixture.write("reacceptance-log.csv","evidence");QVERIFY(!log.isEmpty());
+        BackendVerificationStore store;store.setDatabase(fixture.db);
+        auto createRun=[&](bool complete){
+            const auto basis=StationRemoteCheckRepository::read(directory);
+            if(!basis.error.isEmpty())return -1;
+            PointMappingRecord mapping;for(const auto &p:basis.masterRows)if(p.scdPointId>0){mapping=p;break;}
+            if(mapping.masterPointId<=0)return -1;
+            BackendVerificationContext context;context.sourceKind="STATION_AUTO_YX";context.sourceRunId=QUuid::createUuid().toString();
+            context.operatorName="tester";context.channels={0};context.mappings={mapping};context.expectedIoas={quint32(mapping.masterIoa)};
+            QJsonArray files;for(const auto &file:basis.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
+            context.basis={{"files",files},{"outputSequence","0-1-0"},{"points",QJsonArray{QJsonObject{{"masterId",mapping.masterPointId}}}}};
+            const int run=store.beginRun(1,context);if(run<=0)return -1;
+            for(const auto &stage:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"}){
+                if(!complete && stage=="FINAL")continue;
+                StationAutoYxResult result;result.masterId=mapping.masterPointId;result.stage=stage;result.status="PASS";
+                if(!store.appendAutomaticResult(run,StationAutoRepository::resultJson(result),"tester"))return -1;
+            }
+            if(!store.finishCapture(run,true,"complete"))return -1;
+            if(!BackendVerificationRepository::replaceHistory(directory,run,{},log).isEmpty())return -1;
+            return run;
+        };
+        auto verify=[&](int run,bool both){
+            const auto snapshot=store.loadMetadata(run);if(snapshot.context.mappings.isEmpty())return QStringLiteral("missing mapping");
+            BackendVerifyResult action;action.ioa=snapshot.context.mappings.first().masterIoa;action.channel=0;action.stage="ACTION";action.status="PASS";
+            auto reset=action;reset.stage="RESET";
+            return BackendVerificationRepository::replaceResults(directory,run,both?QVector<BackendVerifyResult>{action,reset}:QVector<BackendVerifyResult>{action});
+        };
+        const int oldRun=createRun(true);QVERIFY(oldRun>0);QVERIFY2(verify(oldRun,true).isEmpty(),"old verification failed");
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM station_auto_acceptance WHERE status='PASS'").toInt(),1);
+        const auto source=fileType==1?fixture.scd():fileType==2?fixture.rcd():fixture.source.filePath("auto-master.xlsx");
+        auto preview=EngineeringImportTask::prepare(directory,source,fileType);
+        QVERIFY2(preview.isValid(),qPrintable(preview.error));
+        QSqlQuery q(fixture.db);QVERIFY(q.exec("CREATE TRIGGER fail_auto_task BEFORE INSERT ON reacceptance_task WHEN NEW.source='station_auto' BEGIN SELECT RAISE(ABORT,'injected'); END"));
+        const int filesBefore=fixture.scalar("SELECT COUNT(*) FROM project_file").toInt();
+        auto failedImport=EngineeringImportTask::commit(preview.prepared,fileType==1?QVector<int>{0,1}:QVector<int>{},fileType==4?QVector<int>{0,0,0}:QVector<int>{0,0,0,0});
+        QVERIFY(!failedImport.committed);QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM project_file").toInt(),filesBefore);
+        QVERIFY(q.exec("DROP TRIGGER fail_auto_task"));preview=EngineeringImportTask::prepare(directory,source,fileType);QVERIFY2(preview.isValid(),qPrintable(preview.error));
+        const auto imported=EngineeringImportTask::commit(preview.prepared,fileType==1?QVector<int>{0,1}:QVector<int>{},fileType==4?QVector<int>{0,0,0}:QVector<int>{0,0,0,0});
+        QVERIFY2(imported.committed,qPrintable(imported.error));
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM reacceptance_task WHERE source='station_auto' AND status='PENDING'").toInt(),1);
+        QVERIFY(verify(oldRun,true).isEmpty());
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("PENDING"));
+        const int incomplete=createRun(false);QVERIFY(incomplete>oldRun);QVERIFY(verify(incomplete,true).isEmpty());
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("PENDING"));
+        const int current=createRun(true);QVERIFY(current>incomplete);QVERIFY(verify(current,false).isEmpty());
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("FAIL"));
+        QVERIFY(q.exec("CREATE TRIGGER fail_auto_evidence BEFORE INSERT ON station_auto_acceptance BEGIN SELECT RAISE(ABORT,'injected'); END"));
+        const int checks=fixture.scalar("SELECT COUNT(*) FROM backend_check_revision").toInt();
+        QVERIFY(!verify(current,true).isEmpty());QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM backend_check_revision").toInt(),checks);
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("FAIL"));
+        QVERIFY(q.exec("DROP TRIGGER fail_auto_evidence"));QVERIFY(verify(current,true).isEmpty());
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("PASS"));
+        QString error;const auto tasks=ReacceptanceStore::tasks(fixture.db,&error);QVERIFY2(error.isEmpty(),qPrintable(error));QVERIFY(!tasks.isEmpty());
+        { ProjectDatabase reopened(directory,true);QVERIFY2(reopened.error().isEmpty(),qPrintable(reopened.error()));
+          const auto persisted=ReacceptanceStore::tasks(reopened.database(),&error);QVERIFY2(error.isEmpty(),qPrintable(error));
+          QCOMPARE(persisted.first().toMap().value("status").toString(),QString("PASS")); }
+        const auto checkBefore=store.loadMetadata(current).checkRevisionId;
+        QVERIFY(q.exec("CREATE TRIGGER fail_auto_invalidate BEFORE UPDATE ON reacceptance_task WHEN OLD.source='station_auto' BEGIN SELECT RAISE(ABORT,'injected'); END"));
+        QVERIFY(!BackendVerificationRepository::replaceHistory(directory,current,{},log).isEmpty());
+        QCOMPARE(store.loadMetadata(current).checkRevisionId,checkBefore);
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("PASS"));
+        QVERIFY(q.exec("DROP TRIGGER fail_auto_invalidate"));
+        QVERIFY(BackendVerificationRepository::replaceHistory(directory,current,{},log).isEmpty());
+        QCOMPARE(fixture.scalar("SELECT status FROM reacceptance_task WHERE source='station_auto'").toString(),QString("PENDING"));
+        QVERIFY(!q.exec("UPDATE station_auto_acceptance SET status='FAIL'"));QVERIFY(!q.exec("DELETE FROM station_auto_acceptance"));
+    }
     void startHintListsAllMissingConnections_data(){
         QTest::addColumn<bool>("connected104");QTest::addColumn<bool>("server");QTest::addColumn<bool>("receiver");
         QTest::addColumn<int>("channelCount");QTest::addColumn<int>("disconnectedChannel");
@@ -958,6 +1033,7 @@ private slots:
         const int run=backend->snapshot().runId;
         const auto csv=historyCsv(snapshot,transport.samples);
         backend->importAndVerifyLog(QUrl::fromLocalFile(fixture.write("auto-history.csv",csv.toUtf8())));QTRY_VERIFY(backend->canExport());QVERIFY(automatic->completed());
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM station_auto_acceptance WHERE status='PASS'").toInt(),2);
         QVERIFY(!automatic->needsLogVerification());QVERIFY(!automatic->logPromptPending());
         QCOMPARE(automatic->statistics().value("passed").toInt(),2);QCOMPARE(automatic->statistics().value("exceptions").toInt(),1);
         const auto report=PointMatchReportReader::readCommitted(fixture.directory.path());QVERIFY2(report.error.isEmpty(),qPrintable(report.error));

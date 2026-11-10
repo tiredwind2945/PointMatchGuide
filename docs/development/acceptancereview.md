@@ -1,6 +1,6 @@
 # 厂站侧自动验收规范符合性评审
 
-PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工程导入、静态校验、普通遥信闭环、人工预验收、后台日志核对及报告归档的主要基础。当前仍需补齐部分自动验收工作流、版本重验衔接、安全交付配置，以及性能和整机检测证据，尚不能据此认定厂站侧要求已全部满足。
+PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工程导入、静态校验、普通遥信闭环、人工预验收、后台日志核对及报告归档的主要基础。当前仍需补齐部分自动验收工作流、安全交付配置，以及性能和整机检测证据，尚不能据此认定厂站侧要求已全部满足。
 
 评审依据为 [Q/GDW 12060—2020《变电站监控信息自动验收技术规范》](../reference/标准规范/国网企标发布-自动验收.pdf)。所给 PDF 还包含发布通知和另一份 STATCOM 规范，后者不属于本次范围。本文按该版本评审，不判断标准是否已有后续修订。
 
@@ -48,7 +48,7 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 
 | 编号 | 条款与优先级 | 判断及差距 | 完成条件 |
 | --- | --- | --- | --- |
-| G1 | 8.2.1(d)，高 | **部分覆盖**。已有版本比较和重验台账，但当前新站内自动流程的通过结果未接入同一重验来源及销项链路。 | 新流程通过点在版本变更时生成对应重验任务；新版本下完整新证据可完成任务，旧版本、旧任务及不完整结果不能完成；覆盖重开工程和事务失败。 |
+| G1 | 8.2.1(d)，高 | 已接入站内自动遥信的版本重验来源和销项链路；影响范围仍为保守覆盖。 | 新版本下完整本地及后台证据可完成任务；旧版本、旧任务及不完整结果不能完成。 |
 | G2 | 11(f)，高 | **部分覆盖**。权限、口令复核及审计已有实现，但默认构建关闭安全开关，授权检查直接放行。 | 正式交付配置强制启用适用安全流程，验证控制操作的角色、口令、上下文失效及用户名、时间、内容审计。 |
 | G3 | 8.2.3(a)，高 | **当前未交付遥测闭环入口**。旧 StationSequence 有遥测策略，当前站内工作台只提供自动遥信；主厂站遥测转发不能代替站内闭环。 | 提供可执行遥测策略，等待真实更新回执和各通道反馈，记录期望值、实收值、品质、误差依据及异常。 |
 | G4 | 8.2.3(b)，高 | **部分覆盖合成信息验证**。当前选择叶子触发并核对输出，未完整验证公式及输入组合。 | 将合成逻辑策略接入当前工作流，冻结公式及参与量，验证约定组合与各通道实际输出，拒绝不支持或歧义逻辑。 |
@@ -60,9 +60,7 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 
 ### 版本重验衔接证据
 
-[ReacceptanceStore::capture](../../src/store/metadata/reacceptancestore.cpp) 采集旧 `point_mapping.check_status='PASS'`、最新人工确认及已有重验待办；[文件比较](../../src/ui/qml/states/filecomparisonstate.cpp)的通过候选也使用旧映射及人工确认来源。
-
-当前 `STATION_AUTO_YX` 经 [StationAutoRepository::saveResults](../../src/pointmatch/stationremotecheck/store/stationautorepository.cpp) 调用 [BackendVerificationStore::appendAutomaticResult](../../src/pointmatch/stationremotecheck/store/backendverificationstore.cpp)，只追加 `AUTO_RESULT` 生命周期；后台核对完成更新本轮 `VERIFIED`，没有接入上述重验来源及结果回写。因此，本流程首次通过的点可能不进入新版本重验候选，已有旧映射重验任务也不能由该流程的新结果完成。现有版本重验契约及用例不能替代这条新链路的集成验证。
+[ReacceptanceStore::capture](../../src/store/metadata/reacceptancestore.cpp) 采集旧映射通过、最新人工确认、站内自动完整验收证据及已有待办。站内自动通过判定及核对修订在 [BackendVerificationRepository](../../src/pointmatch/stationremotecheck/store/backendverificationrepository.cpp) 同事务写入；替换后台日志撤销依赖旧修订的销项。
 
 ### 当前入口与历史能力
 
@@ -100,15 +98,16 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 
 ## 验证与整改顺序
 
-先修复 G1 结果与重验台账衔接，并固化 G2 正式安全配置；随后贯通 G3～G6 核心自动策略，再补 G7～G9 专项核对与跨会话继验。性能、整机及安全检测材料可同步准备，适用的现场验收完成后才能关闭对应待验证项。改扩建能力按承诺的应用范围交付。
+先固化 G2 正式安全配置；随后贯通 G3～G6 核心自动策略，再补 G7～G9 专项核对与跨会话继验。性能、整机及安全检测材料可同步准备，适用的现场验收完成后才能关闭对应待验证项。改扩建能力按承诺的应用范围交付。
 
 已有回归入口从 [Qt 6/QML 清单](../../src/test/cmake/qmltests.cmake)和 [Core 清单](../../src/test/cmake/qt6coretests.cmake)核实，按[根 README](../../README.md#测试)显式构建目标并筛选实际 CTest 用例：
 
 | 构建目标 | CTest 用例 | 作用及覆盖边界 |
 | --- | --- | --- |
 | `pmg_stationremoteauto_test` | `stationremoteauto`、`stationremoteautoworkflow` | 当前自动遥信、暂停、终态、后台日志及持久化保护；不证明历史自动进度可跨会话恢复。 |
-| `pmg_qmlengineeringworkflow_test` | `qmlengineeringworkflow` | 人工预验收及版本重验基础；G1 还需补新自动来源与重验链路的集成用例。 |
-| `pmg_scdversion_test` | `scdversion` | SCD 版本基础校验，不代替新流程的版本重验集成验证。 |
+| `pmg_qmlengineeringworkflow_test` | `qmlengineeringworkflow` | 人工预验收及版本重验基础。 |
+| `pmg_stationremoteauto_test` | `stationautoreacceptance` | 站内自动来源的版本重验集成。 |
+| `pmg_scdversion_test` | `scdversion` | SCD 版本基础校验。 |
 | `pmg_reportintegrity_test` | `reportintegrity` | 只读封存、发布及失败收口基础，不代替整机不可编辑和安全认证。 |
 
 缺陷关闭以可观察业务行为和对应验收证据为准。纯文档更新不自动改变能力状态；功能、入口或验证结果变化后，应同步更新本文对应判断及相关现行契约。

@@ -398,6 +398,40 @@ private slots:
         QVERIFY(!QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8()).object().contains("directCarrier"));
         state.confirmNetwork(false);
     }
+
+    void unifiedDirectStartupPreparesCurrentCarrierOnce()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        NetworkInterfaceInfo card; card.name = "eth1"; card.ip = "192.0.2.10"; card.netmask = "255.255.255.0";
+        int reads = 0;
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [&] {
+            ++reads; return QVector<NetworkInterfaceInfo>{card};
+        });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        state.setChannel(0, true, "127.0.0.1");
+        state.setField("sync", false);
+        state.setField("directLink", true);
+        state.setReceiver(0, "ip", "192.0.2.21");
+        state.setReceiver(0, "directInterface", "eth1");
+        if (state.receivers().size() > 1) state.setReceiver(1, "enabled", "false");
+        QSignalSpy started(&state, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy invalid(&state, &NetworkPageState::configurationInvalid);
+        card.ip.clear(); reads = 0;
+        state.establishChannels();
+        QCOMPARE(reads, 1); QCOMPARE(started.size(), 0); QCOMPARE(invalid.size(), 1);
+        QVERIFY(state.preview().isEmpty()); QVERIFY(!state.busy());
+        card.ip = "192.0.2.10"; reads = 0;
+        state.establishChannels();
+        QCOMPARE(reads, 1); QCOMPARE(started.size(), 1);
+        QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        QVERIFY(state.preview().contains("eth1"));
+        state.confirmNetwork(false);
+    }
 #endif
     void recoverySummary()
     {

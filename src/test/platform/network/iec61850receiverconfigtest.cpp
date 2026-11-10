@@ -35,6 +35,7 @@ private slots:
     void roundTripAndCorruptInput();
     void directLinkVisitMarkerCodec();
     void dualSwitchPlan();
+    void largePlanPreservesOrderAndRejectsDuplicateIedAddresses();
     void singleNetworkDirectPlan_data();
     void singleNetworkDirectPlan();
     void timeSyncValidationAndCodec();
@@ -245,6 +246,30 @@ void Iec61850ReceiverConfigTest::dualSwitchPlan()
     sameCardB.netcard = networkA.netcard;
     QVERIFY(!ReceiverNetworkPlanPolicy::build(
         receivers, networkA, sameCardB, false, true, ieds, &plan).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::largePlanPreservesOrderAndRejectsDuplicateIedAddresses()
+{
+    auto receivers = Iec61850ReceiverConfigPolicy::defaults(false);
+    receivers.switchInterface = "eth0";
+    receivers.receivers[0].ip = "198.51.100.21";
+    const Iec61850NetworkSettings network{"eth0", "10.1.0.1", "255.255.0.0", {}};
+    QVector<Iec61850IedAddressRow> ieds{{"carrier", "10.1.0.1", {}, true}};
+    for (int i = 0; i < 1024; ++i)
+        ieds.append({QStringLiteral("IED%1").arg(i),
+                     QStringLiteral("10.1.%1.%2").arg(i / 254).arg(i % 254 + 2), {}, true});
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
+    QCOMPARE(plan.legs.first().addresses.size(), 1025);
+    QCOMPARE(plan.legs.first().addresses.first(), network.ip);
+    QCOMPARE(plan.legs.first().addresses.at(1), ieds.at(1).ipA);
+    QCOMPARE(plan.legs.first().addresses.last(), ieds.last().ipA);
+    ieds.append({"duplicate", ieds.last().ipA, {}, true});
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
+    QVERIFY(plan.legs.isEmpty());
+    ieds.last().selected = false;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
+    QCOMPARE(plan.legs.first().addresses.size(), 1025);
 }
 
 void Iec61850ReceiverConfigTest::singleNetworkDirectPlan_data()

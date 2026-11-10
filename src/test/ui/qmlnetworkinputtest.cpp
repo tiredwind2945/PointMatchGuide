@@ -659,6 +659,44 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void addressFocusChangesDoNotRefreshThePage()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        page.network->setChannel(0, true, "192.0.2.10");
+        page.network->setReceiver(0, "ip", "192.0.2.21");
+        auto *channel = page.item("le_network_104_0"); QVERIFY(channel);
+        auto *receiver = page.item("le_network_receiver_a_0"); QVERIFY(receiver);
+        QSignalSpy changed(page.network, &NetworkPageState::changed);
+        QSignalSpy receivers(page.network, &NetworkPageState::receiversChanged);
+        QVERIFY(page.focus(channel)); QVERIFY(page.focus(receiver)); QVERIFY(page.focus(channel));
+        QCOMPARE(changed.size(), 0); QCOMPARE(receivers.size(), 0);
+        QVERIFY(page.type(receiver, "192.0.2.22"));
+        QVERIFY(page.focus(channel));
+        QCOMPARE(page.network->receivers().first().toMap().value("ip").toString(), QString("192.0.2.22"));
+        QCOMPARE(changed.size(), 1); QCOMPARE(receivers.size(), 1);
+        QVERIFY(page.warnings.isEmpty());
+    }
+
+    void iedSearchCoalescesInputAndUsesCurrentNetwork()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check", 1800, 1000, {}, 50));
+        QVERIFY(page.click(page.item("btn_network_ieds")));
+        auto *search = page.item("le_network_ied_search"); QVERIFY(search);
+        auto *model = page.network->iedModel(); QCOMPARE(model->rowCount(), 50);
+        QVERIFY(page.focus(search));
+        for (const auto character : QString("IED50")) QTest::keyClick(page.window, character.toLatin1());
+        QCOMPARE(model->rowCount(), 50);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 0), NetworkIedModel::NameRole).toString(), QString("IED50"));
+        QVERIFY(page.type(search, "198.51.100.12"));
+        page.network->setField("dual", true);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->data(model->index(0, 0), NetworkIedModel::NameRole).toString(), QString("IED2"));
+        QVERIFY(page.type(search, "does-not-match")); QTRY_COMPARE(model->rowCount(), 0);
+        QVERIFY(page.type(search, "")); QTRY_COMPARE(model->rowCount(), 50);
+        QVERIFY(page.warnings.isEmpty());
+    }
+
     void modeFields_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<int>("width");

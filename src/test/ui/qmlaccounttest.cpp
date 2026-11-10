@@ -337,6 +337,49 @@ private slots:
         network->establishChannels(); QVERIFY(!network->startupInProgress()); QVERIFY(!network->active104()); QVERIFY(!accounts->pending());
         QCOMPARE(started.size(), 2);
     }
+#ifdef Q_OS_LINUX
+    void unifiedDirectStartupRevalidatesCarrierAfterAuthorization()
+    {
+        QCoreApplication::setApplicationName("QmlDirectAuthorization-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ImportPageState imports; auto *accounts = imports.accounts(); accounts->initialize(); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->login("admin", "admin123"); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->changePassword("admin123", password()); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 20000); QVERIFY(accounts->ready());
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        ChannelConfigStore config; config.setDatabase(fixture.db); config.createTables();
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
+        NetworkInterfaceInfo card; card.name = "eth1"; card.ip = "192.0.2.10"; card.netmask = "255.255.255.0";
+        int reads = 0;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [&] {
+            ++reads; return QVector<NetworkInterfaceInfo>{card};
+        });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(network.ready() && !network.parametersFrozen());
+        network.setChannel(0, true, "127.0.0.1");
+        network.setField("sync", false); network.setField("directLink", true);
+        network.setReceiver(0, "ip", "192.0.2.21"); network.setReceiver(0, "directInterface", "eth1");
+        if (network.receivers().size() > 1) network.setReceiver(1, "enabled", "false");
+        QSignalSpy started(&network, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy invalid(&network, &NetworkPageState::configurationInvalid);
+        reads = 0; network.establishChannels();
+        QVERIFY(accounts->pending()); QCOMPARE(reads, 1); QCOMPARE(started.size(), 0);
+        card.ip.clear(); accounts->confirmOperation(password());
+        QTRY_COMPARE(invalid.size(), 1);
+        QVERIFY(!network.busy()); QCOMPARE(started.size(), 0); QVERIFY(network.preview().isEmpty());
+        card.ip = "192.0.2.10"; reads = 0; network.establishChannels();
+        QVERIFY(accounts->pending()); QCOMPARE(reads, 1);
+        card.ip = "192.0.2.30"; accounts->confirmOperation(password());
+        QTRY_COMPARE(started.size(), 1); QTRY_VERIFY(!network.busy());
+        QCOMPARE(reads, 2);
+        QVERIFY2(!network.preview().isEmpty(), qPrintable(network.serverMessage()));
+        const auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        const auto carrier = QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8()).object().value("directCarrier").toObject();
+        QCOMPARE(carrier.value("ip").toString(), QString("192.0.2.30"));
+        network.confirmNetwork(false);
+    }
+#endif
+
     void authorizedProtocolAndReport(){
         QCoreApplication::setApplicationName("QmlAccountProtocol-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
         ImportPageState imports;auto *accounts=imports.accounts();accounts->initialize();QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);

@@ -64,9 +64,10 @@ QVector<PowerComm::Iec61850::IedNetworkBinding> mmsBindings(const ChannelConfigS
 {
     const auto &server = config.server;
     QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
+    const QSet<QString> selected(selectedIeds.cbegin(), selectedIeds.cend());
     for (const auto &ied : config.ieds) {
         const QString name = ied.value("name").toString();
-        if (!selectedIeds.contains(name)) continue;
+        if (!selected.contains(name)) continue;
         const QString ap = ied.value("access_point").toString();
         const QString a = ied.value("ip").toString();
         const QString b = ied.value("ip_b").toString();
@@ -434,7 +435,7 @@ void NetworkPageState::establishChannels()
     m_startupFailed = false;
     m_startupStage = startMms ? StartupStage::Server : StartupStage::Clients;
     emit serviceStartupStarted();
-    save(startMms, true);
+    save(startMms, true, startMms);
 }
 void NetworkPageState::advanceStartup()
 {
@@ -1264,8 +1265,9 @@ QString NetworkPageState::prepareServer()
     }
     QVector<Iec61850IedAddressRow> rows;
     QVector<Iec61850ServiceEndpoint> endpoints;
+    const QSet<QString> selectedIeds(m_selectedIeds.cbegin(), m_selectedIeds.cend());
     for (const auto &ied : m_config.ieds) {
-        const QString name = ied.value("name").toString(); const bool selected = m_selectedIeds.contains(name);
+        const QString name = ied.value("name").toString(); const bool selected = selectedIeds.contains(name);
         const QString a = ied.value("ip").toString(), b = ied.value("ip_b").toString();
         rows.append({name, a, b, selected});
         if (selected) {
@@ -1300,7 +1302,7 @@ QString NetworkPageState::prepareServer()
     }
     return {};
 }
-void NetworkPageState::save(bool serverSection, bool startupAuthorized)
+void NetworkPageState::save(bool serverSection, bool startupAuthorized, bool serverPlanPrepared)
 {
     if (!(serverSection ? serverSupported() : channel104Supported())) {
         setMessage(serverSection, QStringLiteral("当前工程模式不使用此通道。")); emit serviceStartupAborted(); emit changed(); return;
@@ -1331,7 +1333,9 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized)
         return;
     }
     m_restore = false;
-    const auto error = serverSection ? prepareServer() : validate104();
+    // The unified startup has just validated this plan before authorization and
+    // freezes configuration before the synchronous call to save().
+    const auto error = serverSection ? (serverPlanPrepared && startupInProgress() ? QString() : prepareServer()) : validate104();
     setMessage(serverSection, error);
     if (!error.isEmpty()) { emit configurationInvalid(serverSection); emit serviceStartupAborted(); emit changed(); return; }
     m_config.client.netcard.clear(); m_config.client.ip.clear();
@@ -1620,7 +1624,11 @@ void NetworkPageState::launchServer(qintptr socket)
     }
     const auto &s = m_config.server;
     const auto bindings = mmsBindings(m_config, m_selectedIeds);
-    QStringList enabled; for (const auto &binding : bindings) if (!enabled.contains(binding.iedName)) enabled << binding.iedName;
+    QStringList enabled; QSet<QString> enabledNames;
+    for (const auto &binding : bindings) {
+        if (enabledNames.contains(binding.iedName)) continue;
+        enabledNames.insert(binding.iedName); enabled << binding.iedName;
+    }
     m_server->setScdFile(s.scdFile); m_server->setIedFilter(enabled); m_server->setIedBindings(bindings);
     m_server->setBatchedMonitoringEnabled(true);
     if (socket >= 0) m_server->setExternalListenSocket(socket);

@@ -207,8 +207,18 @@ private slots:
         QTest::mouseClick(shell, Qt::LeftButton, Qt::NoModifier, entry61850->mapToScene(QPointF(entry61850->width()/2, entry61850->height()/2)).toPoint());
         QTRY_COMPARE(mms->visibility(), QWindow::Windowed);
         mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
+        auto *sessions = find(mms->contentItem(), "pnl_network_sessions"); QVERIFY(sessions);
+        QSignalSpy hiddenIeds(mms, SIGNAL(iedsChanged()));
+        QSignalSpy hiddenVerdict(mms, SIGNAL(verdictChanged()));
+        QSignalSpy hiddenSessionIeds(sessions, SIGNAL(iedsChanged()));
+        QVERIFY(hiddenIeds.isValid()); QVERIFY(hiddenVerdict.isValid()); QVERIFY(hiddenSessionIeds.isValid());
+        const auto ieds = network->ieds(); QCOMPARE(ieds.size(), 2);
+        network->selectIed(ieds.first().toMap().value("name").toString(), false);
+        QCoreApplication::processEvents();
+        QCOMPARE(hiddenIeds.size(), 0); QCOMPARE(hiddenVerdict.size(), 0); QCOMPARE(hiddenSessionIeds.size(), 0);
         entry61850->forceActiveFocus(); QTRY_VERIFY(entry61850->hasActiveFocus());
         QTest::keyClick(shell, Qt::Key_Return); QTRY_VERIFY(mms->isVisible());
+        QTRY_COMPARE(mms->property("selectedIed").toString(), ieds.last().toMap().value("name").toString());
         mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());
         entry61850->forceActiveFocus(); QTest::keyClick(shell, Qt::Key_Space); QTRY_VERIFY(mms->isVisible());
         mms->close(); shell->requestActivate(); QTRY_VERIFY(shell->isActive());

@@ -103,6 +103,10 @@ FileComparisonSnapshot read(const QString& directory, int type, const QString& a
         MappingStore mappings;mappings.setDatabase(conn.database());
         const auto rows=mappings.loadPointMappings(1,&out.error);
         for(const auto& row:rows)if(row.checkStatus=="PASS")out.reacceptance.append(QVariantMap{{"mappingId",row.id},{"pointNo",row.rcdPointNo},{"name",row.rcdPointName},{"reference",row.scdReference},{"reason",QStringLiteral("文件内容变化，需重新验收；保守覆盖当前工程已通过点，历史结论未改写")}});
+        if(out.error.isEmpty())for(const auto &value:ReacceptanceStore::capture(conn.database(),&out.error)) {
+            const auto point=value.toMap();if(point.value("source")!="station_auto" || !point.value("currentPass").toBool())continue;
+            out.reacceptance.append(QVariantMap{{"mappingId",QStringLiteral("站内自动")},{"pointNo",point.value("ioa")},{"name",point.value("name")},{"reference",point.value("reference")},{"reason",QStringLiteral("文件内容变化，站内自动验收点需重验；历史结论未改写")}});
+        }
         if(out.error.isEmpty() && conn.database().tables().contains("master_simulation_run")) {
             PreAcceptanceStore acceptance;acceptance.setDatabase(conn.database());
             auto runs=acceptance.runs(false,&out.error);

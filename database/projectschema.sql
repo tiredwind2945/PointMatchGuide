@@ -729,7 +729,7 @@ CREATE TABLE IF NOT EXISTS rcd_logic_expression (
 CREATE TABLE IF NOT EXISTS reacceptance_task (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     file_id INTEGER NOT NULL REFERENCES project_file(id),
-    source TEXT NOT NULL CHECK(source IN ('mapping','manual')),
+    source TEXT NOT NULL CHECK(source IN ('mapping','manual','station_auto')),
     point_type INTEGER NOT NULL CHECK(point_type BETWEEN 1 AND 4),
     ioa INTEGER NOT NULL CHECK(ioa BETWEEN 1 AND 16777215),
     point_name TEXT NOT NULL,
@@ -743,9 +743,28 @@ CREATE TABLE IF NOT EXISTS reacceptance_task (
     completed_at TEXT NOT NULL DEFAULT '',
     UNIQUE(file_id,source,point_type,ioa)
 );
+CREATE INDEX IF NOT EXISTS idx_reacceptance_source_point ON reacceptance_task(source,point_type,ioa,status);
 CREATE TRIGGER IF NOT EXISTS reacceptance_basis_immutable
 BEFORE UPDATE OF file_id,source,point_type,ioa,point_name,reference,basis,min_run_id,min_evidence_id,created_at ON reacceptance_task
 BEGIN SELECT RAISE(ABORT,'reacceptance basis is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS reacceptance_no_delete
 BEFORE DELETE ON reacceptance_task
 BEGIN SELECT RAISE(ABORT,'reacceptance tasks cannot be deleted'); END;
+
+CREATE TABLE IF NOT EXISTS station_auto_acceptance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES backend_verify_run(id),
+    check_id INTEGER NOT NULL REFERENCES backend_check_revision(id),
+    point_type INTEGER NOT NULL,
+    ioa INTEGER NOT NULL,
+    point_name TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('PASS','FAIL')),
+    basis TEXT NOT NULL,
+    UNIQUE(check_id,point_type,ioa)
+);
+CREATE INDEX IF NOT EXISTS idx_station_auto_acceptance_point ON station_auto_acceptance(basis,point_type,ioa,id);
+CREATE TRIGGER IF NOT EXISTS station_auto_acceptance_no_update BEFORE UPDATE ON station_auto_acceptance
+BEGIN SELECT RAISE(ABORT,'station auto acceptance is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS station_auto_acceptance_no_delete BEFORE DELETE ON station_auto_acceptance
+BEGIN SELECT RAISE(ABORT,'station auto acceptance is append-only'); END;

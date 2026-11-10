@@ -116,14 +116,15 @@ ApplicationWindow {
         const current = diagnosticSessions.filter(s => s.active && s.ied === selectedIed && s.leg === selectedLeg)
         if (current.length === 1) selectedSession = String(current[0].logSession)
     }
-    readonly property var ieds: network.accessIeds || []
-    readonly property var diagnosticSessions: network.mmsDiagnosticSessions || []
+    readonly property var ieds: visible ? (network.accessIeds || []) : []
+    readonly property var diagnosticSessions: visible ? (network.mmsDiagnosticSessions || []) : []
     readonly property var matchingSessions: diagnosticSessions.filter(s =>
         selectedIed && selectedLeg && s.ied === selectedIed && s.leg === selectedLeg)
     readonly property var selectedDiagnosticSession: matchingSessions.find(s => String(s.logSession) === selectedSession) || null
     onMatchingSessionsChanged: if (selectedSession && !matchingSessions.some(s => String(s.logSession) === selectedSession)) selectedSession = ""
     onIedsChanged: if (selectedIed && !ieds.some(i => i.name === selectedIed)) chooseIed("")
     readonly property var verdict: {
+        if (!visible) return ({})
         // These properties notify the binding when current observations change.
         const observations = network.mmsDiagnosticSessions
         const serviceState = network.accessServiceState

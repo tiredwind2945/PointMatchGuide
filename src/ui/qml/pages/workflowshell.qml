@@ -162,9 +162,10 @@ ApplicationWindow {
             if (!mmsDiagnosticsWindow.item)
                 mmsDiagnosticsWindow.setSource("qrc:/qml/mmsdiagnosticswindow.qml", {"network": window.imports.network, "colors": window})
             if (mmsDiagnosticsWindow.item) {
-                if (!mmsDiagnosticsWindow.item.visible) mmsDiagnosticsWindow.item.reset()
+                const opening = !mmsDiagnosticsWindow.item.visible
                 mmsDiagnosticsWindow.item.returnFocusItem = previousFocus
                 mmsDiagnosticsWindow.item.show()
+                if (opening) mmsDiagnosticsWindow.item.reset()
                 if (mmsDiagnosticsWindow.item.visibility === Window.Minimized)
                     mmsDiagnosticsWindow.item.showNormal()
                 mmsDiagnosticsWindow.item.raise()

@@ -25,8 +25,8 @@ Item {
         property string selectedSession: ""
         property string filter: "全部"
         property bool manualSelection: false
-        readonly property var ieds: visible ? (page.network.accessIeds || []) : []
-        readonly property string serviceState: page.network.accessServiceState
+        readonly property var ieds: visible && page.logViewActive ? (page.network.accessIeds || []) : []
+        readonly property string serviceState: page.logViewActive ? page.network.accessServiceState : ""
         readonly property bool running: serviceState === "running"
         readonly property var filteredIeds: {
             const q = sessionSearch.text.trim().toLowerCase()

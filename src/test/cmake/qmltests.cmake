@@ -185,7 +185,8 @@ add_test(NAME stationbackendlogworkflow COMMAND pmg_stationremoteauto_test
     logImportSummaryHandlesTimeRanges backendNextActionAndLogContext
     statusBarProgressAndSingleRowToolbar unifiedQmlAndSmallWindow)
 add_test(NAME stationbackendlogparameters COMMAND pmg_stationremoteauto_test backendLogParametersRejectIncompleteInput)
-set_tests_properties(stationbackendlogworkflow stationbackendlogparameters PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
+add_test(NAME stationautoreacceptance COMMAND pmg_stationremoteauto_test automaticVersionReacceptance)
+set_tests_properties(stationbackendlogworkflow stationbackendlogparameters stationautoreacceptance PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME stationremotecommunication COMMAND pmg_stationremoteauto_test
     sourceClockMismatchIsNotReportedAsMissingFeedback freshFeedbackCanFollowEarlierMatchingTimestamp

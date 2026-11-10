@@ -145,7 +145,7 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
         if (iedAddresses.contains(ip))
             return QStringLiteral("%1 网多个所选 IED 使用相同服务 IP：%2").arg(name, ip);
         iedAddresses.insert(ip);
-        if (!result.addresses.contains(ip))
+        if (ip != result.addresses.first())
             result.addresses.append(ip);
     }
     if (iedAddresses.isEmpty())
