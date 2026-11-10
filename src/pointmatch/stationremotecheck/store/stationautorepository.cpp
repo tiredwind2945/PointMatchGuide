@@ -19,7 +19,8 @@ QString StationAutoRepository::begin(const QString &directory, const BackendVeri
     BackendVerificationStore store; store.setDatabase(db);
     QString error;
     if (!BackendVerificationStore::validateSchema(db, &error)) { db.rollback(); return error; }
-    const int id = store.beginRun(1, context);
+    const int id = context.basis.value("backendCheckKind").toString()=="SOE"
+        ? store.beginSoeRun(1, context) : store.beginRun(1, context);
     if (id <= 0) { db.rollback(); return QStringLiteral("自动校核任务创建失败，未发送数据。"); }
     if (!db.commit()) return db.lastError().text();
     runId = id; return {};

@@ -31,6 +31,7 @@
 #include <QClipboard>
 #include <QStyleHints>
 #include <QTimeZone>
+#include <QSettings>
 #include <limits>
 
 class AutoTransport final : public PointMatchTransport {
@@ -159,7 +160,12 @@ class StationRemoteAutoTest final : public QObject {
         return item;
     }
 private slots:
-    void initTestCase(){QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");}
+    void initTestCase(){
+        QStandardPaths::setTestModeEnabled(true);QQuickStyle::setStyle("Basic");
+        QCoreApplication::setOrganizationName(QStringLiteral("PointMatchGuideTests"));
+        static QTemporaryDir settingsDirectory;QVERIFY(settingsDirectory.isValid());
+        QSettings::setPath(QSettings::NativeFormat,QSettings::UserScope,settingsDirectory.path());
+    }
     void automaticVersionReacceptance_data(){
         QTest::addColumn<int>("fileType");
         QTest::newRow("SCD")<<1;QTest::newRow("RCD")<<2;QTest::newRow("master")<<4;
@@ -671,6 +677,62 @@ private slots:
         snapshot.master.removeAt(1);results=BackendVerifier::verifyAutomatic(snapshot,completeHistory,1,60);
         int actionMissing=0;for(const auto &result:results)actionMissing+=result.channel==0 && result.stage=="ACTION" && result.status=="NOT_FOUND";
         QCOMPARE(actionMissing,1);
+    }
+    void strictAutomaticChecksSourceTimeAndCoverage(){
+        BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";
+        snapshot.context.basis={{"outputSequence","0-1-0"}};snapshot.context.channels={0,1};snapshot.context.mappings={point(1)};
+        const auto time=QDateTime::currentDateTimeUtc();
+        for(int channel:{0,1})for(int phase=0;phase<2;++phase){
+            MasterStationYxEvent event;event.ioa=1;event.channel=channel;event.value=phase==0;event.cause=3;
+            event.stage=phase==0?"ACTION":"RESET";event.typeId=30;event.hasFullTimestamp=true;
+            event.sourceTime=time.addMSecs(phase*20);event.receivedTime=event.sourceTime;snapshot.master.append(event);
+        }
+        QVector<HistoryEvent> history;for(int phase=0;phase<2;++phase){HistoryEvent event;event.object=point(1).masterPointName;
+            event.action=phase==0?"由分到合":"由合到分";event.time=time.addMSecs(phase*20+5);event.sourceLine=phase+1;history.append(event);}
+        auto results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,5);QCOMPARE(results.size(),4);
+        for(const auto &result:results){QCOMPARE(result.status,QString("PASS"));QVERIFY(result.hasDelta);QCOMPARE(result.deltaMs,qint64(5));}
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,4);for(const auto &result:results)QVERIFY(result.status!="PASS");
+        snapshot.master[0].hasFullTimestamp=false;results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,5);
+        QVERIFY(results[0].status!="PASS");QVERIFY(results[0].note.contains("CP56"));
+        snapshot.master[0].hasFullTimestamp=true;
+        history[0].evidence["timeSource"]="RECORDED";results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,5);
+        QVERIFY(results[0].status!="PASS");QVERIFY(results[0].note.contains("记录时间"));
+        history[0].evidence={};snapshot.master[1].sourceTime=time.addMSecs(-1);
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,30);
+        QVERIFY(results[1].status!="PASS");QVERIFY(results[1].note.contains("逆序"));
+        snapshot.master.removeAt(1);
+        results=BackendVerifier::verifyAutomatic(snapshot,history,1,60,5);bool missing=false;
+        for(const auto &result:results)missing|=result.channel==0 && result.stage=="RESET" && result.status!="PASS";
+        QVERIFY(missing);
+    }
+    void strictAutomaticSettingFreezesAndReports(){
+        QSettings settings;settings.remove("stationRemote/strictSoe");settings.remove("stationRemote/soeToleranceMs");
+        ProjectFixture fixture;QVERIFY(configure(fixture));const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        QTRY_VERIFY(automatic->canConfigure());QVERIFY(!automatic->strictSoeEnabled());
+        automatic->saveSettings(10,true,5);QTRY_VERIFY(automatic->strictSoeEnabled());
+        automatic->start(10);QTRY_VERIFY(backend->canImport());
+        QCOMPARE(backend->snapshot().checkKind,QString("SOE"));QCOMPARE(backend->snapshot().context.basis.value("soeToleranceMs").toInt(),5);
+        QTRY_VERIFY(automatic->canConfigure());automatic->saveSettings(10,false,0);QTRY_VERIFY(!automatic->strictSoeEnabled());
+        const auto csv=historyCsv(snapshot,transport.samples);
+        backend->importAndVerifyLog(QUrl::fromLocalFile(fixture.write("strict-auto.csv",csv.toUtf8())));
+        QTRY_VERIFY(backend->canExport());QCOMPARE(backend->snapshot().checkKind,QString("SOE"));QCOMPARE(backend->snapshot().toleranceMs,5);
+        QCOMPARE(automatic->statistics().value("passed").toInt(),2);
+        const auto report=PointMatchReportReader::readCommitted(fixture.directory.path());QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
+        QCOMPARE(report.data.backendLog.checkKind,QString("SOE"));QCOMPARE(report.data.backendLog.toleranceMs,5);QCOMPARE(report.data.pass,2);
+        auto *reportState=qobject_cast<ReportPageState*>(imports.report());reportState->refresh();
+        QTRY_COMPARE(reportState->summary().value("backendLogCheckKind").toString(),QString("SOE"));
+        QCOMPARE(reportState->summary().value("backendLogToleranceMs").toInt(),5);
+        QString exportError;const auto excel=fixture.source.filePath("strict-report.xlsx");
+        QVERIFY2(ReportExcelWriter::write(report.data,excel,&exportError),qPrintable(exportError));
+        QXlsx::Document workbook(excel);QVERIFY(workbook.load());QVERIFY(workbook.selectSheet("SOE核对来源"));
+        bool foundTolerance=false;for(int row=1;row<=20;++row)if(workbook.read(row,1).toString()==QStringLiteral("源时标容差(ms)"))
+            foundTolerance=workbook.read(row,2).toString()==QStringLiteral("5");
+        QVERIFY(foundTolerance);
+        settings.remove("stationRemote/strictSoe");settings.remove("stationRemote/soeToleranceMs");
     }
     void unchangedInitializationLogCannotReplaceReset(){
         BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";snapshot.context.basis={{"outputSequence","0-1-0"}};

@@ -154,13 +154,14 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
     const QVector<MasterStationYxEvent> &masterEvents,
     const QVector<HistoryEvent> &backendEvents,
     const QVector<PointMappingRecord> &mappings,
-    double nameThreshold, int timeWindowSec, bool masterBaseline)
+    double nameThreshold, int timeWindowSec, bool masterBaseline, int soeToleranceMs)
 {
     PowerDictManager::instance().loadFromResources();
 
     QVector<BackendVerifyResult> results;
     QSet<int> usedBackendRows;QHash<int,int> previousBackendRows;
-    const auto stream = preferredStream(backendEvents, false);
+    const auto stream = preferredStream(backendEvents, soeToleranceMs >= 0);
+    QHash<int,QDateTime> lastSourceTime;
     for (int masterIndex = 0; masterIndex < masterEvents.size(); ++masterIndex) {
         const auto &master = masterEvents.at(masterIndex);
         BackendVerifyResult result;
@@ -171,6 +172,17 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.sent = master.value ? QStringLiteral("合") : QStringLiteral("分");
         result.sourceTime = master.sourceTime;
         result.receivedTime = master.receivedTime;
+        QStringList timeIssues;
+        const bool sourceValid=master.hasFullTimestamp && master.sourceTime.isValid()
+            && (master.typeId==30 || master.typeId==31);
+        if(soeToleranceMs>=0){
+            if(!sourceValid)timeIssues << QStringLiteral("缺少有效的完整 CP56 源端时标，接收时刻不能替代 SOE 时标");
+            else {
+                if(lastSourceTime.contains(result.ioa) && master.sourceTime<lastSourceTime.value(result.ioa))
+                    timeIssues << QStringLiteral("同点源端 SOE 时标逆序");
+                lastSourceTime[result.ioa]=master.sourceTime;
+            }
+        }
         const QDateTime compareTime = result.sourceTime.isValid()
             ? result.sourceTime : result.receivedTime;
 
@@ -198,7 +210,8 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         const int chosen = match.index;
         if (chosen < 0) {
             result.status = QStringLiteral("NOT_FOUND");
-            result.note = QStringLiteral("时间窗内未找到名称匹配的后台遥信");
+            timeIssues << QStringLiteral("时间窗内未找到名称匹配的后台遥信");
+            result.note = timeIssues.join(QStringLiteral("；"));
             results.append(result);
             continue;
         }
@@ -213,7 +226,7 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         result.backendDevice = backend.device;
         result.backendObject = backend.object;
         result.backendAction = backend.action;
-        QStringList issues;
+        QStringList issues=timeIssues;
         if (match.ambiguous || duplicateName(*mapping, mappings, {}, masterBaseline)) issues << QStringLiteral("同名点或后台候选存在歧义，不能唯一确认点身份");
         if (backendState(backend) != result.sent) issues << QStringLiteral("后台最终状态与模拟主站接收状态不一致或无法识别");
         if (master.quality != 0) issues << QStringLiteral("模拟主站收到的遥信品质无效");
@@ -221,6 +234,17 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
         if (backend.evidence.value("test").toBool()) issues << QStringLiteral("后台记录带实验标志，不能作为正常验收证据");
         result.timeQuality = backend.evidence.value("timeSource").toString() == "RECORDED"
             ? QStringLiteral("BACKEND_RECORDED") : master.sourceTime.isValid() ? QStringLiteral("SOURCE") : QStringLiteral("RECEIVED");
+        if(soeToleranceMs>=0){
+            if(!sourceValid)result.timeQuality=QStringLiteral("NO_SOURCE_TIME");
+            if(backend.evidence.value("timeSource").toString()=="RECORDED")
+                issues << QStringLiteral("后台只有记录时间，缺少源端 SOE 时标");
+            else if(sourceValid){
+                result.timeQuality=QStringLiteral("CP56");result.hasDelta=true;
+                result.deltaMs=master.sourceTime.msecsTo(backend.time);
+                if(qAbs(result.deltaMs)>soeToleranceMs)
+                    issues << QStringLiteral("SOE 时标超差：后台减源端 %1 ms，容差 %2 ms").arg(result.deltaMs).arg(soeToleranceMs);
+            }
+        }
         if (issues.isEmpty()) {
             result.status = QStringLiteral("PASS");
         } else {
@@ -233,10 +257,10 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
 }
 
 QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerificationSnapshot &snapshot,
-    const QVector<HistoryEvent> &events,double threshold,int window)
+    const QVector<HistoryEvent> &events,double threshold,int window,int soeToleranceMs)
 {
     QVector<BackendVerifyResult> results;
-    const auto stream=preferredStream(events,false);
+    const auto stream=preferredStream(events,soeToleranceMs>=0);
     const bool cycle=snapshot.context.basis.value("outputSequence").toString()=="0-1-0";
     QDateTime start,end;QSet<int> initializedIoas;QHash<int,bool> initializationChanges;
     if(cycle)for(const auto &value:snapshot.context.basis.value("points").toArray()){
@@ -274,7 +298,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerif
                 && initializationChanges.contains(int(sample.ioa)) && !initializationChanges.value(int(sample.ioa)))continue;
             samples.append(sample);indices.append(i);
         }
-        auto matched=verify(samples,currentEvents,snapshot.context.mappings,threshold,window,true);
+        auto matched=verify(samples,currentEvents,snapshot.context.mappings,threshold,window,true,soeToleranceMs);
         QSet<QString> observed;QSet<int> used,optionalInitials;QHash<int,int> actionRows;
         for(auto &result:matched){
             result.channel=channel;

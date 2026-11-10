@@ -53,25 +53,26 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     book.setColumnWidth(1,7,32);
     }
     if(d.backendLog.runId>0) {
-        const auto &log=d.backendLog;book.addSheet(QStringLiteral("普通日志核对来源"));n=1;
+        const auto &log=d.backendLog;const bool strict=log.checkKind=="SOE";book.addSheet(strict?QStringLiteral("SOE核对来源"):QStringLiteral("普通日志核对来源"));n=1;
         for(const auto &pair:QVector<QStringList>{{"轮次",QString::number(log.runId)},{"状态",log.runState},{"后台日志",log.sourceFile},
             {"日志SHA-256",log.sourceSha256},{"日志修订ID",QString::number(log.historyRevisionId)},{"核对修订ID",QString::number(log.checkRevisionId)},
             {"核对人",log.checkedBy},{"核对时间",log.checkedAt},{"当时源事件数",QString::number(log.sourceEventCount)},
             {"核对方式",log.checkKind},{"名称阈值",QString::number(log.nameThreshold,'g',17)},{"候选窗(s)",QString::number(log.windowSeconds)},
             {"范围说明",log.reason}})row(n++,pair);
+        if(strict)row(n++,{"源时标容差(ms)",QString::number(log.toleranceMs)});
         book.setColumnWidth(1,2,60);
         const auto evidenceSheet=[&](const QString &name,const QStringList &headers,const QVector<QStringList> &rows){
             book.addSheet(name);row(1,headers,true);int index=2;for(const auto &values:rows)row(index++,values);book.setColumnWidth(1,qMax(1,int(headers.size())),26);
         };
-        evidenceSheet(QStringLiteral("普通日志完整结果"),log.resultHeaders,log.resultRows);
-        evidenceSheet(QStringLiteral("普通日志实收事件"),log.masterHeaders,log.masterRows);
-        evidenceSheet(QStringLiteral("普通后台原始日志"),log.historyHeaders,log.historyRows);
-        evidenceSheet(QStringLiteral("普通日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
-        evidenceSheet(QStringLiteral("普通核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
-        evidenceSheet(QStringLiteral("普通日志全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
-        evidenceSheet(QStringLiteral("普通历史日志原文"),log.historicalLogHeaders,log.historicalLogRows);
-        evidenceSheet(QStringLiteral("普通历史核对结果"),log.historicalResultHeaders,log.historicalResultRows);
-        evidenceSheet(QStringLiteral("普通全程源事件"),log.masterHeaders,log.allMasterRows);
+        evidenceSheet(strict?QStringLiteral("SOE完整结果"):QStringLiteral("普通日志完整结果"),log.resultHeaders,log.resultRows);
+        evidenceSheet(strict?QStringLiteral("SOE实收事件"):QStringLiteral("普通日志实收事件"),log.masterHeaders,log.masterRows);
+        evidenceSheet(strict?QStringLiteral("SOE后台原始日志"):QStringLiteral("普通后台原始日志"),log.historyHeaders,log.historyRows);
+        evidenceSheet(strict?QStringLiteral("SOE日志修订台账"):QStringLiteral("普通日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
+        evidenceSheet(strict?QStringLiteral("SOE核对修订台账"):QStringLiteral("普通核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
+        evidenceSheet(strict?QStringLiteral("SOE全过程审计"):QStringLiteral("普通日志全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
+        evidenceSheet(strict?QStringLiteral("SOE历史日志原文"):QStringLiteral("普通历史日志原文"),log.historicalLogHeaders,log.historicalLogRows);
+        evidenceSheet(strict?QStringLiteral("SOE历史核对结果"):QStringLiteral("普通历史核对结果"),log.historicalResultHeaders,log.historicalResultRows);
+        evidenceSheet(strict?QStringLiteral("SOE全程源事件"):QStringLiteral("普通全程源事件"),log.masterHeaders,log.allMasterRows);
     }
     if(!d.auditHeaders.isEmpty()){book.addSheet(master?QStringLiteral("104接收与重试记录"):QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
     if(!d.lifecycleHeaders.isEmpty()){book.addSheet(QStringLiteral("任务生命周期"));row(1,d.lifecycleHeaders,true);n=2;for(const auto &r:d.lifecycleRows)row(n++,r);book.setColumnWidth(1,d.lifecycleHeaders.size(),32);}

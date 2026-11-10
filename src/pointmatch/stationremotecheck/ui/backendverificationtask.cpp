@@ -106,15 +106,19 @@ BackendVerificationCompletion BackendVerificationTask::verifyLocked(const QStrin
     BackendVerificationCompletion out;
     if(!std::isfinite(threshold)||threshold<0||threshold>1||window<1||window>3600){out.error=QStringLiteral("名称阈值应为 0–1，时间窗应为 1–3600 秒。");return out;}
     if(!read(directory,id,out))return out;
-    if(out.snapshot.checkKind=="SOE"){out.error=QStringLiteral("该轮次必须使用严格 SOE 时标核对。");return out;}
+    const bool automatic=out.snapshot.context.sourceKind=="STATION_AUTO_YX";
+    const bool strict=out.snapshot.checkKind=="SOE";
+    if(strict && !automatic){out.error=QStringLiteral("该轮次必须使用严格 SOE 时标核对。");return out;}
+    const int tolerance=strict?out.snapshot.context.basis.value("soeToleranceMs").toInt(-1):0;
+    if(strict && (tolerance<0 || tolerance>300000)){out.error=QStringLiteral("本轮缺少有效的冻结 SOE 时标容差。");return out;}
     if(out.snapshot.history.isEmpty()){out.error=QStringLiteral("请先导入本轮后台日志。");return out;}
     if(!verifySource(out.snapshot,out.error))return out;
     QVector<HistoryEvent> events;
     for(const auto&r:out.snapshot.history){HistoryEvent e;e.seq=r.seq;e.level=r.level;e.time=r.time;e.station=r.station;e.bay=r.bay;e.device=r.device;e.object=r.object;e.action=r.action;e.sourceLine=r.sourceLine;e.evidence=r.evidence;events.append(e);}
-    const auto results=out.snapshot.context.sourceKind=="STATION_AUTO_YX"
-        ?BackendVerifier::verifyAutomatic(out.snapshot,events,threshold,window)
+    const auto results=automatic
+        ?BackendVerifier::verifyAutomatic(out.snapshot,events,threshold,window,strict?tolerance:-1)
         :BackendVerifier::verify(out.snapshot.master,events,out.snapshot.mappings,threshold,window);
-    out.error=BackendVerificationRepository::replaceResults(directory,id,results,QStringLiteral("LOG"),threshold,window,0,operatorName);
+    out.error=BackendVerificationRepository::replaceResults(directory,id,results,strict?QStringLiteral("SOE"):QStringLiteral("LOG"),threshold,window,tolerance,operatorName);
     if(!out.error.isEmpty())return out;
     out.committed=true;
     out.snapshot=BackendVerificationRepository::read(directory,id);out.error=out.snapshot.error;

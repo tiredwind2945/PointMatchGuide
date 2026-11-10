@@ -422,24 +422,25 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     if (data.backendLog.runId>0) {
         const auto &log=data.backendLog;
-        sectionTitle(QStringLiteral("普通日志核对来源与完整证据"));
+        sectionTitle(log.checkKind=="SOE"?QStringLiteral("严格 SOE 核对来源与完整证据"):QStringLiteral("普通日志核对来源与完整证据"));
         evidenceParagraph(QStringLiteral("轮次：")+QString::number(log.runId)+" / "+log.runState+QStringLiteral("；后台日志：")+log.sourceFile);
         evidenceParagraph(QStringLiteral("核对方式：")+log.checkKind+QStringLiteral("；名称阈值 %1；候选窗 %2 s。").arg(log.nameThreshold,0,'g',17).arg(log.windowSeconds));
+        if(log.checkKind=="SOE")evidenceParagraph(QStringLiteral("源时标容差：±%1 ms。").arg(log.toleranceMs));
         evidenceParagraph(log.reason);
         evidenceParagraph(QStringLiteral("所选日志修订：%1；核对修订：%2；核对人：%3；核对时间：%4；当时源事件：%5；文件 SHA-256：%6。")
             .arg(log.historyRevisionId).arg(log.checkRevisionId).arg(log.checkedBy,log.checkedAt).arg(log.sourceEventCount).arg(log.sourceSha256));
         const auto rows=[&](const QString &title,const QStringList &headers,const QVector<QStringList> &values){
             sectionTitle(title);for(const auto &row:values){QStringList cells;for(int i=0;i<headers.size();++i)cells.append(headers[i]+QStringLiteral("：")+row.value(i));evidenceParagraph(cells.join(QStringLiteral("；")));}
         };
-        rows(QStringLiteral("普通日志事件级结果"),log.resultHeaders,log.resultRows);
-        rows(QStringLiteral("普通日志核对实收原始事件"),log.masterHeaders,log.masterRows);
-        rows(QStringLiteral("普通后台原始日志"),log.historyHeaders,log.historyRows);
-        rows(QStringLiteral("普通日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
-        rows(QStringLiteral("普通核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
-        rows(QStringLiteral("普通采集与继验全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
-        rows(QStringLiteral("普通历史日志完整原文"),log.historicalLogHeaders,log.historicalLogRows);
-        rows(QStringLiteral("普通历史核对完整结果"),log.historicalResultHeaders,log.historicalResultRows);
-        rows(QStringLiteral("普通全过程原始源事件"),log.masterHeaders,log.allMasterRows);
+        rows(QStringLiteral("事件级核对结果"),log.resultHeaders,log.resultRows);
+        rows(QStringLiteral("核对实收原始事件"),log.masterHeaders,log.masterRows);
+        rows(QStringLiteral("后台原始日志"),log.historyHeaders,log.historyRows);
+        rows(QStringLiteral("日志修订台账"),log.historyRevisionHeaders,log.historyRevisionRows);
+        rows(QStringLiteral("核对修订台账"),log.checkRevisionHeaders,log.checkRevisionRows);
+        rows(QStringLiteral("采集与继验全过程审计"),log.lifecycleHeaders,log.lifecycleRows);
+        rows(QStringLiteral("历史日志完整原文"),log.historicalLogHeaders,log.historicalLogRows);
+        rows(QStringLiteral("历史核对完整结果"),log.historicalResultHeaders,log.historicalResultRows);
+        rows(QStringLiteral("全过程原始源事件"),log.masterHeaders,log.allMasterRows);
     }
     if ((station || masterStation) && !automatic) {
         const auto &soe=data.soe;

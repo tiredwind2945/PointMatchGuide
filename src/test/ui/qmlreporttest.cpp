@@ -447,6 +447,14 @@ private slots:
         QVERIFY(warnings.isEmpty());
     }
     void qmlAndLifecycle(){
+#ifdef Q_OS_LINUX
+        QTemporaryDir configDirectory;QVERIFY(configDirectory.isValid());
+        const bool hadConfig=qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const auto oldConfig=qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME",configDirectory.path().toUtf8());QStandardPaths::setTestModeEnabled(false);
+        const auto restoreConfig=qScopeGuard([&]{QStandardPaths::setTestModeEnabled(true);
+            if(hadConfig)qputenv("XDG_CONFIG_HOME",oldConfig);else qunsetenv("XDG_CONFIG_HOME");});
+#endif
         ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto*report=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(imports.hasProject());report->refresh();QTRY_VERIFY(report->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(4);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto*window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);

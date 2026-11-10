@@ -26,6 +26,8 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(bool canConfigure READ canConfigure NOTIFY changed)
     Q_PROPERTY(bool problemsOnly READ problemsOnly NOTIFY changed)
     Q_PROPERTY(int intervalMs READ intervalMs NOTIFY changed)
+    Q_PROPERTY(bool strictSoeEnabled READ strictSoeEnabled NOTIFY changed)
+    Q_PROPERTY(int soeToleranceMs READ soeToleranceMs NOTIFY changed)
     Q_PROPERTY(bool needsLogVerification READ needsLogVerification NOTIFY changed)
     Q_PROPERTY(bool logPromptPending READ logPromptPending NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -53,6 +55,8 @@ public:
     bool canConfigure()const;
     bool problemsOnly()const{return m_filter.problemsOnly();}
     int intervalMs()const;
+    bool strictSoeEnabled()const{return m_strictSoeEnabled;}
+    int soeToleranceMs()const{return m_soeToleranceMs;}
     bool needsLogVerification()const;
     bool logPromptPending()const{return m_logPromptPending;}
     QString message()const;
@@ -64,6 +68,7 @@ public:
     QString detail()const{return m_detail;}
     Q_INVOKABLE void start(int intervalMs=0);
     Q_INVOKABLE void saveInterval(int intervalMs);
+    Q_INVOKABLE void saveSettings(int intervalMs,bool strictSoe,int toleranceMs);
     Q_INVOKABLE void dismissLogPrompt(){if(m_logPromptPending){m_logPromptPending=false;emit changed();}}
     Q_INVOKABLE void pause(){m_engine.pause();}
     Q_INVOKABLE void resume();
@@ -110,6 +115,8 @@ private:
     quint64 m_generation=0,m_readGeneration=0;
     int m_interval=200;
     int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;
+    int m_soeToleranceMs=0,m_pendingSoeToleranceMs=0;
+    bool m_strictSoeEnabled=false,m_pendingStrictSoeEnabled=false;
     bool m_loading=false,m_preparing=false,m_saving=false,m_saveFailed=false,m_finishPending=false,m_finishCompleted=false;
     bool m_startCancelled=false;
     bool m_settingsSaving=false,m_childSaving=false,m_logPromptPending=false;

@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QUuid>
 #include <QDir>
+#include <QSettings>
 #include <algorithm>
 
 namespace {
@@ -34,6 +35,9 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     PointMatchTransport *transport,QObject *parent)
     :QObject(parent),m_imports(imports),m_backend(backend),m_transport(transport),m_engine(transport)
 {
+    QSettings settings;
+    m_strictSoeEnabled=settings.value(QStringLiteral("stationRemote/strictSoe"),false).toBool();
+    m_soeToleranceMs=qBound(0,settings.value(QStringLiteral("stationRemote/soeToleranceMs"),0).toInt(),300000);
     m_filter.setSourceModel(&m_model);
     connect(imports,&ImportPageState::projectChanged,this,&StationRemoteAutoState::reload);
     connect(imports,&ImportPageState::busyChanged,this,&StationRemoteAutoState::changed);
@@ -84,9 +88,15 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     });
     connect(&m_saver,&QFutureWatcher<QString>::finished,this,&StationRemoteAutoState::completeSave);
     connect(&m_settingsSaver,&QFutureWatcher<QString>::finished,this,[this]{
-        m_settingsSaving=false;const auto error=m_settingsSaver.result();
-        if(error.isEmpty())m_snapshot.parameters.sendIntervalMs=m_pendingInterval;
-        m_message=error.isEmpty()?QStringLiteral("发送间隔已保存。"):error;emit changed();
+        m_settingsSaving=false;auto error=m_settingsSaver.result();
+        if(error.isEmpty()){
+            m_snapshot.parameters.sendIntervalMs=m_pendingInterval;
+            QSettings settings;settings.setValue(QStringLiteral("stationRemote/strictSoe"),m_pendingStrictSoeEnabled);
+            settings.setValue(QStringLiteral("stationRemote/soeToleranceMs"),m_pendingSoeToleranceMs);settings.sync();
+            if(settings.status()==QSettings::NoError){m_strictSoeEnabled=m_pendingStrictSoeEnabled;m_soeToleranceMs=m_pendingSoeToleranceMs;}
+            else error=QStringLiteral("发送间隔已保存，但 SOE 设置保存失败，请检查应用配置的写入权限。");
+        }
+        m_message=error.isEmpty()?QStringLiteral("校核设置已保存。"):error;emit changed();
     });
     connect(&m_childSaver, &QFutureWatcher<QString>::finished, this, [this] {
         m_childSaving = false; const auto error = m_childSaver.result();
@@ -134,8 +144,14 @@ bool StationRemoteAutoState::needsLogVerification()const
 }
 void StationRemoteAutoState::saveInterval(int interval)
 {
+    saveSettings(interval,m_strictSoeEnabled,m_soeToleranceMs);
+}
+void StationRemoteAutoState::saveSettings(int interval,bool strictSoe,int toleranceMs)
+{
     if(!m_imports->accounts()->check() || !canConfigure())return;
     if(interval<10 || interval>300000){m_message=QStringLiteral("发送间隔须为 10～300000 ms。");emit changed();return;}
+    if(toleranceMs<0 || toleranceMs>300000){m_message=QStringLiteral("SOE 时标容差须为 0～300000 ms。");emit changed();return;}
+    m_pendingStrictSoeEnabled=strictSoe;m_pendingSoeToleranceMs=toleranceMs;
     m_pendingInterval=interval;m_settingsSaving=true;m_message=QStringLiteral("正在保存发送间隔。");
     const auto directory=m_snapshot.directory;
     m_settingsSaver.setFuture(QtConcurrent::run([directory,interval]{return StationAutoRepository::saveInterval(directory,interval);}));emit changed();
@@ -349,6 +365,8 @@ void StationRemoteAutoState::start(int interval)
     for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
     context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},
         {"interrogationTimeoutMs",StationAutoYx::DefaultInterrogationTimeoutMs},{"outputSequence","0-1-0"},{"sequenceVersion",2}};
+    context.basis["backendCheckKind"]=m_strictSoeEnabled?QStringLiteral("SOE"):QStringLiteral("LOG");
+    if(m_strictSoeEnabled)context.basis["soeToleranceMs"]=m_soeToleranceMs;
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
     context.basis["commonAddress"]=m_transport->commonAddress();
     context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());

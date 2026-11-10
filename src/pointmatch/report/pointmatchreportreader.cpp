@@ -106,6 +106,8 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
             // 最近点结果属于不同批次，专项只作为有明确来源的独立审计段，不附到点行。
             const int run=out.error.isEmpty()?backend.latestSoeRunId(1,&out.error):-1;
             if(out.error.isEmpty()&&run>0)out.soe=backend.loadSnapshot(run,&out.error);
+            if(out.error.isEmpty() && out.soe.context.sourceKind=="STATION_AUTO_YX" && run>log)
+                out.backendLog=out.soe;
             if(out.error.isEmpty()){
                 QSettings info(QDir(directory).filePath("project_info.ini"),QSettings::IniFormat);
                 data.station=info.value("Info/stationName").toString();data.manufacturer=info.value("Info/manufacturer").toString();data.createTime=info.value("Info/createTime").toString();

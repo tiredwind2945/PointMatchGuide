@@ -54,7 +54,7 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 | G4 | 8.2.3(b)，高 | **部分覆盖合成信息验证**。当前选择叶子触发并核对输出，未完整验证公式及输入组合。 | 将合成逻辑策略接入当前工作流，冻结公式及参与量，验证约定组合与各通道实际输出，拒绝不支持或歧义逻辑。 |
 | G5 | 8.2.3(c)，高 | **当前未交付自然复归专项入口**。历史 Core 有动作、自然复归及偏差规则，当前页面没有执行入口。 | 在保持触发输入时观察真实自然复归，验证时长、偏差和通道差异；输入清理与自然复归证据分开，中断不伪造复归。 |
 | G6 | 8.2.4(b)(d)，高 | **部分覆盖通信中断策略**。已有指定 IED A/B 网络控制及历史 COMM 策略，当前站内缺少独立可配置的验收流程。 | 提供通信中断与恢复策略、适用信号筛选和过程记录；记录网络腿及实际反馈，明确支持的通信信号范围。 |
-| G7 | 8.2.2(e)，中 | **部分覆盖 SOE 校验**。当前是名称、状态和时间窗 LOG 配对，严格 SOE 源时标等规则未贯通当前入口。 | 提供后台 SOE 与远动 SOE 的专项核对及报告，明确时标来源、品质、配对、误差和缺失处理，保留原始证据。 |
+| G7 | 8.2.2(e)，中 | 站内自动任务可选择严格 SOE，核对源时标、毫秒误差、同点顺序及逐通道合分覆盖。 | 按现场协议确认后台发生时间的来源及容差，并验证绝对授时精度和跨点事件分辨率。 |
 | G8 | 8.2.2(f)，中 | **当前未交付告警直传专项验收**。未找到专项入口、契约及测试；普通遥信和告警文件导入不足以证明覆盖。 | 明确告警直传的数据接口及验收项，接入专项接收、核对、异常提示和过程记录。 |
 | G9 | 8.1(e)，中 | **部分覆盖中断继验**。人工预验收支持原批次继验；当前自动遥信只能在本轮内暂停继续，自动执行中断或运行中退出后，重开工程要求新任务。已结束采集的后台日志待办仍可继续核对。 | 恢复已保存自动进度，复核文件、映射、通道及现场状态；已完成内容保留，未决请求如实处理，禁止静默重发。 |
 
@@ -66,7 +66,7 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 
 [工作流契约的自动策略章节](workflow.md#自动策略与版本重验)明确：旧逐点、自动复归、完整合成及通信/遥测策略保留为 Core/Store 与历史证据契约，当前站内入口以 [simulationpage.qml](../../src/ui/qml/pages/simulationpage.qml) 和 [StationRemoteAutoState](../../src/ui/qml/states/stationremoteautostate.cpp) 为准。
 
-[BackendVerificationTask::verifyLocked](../../src/pointmatch/stationremotecheck/ui/backendverificationtask.cpp) 对当前自动来源执行 `verifyAutomatic` 并保存 `LOG` 结果；严格 `verifySoe` 规则保留在 [BackendVerifier](../../src/pointmatch/stationremotecheck/core/backendverifier.cpp)。底层存在规则不等于已具备当前产品的专项验收流程。
+[BackendVerificationTask::verifyLocked](../../src/pointmatch/stationremotecheck/ui/backendverificationtask.cpp) 根据自动任务冻结的类型执行 `verifyAutomatic`，保存 `LOG` 或 `SOE` 结果；旧来源的 `verifySoe` 规则仍保留在 [BackendVerifier](../../src/pointmatch/stationremotecheck/core/backendverifier.cpp)。
 
 [src/CMakeLists.txt](../../src/CMakeLists.txt) 的 `POINTMATCH_ENABLE_TEST_SECURITY` 默认 OFF；[AccountState](../../src/ui/qml/states/accountstate.cpp) 在关闭时直接允许授权检查。安全差距针对默认交付配置，不将已有权限和审计能力判为完全缺失。
 

@@ -68,7 +68,7 @@ QVariantMap BackendVerificationState::revisionSummary()const
     return {{"id",0},{"revision",0},{"runId",m_snapshot.runId},{"sourceKind",m_snapshot.context.sourceKind},{"sourceRunId",m_snapshot.context.sourceRunId},
         {"sourceEventCount",m_snapshot.master.size()},{"sourceSha256",m_snapshot.sourceSha256},
         {"sourceFile",m_snapshot.sourceFile},{"operatorName",QString()},{"createdAt",QString()},{"checkKind",m_snapshot.checkKind},
-        {"nameThreshold",m_snapshot.nameThreshold},{"windowSeconds",m_snapshot.windowSeconds},{"toleranceMs",m_snapshot.toleranceMs}};
+        {"nameThreshold",m_snapshot.nameThreshold},{"windowSeconds",m_snapshot.windowSeconds},{"toleranceMs",m_snapshot.checkKind=="SOE" && m_snapshot.context.sourceKind=="STATION_AUTO_YX"?m_snapshot.context.basis.value("soeToleranceMs").toInt():m_snapshot.toleranceMs}};
 }
 QVariantMap BackendVerificationState::logImportSummary()const
 {
@@ -325,7 +325,7 @@ void BackendVerificationState::importLog(const QUrl&url)
 }
 void BackendVerificationState::verify(double threshold,int window)
 {
-    if(strictSoe()){m_exporting=false;m_operationFailed=true;m_message=QStringLiteral("本轮需要按完整源时标进行 SOE 专项核对，请填写毫秒容差。");emit changed();return;}
+    if(strictSoe() && m_snapshot.context.sourceKind!="STATION_AUTO_YX"){m_exporting=false;m_operationFailed=true;m_message=QStringLiteral("本轮需要按完整源时标进行 SOE 专项核对，请填写毫秒容差。");emit changed();return;}
     if (!m_imports->accounts()->check()) return;
     if(!canVerify())return;m_working=true;m_operationFailed=false;m_exporting=false;m_message=QStringLiteral("正在核对本轮后台日志。");
     const auto path=m_snapshot.directory;const int id=m_snapshot.runId;const auto actor=m_imports->accounts()->username();

@@ -220,14 +220,18 @@ Column {
         anchors.centerIn: parent; modal: true; closePolicy: Popup.CloseOnEscape
         title: "校核设置"; width: Math.min(480, viewport.width - 24)
         standardButtons: Dialog.Ok | Dialog.Cancel; acceptText: "保存"; acceptObjectName: "btn_simulation_settings_save"
-        onOpened: interval.value = page.automatic.intervalMs
-        onAccepted: page.automatic.saveInterval(interval.value)
+        onOpened: { interval.value = page.automatic.intervalMs; strictSoe.checked = page.automatic.strictSoeEnabled; soeTolerance.value = page.automatic.soeToleranceMs }
+        onAccepted: page.automatic.saveSettings(interval.value, strictSoe.checked, soeTolerance.value)
         onClosed: Qt.callLater(viewport.showLogPrompt)
         contentItem: ColumnLayout {
             spacing: 12
             Label { text: "发送间隔（ms）"; color: page.colors.ink }
             Ui.SpinBox { id: interval; objectName: "spb_simulation_interval"; colors: page.colors; from: 10; to: 300000; value: 200; editable: true; enabled: page.automatic.canConfigure; Accessible.name: "自动遥信发送间隔，毫秒" }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "先将全部可执行点输出置分，再逐点置合、置分。各阶段等待反馈或超时，并保持设定的最小间隔；取反点自动换算模拟输入。"; color: page.colors.muted }
+            Ui.CheckBox { id: strictSoe; objectName: "chk_simulation_strict_soe"; colors: page.colors; text: "启用严格 SOE 核对"; enabled: page.automatic.canConfigure }
+            Label { visible: strictSoe.checked; text: "SOE 源时标容差（ms）"; color: page.colors.ink }
+            Ui.SpinBox { id: soeTolerance; objectName: "spb_simulation_soe_tolerance"; visible: strictSoe.checked; colors: page.colors; from: 0; to: 300000; value: 0; editable: true; enabled: page.automatic.canConfigure; Accessible.name: "SOE 源时标容差，毫秒" }
+            Label { visible: strictSoe.checked; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "按现场要求设置容差；无源时标不通过，仅影响新任务。"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "先全点置分，再逐点合分；阶段间保持设定间隔，取反自动换算。"; color: page.colors.muted }
         }
     }
     Ui.ThemedDialog {
@@ -268,7 +272,7 @@ Column {
             const value = verificationResult.verified ? revision.nameThreshold : threshold.text
             const name = !verificationResult.verified && invalidParameters ? "名称阈值待修正"
                 : Number(value) === 1 ? "完整点名匹配" : "名称阈值 " + value
-            return (verificationResult.verified ? "" : "待应用：") + name + " · 时间窗 "
+            return (verificationResult.verified ? "" : "待应用：") + (page.backend.strictSoe ? "严格 SOE · 时标容差 ±" + revision.toleranceMs + " ms · " : "普通 LOG · ") + name + " · 时间窗 "
                 + (verificationResult.verified ? revision.windowSeconds : windowSeconds.value) + " 秒"
         }
         modal: true; closePolicy: Popup.CloseOnEscape

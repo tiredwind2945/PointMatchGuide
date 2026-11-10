@@ -123,7 +123,7 @@ ColumnLayout {
         radius: 8; color: page.colors.surface; border.color: page.colors.edge
         ColumnLayout {
             id: automaticLogContent; anchors.fill: parent; anchors.margins: 12; spacing: 6
-            Label { text: "本轮后台日志核对 · 必需步骤"; font.bold: true; color: page.colors.ink }
+            Label { objectName: "lbl_report_backend_kind"; text: page.report.summary.backendLogCheckKind === "SOE" ? "本轮严格 SOE 核对 · 容差 ±" + page.report.summary.backendLogToleranceMs + " ms" : "本轮普通 LOG 核对 · 必需步骤"; font.bold: true; color: page.colors.ink }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "日志：" + (page.report.summary.backendLogSourceFile || "尚未导入"); color: page.colors.muted }
             Label { objectName: "lbl_report_backend_events"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "按事件计数：一致 " + page.report.summary.backendPass + " 条 · 可疑 " + page.report.summary.backendSuspect + " 条 · 缺报/多报等异常 " + page.report.summary.backendMissing + " 条"; color: page.colors.muted }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "同一点的各通道、各变位阶段分别核对，一个点可能对应多条事件；事件条数不等于上方点数。"; color: page.colors.muted; font.pixelSize: 12 }

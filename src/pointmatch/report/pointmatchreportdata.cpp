@@ -309,6 +309,10 @@ void PointMatchReportBuilder::appendBackendLogEvidence(ReportData &data,const Ba
     data.backendLog=projection.soe;
     data.backendLog.status=snapshot.runId>0 && snapshot.state=="VERIFIED"?QStringLiteral("VERIFIED"):QStringLiteral("NOT_VERIFIED");
     if(snapshot.context.sourceKind=="STATION_AUTO_YX"){
+        if(snapshot.checkKind=="SOE"){
+            data.backendLog.reason=QStringLiteral("严格 SOE：逐通道核对源时标、毫秒时差、品质、事件顺序及合分阶段覆盖；总召不代替变位证据。");
+            data.contextNotes.append(QStringLiteral("自动遥信任务 %1，严格 SOE 容差 ±%2 ms，核对状态 %3").arg(snapshot.context.sourceRunId).arg(snapshot.toleranceMs).arg(snapshot.state));return;
+        }
         data.backendLog.reason=snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
             ?QStringLiteral("输出 0→1→0，初始化变位与合分日志按通道、状态、顺序一对一核对；基线/终态总召不代替动作复归证据。")
             :QStringLiteral("按冻结主站点名及同一自动任务的逐通道实收遥信与后台日志核对；每点一次变位。");

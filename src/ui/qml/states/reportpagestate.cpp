@@ -49,6 +49,7 @@ QVariantMap ReportPageState::summary()const{
         {"soeCheckRevisionId",d.soe.checkRevisionId},{"soeHistoryRevisionId",d.soe.historyRevisionId},{"soeSourceSha256",d.soe.sourceSha256},
         {"soePass",d.soe.pass},{"soeSuspect",d.soe.suspect},{"soeMissing",d.soe.missing},
         {"backendLogRunId",d.backendLog.runId},{"backendLogState",d.backendLog.runState},
+        {"backendLogCheckKind",d.backendLog.checkKind},{"backendLogToleranceMs",d.backendLog.toleranceMs},
         {"stationAutomatic",m_snapshot.backendLog.context.sourceKind=="STATION_AUTO_YX"},
         {"stationOutputCycle",m_snapshot.backendLog.context.basis.value("outputSequence").toString()=="0-1-0"},
         {"backendLogSourceFile",d.backendLog.sourceFile},
