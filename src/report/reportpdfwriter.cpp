@@ -501,6 +501,46 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         tableRow(cells, detailW, smallFont, false);
     }
     if(masterSim){
+        for (const auto &type : {QStringLiteral("遥信"), QStringLiteral("遥测")}) {
+            bool hasType = false;
+            for (const auto &r : data.rows) hasType |= r.type == type;
+            if (!hasType) continue;
+            const bool yx = type == QStringLiteral("遥信");
+            const auto widths = yx ? calcWidths({0.08,0.19,0.21,0.21,0.15,0.10,0.06},usable)
+                                   : calcWidths({0.08,0.19,0.35,0.16,0.14,0.08},usable);
+            const QStringList headers = yx
+                ? QStringList{"点号","遥信名称","动作时间","复归时间","验收时间","验收人","状态"}
+                : QStringList{"点号","遥测名称","各通道遥测值","验收时间","验收人","状态"};
+            const auto headerLines = wrappedCells(headers,widths,smallFont);
+            painter.setFont(smallFont);
+            const int lineHeight = painter.fontMetrics().height() + 2;
+            const int headerCount = lineCount(headerLines);
+            ensureSpace(40 + (headerCount + 1) * lineHeight + 12);
+            y += 8;
+            painter.setPen(Qt::black);
+            sectionTitle(type + QStringLiteral("验收报告"));
+            drawWrappedRow(headerLines,widths,smallFont,true,0,headerCount);
+            for (const auto &r : data.rows) if (r.type == type) {
+                const QStringList cells = yx
+                    ? QStringList{r.pointNumber,r.name,r.actionTime,r.resetTime,r.acceptanceTime,r.acceptorName,r.status}
+                    : QStringList{r.pointNumber,r.name,r.channelValues,r.acceptanceTime,r.acceptorName,r.status};
+                const auto lines = wrappedCells(cells,widths,smallFont);
+                const int count = lineCount(lines);
+                int offset = 0;
+                while (offset < count) {
+                    int available = (kBottom - y - 6) / lineHeight;
+                    if (available < 1) {
+                        newPage();
+                        drawWrappedRow(headerLines,widths,smallFont,true,0,headerCount);
+                        available = (kBottom - y - 6) / lineHeight;
+                    }
+                    const int chunk = qMin(count - offset,available);
+                    drawWrappedRow(lines,widths,smallFont,false,offset,chunk);
+                    offset += chunk;
+                }
+            }
+        }
+        y += 8;
         auto evidenceRow = [&](const QStringList& cells, const QVector<int>& widths, bool header) {
             painter.setFont(smallFont);
             const QFontMetrics fm(smallFont);

@@ -24,6 +24,7 @@ struct ReportRow
     QString status;          // PASS / FAIL / TIMEOUT
     QString name;
     int ioa = 0;
+    QString pointNumber;     ///< 原始点表点号，与协议 IOA 分别保存。
     QString ref;
     QString type;
     QString sent;
@@ -36,6 +37,7 @@ struct ReportRow
     QString acceptanceTime;
     QString acceptorName;
     QString channelResults;
+    QString channelValues;   ///< 验收时逐通道实收值；缺报保持明确标记。
     // 后台验证列
     QString backendStatus;   // PASS / SUSPECT / NOT_FOUND
     QString backendPointName;// 后台验证使用的主站点表名称

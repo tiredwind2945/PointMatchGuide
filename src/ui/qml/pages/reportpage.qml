@@ -23,7 +23,7 @@ ColumnLayout {
     property int resultFilter: 0
     readonly property bool preAcceptance: report.summary.mode === "master_station_simulation"
     readonly property bool station: report.summary.mode === "station_remote_check"
-    readonly property string fullExportDescription: "导出完整报告，共 " + report.summary.count + " 条明细；筛选仅影响页面显示。"
+    readonly property string fullExportDescription: page.preAcceptance ? "按导出范围生成报告；页面筛选仅影响显示。" : "导出完整报告，共 " + report.summary.count + " 条明细；筛选仅影响页面显示。"
     onVisibleChanged: if (report) report.setActive(visible)
     Component.onCompleted: report.setActive(visible)
     spacing: 10
@@ -52,14 +52,14 @@ ColumnLayout {
                 HeaderAction { objectName: "btn_report_refresh"; text: page.report.busy ? "处理中…" : "刷新"; enabled: !page.report.busy; onClicked: page.report.refresh() }
                 HeaderAction { objectName: "btn_report_verify"; text: "校验报告"; enabled: !page.report.busy; onClicked: verifyFile.open() }
                 HeaderAction {
-                    objectName: "btn_report_excel"; text: "导出完整 Excel"; primary: true
+                    objectName: "btn_report_excel"; text: page.preAcceptance ? "导出 Excel" : "导出完整 Excel"; primary: true
                     enabled: page.report.canExport; onClicked: excelFile.open()
                     Accessible.description: page.fullExportDescription
                     ToolTip.visible: hovered || activeFocus
                     ToolTip.delay: 500; ToolTip.text: page.fullExportDescription
                 }
                 HeaderAction {
-                    objectName: "btn_report_pdf"; text: "导出完整 PDF"
+                    objectName: "btn_report_pdf"; text: page.preAcceptance ? "导出 PDF" : "导出完整 PDF"
                     enabled: page.report.canExport; onClicked: pdfFile.open()
                     Accessible.description: page.fullExportDescription
                     ToolTip.visible: hovered || activeFocus
@@ -73,6 +73,12 @@ ColumnLayout {
         model: page.report.runs; textRole: "title"; valueRole: "id"
         currentIndex: { for(let i=0;i<page.report.runs.length;i++)if(page.report.runs[i].id===(page.report.selectedRun || page.report.summary.runId))return i;return -1 }
         onActivated: page.report.selectRun(currentValue)
+    }
+    RowLayout {
+        visible: page.preAcceptance
+        Label { text: "导出范围"; color: page.colors.muted }
+        Ui.Combo { id: exportScope; objectName: "cmb_report_export_scope"; colors: page.colors; model: ["综合报告", "遥信报告", "遥测报告"] }
+        Label { text: "明细按所选类型导出；过程审计保留完整批次。"; color: page.colors.muted }
     }
     Label { Layout.fillWidth: true; text: page.report.message; visible: text.length>0; wrapMode: Text.Wrap; color: page.colors.accent }
     GridLayout {
@@ -218,8 +224,8 @@ ColumnLayout {
             Label { Layout.fillWidth: true; text: page.report.exportedPath; visible: text.length>0; elide: Text.ElideMiddle; color: page.colors.accent }
         }
     }
-    FileDialog { id: excelFile; objectName: "dlg_report_excel"; title: "导出完整 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile) }
-    FileDialog { id: pdfFile; objectName: "dlg_report_pdf"; title: "导出完整 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile) }
+    FileDialog { id: excelFile; objectName: "dlg_report_excel"; title: page.preAcceptance ? "导出 Excel 验收报告（请选择新文件名）" : "导出完整 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile, page.preAcceptance ? exportScope.currentIndex : 0) }
+    FileDialog { id: pdfFile; objectName: "dlg_report_pdf"; title: page.preAcceptance ? "导出 PDF 验收报告（请选择新文件名）" : "导出完整 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile, page.preAcceptance ? exportScope.currentIndex : 0) }
     FileDialog { id: verifyFile; title: "校验已封存报告"; nameFilters: ["验收报告 (*.xlsx *.pdf)"]; onAccepted: page.report.verifyReport(selectedFile) }
     Ui.ThemedDialog {
         id: details; objectName: "dlg_report_details"; colors: page.colors; title: "逐点验收详情"

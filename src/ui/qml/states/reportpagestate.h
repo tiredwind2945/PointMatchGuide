@@ -35,7 +35,7 @@ public:
     QString exportedPath()const{return m_exportedPath;}
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setActive(bool active);
-    Q_INVOKABLE void exportReport(const QUrl &destination);
+    Q_INVOKABLE void exportReport(const QUrl &destination, int scope = 0);
     Q_INVOKABLE void verifyReport(const QUrl &path);
     Q_INVOKABLE void filter(int status,const QString &type,const QString &search);
     Q_INVOKABLE void showDetails(int row);

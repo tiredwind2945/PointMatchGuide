@@ -34,14 +34,35 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
         book.setColumnWidth(1,11,26);book.setColumnWidth(9,9,48);
     } else if(pre) {
         row(++n,{"运行状态",d.runState});row(++n,{"开始时间",d.runStartTime});row(++n,{"结束时间",d.runFinishTime});
-        book.addSheet(QStringLiteral("人工预验收明细"));row(1,{"人工结论","主站点名","IOA","类型","104接收/命令值","变比转换值","品质","协议时标","现场说明","确认人","确认时间","104通道","各通道动作时间","各通道复归时间"},true);
+        book.addSheet(QStringLiteral("人工预验收明细"));row(1,{"人工结论","主站点名","IOA","类型","104接收/命令值","变比转换值","品质","协议时标","现场说明","确认人","确认时间","104通道","各通道动作时间","各通道复归时间","主站点号"},true);
         QXlsx::Format evidenceFormat; evidenceFormat.setTextWrap(true);
         n=2;for(const auto &r:d.rows) {
-            row(n,{r.status,r.name,QString::number(r.ioa),r.type,r.recv,r.converted,r.quality,r.testTime,r.reason,r.acceptorName,r.acceptanceTime,r.channelResults,r.actionTime,r.resetTime});
+            row(n,{r.status,r.name,QString::number(r.ioa),r.type,r.recv,r.converted,r.quality,r.testTime,r.reason,r.acceptorName,r.acceptanceTime,r.channelResults,r.actionTime,r.resetTime,r.pointNumber});
             for(int i=0;i<3;++i)valid=book.currentWorksheet()->writeString(n,12+i,QStringList{r.channelResults,r.actionTime,r.resetTime}[i],evidenceFormat)&&valid;
             book.setRowHeight(n, qMax(60, r.channelResults.count('\n') * 45 + 70)); ++n;
         }
         book.setColumnWidth(1,14,28); book.setColumnWidth(12,12,75); book.setColumnWidth(13,14,45);
+        for (const auto &type : {QStringLiteral("遥信"), QStringLiteral("遥测")}) {
+            bool hasType = false;
+            for (const auto &r : d.rows) hasType |= r.type == type;
+            if (!hasType) continue;
+            book.addSheet(type + QStringLiteral("验收报告"));
+            const bool yx = type == QStringLiteral("遥信");
+            row(1, yx ? QStringList{"点号", "遥信名称", "动作时间", "复归时间", "验收时间", "验收人", "验收状态", "IOA"}
+                      : QStringList{"点号", "遥测名称", "各通道遥测值", "验收时间", "验收人", "验收状态", "IOA"}, true);
+            n = 2;
+            for (const auto &r : d.rows) if (r.type == type) {
+                const QStringList cells = yx
+                    ? QStringList{r.pointNumber,r.name,r.actionTime,r.resetTime,r.acceptanceTime,r.acceptorName,r.status,QString::number(r.ioa)}
+                    : QStringList{r.pointNumber,r.name,r.channelValues,r.acceptanceTime,r.acceptorName,r.status,QString::number(r.ioa)};
+                for (int i=0; i<cells.size(); ++i)
+                    valid = book.currentWorksheet()->writeString(n,i+1,cells[i],evidenceFormat) && valid;
+                book.setRowHeight(n, qMax(45, (r.channelResults.count('\n') + 1) * 24));
+                ++n;
+            }
+            book.setColumnWidth(1,8,24); book.setColumnWidth(2,2,40);
+            book.setColumnWidth(3,yx ? 4 : 3,60);
+        }
     } else {
     book.addSheet(QStringLiteral("逐点验收明细"));
     row(1,{"结果","点名","IOA","类型","引用","测试值","实收值","误差","原因","测试时间","动作时间","复归时间","验收时间","验收人","通道结果"},true);

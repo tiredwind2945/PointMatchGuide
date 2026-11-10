@@ -70,6 +70,7 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
         ReportRow r;
         r.name = p.name;
         r.ioa = p.ioa;
+        r.pointNumber = QString::number(p.masterPointNo);
         r.type = pointTypeName(p.pointType);
         r.status = c.status.isEmpty() ? QStringLiteral("UNTESTED") : c.status;
         r.recv = e.value;
@@ -95,6 +96,17 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
         const auto pointEvents=byPoint.value(key) + lifecycle;
         const auto comparison=PreAcceptancePolicy::compare(run,pointEvents,p.pointType,p.ioa,cutoff);
         r.channelResults=PreAcceptancePolicy::describe(run,comparison);
+        if (p.pointType == 2) {
+            QStringList values;
+            for (const auto& v : PreAcceptancePolicy::channels(run)) {
+                const int channel = v.toMap().value("channel").toInt();
+                QString value = QStringLiteral("未收到");
+                for (const auto& sample : comparison.samples)
+                    if (sample.channel == channel) { value = sample.value; break; }
+                values << QStringLiteral("通道 %1：%2").arg(channel + 1).arg(value);
+            }
+            r.channelValues = values.join('\n');
+        }
         int resumeSequence = 0;
         for (const auto& event : lifecycle)
             if (event.value == "RESUME" && event.sequence <= cutoff) resumeSequence = qMax(resumeSequence, event.sequence);
@@ -139,4 +151,28 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
     d.rate = d.executed ? 100.0 * d.pass / d.executed : 0;
     d.typeStats = stats;
     return d;
+}
+
+QString PreAcceptanceReportBuilder::selectReportType(ReportData& data, int scope)
+{
+    if (scope < 0 || scope > 2) return QStringLiteral("报告范围无效。");
+    if (scope == 0) return {};
+    const QString type = scope == 1 ? QStringLiteral("遥信") : QStringLiteral("遥测");
+    QVector<ReportRow> rows;
+    for (const auto& row : data.rows) if (row.type == type) rows.append(row);
+    if (rows.isEmpty()) return QStringLiteral("本批次没有可导出的%1点。").arg(type);
+    data.rows = rows;
+    QVector<ReportTypeStat> stats;
+    for (const auto& stat : data.typeStats) if (stat.type == type) stats.append(stat);
+    data.typeStats = stats;
+    data.total = rows.size(); data.executed = 0; data.pass = 0; data.fail = 0;
+    for (const auto& row : rows) {
+        if (row.status == QLatin1String("PASS")) { ++data.executed; ++data.pass; }
+        else if (row.status == QLatin1String("FAIL")) { ++data.executed; ++data.fail; }
+    }
+    data.unexecuted = data.total - data.executed;
+    data.rate = data.executed ? 100.0 * data.pass / data.executed : 0;
+    data.title = QStringLiteral("厂站侧%1人工预验收报告（非外部调度主站正式验收）").arg(type);
+    data.contextNotes.append(QStringLiteral("报告明细及统计仅含%1；接收与命令审计保留完整批次。").arg(type));
+    return {};
 }

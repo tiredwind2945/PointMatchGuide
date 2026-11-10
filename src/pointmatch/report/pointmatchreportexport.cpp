@@ -5,6 +5,7 @@
 #include "report/reportintegrity.h"
 #include "store/metadata/reportauditstore.h"
 #include "pointmatch/common/core/projectmode.h"
+#include "pointmatch/masterstationsimulation/report/preacceptancereportbuilder.h"
 #include "pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h"
 #include <QDir>
 #include <QFile>
@@ -14,16 +15,16 @@
 #include <QJsonObject>
 #include <QUuid>
 
-PointMatchReportExportResult PointMatchReportExport::write(ReportData data,const QString &destination,const QString &configPath)
+PointMatchReportExportResult PointMatchReportExport::write(ReportData data,const QString &destination,const QString &configPath, int scope)
 {
-    return writeForUser(std::move(data),destination,configPath,{});
+    return writeForUser(std::move(data),destination,configPath,{},scope);
 }
-PointMatchReportExportResult PointMatchReportExport::writeForUser(ReportData data,const QString &destination,const QString &configPath,const UserInfo &user)
+PointMatchReportExportResult PointMatchReportExport::writeForUser(ReportData data,const QString &destination,const QString &configPath,const UserInfo &user, int scope)
 {
     PointMatchReportSnapshot snapshot;snapshot.data=std::move(data);
-    return writeSnapshotForUser(std::move(snapshot),destination,configPath,user);
+    return writeSnapshotForUser(std::move(snapshot),destination,configPath,user,scope);
 }
-PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointMatchReportSnapshot snapshot,const QString &destination,const QString &configPath,const UserInfo &user)
+PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointMatchReportSnapshot snapshot,const QString &destination,const QString &configPath,const UserInfo &user, int scope)
 {
     auto &data=snapshot.data;
     PointMatchReportExportResult out;
@@ -33,6 +34,10 @@ PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointM
     if(!authorization.error.isEmpty()){out.error=authorization.error;return out;}
 #endif
     if(!snapshot.error.isEmpty() || !ProjectMode::isValid(data.mode) || data.rows.isEmpty()){out.error=QStringLiteral("没有可导出的执行结果。");return out;}
+    if (data.mode == QLatin1String(ProjectMode::kMasterStationSimulation)) {
+        out.error = PreAcceptanceReportBuilder::selectReportType(data, scope);
+        if (!out.error.isEmpty()) return out;
+    } else if (scope != 0) { out.error = QStringLiteral("当前模式不支持该报告范围。"); return out; }
     const QFileInfo target(destination);const auto suffix=target.suffix().toLower();
     if(suffix!="xlsx"&&suffix!="pdf"){out.error=QStringLiteral("请选择 .xlsx 或 .pdf 文件。");return out;}
     const auto path=target.absoluteFilePath();const auto manifest=path+".sha256.json";

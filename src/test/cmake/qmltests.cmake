@@ -388,6 +388,10 @@ add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmleng
 pmg_add_qml_workflow(pmg_qmlengineeringworkflow_test)
 target_link_libraries(pmg_qmlengineeringworkflow_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlengineeringworkflow COMMAND pmg_qmlengineeringworkflow_test)
+add_test(NAME qmlacceptancereport COMMAND pmg_qmlengineeringworkflow_test acceptanceReportStandardFieldsAndScopes)
+add_test(NAME qmlacceptancereportui COMMAND pmg_qmlengineeringworkflow_test qmlManualCompletionAndValidationExport)
+set_tests_properties(qmlacceptancereport qmlacceptancereportui PROPERTIES TIMEOUT 60 LABELS "ui;report;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlfilecomparison COMMAND pmg_qmlengineeringworkflow_test
     fileComparisonRejectsInvalidRequest rcdComparisonPreservesAnalogPrecision
     fileComparisonRefreshPreservesSnapshot fileComparisonWindowControlsAndLifetime

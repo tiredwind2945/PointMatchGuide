@@ -68,13 +68,13 @@ void ReportPageState::refresh(){
     const int run=m_selectedRun;
     m_reader.setFuture(QtConcurrent::run([directory,run]{return PointMatchReportReader::readCommitted(directory,run);}));emit changed();
 }
-void ReportPageState::exportReport(const QUrl &destination){
+void ReportPageState::exportReport(const QUrl &destination, int scope){
     if(destination.isEmpty()||!canExport())return;
     if(!destination.isLocalFile()){m_message=QStringLiteral("请选择本地保存路径。");emit changed();return;}
-    if(!m_imports->accounts()->authorize(this,"SIGN_REPORT",QStringLiteral("签署并导出报告：")+destination.toLocalFile(),[this,destination]{exportReport(destination);}))return;
+    if(!m_imports->accounts()->authorize(this,"SIGN_REPORT",QStringLiteral("签署并导出报告：")+destination.toLocalFile(),[this,destination,scope]{exportReport(destination,scope);}))return;
     const auto user=m_imports->accounts()->identity();
     const auto data=m_snapshot;const auto config=configPath();m_working=true;
-    m_worker.setFuture(QtConcurrent::run([data,destination,config,user]{return PointMatchReportExport::writeSnapshotForUser(data,destination.toLocalFile(),config,user);}));emit changed();
+    m_worker.setFuture(QtConcurrent::run([data,destination,config,user,scope]{return PointMatchReportExport::writeSnapshotForUser(data,destination.toLocalFile(),config,user,scope);}));emit changed();
 }
 void ReportPageState::verifyReport(const QUrl &path){
     if(!m_imports->accounts()->check(true))return;

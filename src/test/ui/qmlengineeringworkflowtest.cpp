@@ -6,6 +6,7 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/preacceptancestate.h"
+#include "ui/qml/states/reportpagestate.h"
 #include "ui/qml/states/mappingpagestate.h"
 #include "ui/qml/states/filecomparisonstate.h"
 #include "ui/qml/states/validationpagestate.h"
@@ -149,6 +150,72 @@ class QmlEngineeringWorkflowTest final : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void acceptanceReportStandardFieldsAndScopes()
+    {
+        auto run = beginRequest().run;
+        run.channels = {QVariantMap{{"channel",0},{"endpoint","one"}}, QVariantMap{{"channel",1},{"endpoint","two"}}};
+        MasterPointRecord yx; yx.pointType=1; yx.ioa=7; yx.masterPointNo=0; yx.name="开关";
+        MasterPointRecord yc; yc.pointType=2; yc.ioa=16389; yc.masterPointNo=5; yc.name="电压";
+        run.points={yx,yc};
+        const auto now=QDateTime::fromString("2026-10-01T12:00:00.000Z",Qt::ISODateWithMs);
+        QVector<PreAcceptanceEvent> events;
+        for(int i=0;i<6;++i) {
+            auto e=sample(i+1,i<4?1:2,i<4?7:16389); e.channel=i%2;
+            e.value=i<2?"1":i<4?"0":i==4?"10.1":"10.105";
+            e.protocolTime=now.addSecs(i); e.receivedAt=e.protocolTime; events.append(e);
+        }
+        auto a=verdict(); a.sampleSequence=4; a.acceptedAt=now.addSecs(10);
+        auto b=a; b.type=2; b.ioa=16389; b.sampleSequence=6;
+        const auto report=PreAcceptanceReportBuilder::build("工程",run,events,{a,b});
+        QCOMPARE(report.rows[0].pointNumber,QString("0"));
+        QCOMPARE(report.rows[1].pointNumber,QString("5"));
+        QVERIFY(report.rows[0].actionTime.contains("通道 1") && report.rows[0].resetTime.contains("通道 2"));
+        QVERIFY(report.rows[1].channelResults.contains("值=10.1") && report.rows[1].channelResults.contains("值=10.105"));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto config=dir.filePath("config.db");
+        for (int scope=0;scope<=2;++scope) {
+            const auto result=PointMatchReportExport::write(report,dir.filePath(QString("report%1.xlsx").arg(scope)),config,scope);
+            QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+            QVERIFY(PointMatchReportExport::verify(result.path,config).isEmpty());
+            QXlsx::Document book(result.path); QVERIFY(book.load());
+            QVERIFY(book.selectSheet("报告总览"));
+            QMap<QString,QString> summary;
+            for (int line=3;line<35;++line) summary[book.read(line,1).toString()]=book.read(line,2).toString();
+            QCOMPARE(summary.value("可测试点"),scope==0?QString("2"):QString("1"));
+            QCOMPARE(summary.value("人工确认通过"),scope==0?QString("2"):QString("1"));
+            if(scope!=2) {
+                QVERIFY(book.selectSheet("遥信验收报告")); QCOMPARE(book.read(2,1).toString(),QString("0"));
+                QCOMPARE(book.read(2,2).toString(),QString("开关"));
+                QVERIFY(book.read(2,3).toString().contains("通道 1"));
+                QVERIFY(book.read(2,4).toString().contains("通道 2"));
+                QCOMPARE(book.read(2,6).toString(),QString("测试员"));
+            } else QVERIFY(!book.selectSheet("遥信验收报告"));
+            if(scope!=1) {
+                QVERIFY(book.selectSheet("遥测验收报告")); QCOMPARE(book.read(2,1).toString(),QString("5"));
+                QVERIFY(book.read(2,3).toString().contains("通道 1：10.1"));
+                QVERIFY(book.read(2,3).toString().contains("通道 2：10.105"));
+                QCOMPARE(book.read(2,7).toString(),QString("16389"));
+            } else QVERIFY(!book.selectSheet("遥测验收报告"));
+            QVERIFY(book.selectSheet("接收与命令记录")); QCOMPARE(book.read(7,1).toString(),QString("6"));
+            const auto pdf=PointMatchReportExport::write(report,dir.filePath(QString("report%1.pdf").arg(scope)),config,scope);
+            QVERIFY2(pdf.error.isEmpty(),qPrintable(pdf.error));
+            QVERIFY(PointMatchReportExport::verify(pdf.path,config).isEmpty());
+            const auto capture=qEnvironmentVariable("PMG_STANDARD_REPORT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(QFile::copy(pdf.path,capture+QString::number(scope)+".pdf"));
+        }
+        auto missing=report; missing.rows.removeLast();
+        QVERIFY(!PreAcceptanceReportBuilder::selectReportType(missing,2).isEmpty());
+        QVERIFY(!PreAcceptanceReportBuilder::selectReportType(missing,3).isEmpty());
+        auto noTimestamp=events; noTimestamp[0].protocolTime={}; noTimestamp.remove(2,2);
+        auto incomplete=a; incomplete.sampleSequence=2;
+        const auto truthful=PreAcceptanceReportBuilder::build("工程",run,noTimestamp,{incomplete});
+        QVERIFY(truthful.rows[0].actionTime.contains("无协议时标"));
+        QVERIFY(truthful.rows[0].resetTime.contains("未收到"));
+        noTimestamp.removeLast();
+        const auto missingChannel=PreAcceptanceReportBuilder::build("工程",run,noTimestamp,{a,b});
+        QVERIFY(missingChannel.rows[1].channelValues.contains("通道 2：未收到"));
+    }
 
     void multiChannelPolicyAndFrozenEvidence()
     {
@@ -841,6 +908,24 @@ private slots:
         QCOMPARE(report.data.fail, 1);
         QCOMPARE(report.data.rows[1].converted, QString("5"));
         QVERIFY(report.data.contextNotes.join("\n").contains("静态校验"));
+        WorkflowState workflow;
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"workflow",QVariant::fromValue(&workflow)}, {"imports",QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first()); QVERIFY(window);
+        auto* reportState=qobject_cast<ReportPageState*>(imports.report()); QVERIFY(reportState);
+        QTRY_VERIFY(workflow.canEnter(4)); workflow.setCurrentPage(4);
+        QTRY_VERIFY(!reportState->busy() && reportState->canExport());
+        auto* scope=findVisualItem(window->contentItem(),"cmb_report_export_scope"); QVERIFY(scope);
+        QVERIFY(scope->isVisible()); QVERIFY(scope->setProperty("currentIndex",2));
+        auto* dialog=window->findChild<QObject*>("dlg_report_excel"); QVERIFY(dialog);
+        const auto scopedPath=f.source.filePath("analog-only.xlsx");
+        QVERIFY(dialog->setProperty("selectedFile",QUrl::fromLocalFile(scopedPath)));
+        QVERIFY(QMetaObject::invokeMethod(dialog,"accepted"));
+        QTRY_VERIFY(!reportState->busy()); QVERIFY2(QFileInfo::exists(scopedPath),qPrintable(reportState->message()));
+        QXlsx::Document scoped(scopedPath); QVERIFY(scoped.load());
+        QVERIFY(scoped.selectSheet("遥测验收报告")); QVERIFY(!scoped.selectSheet("遥信验收报告"));
     }
     void mappingPageRefreshAndFailedEditPreservation()
     {
