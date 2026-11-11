@@ -557,19 +557,6 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
                 ToolbarAction {
-                    id: moreOperations; objectName: "btn_network_more"
-                    text: "更多操作"
-                    visible: page.network.projectMode === "station_remote_check" && (page.network.active104 || page.network.activeServer)
-                    enabled: page.network.canStopServices
-                    onClicked: operations.popup(moreOperations, 0, -operations.height)
-                    Ui.Menu {
-                        id: operations; objectName: "menu_network_operations"; colors: page.colors
-                        onClosed: (moreOperations.visible ? moreOperations : establishButton).forceActiveFocus(Qt.OtherFocusReason)
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_connect104"; visible: page.network.projectMode === "station_remote_check" && page.network.active104; text: "断开 104"; onTriggered: page.network.disconnect104() }
-                        Ui.MenuItem { colors: page.colors; objectName: "btn_network_start_server"; visible: page.network.projectMode === "station_remote_check" && page.network.activeServer; text: "停止 61850"; onTriggered: page.network.stopServer() }
-                    }
-                }
-                ToolbarAction {
                     objectName: "btn_network_retry_failed"
                     text: "重试失败项"; flat: true
                     visible: page.network.startupFailed && (page.network.active104 || page.network.activeServer)

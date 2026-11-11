@@ -402,6 +402,63 @@ private slots:
         state.confirmNetwork(false);
     }
 
+    void directCarrierMultipleAddresses()
+    {
+        const QString subnet = "192.0.2.";
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        NetworkInterfaceInfo carrier; carrier.name = "eth1";
+        carrier.ip = "203.0.113.10"; carrier.netmask = "255.255.255.0";
+        carrier.ipv4Entries = {{carrier.ip, carrier.netmask},
+                               {"203.0.113.20", "255.255.255.0"},
+                               {subnet + "9", "255.0.255.0"},
+                               {subnet + "10", "255.255.255.0"},
+                               {subnet + "11", "255.255.255.128"}};
+        NetworkInterfaceInfo second; second.name = "eth2";
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {},
+                               [&] { return QVector<NetworkInterfaceInfo>{carrier, second}; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        state.setField("directLink", true);
+        state.setReceiver(0, "ip", subnet + "21");
+        state.setReceiver(1, "ip", subnet + "22");
+        state.setReceiver(0, "directInterface", "eth1");
+        state.setReceiver(1, "directInterface", "eth2");
+
+        // Neither a different subnet nor an invalid mask can satisfy the plan.
+        const auto candidates = carrier.ipv4Entries;
+        carrier.ipv4Entries = {candidates[0], candidates[1], candidates[2]};
+        state.startServer();
+        QVERIFY(state.preview().isEmpty());
+        QVERIFY(state.serverMessage().contains("无法使用直连承载网卡 eth1 的任何 IPv4"));
+
+        // Select the first complete match, retaining its own mask; later matches do not block it.
+        carrier.ipv4Entries = candidates;
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        const auto saved = ChannelConfigRepository::read(fixture.directory.path());
+        QVERIFY(saved.error.isEmpty());
+        const auto selected = QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8())
+                                  .object().value("directCarrier").toObject();
+        QCOMPARE(selected.value("leg").toString(), QString("A"));
+        QCOMPARE(selected.value("ip").toString(), subnet + "10");
+        QCOMPARE(selected.value("mask").toString(), QString("255.255.255.0"));
+        state.confirmNetwork(false);
+
+        // With several matching addresses, preserve the existing first-address behavior.
+        carrier.ipv4Entries = {{subnet + "11", "255.255.255.128"},
+                               {subnet + "10", "255.255.255.0"}};
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        const auto reordered = ChannelConfigRepository::read(fixture.directory.path());
+        QVERIFY(reordered.error.isEmpty());
+        const auto first = QJsonDocument::fromJson(reordered.server.receiverNetworkJson.toUtf8())
+                               .object().value("directCarrier").toObject();
+        QCOMPARE(first.value("ip").toString(), subnet + "11");
+        QCOMPARE(first.value("mask").toString(), QString("255.255.255.128"));
+        state.confirmNetwork(false);
+    }
+
     void unifiedDirectStartupPreparesCurrentCarrierOnce()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));

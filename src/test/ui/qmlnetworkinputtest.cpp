@@ -440,6 +440,15 @@ private slots:
         }
     }
 
+    void stationOffersOnlyUnifiedDisconnect()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        QVERIFY(page.item("btn_network_establish"));
+        QVERIFY(!page.item("btn_network_more"));
+        QVERIFY(!page.item("btn_network_connect104"));
+        QVERIFY(!page.item("btn_network_start_server"));
+    }
+
     void commonAddressLengthInput()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));

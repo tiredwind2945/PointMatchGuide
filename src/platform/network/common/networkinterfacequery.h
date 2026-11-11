@@ -4,6 +4,12 @@
 #include <QStringList>
 #include <QVector>
 
+struct NetworkIpv4Address
+{
+    QString ip;
+    QString netmask;
+};
+
 /// 一张网卡的只读 IPv4 与链路状态快照。
 struct NetworkInterfaceInfo
 {
@@ -14,6 +20,8 @@ struct NetworkInterfaceInfo
     QString gateway;
     bool up = false;
     bool valid = false;
+    // 可选的地址与掩码配对快照；未提供时仍可使用 ip/netmask。
+    QVector<NetworkIpv4Address> ipv4Entries;
 };
 
 namespace NetworkInterfaceQuery {

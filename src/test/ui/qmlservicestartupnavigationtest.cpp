@@ -326,7 +326,7 @@ private slots:
         for (const auto &mode : {ProjectMode::kStationRemoteCheck, ProjectMode::kMasterStationPointMatch,
                                 ProjectMode::kMasterStationSimulation, ProjectMode::kSequenceForwarding})
             QTest::newRow(mode) << QString(mode) << QString("success");
-        for (const auto *scenario : {"leave-return", "cancel", "cancel-helper", "helper-failure", "save-failure", "client-save-failure", "bad-104", "bad-server"})
+        for (const auto *scenario : {"leave-return", "cancel", "cancel-helper", "helper-failure", "save-failure", "client-save-failure", "bad-104", "bad-server", "stop-104", "stop-server"})
             QTest::newRow(scenario) << QString(ProjectMode::kStationRemoteCheck) << QString(scenario);
     }
     void unifiedStartup()
@@ -405,23 +405,29 @@ private slots:
                     QCOMPARE(network.server(), retainedServer); QCOMPARE(helperCalls, 1); QCOMPARE(started.size(), 2);
                     QCOMPARE(completed.size(), 1); QCOMPARE(workflow.currentPage(), 3); QVERIFY(!network.startupFailed());
                 }
-                if (scenario == "success" || scenario == "leave-return") {
+                if (scenario == "success" || scenario == "leave-return" || scenario.startsWith("stop-")) {
                     if (policy.channel104) {
                         QTRY_VERIFY(server.hasPendingConnections()); auto *peer = server.nextPendingConnection(); QVERIFY(peer);
                         QTRY_VERIFY(peer->bytesAvailable() >= 6); QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
                         QVERIFY(!network.servicesReady()); peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
                     }
                     QTRY_VERIFY(network.servicesReady() && !network.startupInProgress()); QVERIFY(!network.startupFailed());
-                    QCOMPARE(started.size(), 1); QCOMPARE(completed.size(), scenario == "success" ? 1 : 0);
-                    QCOMPARE(workflow.currentPage(), scenario == "success" ? 3 : 2);
+                    QCOMPARE(started.size(), 1); QCOMPARE(completed.size(), scenario == "leave-return" ? 0 : 1);
+                    QCOMPARE(workflow.currentPage(), scenario == "leave-return" ? 2 : 3);
                     // A subsequent notification cannot re-arm navigation; an explicit ready action can.
                     workflow.setCurrentPage(2); network.refreshRecovery(); QCOMPARE(workflow.currentPage(), 2);
                     network.establishChannels(); QCOMPARE(workflow.currentPage(), 3); QCOMPARE(started.size(), 2);
-                    QCOMPARE(completed.size(), scenario == "success" ? 2 : 1);
+                    QCOMPARE(completed.size(), scenario == "leave-return" ? 1 : 2);
+                    if (scenario == "stop-104") network.disconnect104();
+                    if (scenario == "stop-server") network.stopServer();
+                    if (scenario.startsWith("stop-")) {
+                        QTRY_VERIFY(!network.active104() && !network.activeServer());
+                        QVERIFY(!network.servicesReady());
+                    }
                 }
             }
         }
-        if (scenario != "success" && scenario != "leave-return" && scenario != "client-save-failure") {
+        if (scenario != "success" && scenario != "leave-return" && scenario != "client-save-failure" && !scenario.startsWith("stop-")) {
             QCOMPARE(workflow.currentPage(), 2); QCOMPARE(completed.size(), 0);
             QVERIFY(!network.active104()); QVERIFY(!network.activeServer()); QVERIFY(!server.hasPendingConnections());
         }

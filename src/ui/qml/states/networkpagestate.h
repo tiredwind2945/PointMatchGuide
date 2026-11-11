@@ -205,6 +205,7 @@ private:
     void save(bool serverSection, bool startupAuthorized = false, bool serverPlanPrepared = false);
     void advanceStartup();
     void cancelStartup();
+    void cancelStartupOperation();
     void settleChannelOperation();
     bool clientChannelsReady() const;
     bool clientsConnecting() const;

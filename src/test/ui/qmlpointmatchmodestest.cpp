@@ -3977,7 +3977,7 @@ QtObject {
                 QVERIFY(window->grabWindow().save(QDir(capture).filePath(mode + ".png")));
             workflow.setCurrentPage(2);
             QTest::qWait(30);
-            QVERIFY(window->findChild<QObject*>("btn_network_start_server"));
+            QVERIFY(!window->findChild<QObject*>("btn_network_start_server"));
             auto* stopServices = window->findChild<QObject*>("btn_network_establish");
             QVERIFY(stopServices);
             QCOMPARE(stopServices->property("text").toString(), QString("建立通道"));

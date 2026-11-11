@@ -19,6 +19,7 @@
 #include "ui/qml/states/masterstationcommandstate.h"
 #include "store/configuration/channelconfigstore.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "platform/privilege/privilegedsockettransfer.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QQuickWindow>
@@ -338,6 +339,57 @@ private slots:
         QCOMPARE(started.size(), 2);
     }
 #ifdef Q_OS_LINUX
+    void unifiedStartupStopsOnAccountLock_data()
+    {
+        QTest::addColumn<bool>("duringHelper");
+        QTest::newRow("network-preview") << false;
+        QTest::newRow("network-helper") << true;
+    }
+    void unifiedStartupStopsOnAccountLock()
+    {
+        QFETCH(bool, duringHelper);
+        QCoreApplication::setApplicationName("QmlStartupLock-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ImportPageState imports; auto *accounts = imports.accounts();
+        accounts->initialize(); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->login("admin", "admin123"); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 15000);
+        accounts->changePassword("admin123", password()); QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(), 20000);
+        QVERIFY(accounts->ready());
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        ChannelConfigStore config; config.setDatabase(fixture.db); config.createTables();
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='station_remote_check'"));
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
+        int helperCalls = 0; QString helperError;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                ++helperCalls;
+                QFile request(path);
+                if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
+                else {
+                    const auto socketPath = QJsonDocument::fromJson(request.readAll()).object().value("socket").toString();
+                    if (!PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &helperError) && helperError.isEmpty())
+                        helperError = "Cannot transfer test listener";
+                }
+                process->start("sh", {"-c", helperError.isEmpty() ? "sleep 1; printf '{}'" : "exit 1"});
+            });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(network.ready() && !network.parametersFrozen());
+        network.setChannel(0, true, "127.0.0.1");
+        network.setField("netcard", "eth0"); network.setField("ip", "192.0.2.10");
+        network.setField("mask", "255.255.255.0"); network.setField("sync", false);
+        network.setReceiver(0, "ip", "192.0.2.21");
+        if (network.receivers().size() > 1) network.setReceiver(1, "ip", "203.0.113.30");
+        network.establishChannels(); QVERIFY(accounts->pending()); accounts->confirmOperation(password());
+        QTRY_VERIFY_WITH_TIMEOUT(!network.preview().isEmpty(), 15000);
+        QVERIFY(network.startupInProgress());
+        if (duringHelper) { network.confirmNetwork(true); QCOMPARE(helperCalls, 1); QVERIFY(network.busy()); }
+        accounts->refreshUsers();
+        QVERIFY(!network.startupInProgress()); QVERIFY(network.preview().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy() && !network.busy() && !network.cancelingStartup(), 15000);
+        QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
+        QCOMPARE(helperCalls, duringHelper ? 1 : 0);
+        QVERIFY(!network.server()); QVERIFY(!network.activeServer()); QVERIFY(!network.active104());
+        QCOMPARE(network.startupStatus(), QString("本次建立已取消"));
+    }
     void unifiedDirectStartupRevalidatesCarrierAfterAuthorization()
     {
         QCoreApplication::setApplicationName("QmlDirectAuthorization-" + QUuid::createUuid().toString(QUuid::WithoutBraces));

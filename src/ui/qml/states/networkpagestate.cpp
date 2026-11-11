@@ -113,9 +113,12 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
 #endif
         for (const auto &address : card.addressEntries()) {
             if (address.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
-            info.ip = address.ip().toString();
-            info.netmask = address.netmask().toString();
-            break;
+            const NetworkIpv4Address entry{address.ip().toString(), address.netmask().toString()};
+            info.ipv4Entries.append(entry);
+            if (info.ip.isEmpty()) {
+                info.ip = entry.ip;
+                info.netmask = entry.netmask;
+            }
         }
         interfaces.append(info);
     }
@@ -166,8 +169,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(imports->accounts(), &AccountState::changed, this, [this] {
         if (startupInProgress() && !canOperate()) {
-            cancelStartup();
-            emit serviceStartupAborted();
+            cancelStartupOperation();
         }
         emit changed();
     });
@@ -477,7 +479,12 @@ void NetworkPageState::stopAllServices()
 }
 void NetworkPageState::cancelEstablishChannels()
 {
-    if (!startupInProgress() || m_cancelingStartup || !canOperate()) return;
+    if (!canOperate()) return;
+    cancelStartupOperation();
+}
+void NetworkPageState::cancelStartupOperation()
+{
+    if (!startupInProgress() || m_cancelingStartup) return;
     m_cancelingStartup = true;
     m_masterReconnectEligible = false;
     cancelStartup();
@@ -1238,6 +1245,7 @@ QString NetworkPageState::prepareServer()
     const bool useB = s.netType == "B";
     Iec61850NetworkSettings networkA{s.netcard, s.localIp, s.localMask, s.localGateway};
     Iec61850NetworkSettings networkB{s.netcardB, s.localIpB, s.localMaskB, s.localGatewayB};
+    QVector<Iec61850NetworkSettings> directNetworks;
     if (m_receivers.directLink) {
         QString carrier;
         bool hasEnabledReceiver = false;
@@ -1249,20 +1257,30 @@ QString NetworkPageState::prepareServer()
         if (carrier.isEmpty())
             return QStringLiteral("请为第一个启用的接收方选择直连网卡。");
         bool found = false;
-        Iec61850NetworkSettings directNetwork;
         for (const auto &card : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
             if (card.name != carrier) continue;
-            directNetwork = {card.name, card.ip, card.netmask, {}};
+            if (card.ipv4Entries.isEmpty()) {
+                directNetworks.append({card.name, card.ip, card.netmask, {}});
+            } else {
+                for (const auto &entry : card.ipv4Entries)
+                    directNetworks.append({card.name, entry.ip, entry.netmask, {}});
+            }
             found = true;
             break;
         }
         if (!found)
             return QStringLiteral("直连承载网卡 %1 不存在，请刷新网卡列表并重新选择。").arg(carrier);
-        const auto networkError = Iec61850NetworkValidation::validate(directNetwork);
-        if (!networkError.isEmpty())
+        QString networkError;
+        QVector<Iec61850NetworkSettings> validNetworks;
+        for (const auto &network : directNetworks) {
+            const auto error = Iec61850NetworkValidation::validate(network);
+            if (error.isEmpty()) validNetworks.append(network);
+            else if (networkError.isEmpty()) networkError = error;
+        }
+        if (validNetworks.isEmpty())
             return QStringLiteral("直连承载网卡 %1 的 IPv4 地址或掩码无效：%2\n请在系统中配置该网卡的 IPv4 地址和掩码，或选择已配置的网卡后重试。")
                 .arg(carrier, networkError);
-        if (useB) networkB = directNetwork; else networkA = directNetwork;
+        directNetworks = validNetworks;
     }
     QVector<Iec61850IedAddressRow> rows;
     QVector<Iec61850ServiceEndpoint> endpoints;
@@ -1279,9 +1297,35 @@ QString NetworkPageState::prepareServer()
     if (endpoints.isEmpty()) return QStringLiteral("所选 IED 没有服务 IP，请核对 SCD 中的地址。");
     auto error = Iec61850DualNetworkPolicy::validateBindings(endpoints, s.dualNetworkEnabled);
     if (!error.isEmpty()) return error;
-    error = ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB,
-        useB, s.dualNetworkEnabled, rows, &m_plan);
-    if (!error.isEmpty()) return error;
+    if (m_receivers.directLink) {
+        Iec61850NetworkSettings match;
+        bool matched = false;
+        QString firstError;
+        for (const auto &network : directNetworks) {
+            ReceiverNetworkPlan candidate;
+            const auto candidateError = ReceiverNetworkPlanPolicy::build(m_receivers,
+                useB ? networkA : network, useB ? network : networkB,
+                useB, s.dualNetworkEnabled, rows, &candidate);
+            if (!candidateError.isEmpty()) {
+                if (firstError.isEmpty()) firstError = candidateError;
+                continue;
+            }
+            match = network;
+            m_plan = candidate;
+            matched = true;
+            break;
+        }
+        if (!matched) {
+            if (directNetworks.size() == 1) return firstError;
+            return QStringLiteral("当前配置无法使用直连承载网卡 %1 的任何 IPv4 地址及掩码：%2")
+                .arg(directNetworks.first().netcard, firstError);
+        }
+        if (useB) networkB = match; else networkA = match;
+    } else {
+        error = ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB,
+            useB, s.dualNetworkEnabled, rows, &m_plan);
+        if (!error.isEmpty()) return error;
+    }
     // 直连暂不支持对时；保留交换机方案的设置，切回后仍可使用。
     m_sync = {!m_receivers.directLink && Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync), s.sntpServer, s.sntpInterface};
     error = Iec61850TimeSyncConfigPolicy::validateInput(m_sync, false, useB && !s.dualNetworkEnabled ? s.netcardB : s.netcard);
@@ -1357,6 +1401,7 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized, bool ser
 void NetworkPageState::connect104() { save(false); }
 void NetworkPageState::disconnect104()
 {
+    if (projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck)) { stopAllServices(); return; }
     cancelStartup();
     emit serviceStartupAborted();
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kMasterStationSimulation)) { emit servicesStopRequested(); return; }
@@ -1639,6 +1684,7 @@ void NetworkPageState::launchServer(qintptr socket)
 }
 void NetworkPageState::stopServer()
 {
+    if (projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck)) { stopAllServices(); return; }
     cancelStartup();
     emit serviceStartupAborted();
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kSequenceForwarding)) { emit servicesStopRequested(); return; }
