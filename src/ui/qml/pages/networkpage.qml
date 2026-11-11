@@ -1210,7 +1210,7 @@ ColumnLayout {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: page.f.dual ? 2 : 1
                                                     Label { text: "设备类型"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetCombo { objectName: "cmb_network_receiver_type_" + index; onCard: true; Layout.fillWidth: true; implicitWidth: 100; model: ["通信网关机 / 远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: page.network.setReceiver(index, "role", currentIndex === 0 ? "remote" : "backend") }
+                                                    NetCombo { objectName: "cmb_network_receiver_type_" + index; onCard: true; Layout.fillWidth: true; implicitWidth: 100; model: ["通信网关机 / 远动机", "监控后台"]; currentIndex: receiver.role === "backend" ? 1 : 0; onActivated: function(selectedIndex) { page.network.setReceiver(index, "role", selectedIndex === 0 ? "remote" : "backend") } }
                                                 }
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1
@@ -1265,7 +1265,11 @@ ColumnLayout {
                                                             return -1
                                                         }
                                                         displayText: currentIndex >= 0 ? currentText : (receiver.directInterface || "请选择网卡")
-                                                        onActivated: page.network.setReceiver(index, "directInterface", currentValue)
+                                                        onActivated: function(selectedIndex) {
+                                                            const cards = page.network.interfaces
+                                                            if (selectedIndex >= 0 && selectedIndex < cards.length)
+                                                                page.network.setReceiver(index, "directInterface", cards[selectedIndex].name)
+                                                        }
                                                     }
                                                 }
                                             }

@@ -1419,6 +1419,10 @@ private slots:
         state.setField("directLink", true);
         state.setReceiver(0, "ip", "192.0.2.21");
         state.setReceiver(1, "ip", "192.0.2.22");
+        auto *role1 = page.item("cmb_network_receiver_type_1"); QVERIFY(role1);
+        QVERIFY(QMetaObject::invokeMethod(role1, "activated", Q_ARG(int, 0)));
+        QCOMPARE(state.receivers()[0].toMap().value("role").toString(), QString("remote"));
+        QCOMPARE(state.receivers()[1].toMap().value("role").toString(), QString("remote"));
         auto *card0 = page.item("cmb_network_receiver_card_0"); QVERIFY(card0);
         auto *card1 = page.item("cmb_network_receiver_card_1"); QVERIFY(card1);
         QVERIFY(page.focus(card0));
@@ -1432,12 +1436,14 @@ private slots:
         QTest::keyClick(page.window, Qt::Key_Down);
         QTest::keyClick(page.window, Qt::Key_Return);
         QTRY_COMPARE(state.receivers()[1].toMap().value("directInterface").toString(), QString("eth2"));
-        state.establishChannels();
-        QVERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空"));
+        auto *establish = page.item("btn_network_establish"); QVERIFY(establish);
+        QVERIFY(page.click(establish));
+        QTRY_VERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空"));
         QCOMPARE(state.receivers()[0].toMap().value("directInterface").toString(), QString("eth1"));
         QCOMPARE(state.receivers()[1].toMap().value("directInterface").toString(), QString("eth2"));
         QCOMPARE(card0->property("displayText").toString(), QString("eth1"));
         QCOMPARE(card1->property("displayText").toString(), QString("eth2"));
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
     void directAccessAddsSecondReceiverOnce()
     {
