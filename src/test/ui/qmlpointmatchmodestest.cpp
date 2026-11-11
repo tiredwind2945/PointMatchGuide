@@ -3812,9 +3812,9 @@ QtObject {
         QVERIFY(network->parametersFrozen());
         QVERIFY(network->canStopServices());
         workflow.setCurrentPage(2);
-        QTRY_VERIFY(window->findChild<QQuickItem*>("btn_network_more"));
-        auto* more = window->findChild<QQuickItem*>("btn_network_more");
-        auto* networkPage = more;
+        QTRY_VERIFY(window->findChild<QQuickItem*>("btn_network_establish"));
+        QVERIFY(!window->findChild<QQuickItem*>("btn_network_more"));
+        auto* networkPage = window->findChild<QQuickItem*>("btn_network_establish");
         while (networkPage && networkPage->property("network").value<QObject*>() != network)
             networkPage = networkPage->parentItem();
         QVERIFY(networkPage);
