@@ -1416,8 +1416,9 @@ private slots:
         NetworkInputPage page;
         NetworkInterfaceInfo first; first.name = "eth1";
         NetworkInterfaceInfo second; second.name = "eth2";
+        QVector<NetworkInterfaceInfo> interfaces{first, second};
         NetworkPageState state(&page.imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {},
-                               [=] { return QVector<NetworkInterfaceInfo>{first, second}; });
+                               [&interfaces] { return interfaces; });
         QVERIFY(page.open("station_remote_check"));
         QTRY_VERIFY(state.ready());
         auto *root = page.item("scv_network_page");
@@ -1445,6 +1446,22 @@ private slots:
         QTest::keyClick(page.window, Qt::Key_Down);
         QTest::keyClick(page.window, Qt::Key_Return);
         QTRY_COMPARE(state.receivers()[1].toMap().value("directInterface").toString(), QString("eth2"));
+        NetworkInterfaceInfo added; added.name = "eth0";
+        interfaces.prepend(added); state.refreshInterfaces();
+        QCOMPARE(state.interfaces().size(), 3);
+        QTRY_COMPARE(card0->property("count").toInt(), 3);
+        QTRY_COMPARE(card0->property("currentIndex").toInt(), 1);
+        QTRY_COMPARE(card1->property("currentIndex").toInt(), 2);
+        interfaces.removeAt(1); state.refreshInterfaces();
+        QTRY_COMPARE(card0->property("currentIndex").toInt(), -1);
+        QCOMPARE(card0->property("displayText").toString(), QString("eth1"));
+        QTRY_COMPARE(card1->property("currentIndex").toInt(), 1);
+        interfaces = {second, first}; state.refreshInterfaces();
+        QTRY_COMPARE(card0->property("currentIndex").toInt(), 1);
+        QTRY_COMPARE(card1->property("currentIndex").toInt(), 0);
+        interfaces = {first, second}; state.refreshInterfaces();
+        QTRY_COMPARE(card0->property("currentIndex").toInt(), 0);
+        QTRY_COMPARE(card1->property("currentIndex").toInt(), 1);
         auto *establish = page.item("btn_network_establish"); QVERIFY(establish);
         QVERIFY(page.click(establish));
         QTRY_VERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空"));

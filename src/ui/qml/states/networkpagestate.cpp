@@ -980,10 +980,14 @@ QVariantList NetworkPageState::receivers() const
 void NetworkPageState::refreshInterfaces()
 {
     if (busy() || activeServer()) return;
-    m_interfaces.clear();
+    QVariantList interfaces;
     for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
-        m_interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
-                                       {"ip", info.ip}, {"mask", info.netmask}});
+        interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
+                                      {"ip", info.ip}, {"mask", info.netmask}});
+    }
+    if (m_interfaces != interfaces) {
+        m_interfaces = std::move(interfaces);
+        emit interfacesChanged();
     }
     refreshRecovery();
 }

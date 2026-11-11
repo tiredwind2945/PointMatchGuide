@@ -52,7 +52,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(int max104Channels READ max104Channels NOTIFY changed)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
     Q_PROPERTY(QVariantList channelDiagnostics READ channelDiagnostics NOTIFY channelDiagnosticsChanged)
-    Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
+    Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY interfacesChanged)
     Q_PROPERTY(QVariantList ieds READ ieds NOTIFY iedsChanged)
     Q_PROPERTY(int iedCount READ iedCount NOTIFY iedsChanged)
     Q_PROPERTY(QAbstractItemModel* iedModel READ iedModel CONSTANT)
@@ -180,6 +180,7 @@ signals:
     void currentYx(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void currentYc(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void changed();
+    void interfacesChanged();
     void fieldsChanged();
     void iedsChanged();
     void receiversChanged();

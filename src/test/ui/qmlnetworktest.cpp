@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QMetaProperty>
 
 class QmlNetworkTest : public QObject
 {
@@ -167,6 +168,64 @@ private slots:
             QCOMPARE(row.value("title").toString(), name);
             names.insert(name);
         }
+    }
+    void interfaceNotificationsAreIndependent()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
+        QVector<NetworkInterfaceInfo> interfaces;
+        for (int i = 0; i < 128; ++i) {
+            NetworkInterfaceInfo info;
+            info.name = QString("eth%1").arg(i);
+            info.ip = QString("192.0.2.%1").arg(i + 1);
+            info.netmask = "255.255.255.0";
+            interfaces.append(info);
+        }
+        ImportPageState imports;
+        NetworkPageState state(&imports, {}, {}, [&interfaces] { return interfaces; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !imports.busy());
+        QCOMPARE(state.interfaces().size(), 128);
+        const auto property = state.metaObject()->property(state.metaObject()->indexOfProperty("interfaces"));
+        QCOMPARE(property.notifySignal().name(), QByteArray("interfacesChanged"));
+        QSignalSpy notifications(&state, &NetworkPageState::interfacesChanged);
+        QVERIFY(notifications.isValid());
+
+        state.setField("netcard", "eth7");
+        QCOMPARE(state.fields().value("netcard").toString(), QString("eth7"));
+        if (state.fields().value("directLinkSupported").toBool()) {
+            state.setField("directLink", true);
+            QVERIFY(state.fields().value("directLink").toBool());
+            state.setReceiver(0, "directInterface", "eth42");
+            QCOMPARE(state.receivers().first().toMap().value("directInterface").toString(), QString("eth42"));
+            state.addReceiver();
+            const int last = state.receivers().size() - 1;
+            state.removeReceiver(last);
+            QCOMPARE(state.receivers().size(), last);
+            state.setField("directLink", false);
+            QVERIFY(!state.fields().value("directLink").toBool());
+            state.setField("directLink", true);
+            QVERIFY(state.fields().value("directLink").toBool());
+        }
+        QCOMPARE(notifications.size(), 0);
+        const auto selectedFields = state.fields();
+        const auto selectedReceivers = state.receivers();
+
+        state.refreshInterfaces();
+        QCOMPARE(notifications.size(), 0);
+        auto added = interfaces.first(); added.name = "eth128";
+        interfaces.append(added); state.refreshInterfaces();
+        QCOMPARE(notifications.size(), 1); QCOMPARE(state.interfaces().size(), 129);
+        interfaces[0].ip = "198.51.100.1"; state.refreshInterfaces();
+        QCOMPARE(notifications.size(), 2);
+        QCOMPARE(state.interfaces().first().toMap().value("ip").toString(), QString("198.51.100.1"));
+        state.refreshInterfaces(); QCOMPARE(notifications.size(), 2);
+        interfaces.clear(); state.refreshInterfaces();
+        QCOMPARE(notifications.size(), 3); QVERIFY(state.interfaces().isEmpty());
+        state.refreshInterfaces(); QCOMPARE(notifications.size(), 3);
+        QCOMPARE(state.fields(), selectedFields);
+        QCOMPARE(state.receivers(), selectedReceivers);
     }
     void defaultNetworkInterface_data()
     {

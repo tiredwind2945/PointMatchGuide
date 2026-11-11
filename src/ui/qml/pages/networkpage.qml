@@ -27,6 +27,18 @@ ColumnLayout {
     }
     readonly property var f: network.fields
     readonly property var receiverRows: network.receivers
+    readonly property var interfaceRows: network.interfaces
+    readonly property var interfaceIndices: {
+        const indices = Object.create(null)
+        const cards = page.interfaceRows
+        for (let i = 0; i < cards.length; ++i)
+            indices[cards[i].name] = i
+        return indices
+    }
+    function interfaceIndex(name) {
+        const index = page.interfaceIndices[name]
+        return index === undefined ? -1 : index
+    }
     readonly property bool dualNetwork: f.dual
     onDualNetworkChanged: if (iedSearch) {
         iedSearchDelay.stop()
@@ -255,6 +267,21 @@ ColumnLayout {
             border.width: fieldControl.requiredValueMissing ? 2 : 1
         }
     }
+    component InterfaceCombo: NetCombo {
+        id: interfaceCombo
+        property string selectedName: ""
+        readonly property int targetIndex: page.interfaceIndex(selectedName)
+        model: page.interfaceRows; textRole: "title"; valueRole: "name"
+        currentIndex: -1
+        // ComboBox can reset its index while replacing the model; apply the selection afterwards.
+        onModelChanged: syncInterfaceIndex.restart()
+        onTargetIndexChanged: syncInterfaceIndex.restart()
+        Timer {
+            id: syncInterfaceIndex
+            interval: 0
+            onTriggered: interfaceCombo.currentIndex = interfaceCombo.targetIndex
+        }
+    }
     component Action: Ui.Button { colors: page.colors }
     component ToolbarAction: Action { implicitHeight: 36 }
     component SectionHeading: Item {
@@ -384,19 +411,12 @@ ColumnLayout {
             }
         }
     }
-    component CardSelect: NetCombo {
+    component CardSelect: InterfaceCombo {
         property string field
         Layout.fillWidth: true
         // An empty time-sync interface falls back to the service network's carrier.
         requiredSelection: field !== "sntpCard"
-        model: page.network.interfaces
-        textRole: "title"
-        valueRole: "name"
-        currentIndex: {
-            const cards = page.network.interfaces
-            for (let i = 0; i < cards.length; ++i) if (cards[i].name === page.f[field]) return i
-            return -1
-        }
+        selectedName: page.f[field] || ""
         displayText: currentIndex >= 0 ? currentText : (page.f[field] || "请选择网卡")
         onActivated: page.network.setField(field, currentValue)
     }
@@ -1240,20 +1260,14 @@ ColumnLayout {
                                                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.columnSpan: 2
                                                     visible: page.f.directLink && page.f.directLinkSupported
                                                     Label { text: "直连网卡"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetCombo {
+                                                    InterfaceCombo {
                                                         objectName: "cmb_network_receiver_card_" + index
                                                         onCard: true; Layout.fillWidth: true; implicitWidth: 100
                                                         requiredSelection: true
-                                                        model: page.network.interfaces; textRole: "title"; valueRole: "name"
-                                                        currentIndex: {
-                                                            const cards = page.network.interfaces
-                                                            for (let i = 0; i < cards.length; ++i)
-                                                                if (cards[i].name === receiver.directInterface) return i
-                                                            return -1
-                                                        }
+                                                        selectedName: receiver.directInterface || ""
                                                         displayText: currentIndex >= 0 ? currentText : (receiver.directInterface || "请选择网卡")
                                                         onActivated: function(selectedIndex) {
-                                                            const cards = page.network.interfaces
+                                                            const cards = page.interfaceRows
                                                             if (selectedIndex >= 0 && selectedIndex < cards.length)
                                                                 page.network.setReceiver(index, "directInterface", cards[selectedIndex].name)
                                                         }
