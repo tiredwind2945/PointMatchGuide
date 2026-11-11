@@ -1402,6 +1402,43 @@ private slots:
     }
 
 #ifdef Q_OS_LINUX
+    void directCardSelectionSurvivesFailedEstablish()
+    {
+        NetworkInputPage page;
+        NetworkInterfaceInfo first; first.name = "eth1";
+        NetworkInterfaceInfo second; second.name = "eth2";
+        NetworkPageState state(&page.imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {},
+                               [=] { return QVector<NetworkInterfaceInfo>{first, second}; });
+        QVERIFY(page.open("station_remote_check"));
+        QTRY_VERIFY(state.ready());
+        auto *root = page.item("scv_network_page");
+        while (root && root->metaObject()->indexOfProperty("network") < 0) root = root->parentItem();
+        QVERIFY(root); QVERIFY(root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(&state))));
+        const auto restore = qScopeGuard([&] { root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(page.network))); });
+        state.setChannel(0, true, "192.0.2.21");
+        state.setField("directLink", true);
+        state.setReceiver(0, "ip", "192.0.2.21");
+        state.setReceiver(1, "ip", "192.0.2.22");
+        auto *card0 = page.item("cmb_network_receiver_card_0"); QVERIFY(card0);
+        auto *card1 = page.item("cmb_network_receiver_card_1"); QVERIFY(card1);
+        QVERIFY(page.focus(card0));
+        QTest::keyClick(page.window, Qt::Key_Space);
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTest::keyClick(page.window, Qt::Key_Return);
+        QTRY_COMPARE(state.receivers()[0].toMap().value("directInterface").toString(), QString("eth1"));
+        QVERIFY(page.focus(card1));
+        QTest::keyClick(page.window, Qt::Key_Space);
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTest::keyClick(page.window, Qt::Key_Return);
+        QTRY_COMPARE(state.receivers()[1].toMap().value("directInterface").toString(), QString("eth2"));
+        state.establishChannels();
+        QVERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空"));
+        QCOMPARE(state.receivers()[0].toMap().value("directInterface").toString(), QString("eth1"));
+        QCOMPARE(state.receivers()[1].toMap().value("directInterface").toString(), QString("eth2"));
+        QCOMPARE(card0->property("displayText").toString(), QString("eth1"));
+        QCOMPARE(card1->property("displayText").toString(), QString("eth2"));
+    }
     void directAccessAddsSecondReceiverOnce()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));

@@ -106,6 +106,12 @@ ColumnLayout {
                 onClicked: panel.settingsExpanded = !panel.settingsExpanded
                 toolTipText: "展开比对参数、继验批次、协议操作与工作台切换"
             }
+            Ui.Button {
+                colors: panel.colors; compact: true; objectName: "btn_preacceptance_soe"
+                text: "SOE 核对"; enabled: !panel.state.busy && panel.state.soeRuns.length > 0
+                toolTipText: "选择已结束批次，导入后台 SOE 并核对。"
+                onClicked: soeDialog.open()
+            }
         }
         displayContent: Ui.DisplayTools {
             id: displayTools
@@ -294,6 +300,41 @@ ColumnLayout {
         acceptText: "结束本轮"
         width: Math.min(520, panel.width)
         onAccepted: panel.state.finish()
+    }
+    Ui.ThemedDialog {
+        id: soeDialog; objectName: "dlg_preacceptance_soe"; colors: panel.colors
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        title: "预验收 SOE 核对"; width: Math.min(1100, parent.width - 24); height: Math.min(720, parent.height - 24)
+        standardButtons: Dialog.Close
+        property int requestedRun: 0
+        function loadRequested() {
+            if (requestedRun > 0 && !panel.imports.simulation.backend.busy) {
+                const run = requestedRun; requestedRun = 0
+                panel.imports.simulation.backend.selectPreAcceptanceRun(run)
+            }
+        }
+        onOpened: { soeRun.currentIndex = 0; requestedRun = panel.state.soeRuns.length ? panel.state.soeRuns[0].id : 0; loadRequested() }
+        Connections { target: panel.imports.simulation.backend; function onChanged() { Qt.callLater(soeDialog.loadRequested) } }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Ui.Combo {
+                id: soeRun; objectName: "cmb_preacceptance_soe_run"; colors: panel.colors
+                Layout.fillWidth: true; model: panel.state.soeRuns; textRole: "label"; valueRole: "id"
+                enabled: !panel.imports.simulation.backend.busy
+                onActivated: { soeDialog.requestedRun = currentValue; soeDialog.loadRequested() }
+            }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: panel.colors.muted
+                text: "核对本批次现场发点记录；SOE 结论与人工确认分别保存。中断批次须先继验结束。" }
+            Loader {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                visible: soeRun.currentIndex >= 0 && panel.imports.simulation.backend.revisionSummary.sourceKind === "MASTER_PREACCEPTANCE"
+                    && panel.imports.simulation.backend.revisionSummary.sourceRunId === String(soeRun.currentValue)
+                Component.onCompleted: setSource("qrc:/qml/backendverificationpage.qml", {"backend":panel.imports.simulation.backend,"colors":panel.colors})
+            }
+            Label { Layout.fillWidth: true; visible: !panel.imports.simulation.backend.busy
+                    && panel.imports.simulation.backend.revisionSummary.sourceRunId !== String(soeRun.currentValue)
+                text: "此批次没有 SOE 采集记录；旧批次请新建任务后重新采集。"; color: panel.colors.muted; wrapMode: Text.Wrap }
+        }
     }
     Ui.ThemedDialog {
         id: bayDialog; objectName: "dlg_preacceptance_bays"; colors: panel.colors

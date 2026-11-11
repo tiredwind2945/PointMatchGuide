@@ -1158,7 +1158,7 @@ ColumnLayout {
                                 Label {
                                     visible: page.f.directLink
                                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12
-                                    text: "每台启用的设备须使用不同网卡，系统自动选择其中一张承载服务地址；各设备与服务地址须处于同一网段。直连时不启用 SNTP；切回交换机接入后可恢复原对时设置。若需双网，请先切回交换机接入。"
+                                    text: "每台启用的设备须使用不同网卡，第一个启用设备的网卡承载服务地址，须在系统中预先配置 IPv4 地址和掩码；各设备与服务地址须处于同一网段。直连时不启用 SNTP；切回交换机接入后可恢复原对时设置。若需双网，请先切回交换机接入。"
                                 }
                                 Repeater {
                                     model: page.receiverRows.length

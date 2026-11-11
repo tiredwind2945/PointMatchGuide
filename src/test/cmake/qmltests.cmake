@@ -390,6 +390,12 @@ target_link_libraries(pmg_qmlengineeringworkflow_test PRIVATE Qt6::Test QXlsx::Q
 add_test(NAME qmlengineeringworkflow COMMAND pmg_qmlengineeringworkflow_test)
 add_test(NAME qmlacceptancereport COMMAND pmg_qmlengineeringworkflow_test acceptanceReportStandardFieldsAndScopes)
 add_test(NAME qmlacceptancereportui COMMAND pmg_qmlengineeringworkflow_test qmlManualCompletionAndValidationExport)
+add_test(NAME qmlpreacceptancesoe COMMAND pmg_qmlengineeringworkflow_test
+    preAcceptanceSoeCaptureAndReport preAcceptanceSoeWriteRollback preAcceptanceSoeMissingAndInvalidEvidence
+    multiChannelPersistenceAndRejection qmlMultiChannelAcceptanceAndNonCurrentDisconnect
+    resumePreservesEvidenceAndRejectsOldSamples)
+set_tests_properties(qmlpreacceptancesoe PROPERTIES TIMEOUT 90 LABELS "ui;pointmatch;backend;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlacceptancereport qmlacceptancereportui PROPERTIES TIMEOUT 60 LABELS "ui;report;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlfilecomparison COMMAND pmg_qmlengineeringworkflow_test

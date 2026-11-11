@@ -38,6 +38,7 @@ struct PreAcceptanceSnapshot
     QVariantList files;
     PreAcceptanceRun run;
     QVector<PreAcceptanceRun> resumableRuns;
+    QVector<PreAcceptanceRun> soeRuns;
     QVector<PreAcceptanceEvent> events;
     QVector<PreAcceptanceConfirmation> confirmations;
 };

@@ -255,7 +255,7 @@ void PointMatchReportBuilder::appendSoeEvidence(ReportData &data,
     }
     for(const auto &event:snapshot.lifecycle)evidence.lifecycleRows.append({QString::number(event.id),QString::number(event.runId),event.action,event.state,event.operatorName,time(event.timestamp),QString::number(event.sourceEventCount),event.reason});
     QSet<int> matchedMaster;
-    bool complete = (snapshot.context.sourceKind=="STATION_SEQUENCE" || snapshot.context.sourceKind=="YX_BATCH")
+    bool complete = (snapshot.context.sourceKind=="STATION_SEQUENCE" || snapshot.context.sourceKind=="YX_BATCH" || snapshot.context.sourceKind=="MASTER_PREACCEPTANCE")
         && !snapshot.context.sourceRunId.isEmpty() && !snapshot.master.isEmpty() && !snapshot.results.isEmpty()
         && !snapshot.context.channels.isEmpty() && !snapshot.context.expectedIoas.isEmpty();
     for (const auto &result : snapshot.results) {

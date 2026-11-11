@@ -66,6 +66,7 @@ public:
     void finishSoeCapture(bool completed,const QString &reason);
     void waitForCaptureWrites();
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void selectPreAcceptanceRun(int runId);
     Q_INVOKABLE void selectRevision(int id);
     Q_INVOKABLE void importLog(const QUrl &source);
     Q_INVOKABLE void importAndVerifyLog(const QUrl &source,double threshold=1.0,int windowSeconds=60);

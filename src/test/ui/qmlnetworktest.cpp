@@ -348,7 +348,10 @@ private slots:
         QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("不存在"));
         state.setReceiver(1, "directInterface", "eth1");
         interfaces[0].ip.clear(); state.startServer();
-        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("IPv4"));
+        QVERIFY(state.preview().isEmpty());
+        QVERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空。"));
+        QVERIFY(state.serverMessage().contains("请在系统中配置该网卡"));
+        QVERIFY(!state.serverMessage().contains("双直连"));
         interfaces[0].ip = first.ip; interfaces[0].netmask.clear(); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("掩码"));
         interfaces[0].netmask = first.netmask;

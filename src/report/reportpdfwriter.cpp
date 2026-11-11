@@ -442,7 +442,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         rows(QStringLiteral("历史核对完整结果"),log.historicalResultHeaders,log.historicalResultRows);
         rows(QStringLiteral("全过程原始源事件"),log.masterHeaders,log.allMasterRows);
     }
-    if ((station || masterStation) && !automatic) {
+    if ((station || masterStation || (masterSim && data.soe.runId>0)) && !automatic) {
         const auto &soe=data.soe;
         sectionTitle(QStringLiteral("SOE 专项核对（独立来源批次）"));
         evidenceParagraph(QStringLiteral("专项结论：")+soe.status+QStringLiteral("；来源：")+soe.sourceKind+" / "+soe.sourceRunId

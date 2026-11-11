@@ -81,6 +81,19 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
             PreAcceptanceEvent e; e.channel=channel; e.type=2; e.ioa=ioa;
             e.value=QString::number(value, 'g', 9); e.quality=quality; e.protocolTime=time; receive(e);
         });
+    connect(m_transport, &PointMatchTransport::soeSampleReceived, this, [this](const PointMatchSoeSample &sample) {
+        if(!active() || m_stopping || m_persistenceFailed || !m_soeCapturing || sample.cause!=3
+            || !sample.receivedTime.isValid() || !m_points.contains(PreAcceptancePolicy::key(PointType::YX,sample.ioa)))return;
+        bool included=false;for(const auto &channel:PreAcceptancePolicy::channels(m_run))
+            included|=channel.toMap().value("channel").toInt()==sample.channel;
+        if(!included)return;
+        MasterStationYxEvent event{sample.ioa,sample.value,sample.quality,sample.sourceTime,sample.receivedTime};
+        event.channel=sample.channel;event.typeId=sample.typeId;event.cause=sample.cause;
+        event.hasFullTimestamp=sample.hasFullTimestamp;event.captureStartedAt=m_soeCaptureStartedAt;
+        m_pendingSoeEvents.append(event);
+        if(m_pendingSoeEvents.size()>4096){m_message=QStringLiteral("SOE 记录积压，停止预验收。");requestFinish("INTERRUPTED");}
+        else flush();
+    });
     connect(&m_reader, &QFutureWatcher<PreAcceptanceSnapshot>::finished, this,
         [this]
         {
@@ -105,6 +118,7 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
             if (!out.error.isEmpty())
             {
                 m_pendingEvents = m_request.events + m_pendingEvents;
+                m_pendingSoeEvents = m_request.soeEvents + m_pendingSoeEvents;
                 m_pendingConfirmations = m_request.confirmations + m_pendingConfirmations;
                 if (!m_request.finishState.isEmpty())
                     m_finishState = m_request.finishState;
@@ -125,6 +139,7 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
                 m_starting = false;
                 m_run = out.run;
                 m_run.id = out.runId;
+                m_soeCapturing=out.soeCapture;m_soeCaptureStartedAt=QDateTime::currentDateTimeUtc();
                 m_sequence = out.lastSequence;
                 m_latest.clear();
                 m_channelLatest.clear();
@@ -152,7 +167,10 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
                 for (int i = m_basis.resumableRuns.size() - 1; i >= 0; --i)
                     if (m_basis.resumableRuns[i].id == out.runId) m_basis.resumableRuns.removeAt(i);
                 if (out.run.state != "COMPLETED") m_basis.resumableRuns.prepend(out.run);
+                for(int i=m_basis.soeRuns.size()-1;i>=0;--i)if(m_basis.soeRuns[i].id==out.runId)m_basis.soeRuns.removeAt(i);
+                m_basis.soeRuns.prepend(out.run);
                 m_run = { };
+                m_soeCapturing=false;
                 m_stopping = false;
                 m_persistenceFailed = false;
                 m_finishState.clear();
@@ -182,6 +200,7 @@ PreAcceptanceState::~PreAcceptanceState()
         if (m_writing && !out.error.isEmpty())
         {
             m_pendingEvents = m_request.events + m_pendingEvents;
+            m_pendingSoeEvents = m_request.soeEvents + m_pendingSoeEvents;
             m_pendingConfirmations = m_request.confirmations + m_pendingConfirmations;
         }
     }
@@ -191,6 +210,7 @@ PreAcceptanceState::~PreAcceptanceState()
         r.runId = m_run.id;
         r.run.operatorName = m_operatorName;
         r.events = m_pendingEvents;
+        r.soeEvents = m_pendingSoeEvents;
         r.confirmations = m_pendingConfirmations;
         r.finishState = "INTERRUPTED";
         PreAcceptanceRepository::write(m_imports->projectDirectory(), r);
@@ -291,6 +311,7 @@ void PreAcceptanceState::reload()
     m_confirmed.clear();
     m_updates.clear();
     m_pendingEvents.clear();
+    m_pendingSoeEvents.clear();
     m_pendingConfirmations.clear();
     m_sequence = 0;
     m_selected = 0;
@@ -463,6 +484,13 @@ QVariantList PreAcceptanceState::resumableRuns() const
             .arg(r.id).arg(r.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"), r.state)}});
     return result;
 }
+QVariantList PreAcceptanceState::soeRuns() const
+{
+    QVariantList result;
+    for(const auto &run:m_basis.soeRuns)result.append(QVariantMap{{"id",run.id},{"label",QStringLiteral("批次 %1 · %2 · %3")
+        .arg(run.id).arg(run.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"),run.state)}});
+    return result;
+}
 void PreAcceptanceState::start() { startRun(0); }
 void PreAcceptanceState::resume(int runId)
 {
@@ -558,13 +586,15 @@ void PreAcceptanceState::flush()
 {
     if (m_writing || !active() || m_persistenceFailed)
         return;
-    if (m_pendingEvents.isEmpty() && m_pendingConfirmations.isEmpty() && m_finishState.isEmpty())
+    if (m_pendingEvents.isEmpty() && m_pendingSoeEvents.isEmpty() && m_pendingConfirmations.isEmpty() && m_finishState.isEmpty())
         return;
     m_request = { };
     m_request.runId = m_run.id;
     m_request.run.operatorName = m_operatorName;
     m_request.events = std::move(m_pendingEvents);
     m_pendingEvents.clear();
+    m_request.soeEvents = std::move(m_pendingSoeEvents);
+    m_pendingSoeEvents.clear();
     m_request.confirmations = std::move(m_pendingConfirmations);
     m_pendingConfirmations.clear();
     m_request.finishState = m_finishState;

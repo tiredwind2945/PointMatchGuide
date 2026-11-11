@@ -13,6 +13,7 @@ class PreAcceptanceState final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantList resumableRuns READ resumableRuns NOTIFY changed)
+    Q_PROPERTY(QVariantList soeRuns READ soeRuns NOTIFY changed)
     Q_PROPERTY(QString channelSummary READ channelSummary NOTIFY changed)
     Q_PROPERTY(QString alert READ alert NOTIFY changed)
     Q_PROPERTY(int comparisonWindowMs READ comparisonWindowMs NOTIFY changed)
@@ -66,6 +67,7 @@ public:
     Q_INVOKABLE void start();
     Q_INVOKABLE void resume(int runId);
     QVariantList resumableRuns() const;
+    QVariantList soeRuns() const;
     Q_INVOKABLE void finish();
     Q_INVOKABLE void retrySave();
     Q_INVOKABLE void stopServices();
@@ -95,6 +97,7 @@ private:
     PreAcceptanceSnapshot m_basis;
     PreAcceptanceRun m_run;
     QVector<PreAcceptanceEvent> m_pendingEvents;
+    QVector<MasterStationYxEvent> m_pendingSoeEvents;
     QVector<PreAcceptanceConfirmation> m_pendingConfirmations;
     QHash<quint64, PreAcceptanceEvent> m_latest;
     QHash<quint64, QMap<int, PreAcceptanceEvent>> m_channelLatest;
@@ -113,8 +116,10 @@ private:
     std::unique_ptr<QLockFile> m_lock;
     quint64 m_generation = 0, m_readGeneration = 0, m_selected = 0;
     int m_sequence = 0;
+    QDateTime m_soeCaptureStartedAt;
     int m_filterType = PointType::YX;
     bool m_loading = false, m_ready = false, m_writing = false, m_starting = false, m_stopping = false,
          m_persistenceFailed = false, m_stopServices = false, m_failuresOnly = false;
+    bool m_soeCapturing = false;
     QString m_message, m_finishState, m_operatorName, m_search;
 };

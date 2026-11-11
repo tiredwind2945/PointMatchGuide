@@ -1,11 +1,13 @@
 #pragma once
 #include "preacceptancetypes.h"
+#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
 struct PreAcceptanceWrite
 {
     bool begin = false, resume = false;
     int runId = 0;
     PreAcceptanceRun run;
     QVector<PreAcceptanceEvent> events;
+    QVector<MasterStationYxEvent> soeEvents;
     QVector<PreAcceptanceConfirmation> confirmations;
     QString finishState;
 };
@@ -15,6 +17,7 @@ struct PreAcceptanceCompletion
     QString error;
     PreAcceptanceRun run;
     int lastSequence = 0;
+    bool soeCapture = false;
     QVector<PreAcceptanceConfirmation> confirmations;
 };
 class PreAcceptanceRepository final

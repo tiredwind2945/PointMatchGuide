@@ -1260,7 +1260,8 @@ QString NetworkPageState::prepareServer()
             return QStringLiteral("直连承载网卡 %1 不存在，请刷新网卡列表并重新选择。").arg(carrier);
         const auto networkError = Iec61850NetworkValidation::validate(directNetwork);
         if (!networkError.isEmpty())
-            return QStringLiteral("直连承载网卡 %1 的 IPv4 地址或掩码无效：%2").arg(carrier, networkError);
+            return QStringLiteral("直连承载网卡 %1 的 IPv4 地址或掩码无效：%2\n请在系统中配置该网卡的 IPv4 地址和掩码，或选择已配置的网卡后重试。")
+                .arg(carrier, networkError);
         if (useB) networkB = directNetwork; else networkA = directNetwork;
     }
     QVector<Iec61850IedAddressRow> rows;

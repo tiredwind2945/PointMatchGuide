@@ -64,7 +64,7 @@ QString Iec61850NetworkValidation::validateClientAddress(
 {
     const QString text = ip.trimmed();
     if (text.isEmpty())
-        return required ? label + QStringLiteral("不能为空（双直连需要两个接收方 IP）。") : QString();
+        return required ? label + QStringLiteral("不能为空。") : QString();
     const QString error = validateIpv4Address(text, label);
     if (!error.isEmpty())
         return error;

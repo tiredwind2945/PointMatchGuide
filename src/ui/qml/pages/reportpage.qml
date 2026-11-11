@@ -137,7 +137,7 @@ ColumnLayout {
     }
     Rectangle {
         objectName: "grp_report_soe"
-        visible: !page.report.summary.stationAutomatic && (page.station || page.report.summary.mode === "master_station_point_match")
+        visible: !page.report.summary.stationAutomatic && (page.station || page.preAcceptance || page.report.summary.mode === "master_station_point_match")
         Layout.fillWidth: true
         implicitHeight: soeContent.implicitHeight + 24
         radius: 8; color: page.colors.surface; border.color: page.colors.edge

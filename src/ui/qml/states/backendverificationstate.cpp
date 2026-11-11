@@ -135,6 +135,15 @@ void BackendVerificationState::selectRevision(int id)
     const auto path=m_snapshot.directory;const int run=m_snapshot.runId;
     m_reader.setFuture(QtConcurrent::run([path,run,id]{return id>0?BackendVerificationRepository::readRevision(path,run,id):BackendVerificationRepository::read(path,run);}));emit changed();
 }
+void BackendVerificationState::selectPreAcceptanceRun(int runId)
+{
+    if(runId<=0 || busy() || executing() || m_imports->accounts()->locked()
+        || m_imports->projectModeId()!=QStringLiteral("master_station_simulation"))return;
+    ++m_generation;m_readGeneration=m_generation;m_reading=true;m_selectedRevision=0;m_detail.clear();m_operationFailed=false;m_exporting=false;
+    m_importNotice.clear();m_message=QStringLiteral("正在读取该批次 SOE 证据。");
+    const auto path=m_imports->projectDirectory();
+    m_reader.setFuture(QtConcurrent::run([path,runId]{return BackendVerificationRepository::readSoe(path,QStringLiteral("MASTER_PREACCEPTANCE"),QString::number(runId));}));emit changed();
+}
 void BackendVerificationState::attachEngine(StationRemoteCheckEngine *engine)
 {
     connect(engine,&StationRemoteCheckEngine::pointStarted,this,[this]{if(!m_capturing)beginCapture();});

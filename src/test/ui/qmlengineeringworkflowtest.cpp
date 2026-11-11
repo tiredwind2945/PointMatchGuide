@@ -6,6 +6,8 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/preacceptancestate.h"
+#include "ui/qml/states/simulationpagestate.h"
+#include "ui/qml/states/backendverificationstate.h"
 #include "ui/qml/states/reportpagestate.h"
 #include "ui/qml/states/mappingpagestate.h"
 #include "ui/qml/states/filecomparisonstate.h"
@@ -16,6 +18,9 @@
 #include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 #include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "pointmatch/stationremotecheck/store/backendverificationrepository.h"
+#include "pointmatch/stationremotecheck/ui/backendverificationtask.h"
+#include "pointmatch/stationremotecheck/core/backendverifier.h"
 #include "pointmatch/report/pointmatchreportreader.h"
 #include "projectdata/mapping/mappingmaintenance.h"
 #include "projectdata/compare/filedifference.h"
@@ -150,6 +155,100 @@ class QmlEngineeringWorkflowTest final : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void preAcceptanceSoeCaptureAndReport()
+    {
+        ProjectFixture f;QVERIFY(prepare(f));AcceptanceTransport transport;
+        transport.multiChannels={QVariantMap{{"channel",0},{"endpoint","a"},{"connected",true}},
+                                 QVariantMap{{"channel",1},{"endpoint","b"},{"connected",true}}};
+        ImportPageState imports(nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *state=qobject_cast<PreAcceptanceState*>(imports.preAcceptance());QTRY_VERIFY(state->canStart());
+        state->start();QTRY_VERIFY(state->active());
+        const int run=f.scalar("SELECT MAX(id) FROM master_simulation_run").toInt();QVERIFY(run>0);
+        const auto time=QDateTime::currentDateTimeUtc().addMSecs(100);
+        for(int channel:{0,1})for(int value:{1,0}){
+            PointMatchSoeSample sample;sample.channel=channel;sample.ioa=7;sample.value=value;
+            sample.typeId=30;sample.cause=3;sample.hasFullTimestamp=true;sample.sourceTime=time.addMSecs(value?0:10);
+            sample.receivedTime=sample.sourceTime;emit transport.soeSampleReceived(sample);
+        }
+        PointMatchSoeSample gi;gi.ioa=7;gi.cause=20;gi.receivedTime=time;emit transport.soeSampleReceived(gi);
+        state->finish();QTRY_VERIFY(!state->active());
+        const auto captured=BackendVerificationRepository::readSoe(f.directory.path(),"MASTER_PREACCEPTANCE",QString::number(run));
+        QVERIFY2(captured.error.isEmpty(),qPrintable(captured.error));QCOMPARE(captured.state,QString("CAPTURED"));
+        QCOMPARE(captured.master.size(),4);QCOMPARE(captured.context.expectedIoas,QVector<quint32>{7});
+        QCOMPARE(captured.master.first().typeId,30);QCOMPARE(captured.master.first().cause,3);
+        QVERIFY(captured.master.first().hasFullTimestamp);QCOMPARE(captured.master.last().channel,1);
+        WorkflowState workflow;workflow.setNavigation(imports.workflowNavigation());
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"workflow",QVariant::fromValue(&workflow)},{"imports",QVariant::fromValue(&imports)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        QTRY_VERIFY(workflow.canEnter(3));workflow.setCurrentPage(3);
+        QQuickItem *button=nullptr;QTRY_VERIFY((button=findVisualItem(window->contentItem(),"btn_preacceptance_soe")));
+        QTRY_VERIFY(button->isEnabled());QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        auto *dialog=window->findChild<QObject*>("dlg_preacceptance_soe");QVERIFY(dialog);QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        QTRY_COMPARE(backend->snapshot().runId,captured.runId);QVERIFY(backend->canImport());
+        QVERIFY2(warnings.isEmpty(),warnings.isEmpty()?"":qPrintable(warnings.first().at(0).toString()));
+        QVERIFY(QMetaObject::invokeMethod(dialog,"close"));
+        const auto local=time.toLocalTime();
+        const auto csv=QStringLiteral("序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n1,变位,%1,测试站,,装置,点1,SOE 合\n2,变位,%2,测试站,,装置,点1,SOE 分\n")
+            .arg(local.toString("yyyy-MM-dd HH:mm:ss.zzz"),local.addMSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"));
+        const auto source=f.write("pre-soe.csv",csv.toUtf8());
+        auto imported=BackendVerificationTask::importLog(f.directory.path(),captured.runId,source);
+        QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));
+        auto checked=BackendVerificationTask::verifySoe(f.directory.path(),captured.runId,1,60,0);
+        QVERIFY2(checked.error.isEmpty(),qPrintable(checked.error));QCOMPARE(checked.snapshot.results.size(),4);
+        for(const auto &result:checked.snapshot.results)QCOMPARE(result.status,QString("PASS"));
+        const auto report=PointMatchReportReader::read(f.directory.path(),run);QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
+        QCOMPARE(report.data.soe.status,QString("PASS"));QCOMPARE(report.data.soe.sourceRunId,QString::number(run));
+        const auto path=f.source.filePath("pre-soe-report.xlsx");QString error;
+        QVERIFY2(ReportExcelWriter::write(report.data,path,&error),qPrintable(error));QXlsx::Document book(path);
+        QVERIFY(book.load());QVERIFY(book.selectSheet("SOE专项核对"));
+        const auto next=PreAcceptanceRepository::write(f.directory.path(),beginRequest());QVERIFY2(next.error.isEmpty(),qPrintable(next.error));
+        PreAcceptanceWrite end;end.runId=next.runId;end.finishState="INCOMPLETE";
+        const auto ended=PreAcceptanceRepository::write(f.directory.path(),end);QVERIFY2(ended.error.isEmpty(),qPrintable(ended.error));
+        const auto later=PointMatchReportReader::read(f.directory.path(),next.runId);QVERIFY2(later.error.isEmpty(),qPrintable(later.error));
+        QCOMPARE(later.data.soe.status,QString("NOT_VERIFIED"));QCOMPARE(later.data.soe.sourceRunId,QString::number(next.runId));
+        const auto old=PointMatchReportReader::read(f.directory.path(),run);QVERIFY2(old.error.isEmpty(),qPrintable(old.error));
+        QCOMPARE(old.data.soe.status,QString("PASS"));
+        PreAcceptanceStore pre;pre.setDatabase(f.db);PreAcceptanceWrite resume;resume.resume=true;resume.runId=run;
+        resume.run=pre.run(run,&error);QVERIFY2(error.isEmpty(),qPrintable(error));resume.run.operatorName=QStringLiteral("继验员");
+        const auto resumed=PreAcceptanceRepository::write(f.directory.path(),resume);QVERIFY2(resumed.error.isEmpty(),qPrintable(resumed.error));
+        const auto resumedSoe=BackendVerificationRepository::readSoe(f.directory.path(),"MASTER_PREACCEPTANCE",QString::number(run));
+        QCOMPARE(resumedSoe.state,QString("RUNNING"));QCOMPARE(resumedSoe.checkRevisionId,0);QCOMPARE(resumedSoe.checkRevisions.size(),1);
+        end.runId=run;const auto endedResume=PreAcceptanceRepository::write(f.directory.path(),end);QVERIFY2(endedResume.error.isEmpty(),qPrintable(endedResume.error));
+    }
+
+    void preAcceptanceSoeWriteRollback()
+    {
+        ProjectFixture f;QVERIFY(prepare(f));const auto started=PreAcceptanceRepository::write(f.directory.path(),beginRequest());
+        QVERIFY2(started.error.isEmpty(),qPrintable(started.error));
+        PreAcceptanceWrite request;request.runId=started.runId;request.events={sample()};
+        MasterStationYxEvent event;event.ioa=7;event.channel=0;event.cause=3;event.receivedTime=QDateTime::currentDateTimeUtc();request.soeEvents={event};
+        QSqlQuery query(f.db);QVERIFY(query.exec("CREATE TRIGGER reject_soe BEFORE INSERT ON backend_master_yx_event BEGIN SELECT RAISE(ABORT,'failure'); END"));
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event WHERE kind='RECEIVE'").toInt(),0);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM backend_master_yx_event").toInt(),0);
+    }
+    void preAcceptanceSoeMissingAndInvalidEvidence()
+    {
+        BackendVerificationContext context;context.sourceKind="MASTER_PREACCEPTANCE";
+        context.sourceRunId="1";context.channels={0,1};context.expectedIoas={7};
+        PointMappingRecord point;point.id=1;point.masterPointId=1;point.masterPointType=1;
+        point.masterIoa=7;point.masterPointName=QStringLiteral("点1");context.mappings={point};
+        const auto time=QDateTime::currentDateTimeUtc();
+        MasterStationYxEvent event;event.ioa=7;event.channel=0;event.value=true;event.cause=3;
+        event.typeId=1;event.sourceTime=time;event.receivedTime=time;
+        HistoryEvent history;history.object=point.masterPointName;history.action=QStringLiteral("SOE 合");history.time=time;
+        const auto result=BackendVerifier::verifySoe({event},{history},context,1,60,0);
+        bool missingSource=false,missingChannel=false;
+        for(const auto &item:result){
+            missingSource|=item.channel==0 && item.status!="PASS" && item.note.contains(QStringLiteral("CP56"));
+            missingChannel|=item.channel==1 && item.status=="NOT_FOUND";
+        }
+        QVERIFY(missingSource);QVERIFY(missingChannel);
+    }
 
     void acceptanceReportStandardFieldsAndScopes()
     {
@@ -861,6 +960,14 @@ private slots:
     }
     void qmlManualCompletionAndValidationExport()
     {
+#ifdef Q_OS_LINUX
+        QTemporaryDir configDirectory;QVERIFY(configDirectory.isValid());
+        const bool hadConfig=qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const auto oldConfig=qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME",configDirectory.path().toUtf8());QStandardPaths::setTestModeEnabled(false);
+        const auto restoreConfig=qScopeGuard([&]{QStandardPaths::setTestModeEnabled(true);
+            if(hadConfig)qputenv("XDG_CONFIG_HOME",oldConfig);else qunsetenv("XDG_CONFIG_HOME");});
+#endif
         ProjectFixture f;
         QVERIFY(prepare(f, true));
         AcceptanceTransport transport;

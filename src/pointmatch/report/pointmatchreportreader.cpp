@@ -89,7 +89,13 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                         out.preAcceptanceRun=selected;
                         const auto events=out.error.isEmpty()?store.events(selected.id,&out.error):QVector<PreAcceptanceEvent>{};
                         const auto confirmations=out.error.isEmpty()?store.confirmations(selected.id,&out.error):QVector<PreAcceptanceConfirmation>{};
-                        if(out.error.isEmpty())out.data=PreAcceptanceReportBuilder::build(data.projectName,selected,events,confirmations);
+                        if(out.error.isEmpty()){
+                            out.data=PreAcceptanceReportBuilder::build(data.projectName,selected,events,confirmations);
+                            BackendVerificationStore backend;backend.setDatabase(db);
+                            const int related=backend.relatedRunId(1,QStringLiteral("MASTER_PREACCEPTANCE"),QString::number(selected.id),&out.error);
+                            if(out.error.isEmpty() && related>0){out.soe=backend.loadSnapshot(related,&out.error);
+                                if(out.error.isEmpty())PointMatchReportBuilder::appendSoeEvidence(out.data,out.soe);}
+                        }
                     }else out.data=data;
                 } else out.error=QStringLiteral("工程模式不支持执行报告。");
                 // 主厂站任务的工程依据和范围已冻结，当前重验台账不能改写历史报告。

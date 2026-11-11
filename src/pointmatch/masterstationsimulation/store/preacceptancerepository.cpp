@@ -5,9 +5,26 @@
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
 #include "projectdata/pointtypes.h"
+#include "pointmatch/stationremotecheck/store/backendverificationstore.h"
 #include <QSqlError>
+#include <QJsonArray>
 namespace
 {
+BackendVerificationContext soeContext(const PreAcceptanceRun &run)
+{
+    BackendVerificationContext context;
+    context.sourceKind=QStringLiteral("MASTER_PREACCEPTANCE");context.sourceRunId=QString::number(run.id);
+    context.operatorName=run.operatorName;
+    for(const auto &value:PreAcceptancePolicy::channels(run))context.channels.append(value.toMap().value("channel").toInt());
+    for(const auto &point:run.points)if(point.pointType==PointType::YX){
+        PointMappingRecord mapping;mapping.id=point.id;mapping.masterPointId=point.id;mapping.masterPointNo=point.masterPointNo;
+        mapping.masterPointName=point.name;mapping.masterPointType=point.pointType;mapping.masterIoa=point.ioa;
+        mapping.masterBayId=point.bayId;mapping.masterBayName=point.bayName;
+        context.mappings.append(mapping);context.expectedIoas.append(quint32(point.ioa));
+    }
+    context.basis={{"files",QJsonArray::fromVariantList(run.files)}, {"preAcceptanceRunId",run.id}};
+    return context;
+}
 PreAcceptanceSnapshot loadBasis(QSqlDatabase db)
 {
     PreAcceptanceSnapshot s;
@@ -45,8 +62,10 @@ PreAcceptanceSnapshot PreAcceptanceRepository::read(const QString& directory)
     auto s = loadBasis(db);
     if (s.error.isEmpty()) {
         PreAcceptanceStore store; store.setDatabase(db);
-        for (const auto& run : store.runs(false, &s.error))
+        for (const auto& run : store.runs(false, &s.error)) {
             if (run.state != "COMPLETED") s.resumableRuns.append(run);
+            if (run.state != "RUNNING") s.soeRuns.append(run);
+        }
     }
     db.rollback();
     return s;
@@ -55,7 +74,7 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
 {
     PreAcceptanceCompletion out;
     out.runId = r.runId;
-    if (r.resume && (r.begin || !r.events.isEmpty() || !r.confirmations.isEmpty() || !r.finishState.isEmpty())) {
+    if (r.resume && (r.begin || !r.events.isEmpty() || !r.soeEvents.isEmpty() || !r.confirmations.isEmpty() || !r.finishState.isEmpty())) {
         out.error = QStringLiteral("继验必须独立完成后再提交样本和确认。");
         return out;
     }
@@ -71,6 +90,7 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
     }
     PreAcceptanceStore store;
     store.setDatabase(db);
+    BackendVerificationStore backend;backend.setDatabase(db);
     bool ok = true;
     if (r.resume)
     {
@@ -117,6 +137,35 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
             return out;
         }
     }
+    int soeRun=-1;
+    if(ok && out.error.isEmpty()){
+        soeRun=backend.relatedRunId(1,QStringLiteral("MASTER_PREACCEPTANCE"),QString::number(out.runId),&out.error);
+        if(out.error.isEmpty() && (r.begin || r.resume)){
+            const auto context=soeContext(out.run);
+            if(!context.expectedIoas.isEmpty()){
+                if(soeRun>0){
+                    if(!backend.matchesContext(soeRun,context) || !backend.resumeSoeRun(soeRun,r.run.operatorName))
+                        out.error=QStringLiteral("SOE 冻结依据变化或续采失败，不能继续该批次。");
+                } else if(r.begin) {
+                    soeRun=backend.beginSoeRun(1,context);
+                    if(soeRun<=0)out.error=QStringLiteral("SOE 采集轮次创建失败。");
+                }
+            }
+        }
+        ok=out.error.isEmpty();
+    }
+    out.soeCapture=soeRun>0;
+    if(ok && !r.soeEvents.isEmpty()){
+        if(soeRun<=0){out.error=QStringLiteral("本批次没有可用的 SOE 采集轮次。");ok=false;}
+        else {
+            const auto context=backend.loadMetadata(soeRun,&out.error).context;
+            for(const auto &event:r.soeEvents)if(event.cause!=3 || !event.receivedTime.isValid()
+                || !context.channels.contains(event.channel) || !context.expectedIoas.contains(event.ioa)){
+                out.error=QStringLiteral("SOE 事件不属于本批次或缺少接收时间。");break;
+            }
+            ok=out.error.isEmpty() && backend.appendMasterEvents(soeRun,r.soeEvents);
+        }
+    }
     int lastSequence = 0;
     if (ok && !r.events.isEmpty()) {
         lastSequence = store.lastSequence(out.runId, &out.error);
@@ -143,6 +192,8 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
     }
     if (ok && !r.finishState.isEmpty())
         ok = store.finish(out.runId, r.finishState, r.run.operatorName.isEmpty() ? out.run.operatorName : r.run.operatorName);
+    if(ok && !r.finishState.isEmpty() && soeRun>0)
+        ok=backend.finishCapture(soeRun,r.finishState!="INTERRUPTED",r.finishState,r.run.operatorName);
     if (ok && !r.finishState.isEmpty()) out.run = store.run(out.runId, &out.error);
     if (!ok || !out.error.isEmpty() || !db.commit())
     {

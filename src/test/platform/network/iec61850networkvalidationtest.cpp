@@ -44,8 +44,8 @@ int main(int argc, char **argv)
     check(!Iec61850NetworkValidation::validateIpv4Address("192.168.1.", addressLabel, false).isEmpty(),
           "optional non-empty IPv4 still needs complete syntax");
     check(Iec61850NetworkValidation::validateClientAddress("", addressLabel, true)
-              == addressLabel + QStringLiteral("不能为空（双直连需要两个接收方 IP）。"),
-          "required client address keeps existing empty error");
+              == addressLabel + QStringLiteral("不能为空。"),
+          "required client address uses generic empty error");
 
     const QString maskLabel = QStringLiteral("测试掩码");
     for (int prefix = 1; prefix <= 32; ++prefix) {

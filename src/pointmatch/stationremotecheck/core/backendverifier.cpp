@@ -361,6 +361,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
     QHash<QString, QDateTime> lastSource;
     QHash<int, QSet<quint32>> observed;
     const auto stream = preferredStream(backendEvents, true);
+    const bool masterBaseline=context.sourceKind=="MASTER_PREACCEPTANCE";
     QDateTime auditStart, auditEnd;
     for (const auto &m : masterEvents) {
         if (!context.channels.contains(m.channel) || !context.expectedIoas.contains(m.ioa)) continue;
@@ -375,7 +376,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
     };
     auto mapping = [&](quint32 ioa, QString *reason) {
         MasterStationYxEvent event; event.ioa=ioa;
-        return mappingForEvent(event, context.mappings, reason);
+        return mappingForEvent(event, context.mappings, reason, masterBaseline);
     };
     for (int i=0; i<masterEvents.size(); ++i) {
         const auto &m=masterEvents[i]; BackendVerifyResult r;
@@ -404,7 +405,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
             r.status=QStringLiteral("UNMAPPED"); r.note=reason; results.append(r); continue;
         }
         r.mappingId=point->id; r.name=point->masterPointName.trimmed();
-        if (duplicateName(*point, context.mappings, context.expectedIoas))
+        if (duplicateName(*point, context.mappings, context.expectedIoas, masterBaseline))
             issues << QStringLiteral("冻结任务有多个同名点，后台对象无法唯一识别点身份");
         const QString key=QString::number(m.channel)+QLatin1Char('/')+QString::number(m.ioa);
         if (sourceValid && lastSource.contains(key) && m.sourceTime<lastSource.value(key))
@@ -481,7 +482,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifySoe(
                 if (score>=nameThreshold && score>best) {chosen=point;best=score;}
             }
             if (!chosen) continue;
-            BackendVerifyResult r; r.mappingId=chosen->id; r.ioa=StationRemoteCheckPolicy::protocolIoa(*chosen);
+            BackendVerifyResult r; r.mappingId=chosen->id; r.ioa=masterBaseline?chosen->masterIoa:StationRemoteCheckPolicy::protocolIoa(*chosen);
             r.name=chosen->masterPointName; r.channel=channel; r.status=QStringLiteral("EXTRA");
             r.timeQuality=QStringLiteral("BACKEND_ONLY"); copyBackend(r,b,j);
             r.note=QStringLiteral("本轮后台存在未与该通道任何 104 SOE 一对一对应的任务记录"); results.append(r);

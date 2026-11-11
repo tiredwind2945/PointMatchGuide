@@ -97,7 +97,7 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     }
     if(!d.auditHeaders.isEmpty()){book.addSheet(master?QStringLiteral("104接收与重试记录"):QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
     if(!d.lifecycleHeaders.isEmpty()){book.addSheet(QStringLiteral("任务生命周期"));row(1,d.lifecycleHeaders,true);n=2;for(const auto &r:d.lifecycleRows)row(n++,r);book.setColumnWidth(1,d.lifecycleHeaders.size(),32);}
-    if((d.mode=="station_remote_check" || master) && !automatic) {
+    if((d.mode=="station_remote_check" || master || (pre && d.soe.runId>0)) && !automatic) {
         const auto &soe=d.soe;
         book.addSheet(QStringLiteral("SOE专项核对"));n=1;
         for(const auto &pair:QVector<QStringList>{{"专项结论",soe.status},{"来源类型",soe.sourceKind},{"来源批次",soe.sourceRunId},
