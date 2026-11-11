@@ -229,7 +229,7 @@ ctest --test-dir .build/qmltests \
   -R '^(qt6schemacontract|documentationstate)$' --output-on-failure --no-tests=error
 ```
 
-按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内旧引擎流程回归分为 `qmlsimulation`、`qmlsimulationcontinuation`，异步持久化压力用例为 `qmlsimulationpersistence`，输入边界的全部 56 行按四种点类型分为 `qmlsimulationvalues1`～`qmlsimulationvalues4`；修改该流程时同时选择这七组，各组保留 120 秒超时及完整断言。当前主站基准自动流程由 `stationremoteauto`、`stationremoteautoworkflow`、`stationbackendlogworkflow`、`stationbackendlogparameters` 和 `stationremotecommunication` 分组覆盖，修改该流程时同时选择这五组，各组保留 60 秒超时及完整断言。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
+按改动替换目标及 CTest 名称，并从 `src/test/cmake/qmltests.cmake`、`qt6coretests.cmake` 和 `packagingtests.cmake` 核实；CTest 不会编译程序，未运行/跳过不算通过。QML 回归已设置 offscreen/software 环境。站内旧引擎流程回归分为 `qmlsimulation`、`qmlsimulationcontinuation`，异步持久化压力用例为 `qmlsimulationpersistence`，输入边界的全部 56 行按四种点类型分为 `qmlsimulationvalues1`～`qmlsimulationvalues4`；修改该流程时同时选择这七组，各组保留 120 秒超时及完整断言。当前主站基准自动流程由 `stationremoteauto`、`stationremoteautoworkflow`、`stationautopersistence`、`stationbackendlogworkflow`、`stationbackendlogparameters` 和 `stationremotecommunication` 分组覆盖，修改该流程时同时选择这六组，各组保留 60 秒超时及完整断言。目录、专项用例及共享夹具见[测试说明](src/test/README.md)，页面与业务契约见[开发文档](docs/development/README.md)。
 
 主厂站、顺序转发和模拟主站的完整交互回归由 `qmlpointmatchmodes`、`qmlpointmatchmodesmapping`、`qmlpointmatchmodesworkbench`、`qmlpointmatchmodesworkflow` 和 `qmlpointmatchstarthints` 五组共同覆盖，需同时选择；前四组保留 120 秒超时和原有断言，启动提示专项组保留 60 秒超时。共享表格的行标记、隐藏列、横向滚动及复制行为由 `qmltablecopy` 覆盖。
 

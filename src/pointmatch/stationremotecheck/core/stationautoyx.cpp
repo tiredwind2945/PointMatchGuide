@@ -405,7 +405,10 @@ void StationAutoYx::finishSending()
     }
     emit changed();
 }
-void StationAutoYx::stop() { interrupt(QStringLiteral("操作员中断，保留实际模拟值。")); }
+void StationAutoYx::stop(const QString &reason)
+{
+    interrupt(reason.isEmpty() ? QStringLiteral("操作员中断，保留实际模拟值。") : reason);
+}
 void StationAutoYx::prepareForTeardown()
 {
     stop();

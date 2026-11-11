@@ -33,7 +33,11 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
     connect(m_automatic,&StationRemoteAutoState::changed,this,[this]{
         if (m_stopServicesWanted && !busy()) QTimer::singleShot(0, this, [this]{ if (m_stopServicesWanted && !busy()) stopServices(); });
     });
-    connect(m_backend,&BackendVerificationState::captureFailed,this,&SimulationPageState::stop);
+    connect(m_backend,&BackendVerificationState::captureFailed,this,[this]{
+        if(m_backend->snapshot().context.sourceKind=="STATION_AUTO_YX")
+            m_automatic->stop(m_backend->message());
+        else stop();
+    });
     connect(m_backend,&BackendVerificationState::changed,this,[this]{
         if(!running() && !m_backend->executing()){
             m_lock.reset();

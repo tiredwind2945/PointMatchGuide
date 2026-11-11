@@ -17,7 +17,8 @@ public:
     int beginSoeRun(int projectId, const BackendVerificationContext &context);
     bool resumeSoeRun(int runId, const QString &operatorName = {});
     bool matchesContext(int runId, const BackendVerificationContext &context) const;
-    bool finishCapture(int runId, bool completed, const QString &reason, const QString &operatorName = {});
+    bool finishCapture(int runId, bool completed, const QString &reason, const QString &operatorName = {},
+                       QString *error = nullptr);
     BackendVerificationSnapshot loadMetadata(int runId, QString *error = nullptr) const;
     BackendVerificationSnapshot loadSnapshot(int runId, QString *error = nullptr) const;
     BackendVerificationSnapshot loadRevision(int runId, int checkRevisionId, QString *error = nullptr) const;
@@ -27,8 +28,10 @@ public:
     int latestSoeRunId(int projectId, QString *error = nullptr) const;
     bool finishRun(int runId);
     bool appendMasterEvent(int runId, const MasterStationYxEvent &event);
-    bool appendMasterEvents(int runId, const QVector<MasterStationYxEvent> &events);
+    bool appendMasterEvents(int runId, const QVector<MasterStationYxEvent> &events, QString *error = nullptr);
     bool appendAutomaticResult(int runId, const QString &resultJson, const QString &operatorName);
+    bool appendAutomaticResults(int runId, const QVector<QString> &resultsJson,
+                                const QString &operatorName, QString *error = nullptr);
     bool replaceHistoryEvents(int runId, const QVector<BackendHistoryEventRecord> &events,
                               const QString &sourceFile, bool invalidateResults = false,
                               const QString &sha256 = {}, const QString &operatorName = {});
@@ -45,7 +48,7 @@ public:
 
 private:
     bool appendLifecycle(int runId, const QString &action, const QString &state,
-                         const QString &reason, const QString &operatorName);
+                         const QString &reason, const QString &operatorName, QString *error = nullptr);
     QVector<BackendHistoryEventRecord> historyEvents(int runId,int revisionId,QString *error) const;
     QVector<BackendVerifyResult> results(int runId,int revisionId,QString *error) const;
     bool loadArchive(BackendVerificationSnapshot &) const;

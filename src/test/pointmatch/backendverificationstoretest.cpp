@@ -139,6 +139,44 @@ int main(int argc, char *argv[])
         && !store.createTables(&error) && store.beginRun(1)<0;
     ok=ok && query.exec("DROP TRIGGER backend_master_yx_event_no_update") && query.exec(protection)
         && BackendVerificationStore::validateSchema(db,&error);
+
+    // A batch must preserve its frozen point membership and append atomically.
+    BackendVerificationContext automatic;automatic.sourceKind="STATION_AUTO_YX";
+    PointMappingRecord a;a.masterPointId=21;PointMappingRecord b;b.masterPointId=22;
+    automatic.mappings={a,b};const int autoRun=store.beginRun(1,automatic);
+    const QString firstJson=QStringLiteral("{\"masterId\":21,\"status\":\"PASS\"}");
+    const QString secondJson=QStringLiteral("{\"masterId\":22,\"status\":\"SKIP\"}");
+    const QString foreignJson=QStringLiteral("{\"masterId\":23,\"status\":\"PASS\"}");
+    ok=ok && autoRun>0 && store.appendMasterEvents(autoRun,{master,master},&error)
+        && store.appendAutomaticResults(autoRun,{firstJson,secondJson},"operator",&error) && error.isEmpty();
+    const auto countResults=[&](){
+        QSqlQuery count(db);count.prepare("SELECT COUNT(*) FROM backend_lifecycle_event WHERE run_id=? AND action='AUTO_RESULT'");
+        count.addBindValue(autoRun);return count.exec() && count.next()?count.value(0).toInt():-1;
+    };
+    ok=ok && countResults()==2;
+    QSqlQuery evidence(db);evidence.prepare("SELECT source_event_count,reason FROM backend_lifecycle_event WHERE run_id=? AND action='AUTO_RESULT' ORDER BY id");
+    evidence.addBindValue(autoRun);
+    ok=ok && evidence.exec() && evidence.next() && evidence.value(0).toInt()==2 && evidence.value(1).toString()==firstJson
+        && evidence.next() && evidence.value(0).toInt()==2 && evidence.value(1).toString()==secondJson && !evidence.next();
+    for(const auto &bad:{foreignJson,QStringLiteral("{}"),QStringLiteral("not-json")}){
+        ok=ok && !store.appendAutomaticResults(autoRun,{firstJson,bad},"operator",&error)
+            && !error.isEmpty() && countResults()==2;
+    }
+    ok=ok && store.appendAutomaticResults(autoRun,{},"operator",&error) && error.isEmpty() && countResults()==2;
+    ok=ok && query.exec("CREATE TRIGGER injected_auto_result BEFORE INSERT ON backend_lifecycle_event WHEN NEW.action='AUTO_RESULT' AND NEW.reason LIKE '%\"masterId\":22%' BEGIN SELECT RAISE(ABORT,'injected result failure'); END")
+        && !store.appendAutomaticResults(autoRun,{firstJson,secondJson},"operator",&error)
+        && error.contains("injected result failure") && countResults()==2
+        && query.exec("DROP TRIGGER injected_auto_result");
+    ok=ok && !store.appendMasterEvents(-1,{master},&error) && error.contains("FOREIGN KEY")
+        && store.loadMasterEvents(autoRun).size()==2;
+    ok=ok && query.exec("CREATE TRIGGER injected_capture_finish BEFORE INSERT ON backend_lifecycle_event WHEN NEW.action='INTERRUPT' BEGIN SELECT RAISE(ABORT,'injected finish failure'); END")
+        && !store.finishCapture(autoRun,false,"stopped","operator",&error)
+        && error.contains("injected finish failure") && store.runState(autoRun)=="RUNNING"
+        && query.exec("DROP TRIGGER injected_capture_finish");
+    ok=ok && store.appendAutomaticResult(autoRun,firstJson,"operator") && countResults()==3
+        && store.finishCapture(autoRun,false,"stopped")
+        && !store.appendAutomaticResults(autoRun,{secondJson},"operator",&error)
+        && !error.isEmpty() && countResults()==3;
     std::printf("%s\n", ok ? "ALL PASS" : "FAIL");
     return ok ? 0 : 7;
 }

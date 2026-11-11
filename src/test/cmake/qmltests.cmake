@@ -181,6 +181,12 @@ add_test(NAME stationremoteautoworkflow COMMAND pmg_stationremoteauto_test
     stopDuringTaskCreationNeverDispatches stopAllServicesSettlesAutomaticTask connectionBadgesFollowEnabledChannels)
 set_tests_properties(stationremoteauto stationremoteautoworkflow PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_executable(pmg_stationautopersistence_test ${PMG_SOURCE_ROOT}/test/ui/stationautopersistencetest.cpp)
+pmg_add_qml_workflow(pmg_stationautopersistence_test)
+target_link_libraries(pmg_stationautopersistence_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME stationautopersistence COMMAND pmg_stationautopersistence_test)
+set_tests_properties(stationautopersistence PROPERTIES TIMEOUT 60 LABELS "pointmatch;ui;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME stationbackendlogworkflow COMMAND pmg_stationremoteauto_test
     logImportSummaryHandlesTimeRanges backendNextActionAndLogContext
     statusBarProgressAndSingleRowToolbar unifiedQmlAndSmallWindow)

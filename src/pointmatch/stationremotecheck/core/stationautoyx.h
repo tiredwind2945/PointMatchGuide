@@ -52,7 +52,7 @@ public:
     void pause();
     void resume();
     void finishSending();
-    void stop();
+    void stop(const QString &reason = {});
     void prepareForTeardown();
 signals:
     void stageStarted(int masterId, const QString &stage);

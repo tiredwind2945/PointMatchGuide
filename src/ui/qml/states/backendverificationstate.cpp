@@ -4,6 +4,7 @@
 #include <QtConcurrentRun>
 #include <QFileInfo>
 #include "pointmatch/stationremotecheck/store/stationautorepository.h"
+#include "logging/logcategories.h"
 
 BackendVerificationState::BackendVerificationState(ImportPageState *imports,QObject *parent):QObject(parent),m_imports(imports)
 {
@@ -219,7 +220,7 @@ void BackendVerificationState::beginAutomaticCapture(const BackendVerificationSn
     m_captureStartedAt=QDateTime::currentDateTimeUtc();m_capturing=true;m_captureFailed=false;
     m_automaticMasterIoas.clear();m_automaticDispatchTimes.clear();
     for(const auto &point:snapshot.context.mappings)m_automaticMasterIoas[point.masterPointId]=quint32(point.masterIoa);
-    m_finishPending=false;m_pendingEvents.clear();m_detail.clear();
+    m_finishPending=false;m_automaticFinishReady=false;m_pendingEvents.clear();m_detail.clear();
     m_message=QStringLiteral("正在采集全点分位基线及逐点合分回传，收尾后须导入后台日志。");publish();
 }
 void BackendVerificationState::markAutomaticDispatch(int masterId)
@@ -237,18 +238,27 @@ void BackendVerificationState::applyAutomaticResults(const QVector<StationAutoYx
 }
 void BackendVerificationState::finishAutomaticCapture(bool completed,const QString &reason)
 {
-    if(m_snapshot.context.sourceKind=="STATION_AUTO_YX")finishCapture(completed,reason);
+    if(m_snapshot.context.sourceKind!="STATION_AUTO_YX")return;
+    // The automatic owner calls this only after updates and every point result settle.
+    // A failed capture may already have stopped reception; its terminal write still waits here.
+    m_automaticFinishReady=true;
+    if(m_capturing){finishCapture(completed,reason);return;}
+    if(!m_finishPending)return;
+    if(!m_captureFailed)savePendingCapture();
+    emit changed();
 }
 void BackendVerificationState::savePendingCapture()
 {
     if(m_captureWriting || m_captureFailed)return;
-    if(m_pendingEvents.isEmpty() && !m_finishPending)return;
+    const bool finish=m_finishPending
+        && (m_snapshot.context.sourceKind!="STATION_AUTO_YX" || m_automaticFinishReady);
+    if(m_pendingEvents.isEmpty() && !finish)return;
     m_captureFlushTimer.stop();
     m_captureRequest={};m_captureRequest.directory=m_snapshot.directory;
     m_captureRequest.runId=m_snapshot.runId;m_captureRequest.strict=strictSoe();
     m_captureRequest.operatorName=m_imports->accounts()->username();
     m_captureRequest.events=std::move(m_pendingEvents);m_pendingEvents.clear();
-    m_captureRequest.finish=m_finishPending;m_captureRequest.completed=m_finishCompleted;
+    m_captureRequest.finish=finish;m_captureRequest.completed=m_finishCompleted;
     m_captureRequest.reason=m_finishReason;
     m_captureWriting=true;const auto request=m_captureRequest;
     m_captureSaver.setFuture(QtConcurrent::run([request]{return BackendVerificationRepository::writeCapture(request);}));
@@ -279,6 +289,8 @@ void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteRes
 }
 void BackendVerificationState::failCapture(const QString &reason)
 {
+    qCWarning(PointMatchGuide::Logging::databaseCategory).noquote()
+        << "backend.capture_save_failed" << "run_id=" << m_snapshot.runId << reason;
     m_captureFlushTimer.stop();
     m_captureFailed=true;m_capturing=false;m_finishPending=true;m_finishCompleted=false;
     m_message=reason;m_finishReason=reason;

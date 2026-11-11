@@ -6,6 +6,7 @@
 #include "pointmatch/stationremotecheck/store/stationautorepository.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 #include "pointmatch/common/core/projectmode.h"
+#include "logging/logcategories.h"
 #include <QtConcurrentRun>
 #include <QJsonArray>
 #include <QStringList>
@@ -108,7 +109,9 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     connect(&m_engine,&StationAutoYx::sampleCaptured,m_backend,&BackendVerificationState::acceptAutomaticSample);
     connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
     connect(&m_engine,&StationAutoYx::finished,this,[this](bool completed,const QString &reason){
-        m_finishPending=true;m_finishCompleted=completed;m_finishReason=reason;m_message=reason;flushResults();finishCapture();emit changed();
+        m_finishPending=true;
+        if(!m_saveFailed){m_finishCompleted=completed;m_finishReason=reason;m_message=reason;}
+        flushResults();finishCapture();emit changed();
     });
 }
 StationRemoteAutoState::~StationRemoteAutoState(){waitForWrites();m_reader.waitForFinished();}
@@ -391,8 +394,10 @@ void StationRemoteAutoState::completeSave()
 {
     if(!m_saving)return;m_saving=false;const auto error=m_saver.result();
     if(!error.isEmpty()){
+        qCWarning(PointMatchGuide::Logging::databaseCategory).noquote()
+            << "station.auto_result_save_failed" << "run_id=" << m_backend->snapshot().runId << error;
         m_pending=m_writing+m_pending;m_writing.clear();m_saveFailed=true;m_message=error;
-        m_finishCompleted=false;m_finishReason=error;m_engine.stop();emit changed();return;
+        m_finishCompleted=false;m_finishReason=error;m_engine.stop(error);emit changed();return;
     }
     const auto results=std::move(m_writing);m_writing.clear();
     for(const auto &result:results)if(m_dispatched.value(result.masterId)==result.stage || result.stage=="CYCLE")m_dispatched.remove(result.masterId);
@@ -414,7 +419,13 @@ void StationRemoteAutoState::clear()
 }
 void StationRemoteAutoState::resume(){if(m_imports->accounts()->check())m_engine.resume();}
 void StationRemoteAutoState::finishSending(){m_imports->accounts()->invalidate(this);m_engine.finishSending();}
-void StationRemoteAutoState::stop(){m_imports->accounts()->invalidate(this);if(m_preparing){m_startCancelled=true;m_startCancelReason=QStringLiteral("任务创建期间已停止，尚未发送。");}m_engine.stop();}
+void StationRemoteAutoState::stop(){stop({});}
+void StationRemoteAutoState::stop(const QString &reason)
+{
+    m_imports->accounts()->invalidate(this);
+    if(m_preparing){m_startCancelled=true;m_startCancelReason=reason.isEmpty()?QStringLiteral("任务创建期间已停止，尚未发送。"):reason;}
+    m_engine.stop(reason);
+}
 void StationRemoteAutoState::showDetails(int row)
 {
     const auto source=m_filter.mapToSource(m_filter.index(row,0));m_detail=m_model.row(source.row()).detail;emit changed();

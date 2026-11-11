@@ -138,13 +138,15 @@ QString normalized(QString sql)
     sql=sql.toUpper();sql.remove(QRegularExpression(QStringLiteral("\\s+")));sql.remove("IFNOTEXISTS");
     while(sql.endsWith(';'))sql.chop(1);return sql;
 }
-bool atomic(const QSqlDatabase &db,const std::function<bool()> &operation)
+bool atomic(const QSqlDatabase &db,const std::function<bool()> &operation,QString *error=nullptr)
 {
     const auto name="backend_"+QUuid::createUuid().toString(QUuid::Id128);QSqlQuery q(db);
-    if(!q.exec("SAVEPOINT "+name))return false;
+    if(!q.exec("SAVEPOINT "+name)){if(error)*error=q.lastError().text();return false;}
     const bool success=operation();
     if(!success)q.exec("ROLLBACK TO "+name);
-    const bool released=q.exec("RELEASE "+name);return success && released;
+    const bool released=q.exec("RELEASE "+name);
+    if(!released && error && error->isEmpty())*error=q.lastError().text();
+    return success && released;
 }
 QString actor(const QString &name){return name.trimmed().isEmpty()?QStringLiteral("本地操作员"):name;}
 QString notNull(const QString &text){return text.isNull()?QStringLiteral(""):text;}
@@ -171,12 +173,16 @@ bool BackendVerificationStore::createTables(QString *error)
         return validateSchema(m_db,error);
     });
 }
-bool BackendVerificationStore::appendLifecycle(int runId,const QString &action,const QString &state,const QString &reason,const QString &name)
+bool BackendVerificationStore::appendLifecycle(int runId,const QString &action,const QString &state,const QString &reason,const QString &name,QString *error)
 {
     QSqlQuery q(m_db);
-    q.prepare("INSERT INTO backend_lifecycle_event(run_id,action,state,operator_name,event_timestamp,source_event_count,reason) SELECT ?,?,?,?,?,COUNT(*),? FROM backend_master_yx_event WHERE run_id=?");
+    if(!q.prepare("INSERT INTO backend_lifecycle_event(run_id,action,state,operator_name,event_timestamp,source_event_count,reason) SELECT ?,?,?,?,?,COUNT(*),? FROM backend_master_yx_event WHERE run_id=?")){
+        if(error)*error=q.lastError().text();return false;
+    }
     q.addBindValue(runId);q.addBindValue(action);q.addBindValue(state);q.addBindValue(actor(name));
-    q.addBindValue(dateText(QDateTime::currentDateTimeUtc()));q.addBindValue(notNull(reason));q.addBindValue(runId);return q.exec();
+    q.addBindValue(dateText(QDateTime::currentDateTimeUtc()));q.addBindValue(notNull(reason));q.addBindValue(runId);
+    if(!q.exec()){if(error)*error=q.lastError().text();return false;}
+    return true;
 }
 int BackendVerificationStore::beginRun(int projectId,const BackendVerificationContext &context)
 {
@@ -191,12 +197,50 @@ int BackendVerificationStore::beginRun(int projectId,const BackendVerificationCo
 }
 bool BackendVerificationStore::appendAutomaticResult(int runId,const QString &resultJson,const QString &operatorName)
 {
-    const auto result=QJsonDocument::fromJson(resultJson.toUtf8()).object();
-    const auto metadata=loadMetadata(runId);
-    if(!metadata.error.isEmpty() || metadata.state!="RUNNING" || metadata.context.sourceKind!="STATION_AUTO_YX"
-        || result.value("masterId").toInt()<=0 || result.value("status").toString().isEmpty())return false;
-    bool belongs=false;for(const auto &point:metadata.context.mappings)belongs|=point.masterPointId==result.value("masterId").toInt();
-    return belongs && appendLifecycle(runId,"AUTO_RESULT","RUNNING",resultJson,operatorName);
+    return appendAutomaticResults(runId,{resultJson},operatorName);
+}
+bool BackendVerificationStore::appendAutomaticResults(int runId,const QVector<QString> &resultsJson,
+                                                      const QString &operatorName,QString *error)
+{
+    if(error)error->clear();
+    return atomic(m_db,[&]{
+        QString metadataError;
+        const auto metadata=loadMetadata(runId,&metadataError);
+        if(!metadataError.isEmpty()){if(error)*error=metadataError;return false;}
+        if(metadata.state!="RUNNING" || metadata.context.sourceKind!="STATION_AUTO_YX"){
+            if(error)*error=QStringLiteral("自动任务状态或来源不允许追加点结果。");return false;
+        }
+        QSet<int> masterIds;
+        for(const auto &point:metadata.context.mappings)masterIds.insert(point.masterPointId);
+        // Validate the complete batch before writing any lifecycle event.
+        for(const auto &json:resultsJson){
+            const auto result=QJsonDocument::fromJson(json.toUtf8()).object();
+            const int masterId=result.value("masterId").toInt();
+            if(masterId<=0 || !masterIds.contains(masterId) || result.value("status").toString().isEmpty()){
+                if(error)*error=QStringLiteral("点结果无效或不属于本轮冻结点集。");return false;
+            }
+        }
+        if(resultsJson.isEmpty())return true;
+        QSqlQuery q(m_db);
+        if(!q.prepare("SELECT COUNT(*) FROM backend_master_yx_event WHERE run_id=?")){
+            if(error)*error=q.lastError().text();return false;
+        }
+        q.addBindValue(runId);
+        if(!q.exec()){if(error)*error=q.lastError().text();return false;}
+        if(!q.next()){if(error)*error=QStringLiteral("无法确定采集证据数量。");return false;}
+        const auto eventCount=q.value(0).toInt();
+        const auto timestamp=dateText(QDateTime::currentDateTimeUtc());
+        if(!q.prepare("INSERT INTO backend_lifecycle_event(run_id,action,state,operator_name,event_timestamp,source_event_count,reason) VALUES(?,?,?,?,?,?,?)")){
+            if(error)*error=q.lastError().text();return false;
+        }
+        for(const auto &json:resultsJson){
+            q.bindValue(0,runId);q.bindValue(1,QStringLiteral("AUTO_RESULT"));q.bindValue(2,QStringLiteral("RUNNING"));
+            q.bindValue(3,actor(operatorName));q.bindValue(4,timestamp);
+            q.bindValue(5,eventCount);q.bindValue(6,notNull(json));
+            if(!q.exec()){if(error)*error=q.lastError().text();return false;}
+        }
+        return true;
+    },error);
 }
 int BackendVerificationStore::beginSoeRun(int projectId,const BackendVerificationContext &context)
 {
@@ -221,16 +265,20 @@ bool BackendVerificationStore::resumeSoeRun(int runId,const QString &name)
         return q.exec() && q.numRowsAffected()==1 && appendLifecycle(runId,"RESUME","RUNNING","原始事件和旧核对修订保留；当前结论失效",name);
     });
 }
-bool BackendVerificationStore::finishCapture(int runId,bool completed,const QString &reason,const QString &name)
+bool BackendVerificationStore::finishCapture(int runId,bool completed,const QString &reason,const QString &name,QString *error)
 {
-    if(!validateSchema(m_db))return false;
-    const auto metadata=loadMetadata(runId);if(!metadata.error.isEmpty())return false;
+    if(error)error->clear();
+    const auto metadata=loadMetadata(runId,error);if(!metadata.error.isEmpty())return false;
     return atomic(m_db,[&]{QSqlQuery q(m_db);
-        q.prepare("UPDATE backend_verify_run SET state=?,finished_at=?,finish_reason=? WHERE id=? AND state='RUNNING'");
+        if(!q.prepare("UPDATE backend_verify_run SET state=?,finished_at=?,finish_reason=? WHERE id=? AND state='RUNNING'")){
+            if(error)*error=q.lastError().text();return false;
+        }
         const auto state=completed?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
         q.addBindValue(state);q.addBindValue(dateText(QDateTime::currentDateTimeUtc()));q.addBindValue(notNull(reason));q.addBindValue(runId);
-        return q.exec() && q.numRowsAffected()==1 && appendLifecycle(runId,completed?"CAPTURE_COMPLETE":"INTERRUPT",state,reason,name.isEmpty()?metadata.context.operatorName:name);
-    });
+        if(!q.exec()){if(error)*error=q.lastError().text();return false;}
+        if(q.numRowsAffected()!=1){if(error)*error=QStringLiteral("采集轮次状态不允许结束。");return false;}
+        return appendLifecycle(runId,completed?"CAPTURE_COMPLETE":"INTERRUPT",state,reason,name.isEmpty()?metadata.context.operatorName:name,error);
+    },error);
 }
 bool BackendVerificationStore::finishRun(int runId)
 {
@@ -245,25 +293,31 @@ bool BackendVerificationStore::appendMasterEvent(int runId,const MasterStationYx
 {
     return appendMasterEvents(runId, {event});
 }
-bool BackendVerificationStore::appendMasterEvents(int runId,const QVector<MasterStationYxEvent> &events)
+bool BackendVerificationStore::appendMasterEvents(int runId,const QVector<MasterStationYxEvent> &events,QString *error)
 {
-    if(!validateSchema(m_db))return false;
+    if(error)error->clear();
+    if(!validateSchema(m_db,error))return false;
     return atomic(m_db,[&]{
         QSqlQuery q(m_db);
-        q.prepare("SELECT COALESCE(MAX(event_index),-1)+1 FROM backend_master_yx_event WHERE run_id=?");
+        if(!q.prepare("SELECT COALESCE(MAX(event_index),-1)+1 FROM backend_master_yx_event WHERE run_id=?")){
+            if(error)*error=q.lastError().text();return false;
+        }
         q.addBindValue(runId);
-        if(!q.exec() || !q.next())return false;
+        if(!q.exec()){if(error)*error=q.lastError().text();return false;}
+        if(!q.next()){if(error)*error=QStringLiteral("无法确定采集证据序号。");return false;}
         int next=q.value(0).toInt();
-        q.prepare("INSERT INTO backend_master_yx_event(run_id,event_index,ioa,value,quality,source_time,received_time,channel,type_id,cause,has_full_timestamp,stage,capture_started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        if(!q.prepare("INSERT INTO backend_master_yx_event(run_id,event_index,ioa,value,quality,source_time,received_time,channel,type_id,cause,has_full_timestamp,stage,capture_started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")){
+            if(error)*error=q.lastError().text();return false;
+        }
         for(const auto &event:events){
             q.bindValue(0,runId);q.bindValue(1,next++);q.bindValue(2,event.ioa);q.bindValue(3,event.value?1:0);
             q.bindValue(4,event.quality);q.bindValue(5,dateText(event.sourceTime));q.bindValue(6,dateText(event.receivedTime));
             q.bindValue(7,event.channel);q.bindValue(8,event.typeId);q.bindValue(9,event.cause);q.bindValue(10,event.hasFullTimestamp?1:0);
             q.bindValue(11,notNull(event.stage));q.bindValue(12,dateText(event.captureStartedAt));
-            if(!q.exec())return false;
+            if(!q.exec()){if(error)*error=q.lastError().text();return false;}
         }
         return true;
-    });
+    },error);
 }
 bool BackendVerificationStore::replaceHistoryEvents(int runId,const QVector<BackendHistoryEventRecord> &events,
     const QString &file,bool invalidateResults,const QString &sha256,const QString &name)

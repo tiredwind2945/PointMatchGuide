@@ -99,7 +99,12 @@ Column {
             Label {
                 id: taskStatus
                 objectName: "lbl_simulation_status"; color: page.colors.accent
-                text: page.automatic.running ? page.automatic.progressText
+                readonly property string saveErrors: [
+                    page.automatic.saveFailed ? "结果保存：" + (page.automatic.message || "保存失败，请重试。") : "",
+                    page.backend.persistenceFailed ? "证据保存：" + (page.backend.message || "保存失败，请重试。") : ""
+                ].filter(value => value.length > 0).join("；")
+                text: saveErrors.length > 0 ? saveErrors
+                    : page.automatic.running ? page.automatic.progressText
                     : page.automatic.message.length > 0 && page.automatic.message !== page.automatic.startHint
                         ? page.automatic.message : page.automatic.phase
                 visible: text.length > 0 && text !== "待开始自动校核"
@@ -114,8 +119,16 @@ Column {
                 ToolTip.text: details
             }
             Item { Layout.fillWidth: true; visible: !taskStatus.visible }
-            Action { objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed; onClicked: page.automatic.retrySave() }
-            Action { objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed; onClicked: page.backend.retryCaptureSave() }
+            Action {
+                objectName: "btn_simulation_retry_save"; text: "重试结果保存"; visible: page.automatic.saveFailed
+                toolTipText: "重试保存待写结果，不重新发送信号。"
+                onClicked: page.automatic.retrySave()
+            }
+            Action {
+                objectName: "btn_backend_retry_save"; text: "重试证据保存"; visible: page.backend.persistenceFailed
+                toolTipText: "重试保存待写证据，不重新发送信号。"
+                onClicked: page.backend.retryCaptureSave()
+            }
         }
     }
     Ui.WorkbenchToolbar {

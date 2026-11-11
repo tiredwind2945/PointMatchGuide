@@ -112,5 +112,6 @@ private:
     QDateTime m_captureStartedAt;
     QVector<MasterStationYxEvent> m_pendingEvents;
     bool m_finishPending=false,m_finishCompleted=false;
+    bool m_automaticFinishReady=false;
     int m_selectedRevision=0;
 };

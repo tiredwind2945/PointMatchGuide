@@ -74,6 +74,7 @@ public:
     Q_INVOKABLE void resume();
     Q_INVOKABLE void finishSending();
     Q_INVOKABLE void stop();
+    void stop(const QString &reason);
     Q_INVOKABLE void retrySave();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void filter(const QString &search,bool problemsOnly){m_filter.filter(search,problemsOnly);emit changed();}

@@ -140,11 +140,11 @@ BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const Back
                 db.rollback();return QStringLiteral("SOE 样本不属于冻结任务或缺少接收时刻。");
             }
         }
-        if(!store.appendMasterEvents(selected,request.events)){
-            db.rollback();return QStringLiteral("采集证据保存失败，请停止验收并重试保存。");
+        if(!store.appendMasterEvents(selected,request.events,&error)){
+            db.rollback();return error;
         }
-        if(request.finish && !store.finishCapture(selected,request.completed,request.reason,request.operatorName)){
-            db.rollback();return QStringLiteral("SOE/后台采集终态保存失败。");
+        if(request.finish && !store.finishCapture(selected,request.completed,request.reason,request.operatorName,&error)){
+            db.rollback();return QStringLiteral("SOE/后台采集终态保存失败：%1").arg(error);
         }
         result.startedAt=metadata.startedAt;
         if(request.finish){
@@ -155,6 +155,7 @@ BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const Back
         if(!db.commit())return db.lastError().text();return QString();
     });
     if(result.error.isEmpty())result.runId=selected;
+    else result.error=QStringLiteral("采集证据保存失败，请停止验收并重试保存：%1").arg(result.error);
     return result;
 }
 QString BackendVerificationRepository::replaceHistory(const QString &directory,int runId,const QVector<BackendHistoryEventRecord>&events,const QString &source,const QString &sha256,const QString &operatorName)
