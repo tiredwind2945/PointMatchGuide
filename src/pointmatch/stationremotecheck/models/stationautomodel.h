@@ -20,6 +20,7 @@ public:
     void updateRows(QVector<StationAutoRow> rows,bool clearResults=false);
     void checking(int masterId,const QString &stage);
     const StationAutoRow &row(int index)const;
+    int rowForPoint(int masterId)const{return m_indexes.value(masterId,-1);}
     QVariantMap statistics()const;
 private:
     void count(const StationAutoRow &row,int delta);

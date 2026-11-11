@@ -25,6 +25,7 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(bool hasCurrentRun READ hasCurrentRun NOTIFY changed)
     Q_PROPERTY(bool canConfigure READ canConfigure NOTIFY changed)
     Q_PROPERTY(bool problemsOnly READ problemsOnly NOTIFY changed)
+    Q_PROPERTY(int currentPointId READ currentPointId NOTIFY changed)
     Q_PROPERTY(int intervalMs READ intervalMs NOTIFY changed)
     Q_PROPERTY(bool strictSoeEnabled READ strictSoeEnabled NOTIFY changed)
     Q_PROPERTY(int soeToleranceMs READ soeToleranceMs NOTIFY changed)
@@ -54,6 +55,7 @@ public:
     bool hasData()const{return ready();}
     bool canConfigure()const;
     bool problemsOnly()const{return m_filter.problemsOnly();}
+    int currentPointId()const{return m_currentPointId;}
     int intervalMs()const;
     bool strictSoeEnabled()const{return m_strictSoeEnabled;}
     int soeToleranceMs()const{return m_soeToleranceMs;}
@@ -78,12 +80,14 @@ public:
     Q_INVOKABLE void retrySave();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void filter(const QString &search,bool problemsOnly){m_filter.filter(search,problemsOnly);emit changed();}
+    Q_INVOKABLE int visibleRowForPoint(int masterId)const;
     Q_INVOKABLE void showDetails(int row);
     Q_INVOKABLE void selectChild(int row, int choice);
     void reload();
     void waitForWrites();
 signals:
     void changed();
+    void currentPointDispatched(int masterId);
 private:
     void refreshRows();
     bool matchesCurrentRun() const;
@@ -116,6 +120,7 @@ private:
     quint64 m_generation=0,m_readGeneration=0;
     int m_interval=200;
     int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;
+    int m_currentPointId=0;
     int m_soeToleranceMs=0,m_pendingSoeToleranceMs=0;
     bool m_strictSoeEnabled=false,m_pendingStrictSoeEnabled=false;
     bool m_loading=false,m_preparing=false,m_saving=false,m_saveFailed=false,m_finishPending=false,m_finishCompleted=false;

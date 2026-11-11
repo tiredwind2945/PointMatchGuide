@@ -26,6 +26,7 @@ Q_DECLARE_METATYPE(StationAutoYxResult)
 struct StationAutoYxProgress {
     QString stage;
     int total = 0, initialized = 0, processed = 0;
+    int currentPointId = 0;
     int currentPointNo = 0;
     QString currentPointName;
 };

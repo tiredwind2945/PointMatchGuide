@@ -918,6 +918,78 @@ private slots:
         auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
         QVERIFY(!automatic->canStart());automatic->start(10);QCOMPARE(transport.updates,0);QVERIFY(!automatic->busy());
     }
+    void followCurrentPointTracksOnlyActionAndReset(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        QVector<PointMappingRecord> executable;
+        for(const auto &point:snapshot.masterRows)if(point.scdPointId>0)executable.append(point);
+        QCOMPARE(executable.size(),2);
+        AutoTransport transport;transport.giDelayMs=100;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());
+        auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        QTRY_VERIFY(automatic->canStart());
+        QSignalSpy dispatched(automatic,&StationRemoteAutoState::currentPointDispatched);
+        automatic->start(10);
+        QTRY_COMPARE(transport.giCount,1);
+        QCOMPARE(dispatched.size(),0); // Initialization and baseline interrogation do not select a point.
+        QTRY_VERIFY(backend->canImport());
+        QCOMPARE(transport.giCount,2);
+        QCOMPARE(dispatched.size(),4); // Final interrogation must not produce another point event.
+        for(int i=0;i<executable.size();++i){
+            QCOMPARE(dispatched[i*2][0].toInt(),executable[i].masterPointId);
+            QCOMPARE(dispatched[i*2+1][0].toInt(),executable[i].masterPointId);
+        }
+        const int first=executable[0].masterPointId,second=executable[1].masterPointId;
+        QVERIFY(automatic->visibleRowForPoint(first)>=0);
+        QVERIFY(automatic->visibleRowForPoint(second)>=0);
+        automatic->filter(executable[1].masterPointName,false);
+        QCOMPARE(automatic->visibleRowForPoint(first),-1);
+        QCOMPARE(automatic->visibleRowForPoint(second),0);
+        automatic->filter("没有匹配的点",true);
+        QCOMPARE(automatic->visibleRowForPoint(second),-1);
+        QCOMPARE(automatic->visibleRowForPoint(-1),-1);
+    }
+    void followCurrentPointRespectsSwitchAndFilter(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));
+        const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,snapshot);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        QTRY_VERIFY(automatic->canStart());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *follow=find(window->contentItem(),"chk_simulation_follow");QVERIFY(follow);
+        auto *table=find(window->contentItem(),"tbv_simulation_points");QVERIFY(table);
+        auto *search=find(window->contentItem(),"le_simulation_search");QVERIFY(search);
+        QVERIFY(follow->property("checked").toBool());
+        QSignalSpy dispatched(automatic,&StationRemoteAutoState::currentPointDispatched);
+        automatic->start(200);
+        QTRY_VERIFY(!dispatched.isEmpty());
+        const int id=dispatched.first().first().toInt();
+        const int row=automatic->visibleRowForPoint(id);QVERIFY(row>=0);
+        QTRY_COMPARE(table->property("selectedRow").toInt(),row);
+        QVERIFY(follow->setProperty("checked",false));
+        QTRY_COMPARE(table->property("selectedRow").toInt(),-1);
+        QVERIFY(follow->setProperty("checked",true));
+        QTRY_COMPARE(table->property("selectedRow").toInt(),row);
+        QVERIFY(search->setProperty("text",QString("no matching point")));
+        QVERIFY(QMetaObject::invokeMethod(search,"textEdited"));
+        QTRY_COMPARE(automatic->table()->rowCount(),0);
+        QTRY_VERIFY(dispatched.size()>=2);
+        QCOMPARE(table->property("selectedRow").toInt(),-1);
+        QCOMPARE(search->property("text").toString(),QString("no matching point"));
+        QVERIFY(follow->setProperty("checked",false));
+        QTRY_VERIFY(dispatched.size()>=3);
+        QCOMPARE(table->property("selectedRow").toInt(),-1);
+        automatic->finishSending();QTRY_VERIFY(!automatic->busy());
+        QCOMPARE(warnings.size(),0);
+    }
     void executionProgressTracksSettledPoints_data(){
         QTest::addColumn<bool>("feedback");
         QTest::newRow("normal-feedback")<<true;

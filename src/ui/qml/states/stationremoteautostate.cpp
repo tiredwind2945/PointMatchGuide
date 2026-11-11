@@ -104,8 +104,17 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         if (error.isEmpty()) reload();
         else { m_message = error; refreshRows(); emit changed(); }
     });
-    connect(&m_engine,&StationAutoYx::changed,this,&StationRemoteAutoState::changed);
-    connect(&m_engine,&StationAutoYx::stageStarted,this,[this](int id,const QString &stage){m_dispatched[id]=stage;m_model.checking(id,stage);emit changed();});
+    connect(&m_engine,&StationAutoYx::changed,this,[this]{
+        const auto progress=m_engine.progress();
+        if(!m_engine.active() || (progress.stage!="ACTION" && progress.stage!="RESET")
+            || (progress.stage=="ACTION" && !progress.currentPointId))m_currentPointId=0;
+        emit changed();
+    });
+    connect(&m_engine,&StationAutoYx::stageStarted,this,[this](int id,const QString &stage){
+        m_dispatched[id]=stage;m_model.checking(id,stage);
+        if(stage=="ACTION" || stage=="RESET") {m_currentPointId=id;emit currentPointDispatched(id);}
+        emit changed();
+    });
     connect(&m_engine,&StationAutoYx::sampleCaptured,m_backend,&BackendVerificationState::acceptAutomaticSample);
     connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
     connect(&m_engine,&StationAutoYx::finished,this,[this](bool completed,const QString &reason){
@@ -115,6 +124,11 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
     });
 }
 StationRemoteAutoState::~StationRemoteAutoState(){waitForWrites();m_reader.waitForFinished();}
+int StationRemoteAutoState::visibleRowForPoint(int masterId)const
+{
+    const int row=m_model.rowForPoint(masterId);
+    return row<0?-1:m_filter.mapFromSource(m_model.index(row,0)).row();
+}
 void StationRemoteAutoState::reload()
 {
     if(busy())return;

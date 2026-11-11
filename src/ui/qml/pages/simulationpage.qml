@@ -41,8 +41,16 @@ Ui.WorkbenchViewport {
         target: page.automatic
         function onChanged() {
             if (!page.automatic.hasCurrentRun || page.automatic.running) { logPrompt.close(); logs.close() }
+            if (!page.automatic.currentPointId) page.followPointId = 0
             Qt.callLater(viewport.showLogPrompt)
         }
+        function onCurrentPointDispatched(masterPointId) { page.followPoint(masterPointId) }
+    }
+    Connections {
+        target: page.automatic.table
+        function onModelReset() { Qt.callLater(page.syncFollowSelection) }
+        function onRowsInserted() { Qt.callLater(page.syncFollowSelection) }
+        function onRowsRemoved() { Qt.callLater(page.syncFollowSelection) }
     }
     Connections {
         target: page.backend
@@ -58,6 +66,27 @@ Column {
     readonly property QtObject colors: viewport.colors
     readonly property QtObject automatic: imports.simulation.automatic
     readonly property QtObject backend: imports.simulation.backend
+    property int followPointId: 0
+    property int followRevision: 0
+    function syncFollowSelection() {
+        table.selectedRow = followCurrent.checked && followPointId === automatic.currentPointId && followPointId > 0
+            ? automatic.visibleRowForPoint(followPointId) : -1
+    }
+    function followPoint(masterPointId) {
+        if (!followCurrent.checked || !masterPointId) return
+        followPointId = masterPointId
+        const revision = ++followRevision
+        syncFollowSelection()
+        Qt.callLater(() => {
+            if (followCurrent.checked && viewport.visible && followPointId === masterPointId && followRevision === revision)
+                table.revealRow(automatic.visibleRowForPoint(masterPointId))
+        })
+    }
+    function applyFilter(search, problems) {
+        ++followRevision
+        automatic.filter(search, problems)
+        syncFollowSelection()
+    }
     spacing: 12
     component Action: Ui.Button { colors: page.colors; compact: true }
     component IconAction: Action {
@@ -140,6 +169,43 @@ Column {
         executionContent: RowLayout {
             id: executionTools
             spacing: 4; Layout.alignment: Qt.AlignLeft
+            Switch {
+                id: followCurrent
+                objectName: "chk_simulation_follow"
+                text: "跟随当前校核点"
+                checked: true
+                padding: 4; spacing: 4; font.pixelSize: 13; hoverEnabled: true
+                onCheckedChanged: {
+                    if (checked) page.followPoint(page.automatic.currentPointId)
+                    else { page.followPointId = 0; table.selectedRow = -1 }
+                }
+                ToolTip.visible: hovered
+                ToolTip.text: "合、分校核时高亮并定位当前可见的点，不改变筛选条件。"
+                Accessible.description: ToolTip.text
+                indicator: Rectangle {
+                    implicitWidth: 38; implicitHeight: 22
+                    x: followCurrent.leftPadding; y: (followCurrent.height - height) / 2
+                    radius: 6
+                    color: followCurrent.checked ? page.colors.accent : page.colors.themeColor("#42648e", "#cbd5e1", "#475569")
+                    border.color: followCurrent.checked ? page.colors.accent : page.colors.edge
+                    Rectangle {
+                        width: 16; height: 16; radius: 3; y: 3
+                        x: followCurrent.checked ? parent.width - width - 3 : 3
+                        color: "white"
+                        Behavior on x { NumberAnimation { duration: 130 } }
+                    }
+                }
+                contentItem: Text {
+                    text: followCurrent.text; font: followCurrent.font; color: page.colors.ink
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: followCurrent.indicator.width + followCurrent.spacing
+                }
+            }
+            Rectangle {
+                Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                Layout.leftMargin: 8; Layout.rightMargin: 8
+                color: page.colors.edge; Accessible.ignored: true
+            }
             Rectangle {
                 objectName: "grp_simulation_execution"
                 implicitWidth: executionButtons.implicitWidth + 12
@@ -204,9 +270,9 @@ Column {
             clearToolTipText: "清空全部点的校核结果显示和计数。\n点表、搜索、筛选条件及已保存证据和报告保留。"
             exceptionsOnly: page.automatic.problemsOnly
             filterDescription: "仅筛选表格显示，不改变本轮执行范围、后台核对与报告"
-            onSearchEdited: text => page.automatic.filter(text, page.automatic.problemsOnly)
+            onSearchEdited: text => page.applyFilter(text, page.automatic.problemsOnly)
             onClearRequested: { table.selectedRow = -1; page.automatic.clear() }
-            onExceptionsToggled: onlyExceptions => page.automatic.filter(searchText, onlyExceptions)
+            onExceptionsToggled: onlyExceptions => page.applyFilter(searchText, onlyExceptions)
         }
     }
     Ui.ValueTable {
@@ -224,6 +290,7 @@ Column {
         statusColumn: 6
         statusIcons: true
         availabilityIndicators: false
+        highlightedKey: followCurrent.checked && page.followPointId > 0 ? String(page.followPointId) : ""
         emptyText: page.automatic.ready ? "当前筛选没有匹配的主站遥信" : "请导入主站点表并检查遥信关联"
         onRowDoubleClicked: function(row, column) { page.automatic.showDetails(row); details.open() }
         onChoiceSelected: function(row, choice) { page.automatic.selectChild(row, choice) }

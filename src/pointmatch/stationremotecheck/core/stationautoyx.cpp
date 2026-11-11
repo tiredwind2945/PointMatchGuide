@@ -177,6 +177,7 @@ StationAutoYxProgress StationAutoYx::progress() const
     progress.processed = m_processed;
     const int current = m_current >= 0 ? m_current : m_phase == Phase::Reset ? m_nextPoint : -1;
     if (current >= 0 && current < m_points.size()) {
+        progress.currentPointId = m_points[current].mapping.masterPointId;
         progress.currentPointNo = m_points[current].mapping.masterPointNo;
         progress.currentPointName = m_points[current].mapping.masterPointName;
     }
