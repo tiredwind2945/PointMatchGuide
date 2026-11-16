@@ -581,7 +581,6 @@ ColumnLayout {
     NetworkDevicePanel {
         id: devicePanel
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-        Layout.maximumWidth: 1240; Layout.alignment: Qt.AlignHCenter
         visible: page.network.channel104Supported || page.network.serverSupported
         network: page.network; colors: page.colors
     }
