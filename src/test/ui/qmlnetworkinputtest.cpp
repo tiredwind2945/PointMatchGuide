@@ -1540,6 +1540,22 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void directAccessUsesSelectedInterfaceAddresses()
+    {
+        NetworkInputPage page; QVERIFY(page.open("station_remote_check"));
+        auto *direct = page.item("btn_network_access_direct_new"); QVERIFY(direct);
+        QVERIFY(page.click(direct)); QTRY_VERIFY(page.network->fields().value("directLink").toBool());
+        for (int index = 0; index < 2; ++index) {
+            auto *card = page.item(QString("cmb_network_device_card_%1").arg(index));
+            auto *deviceIp = page.item(QString("le_network_device_a_%1").arg(index));
+            QVERIFY(card && card->isVisible()); QVERIFY(deviceIp && deviceIp->isVisible());
+            QVERIFY(!page.item(QString("le_network_device_local_ip_%1").arg(index)));
+        }
+        auto *uplinkIp = page.item("le_network_device_uplink_ip_0");
+        QVERIFY(uplinkIp && uplinkIp->isVisible());
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
     void refreshInterfacesAcrossAccessModes()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));

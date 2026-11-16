@@ -323,7 +323,7 @@ ColumnLayout {
                         }
                     }
                 }
-                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "每台设备分别填写本机网卡与地址。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "每台设备分别选择本机网卡并填写设备地址。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
             }
             GridLayout {
                 id: devicesGrid
@@ -450,7 +450,6 @@ ColumnLayout {
                                         LabeledInput { visible: panel.f.dual; title: "B 网设备 IP"; inputName: "le_network_device_b_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ipB"; value: deviceCard.device.ipB || ""; kind: "receiver" }
                                     }
                                     LabeledCard { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "directInterface"; value: deviceCard.device.directInterface || "" }
-                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink; title: "本机 IP"; inputName: "le_network_device_local_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localIp"; value: deviceCard.device.localIp || ""; kind: "ip" }
                                     Action { enabled: !!deviceCard.device.enabled && panel.canEdit; objectName: "btn_network_device_advanced61850_" + deviceCard.index; visible: panel.f.directLink; text: "61850 接入 · 掩码与网关  " + (deviceCard.advanced61850 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced(deviceCard.device.id, false) }
                                     LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "子网掩码"; inputName: "le_network_device_local_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localMask"; value: deviceCard.device.localMask || ""; kind: "mask" }
                                     LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "默认网关（选填）"; deviceId: deviceCard.device.id; fieldKey: "gateway"; value: deviceCard.device.gateway || ""; kind: "clientGateway" }
