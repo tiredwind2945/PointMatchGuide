@@ -352,11 +352,19 @@ bool NetworkPageState::applyConfigurationDraft(const QVariantMap &draft)
 void NetworkPageState::refreshInterfaces()
 {
     if (busy() || activeServer()) return;
-    QVariantList interfaces;
+    QVariantList connected, unknown, disconnected;
     for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
-        interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
-                                      {"ip", info.ip}, {"mask", info.netmask}, {"gateway", info.gateway}});
+        const bool hasLink = info.linkState == NetworkLinkState::Connected;
+        const bool noLink = info.linkState == NetworkLinkState::Disconnected;
+        const QString status = hasLink ? QStringLiteral("已连接")
+            : noLink ? QStringLiteral("未连接或未启用") : QStringLiteral("状态未知");
+        const QString address = info.ip.isEmpty() ? QStringLiteral("无 IPv4") : info.ip;
+        const QVariantMap row{{"name", info.name}, {"title", info.name + QStringLiteral(" · ") + status + QStringLiteral(" · ") + address},
+                              {"linkState", hasLink ? QStringLiteral("connected") : noLink ? QStringLiteral("disconnected") : QStringLiteral("unknown")},
+                              {"ip", info.ip}, {"mask", info.netmask}, {"gateway", info.gateway}};
+        (hasLink ? connected : noLink ? disconnected : unknown).append(row);
     }
+    QVariantList interfaces = connected + unknown + disconnected;
     if (m_interfaces != interfaces) {
         m_interfaces = std::move(interfaces);
         emit interfacesChanged();

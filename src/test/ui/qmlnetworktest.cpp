@@ -398,6 +398,14 @@ private slots:
     }
     void interfaceSelectionPolicy()
     {
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs("1\n", "down"), NetworkLinkState::Connected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs("0\n", "up"), NetworkLinkState::Disconnected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs({}, "up\n"), NetworkLinkState::Connected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs({}, "down\n"), NetworkLinkState::Disconnected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs({}, "lowerlayerdown"), NetworkLinkState::Disconnected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs({}, "notpresent"), NetworkLinkState::Disconnected);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs({}, {}), NetworkLinkState::Unknown);
+        QCOMPARE(NetworkInterfaceQuery::linkStateFromSysfs("invalid", "unknown"), NetworkLinkState::Unknown);
         QVector<NetworkInterfaceInfo> input;
         for (const QString &name : {QString("eth0"), QString("eth0"), QString("enp3s0"),
                  QString("VMware Network Adapter VMnet8"), QString("vEthernet (Default Switch)"),
@@ -428,7 +436,8 @@ private slots:
             QVERIFY(!name.isEmpty());
             QVERIFY(!names.contains(name));
             QVERIFY(!NetworkInterfaceQuery::isVirtualInterfaceName(name));
-            QCOMPARE(row.value("title").toString(), name);
+            QVERIFY(row.value("title").toString().startsWith(name + QStringLiteral(" · ")));
+            QVERIFY(!row.value("linkState").toString().isEmpty());
             names.insert(name);
         }
     }

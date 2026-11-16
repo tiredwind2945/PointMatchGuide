@@ -1572,6 +1572,48 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void interfaceChoicesShowLinkStatus()
+    {
+        NetworkInputPage page;
+        NetworkInterfaceInfo disconnected; disconnected.name = "eth-off"; disconnected.linkState = NetworkLinkState::Disconnected;
+        NetworkInterfaceInfo unknown; unknown.name = "eth-unknown";
+        NetworkInterfaceInfo connected; connected.name = "eth-on"; connected.ip = "192.0.2.10";
+        connected.netmask = "255.255.255.0"; connected.linkState = NetworkLinkState::Connected;
+        QVector<NetworkInterfaceInfo> interfaces{disconnected, unknown, connected};
+        NetworkPageState state(&page.imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [&] { return interfaces; });
+        QVERIFY(page.open("station_remote_check")); QTRY_VERIFY(state.ready());
+        auto *root = page.item("bar_network_startup");
+        while (root && root->metaObject()->indexOfProperty("network") < 0) root = root->parentItem();
+        QVERIFY(root); QVERIFY(root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(&state))));
+        const auto restore = qScopeGuard([&] { root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(page.network))); });
+        auto *card = page.item("cmb_network_shared_card"); QVERIFY(card);
+        auto *showOther = page.item("chk_network_show_inactive_interfaces"); QVERIFY(showOther && showOther->isVisible());
+        auto model = [&] { return card->property("model").toList(); };
+        QTRY_COMPARE(model().size(), 2);
+        QCOMPARE(model()[0].toMap().value("name").toString(), QString("eth-on"));
+        QVERIFY(model()[0].toMap().value("title").toString().contains("已连接 · 192.0.2.10"));
+        QCOMPARE(model()[1].toMap().value("name").toString(), QString("eth-unknown"));
+        QVERIFY(model()[1].toMap().value("title").toString().contains("状态未知 · 无 IPv4"));
+        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 3);
+        QVERIFY(model()[2].toMap().value("title").toString().contains("未连接或未启用"));
+        QVERIFY(card->setProperty("currentIndex", 2));
+        QVERIFY(QMetaObject::invokeMethod(card, "activated", Q_ARG(int, 2)));
+        QTRY_COMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
+        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 3);
+        QVERIFY(card->property("displayText").toString().contains("未连接或未启用"));
+        interfaces[0].linkState = NetworkLinkState::Connected; state.refreshInterfaces();
+        QTRY_COMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
+        QTRY_VERIFY(card->property("displayText").toString().contains("已连接"));
+        interfaces.removeFirst(); state.refreshInterfaces();
+        QTRY_COMPARE(card->property("displayText").toString(), QString("eth-off · 网卡未找到"));
+        QCOMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
+        interfaces = {disconnected}; state.refreshInterfaces(); state.setField("netcard", "");
+        QTRY_COMPARE(model().size(), 0);
+        QTRY_COMPARE(card->property("displayText").toString(), QString("无可选网卡"));
+        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 1);
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
+    }
+
     void refreshInterfacesAcrossAccessModes()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
@@ -1701,7 +1743,7 @@ private slots:
         auto *card0 = page.item("cmb_network_device_card_0"); auto *card1 = page.item("cmb_network_device_card_1"); QVERIFY(card0 && card1);
         QTRY_COMPARE(card0->property("currentIndex").toInt(), 1); QTRY_COMPARE(card1->property("currentIndex").toInt(), 2);
         interfaces.removeAt(1); state.refreshInterfaces();
-        QTRY_COMPARE(card0->property("currentIndex").toInt(), -1); QCOMPARE(card0->property("displayText").toString(), QString("eth1"));
+        QTRY_COMPARE(card0->property("currentIndex").toInt(), -1); QCOMPARE(card0->property("displayText").toString(), QString("eth1 · 网卡未找到"));
         QTRY_COMPARE(card1->property("currentIndex").toInt(), 1);
         interfaces = {second, first, client}; state.refreshInterfaces();
         QTRY_COMPARE(card0->property("currentIndex").toInt(), 1); QTRY_COMPARE(card1->property("currentIndex").toInt(), 0);
@@ -1711,7 +1753,8 @@ private slots:
         QTRY_VERIFY2(state.serverMessage().contains("本机 IPv4 地址不能为空"), qPrintable(state.serverMessage()));
         QCOMPARE(state.devices()[0].toMap().value("directInterface").toString(), QString("eth1"));
         QCOMPARE(state.devices()[1].toMap().value("directInterface").toString(), QString("eth2"));
-        QCOMPARE(card0->property("displayText").toString(), QString("eth1")); QCOMPARE(card1->property("displayText").toString(), QString("eth2"));
+        QVERIFY(card0->property("displayText").toString().startsWith(QString("eth1 · ")));
+        QVERIFY(card1->property("displayText").toString().startsWith(QString("eth2 · ")));
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
     void directAccessAddsSecondReceiverOnce()

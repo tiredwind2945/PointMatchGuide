@@ -114,7 +114,9 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
                 info.netmask = entry.netmask;
             }
         }
-        info.gateway = NetworkInterfaceQuery::find(info.name).gateway;
+        const auto systemInfo = NetworkInterfaceQuery::find(info.name);
+        info.gateway = systemInfo.gateway;
+        info.linkState = systemInfo.linkState;
         interfaces.append(info);
     }
     return interfaces;

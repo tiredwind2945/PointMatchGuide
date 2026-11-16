@@ -3,12 +3,15 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <QByteArray>
 
 struct NetworkIpv4Address
 {
     QString ip;
     QString netmask;
 };
+
+enum class NetworkLinkState { Unknown, Connected, Disconnected };
 
 /// 一张网卡的只读 IPv4 与链路状态快照。
 struct NetworkInterfaceInfo
@@ -20,11 +23,15 @@ struct NetworkInterfaceInfo
     QString gateway;
     bool up = false;
     bool valid = false;
+    NetworkLinkState linkState = NetworkLinkState::Unknown;
     // 可选的地址与掩码配对快照；未提供时仍可使用 ip/netmask。
     QVector<NetworkIpv4Address> ipv4Entries;
 };
 
 namespace NetworkInterfaceQuery {
+
+/// 解析 Linux sysfs 的 carrier 与 operstate 快照；读取失败传空值。
+NetworkLinkState linkStateFromSysfs(const QByteArray &carrier, const QByteArray &operstate);
 
 /// 返回当前系统除回环接口外的网卡快照。
 QVector<NetworkInterfaceInfo> all();

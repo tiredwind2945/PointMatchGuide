@@ -37,6 +37,15 @@ bool interfaceIsUp(const QString &interfaceName)
     return QString::fromUtf8(file.readAll()).trimmed() == QLatin1String("up");
 }
 
+NetworkLinkState interfaceLinkState(const QString &interfaceName)
+{
+    QFile file(QStringLiteral("/sys/class/net/%1/carrier").arg(interfaceName));
+    const auto carrier = file.open(QIODevice::ReadOnly | QIODevice::Text) ? file.readAll() : QByteArray{};
+    QFile state(QStringLiteral("/sys/class/net/%1/operstate").arg(interfaceName));
+    const auto operstate = state.open(QIODevice::ReadOnly | QIODevice::Text) ? state.readAll() : QByteArray{};
+    return NetworkInterfaceQuery::linkStateFromSysfs(carrier, operstate);
+}
+
 } // namespace
 
 namespace NetworkInterfaceQuery {
@@ -46,6 +55,7 @@ NetworkInterfaceInfo find(const QString &interfaceName)
     NetworkInterfaceInfo info;
     info.name = interfaceName;
     info.up = interfaceIsUp(interfaceName);
+    info.linkState = interfaceLinkState(interfaceName);
 
     const auto executable = ipProgram();
     if (executable.isEmpty()) return info;

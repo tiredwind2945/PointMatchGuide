@@ -3,6 +3,18 @@
 
 namespace NetworkInterfaceQuery {
 
+NetworkLinkState linkStateFromSysfs(const QByteArray &carrier, const QByteArray &operstate)
+{
+    const auto link = carrier.trimmed();
+    if (link == "1") return NetworkLinkState::Connected;
+    if (link == "0") return NetworkLinkState::Disconnected;
+    const auto state = operstate.trimmed();
+    if (state == "up") return NetworkLinkState::Connected;
+    if (state == "down" || state == "lowerlayerdown" || state == "notpresent")
+        return NetworkLinkState::Disconnected;
+    return NetworkLinkState::Unknown;
+}
+
 bool isVirtualInterfaceName(const QString &name)
 {
     const QString normalized = name.toLower();
