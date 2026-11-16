@@ -578,11 +578,16 @@ ColumnLayout {
             }
         }
     }
-    NetworkDevicePanel {
-        id: devicePanel
+    Rectangle {
+        objectName: "grp_network_configuration"
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
         visible: page.network.channel104Supported || page.network.serverSupported
-        network: page.network; colors: page.colors
+        color: page.colors.surface; border.color: page.colors.edge; radius: 8
+        NetworkDevicePanel {
+            id: devicePanel
+            anchors.fill: parent; anchors.margins: 12
+            network: page.network; colors: page.colors
+        }
     }
     ScrollView {
         id: channelScroll
