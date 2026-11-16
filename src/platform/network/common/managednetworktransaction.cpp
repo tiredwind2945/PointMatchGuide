@@ -73,7 +73,7 @@ QString undo(const QJsonArray &changes, const ManagedNetworkTransaction::Backend
         if (!error.isEmpty())
             return error;
         if (current != entry.value("before") && current != entry.value("after")
-            && !(current.isNull() && entry.value("kind") != "sysctl" && entry.value("kind") != "hostmode"))
+            && !(current.isNull() && entry.value("kind") != "sysctl"))
             return QStringLiteral("资源已被外部修改，停止恢复：") + id(entry);
     }
     QStringList errors;
@@ -212,7 +212,7 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
         // 失踪资源按本次新增补齐；漂移后仍可用的资源只借用，放弃旧的删除权限。
         // 设置类允许按当前需求重设，但恢复基线必须是本次实际值，而非过期快照。
         if (!owned && !approved && !current.isNull() && current != target
-            && resource.kind != "sysctl" && resource.kind != "hostmode" && resource.kind != "link") {
+            && resource.kind != "sysctl" && resource.kind != "link") {
             if (confirmable) feedback->confirmations.append(move);
             else {
                 feedback->confirmations = {};

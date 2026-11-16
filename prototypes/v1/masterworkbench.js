@@ -115,7 +115,7 @@
   const status = connected ? '已连接' : pending ? protocol === '104' ? '连接中' : '启动中' : protocol === '104' || state.server ? '未连接' : '未启动';
   element.innerHTML = `<span class="mw-protocol">${escapeHtml(protocol)}</span><span class="mw-status-dot" aria-hidden="true"></span><span class="mw-connection-status">${escapeHtml(status)}</span>`;
   element.setAttribute('aria-label', `${protocol}：${status}`);
-  element.title = protocol === '104' ? '主站对点模块 · 104\n192.0.2.21' : `IEC 61850 · ${state.server ? '服务端运行中' : '服务端未启动'}\nMMS 会话：${connected ? '1' : '0'}`;
+  element.title = protocol === '104' ? `主站对点模块 · 104\n${state.channels[0]?.ip || '未配置'}` : `IEC 61850 · ${state.server ? '服务端运行中' : '服务端未启动'}\nMMS 会话：${connected ? '1' : '0'}`;
  }
  function renderFooter() {
   if (!visible()) return;

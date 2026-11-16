@@ -3,42 +3,10 @@
 #include <QFile>
 #include <QList>
 
-#ifdef Q_OS_WIN
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <psapi.h>
-#elif defined(Q_OS_LINUX)
 #include <unistd.h>
-#endif
 
 namespace {
 
-#ifdef Q_OS_WIN
-quint64 fileTime100ns(const FILETIME &value)
-{
-    ULARGE_INTEGER converted;
-    converted.LowPart = value.dwLowDateTime;
-    converted.HighPart = value.dwHighDateTime;
-    return converted.QuadPart;
-}
-
-bool readProcessCpuNanoseconds(quint64 *value)
-{
-    FILETIME created{}, exited{}, kernel{}, user{};
-    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
-        return false;
-    *value = (fileTime100ns(kernel) + fileTime100ns(user)) * 100ULL;
-    return true;
-}
-
-qint64 readResidentBytes()
-{
-    PROCESS_MEMORY_COUNTERS counters{};
-    counters.cb = sizeof(counters);
-    return GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))
-        ? qint64(counters.WorkingSetSize) : qint64(-1);
-}
-#elif defined(Q_OS_LINUX)
 bool readProcessCpuNanoseconds(quint64 *value)
 {
     QFile file(QStringLiteral("/proc/self/stat"));
@@ -76,10 +44,6 @@ qint64 readResidentBytes()
     const long pageSize = sysconf(_SC_PAGESIZE);
     return ok && pageSize > 0 ? qint64(residentPages * quint64(pageSize)) : qint64(-1);
 }
-#else
-bool readProcessCpuNanoseconds(quint64 *) { return false; }
-qint64 readResidentBytes() { return -1; }
-#endif
 
 } // namespace
 

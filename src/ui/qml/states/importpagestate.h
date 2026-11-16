@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
+#include <functional>
 
 class ValidationPageState;
 class NetworkPageState;
@@ -80,7 +81,9 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QVariantList workflowNavigation READ workflowNavigation NOTIFY workflowNavigationChanged)
 public:
-    explicit ImportPageState(QObject *parent = nullptr, PointMatchTransport *masterTransport = nullptr, PointMatchTransport *sequenceTransport = nullptr, PointMatchTransport *preAcceptanceTransport = nullptr, PointMatchTransport *stationTransport = nullptr);
+    // 工厂创建的网络状态以传入的工程状态为 QObject 父对象。
+    using NetworkFactory = std::function<NetworkPageState *(ImportPageState *)>;
+    explicit ImportPageState(QObject *parent = nullptr, PointMatchTransport *masterTransport = nullptr, PointMatchTransport *sequenceTransport = nullptr, PointMatchTransport *preAcceptanceTransport = nullptr, PointMatchTransport *stationTransport = nullptr, NetworkFactory networkFactory = {});
     ~ImportPageState() override;
     AccountState *accounts() const { return m_accounts; }
     QObject *preAcceptance() const;

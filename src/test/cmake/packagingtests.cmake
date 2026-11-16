@@ -17,14 +17,3 @@ if(UNIX AND NOT APPLE)
     set_tests_properties(linuxpackagingdependencies linuxqmlpackaging linuxreleasepipeline linuxpackagingabi
         PROPERTIES TIMEOUT 60 LABELS "packaging")
 endif()
-if(WIN32)
-    find_program(PMG_POWERSHELL_EXECUTABLE NAMES powershell REQUIRED)
-    add_test(NAME windowspackagingdependencies
-        COMMAND "${PMG_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
-            -File "${CMAKE_CURRENT_LIST_DIR}/../packaging/windowsdependenciestest.ps1")
-    add_test(NAME windowsqmlpackaging
-        COMMAND "${PMG_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
-            -File "${CMAKE_CURRENT_LIST_DIR}/../packaging/windowsentrypointtest.ps1")
-    set_tests_properties(windowspackagingdependencies windowsqmlpackaging
-        PROPERTIES TIMEOUT 60 LABELS "packaging")
-endif()

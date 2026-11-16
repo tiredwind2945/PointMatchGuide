@@ -28,14 +28,13 @@ function(pmg_add_shared_module target)
     target_compile_features(${target} PUBLIC cxx_std_17)
     target_link_libraries(${target} PUBLIC Qt6::Core)
     set_target_properties(${target} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    if(MSVC)
-        target_compile_options(${target} PUBLIC /utf-8)
-    endif()
+
     set(PMG_SHARED_MODULE_SOURCES ${PMG_SHARED_MODULE_SOURCES} ${sources} PARENT_SCOPE)
     set(PMG_SHARED_MODULE_TARGETS ${PMG_SHARED_MODULE_TARGETS} ${target} PARENT_SCOPE)
 endfunction()
 pmg_add_shared_module(pmg_network_rules
     platform/network/common/networkdhcpconfiguration.cpp
+    platform/network/common/networkstaticconfiguration.cpp
     platform/network/common/iec61850dualnetworkpolicy.cpp
     platform/network/common/iec61850networkvalidation.cpp
     platform/network/common/iec61850receiverconfig.cpp
@@ -72,6 +71,9 @@ target_link_libraries(pmg_scd_validation PUBLIC pmg_reference_rules)
 target_link_libraries(pmg_sequence_mapping PUBLIC pmg_reference_rules)
 
 function(pmg_configure_qml_workflow target)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The application network backend supports Linux only.")
+    endif()
     target_sources(${target} PRIVATE
         ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogcopytext.h
         ${PMG_QML_SOURCE_ROOT}/logging/communication/communicationlogexportcoordinator.cpp
@@ -290,6 +292,7 @@ function(pmg_configure_qml_workflow target)
 
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/states/networkdevicestate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/networkiedmodel.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/models/networkiedmodel.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkhelper.h
@@ -303,25 +306,20 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkplan.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.cpp
+        ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacerebuild.h
+        ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacerebuild.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkdhcpconfiguration.h
+        ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkstaticconfiguration.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxreceivernetworkexecutor.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxreceivernetworkexecutor.cpp
+        ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxinterfacerebuild.h
+        ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxinterfacerebuild.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkresourcecodec.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkresourcecodec.cpp
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkbroker.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkbroker.cpp
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsreceivernetworkexecutor.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsreceivernetworkexecutor.cpp
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkresourcepolicy.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkresourcepolicy.cpp
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkrows.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkrows.cpp
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkstate.h
-        ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkstate.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/privilege/privilegedsockettransfer.h
         ${PMG_QML_SOURCE_ROOT}/platform/privilege/privilegedsockettransfer.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/privilege/privilegedprocesslauncher.h
@@ -339,6 +337,7 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuitem.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuseparator.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menubackground.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/networkdevicepanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/filecheckpanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/coherencepanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/projectmodediagram.qml
@@ -445,14 +444,8 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/mmsaccesspanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/pages/mmsdiagnosticswindow.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflow.qrc)
-    if(WIN32)
-        target_sources(${target} PRIVATE
-            ${PMG_QML_SOURCE_ROOT}/platform/network/windows/windowsnetworkinterfacequery.cpp)
-        target_link_libraries(${target} PUBLIC iphlpapi ws2_32 advapi32 shell32 psapi dwmapi user32)
-    else()
-        target_sources(${target} PRIVATE
-            ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkinterfacequery.cpp)
-    endif()
+    target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/platform/network/linux/linuxnetworkinterfacequery.cpp)
     target_link_libraries(${target} PUBLIC ${PMG_SHARED_MODULE_TARGETS})
     target_link_libraries(${target} PUBLIC Qt6::GuiPrivate PowerComm::Logging PowerComm::IEC104 PowerComm::IEC61850Server PowerComm::TimeSync)
     target_include_directories(${target} PUBLIC ${PMG_QML_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
@@ -460,9 +453,7 @@ function(pmg_configure_qml_workflow target)
     target_compile_definitions(${target} PUBLIC POINTMATCH_ENABLE_TEST_SECURITY=$<BOOL:${POINTMATCH_ENABLE_TEST_SECURITY}>)
     target_link_libraries(${target} PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Sql Qt6::Concurrent Qt6::QuickDialogs2 PowerComm::Data QXlsx::QXlsx)
     set_target_properties(${target} PROPERTIES AUTOMOC ON AUTORCC ON)
-    if(MSVC)
-        target_compile_options(${target} PUBLIC /utf-8)
-    endif()
+
 endfunction()
 
 # Link the objects directly so QRC and meta-object registration cannot be discarded.

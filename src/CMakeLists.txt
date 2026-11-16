@@ -22,7 +22,7 @@ endif()
 
 # 构建布局：
 #   .build  —— 编译中间文件（CMakeFiles/obj/build.ninja 等）
-#   install —— 程序/Windows DLL → install/bin，Linux 共享库 → install/lib，
+#   install —— 程序 → install/bin，共享库 → install/lib，
 #              静态库 → install/lib/<config>；Debug 程序及共享库使用 debug 子目录。
 # 可用 -DDEP_ROOT=... 覆盖 install 位置。
 set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../install" CACHE PATH "依赖与产物输出根目录")
@@ -55,10 +55,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_definitions(linux)
 endif()
 
-# MSVC 下将源文件编码统一为 UTF-8（解决中文注释/字符串乱码）。
-if(MSVC)
-    add_compile_options("/utf-8")
-endif()
+
 
 # 导出编译数据库，供 clangd、AI 和静态分析工具使用。
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -71,7 +68,7 @@ set(CMAKE_AUTORCC ON)
 # Qt 6/QML is the only application entry.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 QuickDialogs2 Svg Sql Concurrent)
 include(cmake/qml.cmake)
-add_executable(pointmatchguide WIN32)
+add_executable(pointmatchguide)
 target_sources(pointmatchguide PRIVATE ${PMG_QML_APPLICATION_SOURCES})
 target_compile_definitions(pointmatchguide PRIVATE PMG_PRODUCT_VERSION=\"${PROJECT_VERSION}\")
 pmg_add_qml_workflow(pointmatchguide)

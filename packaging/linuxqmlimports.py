@@ -12,7 +12,6 @@ import sys
 
 # These types are registered by the executable and have no SDK module directory.
 RUNTIME_MODULES = {"PointMatch.Window", "PointMatch.Document", "PointMatch.Clipboard"}
-NON_LINUX_STYLES = {"QtQuick.Controls.Windows", "QtQuick.Controls.macOS", "QtQuick.Controls.iOS"}
 REQUIRED_MODULES = {"QtQuick", "QtQuick.Controls", "QtQuick.Controls.Basic", "QtQuick.Dialogs",
                     "QtQuick.Layouts", "QtQuick.Shapes"}
 DEVELOPMENT_SUFFIXES = (".debug", ".pdb", ".a", ".prl", ".qmltypes", ".h", ".cpp")
@@ -29,6 +28,12 @@ def deploy(args):
     scanner = Path(args.scanner).resolve(strict=True)
     if not inside(scanner, prefix) or not inside(qml_root, prefix):
         raise ValueError("QML scanner 和模块必须属于选择的 Qt 安装")
+    controls_qmldir = qml_root / "QtQuick/Controls/qmldir"
+    optional_styles = set()
+    if controls_qmldir.is_file():
+        optional_styles.update(re.findall(
+            r"^\s*optional\s+import\s+(QtQuick\.Controls\.[\w.]+)\b",
+            controls_qmldir.read_text(encoding="utf-8"), re.MULTILINE))
     modules = {}
     direct = set()
     environment = os.environ.copy()
@@ -54,7 +59,7 @@ def deploy(args):
             if name in RUNTIME_MODULES:
                 continue
             if not record.get("path"):
-                if name in NON_LINUX_STYLES and name not in direct:
+                if name in optional_styles and name not in direct:
                     continue  # Qt Controls declares these optional native styles in qmldir.
                 raise ValueError(f"QML 模块未解析：{name}")
             module = Path(record["path"]).resolve(strict=True)

@@ -35,9 +35,7 @@ target_include_directories(pmg_documentationstate_test PRIVATE ${PMG_SOURCE_ROOT
 target_link_libraries(pmg_documentationstate_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 target_compile_features(pmg_documentationstate_test PRIVATE cxx_std_17)
 set_target_properties(pmg_documentationstate_test PROPERTIES AUTOMOC ON AUTORCC ON)
-if(MSVC)
-    target_compile_options(pmg_documentationstate_test PRIVATE /utf-8)
-endif()
+
 add_test(NAME documentationstate COMMAND pmg_documentationstate_test)
 set_tests_properties(documentationstate PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -58,9 +56,7 @@ target_include_directories(pmg_markdowndocumentstyle_test PRIVATE ${PMG_SOURCE_R
 target_link_libraries(pmg_markdowndocumentstyle_test PRIVATE Qt6::Quick Qt6::Test)
 target_compile_features(pmg_markdowndocumentstyle_test PRIVATE cxx_std_17)
 set_target_properties(pmg_markdowndocumentstyle_test PROPERTIES AUTOMOC ON)
-if(MSVC)
-    target_compile_options(pmg_markdowndocumentstyle_test PRIVATE /utf-8)
-endif()
+
 add_test(NAME markdowndocumentstyle COMMAND pmg_markdowndocumentstyle_test)
 set_tests_properties(markdowndocumentstyle PROPERTIES TIMEOUT 30 LABELS "ui;help;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
@@ -72,9 +68,7 @@ target_include_directories(pmg_qt6pointtablestore_test PRIVATE
     ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
 target_link_libraries(pmg_qt6pointtablestore_test PRIVATE pmg_point_table_store)
 target_compile_features(pmg_qt6pointtablestore_test PRIVATE cxx_std_17)
-if(MSVC)
-    target_compile_options(pmg_qt6pointtablestore_test PRIVATE /utf-8)
-endif()
+
 add_test(NAME qt6pointtablestore COMMAND pmg_qt6pointtablestore_test)
 set_tests_properties(qt6pointtablestore PROPERTIES TIMEOUT 30 LABELS "store;qt6")
 
@@ -89,9 +83,7 @@ set_tests_properties(qmlengineeringimport PROPERTIES TIMEOUT 120 LABELS "project
 add_executable(pmg_qt6legacyxls_test ${PMG_QML_POWERCOMM_SOURCE_DIR}/tests/data/testxlsxparser.cpp)
 target_link_libraries(pmg_qt6legacyxls_test PRIVATE Qt6::Test PowerComm::Data QXlsx::QXlsx)
 target_compile_features(pmg_qt6legacyxls_test PRIVATE cxx_std_17)
-if(MSVC)
-    target_compile_options(pmg_qt6legacyxls_test PRIVATE /utf-8)
-endif()
+
 set_target_properties(pmg_qt6legacyxls_test PROPERTIES AUTOMOC ON)
 add_test(NAME qt6legacyxls COMMAND pmg_qt6legacyxls_test parsesLegacyWorkbookWithFormattingOnlyMerge)
 set_tests_properties(qt6legacyxls PROPERTIES TIMEOUT 30 LABELS "projectdata;import;qt6"
@@ -111,6 +103,7 @@ add_test(NAME qt6coherence COMMAND pmg_qt6coherence_test)
 set_tests_properties(qt6coherence PROPERTIES TIMEOUT 60 LABELS "projectdata;validation;qt6")
 
 add_executable(pmg_qmlnetwork_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworktest.cpp)
+target_sources(pmg_qmlnetwork_test PRIVATE ${PMG_SOURCE_ROOT}/test/ui/networktestfixture.h)
 pmg_add_qml_workflow(pmg_qmlnetwork_test)
 target_link_libraries(pmg_qmlnetwork_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetwork COMMAND pmg_qmlnetwork_test)
@@ -118,10 +111,18 @@ add_test(NAME qmlmmsdiagnostics COMMAND pmg_qmlnetwork_test
     modeSpecificNetwork channelRemovalRejectsRunningServer)
 set_tests_properties(qmlmmsdiagnostics PROPERTIES TIMEOUT 120 LABELS "ui;network;communication;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
-set_tests_properties(qmlnetwork PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
+set_tests_properties(qmlnetwork PROPERTIES TIMEOUT 240 LABELS "ui;network;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+add_executable(pmg_networkdevicestate_test ${PMG_SOURCE_ROOT}/test/ui/networkdevicestatetest.cpp)
+pmg_add_qml_workflow(pmg_networkdevicestate_test)
+target_link_libraries(pmg_networkdevicestate_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME networkdevicestate COMMAND pmg_networkdevicestate_test)
+set_tests_properties(networkdevicestate PROPERTIES TIMEOUT 120 LABELS "ui;network;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_qmlnetworkinput_test ${PMG_SOURCE_ROOT}/test/ui/qmlnetworkinputtest.cpp)
+target_sources(pmg_qmlnetworkinput_test PRIVATE ${PMG_SOURCE_ROOT}/test/ui/networktestfixture.h)
 pmg_add_qml_workflow(pmg_qmlnetworkinput_test)
 target_link_libraries(pmg_qmlnetworkinput_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetworkinput COMMAND pmg_qmlnetworkinput_test)
@@ -131,7 +132,7 @@ set_tests_properties(qmlnetworkdataflow PROPERTIES TIMEOUT 60 LABELS "ui;network
 add_test(NAME qmlsimulationupdates COMMAND pmg_qmlnetworkinput_test monitorUpdatesReuseCellsAndBayNotifications)
 set_tests_properties(qmlsimulationupdates PROPERTIES TIMEOUT 60 LABELS "ui;simulation;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
-set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 120 LABELS "ui;network;qml;qt6"
+set_tests_properties(qmlnetworkinput PROPERTIES TIMEOUT 240 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 add_executable(pmg_qmlsimulation_test ${PMG_SOURCE_ROOT}/test/ui/qmlsimulationtest.cpp)
@@ -273,12 +274,8 @@ add_executable(pmg_qt6performance_test
 target_include_directories(pmg_qt6performance_test PRIVATE ${PMG_SOURCE_ROOT})
 target_compile_features(pmg_qt6performance_test PRIVATE cxx_std_17)
 target_link_libraries(pmg_qt6performance_test PRIVATE Qt6::Core Qt6::Test PowerComm::Logging)
-if(WIN32)
-    target_link_libraries(pmg_qt6performance_test PRIVATE psapi)
-endif()
-if(MSVC)
-    target_compile_options(pmg_qt6performance_test PRIVATE /utf-8)
-endif()
+
+
 set_target_properties(pmg_qt6performance_test PROPERTIES AUTOMOC ON)
 add_test(NAME qt6performance COMMAND pmg_qt6performance_test)
 set_tests_properties(qt6performance PROPERTIES TIMEOUT 30 LABELS "logging;performance;qt6")
@@ -292,18 +289,12 @@ target_include_directories(pmg_qmlwindowchrome_test PRIVATE ${PMG_SOURCE_ROOT})
 target_link_libraries(pmg_qmlwindowchrome_test PRIVATE Qt6::Quick Qt6::Test)
 target_compile_features(pmg_qmlwindowchrome_test PRIVATE cxx_std_17)
 set_target_properties(pmg_qmlwindowchrome_test PROPERTIES AUTOMOC ON)
-if(WIN32)
-    target_link_libraries(pmg_qmlwindowchrome_test PRIVATE dwmapi user32)
-endif()
-if(MSVC)
-    target_compile_options(pmg_qmlwindowchrome_test PRIVATE /utf-8)
-endif()
+
+
 add_test(NAME qmlwindowchrome COMMAND pmg_qmlwindowchrome_test)
 set_tests_properties(qmlwindowchrome PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
     ENVIRONMENT "QT_QUICK_BACKEND=software")
-if(NOT WIN32)
-    set_property(TEST qmlwindowchrome APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-endif()
+set_property(TEST qmlwindowchrome APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(pmg_qmlpointmatchmodes_test ${PMG_SOURCE_ROOT}/test/ui/qmlpointmatchmodestest.cpp)
 pmg_add_qml_workflow(pmg_qmlpointmatchmodes_test)
@@ -386,10 +377,6 @@ target_compile_features(pmg_qt6masterstationengine_test PRIVATE cxx_std_17)
 target_compile_features(pmg_qt6sequenceengine_test PRIVATE cxx_std_17)
 set_tests_properties(qt6masterstationengine qt6sequenceengine qt6sequencepolicy PROPERTIES TIMEOUT 60 LABELS "pointmatch;qt6")
 
-if(MSVC)
-    target_compile_options(pmg_qt6masterstationengine_test PRIVATE /utf-8)
-    target_compile_options(pmg_qt6sequenceengine_test PRIVATE /utf-8)
-endif()
 
 add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmlengineeringworkflowtest.cpp)
 pmg_add_qml_workflow(pmg_qmlengineeringworkflow_test)

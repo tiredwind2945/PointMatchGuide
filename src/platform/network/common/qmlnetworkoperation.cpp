@@ -2,6 +2,7 @@
 #include "platform/privilege/privilegedprocesslauncher.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 #include "platform/timesync/continuoussntprunner.h"
+#include "networkinterfacerebuild.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonDocument>
@@ -75,7 +76,6 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
     QJsonObject request{{"restore", restore}, {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
                         {"timeSync", Iec61850TimeSyncConfigPolicy::encode(sync)},
                         {"rollbackOnPostApplyFailure", true}};
-#ifdef Q_OS_LINUX
     if (!restore && port < 1024) {
         m_socketPath = QDir::tempPath() + "/pmg-qml-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
         QString error;
@@ -83,7 +83,53 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
         if (m_receiver < 0) { complete(false, error); return; }
         request.insert("socket", m_socketPath); request.insert("port", port);
     }
-#endif
+    launchRequest(request, restore, false);
+}
+void QmlNetworkOperation::startStatic104(const NetworkStaticConfiguration::Settings &settings)
+{
+    if (m_busy) return;
+    const auto error = NetworkStaticConfiguration::validate(settings);
+    if (!error.isEmpty()) { emit finished(false, -1, error); return; }
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        emit finished(false, -1, QStringLiteral("上次网络助手尚未退出，请稍后重试。"));
+        return;
+    }
+    m_busy = true; m_output.clear(); m_error.clear();
+    launchRequest({{"static104", NetworkStaticConfiguration::encode(settings)}}, false, true);
+}
+void QmlNetworkOperation::startStatic104Batch(const QVector<NetworkStaticConfiguration::Settings> &settings)
+{
+    if (m_busy) return;
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    const auto error = NetworkInterfaceRebuild::targetsForStatic104(settings, &targets);
+    if (!error.isEmpty()) { emit finished(false, -1, error); return; }
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        emit finished(false, -1, QStringLiteral("上次网络助手尚未退出，请稍后重试。"));
+        return;
+    }
+    QJsonArray rows;
+    for (const auto &item : settings) rows.append(NetworkStaticConfiguration::encode(item));
+    m_busy = true; m_output.clear(); m_error.clear();
+    launchRequest({{"static104Batch", rows}}, false, true);
+}
+void QmlNetworkOperation::startTimeSync(const Iec61850TimeSyncConfig &sync)
+{
+    if (m_busy) return;
+    const auto error = Iec61850TimeSyncConfigPolicy::validateInput(sync, true, {});
+    if (!sync.enabled || !error.isEmpty()) {
+        emit finished(false, -1, error.isEmpty() ? QStringLiteral("未启用 SNTP 对时。") : error);
+        return;
+    }
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        emit finished(false, -1, QStringLiteral("上次对时助手尚未退出，请稍后重试。"));
+        return;
+    }
+    m_stopping = false;
+    m_busy = true; m_output.clear(); m_error.clear();
+    launchRequest({{"standaloneTimeSync", Iec61850TimeSyncConfigPolicy::encode(sync)}}, false, false);
+}
+void QmlNetworkOperation::launchRequest(const QJsonObject &request, bool restore, bool static104)
+{
     m_request = std::make_unique<QTemporaryFile>();
     if (!m_request->open()) { complete(false, QStringLiteral("无法创建网络请求文件。")); return; }
     const auto bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
@@ -104,15 +150,16 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
         }
         if (m_output.size() > 1024 * 1024) m_output = m_output.right(1024 * 1024);
     });
-    connect(process, &QProcess::finished, this, [this, restore](int code, QProcess::ExitStatus status) {
+    connect(process, &QProcess::finished, this, [this, restore, static104](int code, QProcess::ExitStatus status) {
         if (m_continuous) {
             m_continuous = false;
             if (!m_stopping) emit timeSyncStatus(QStringLiteral("持续对时助手已退出，请重新启动服务"));
+            emit timeSyncStopped();
             return;
         }
         m_output += m_process->readAllStandardOutput(); m_error += m_process->readAllStandardError();
         const bool ok = code == 0 && status == QProcess::NormalExit;
-        complete(ok, ok ? (restore ? QStringLiteral("临时网络配置已清理并回读验证") : QStringLiteral("网络已应用并回读验证"))
+        complete(ok, ok ? (static104 ? QStringLiteral("104 静态网络配置已应用") : restore ? QStringLiteral("临时网络配置已清理并回读验证") : QStringLiteral("网络已应用并回读验证"))
                  : QString::fromUtf8(m_error).trimmed().isEmpty()
                  ? (restore ? QStringLiteral("网络清理失败或管理员认证取消") : QStringLiteral("网络应用失败或管理员认证取消")) : QString::fromUtf8(m_error).right(8192),
                  ManagedNetworkFeedback::fromJson(QJsonDocument::fromJson(m_output).object()));
@@ -122,10 +169,6 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
     });
     if (m_launcher) { m_launcher(process, m_request->fileName()); return; }
     const QString app = QCoreApplication::applicationFilePath();
-#ifdef Q_OS_WIN
-    process->start(app, {"--elevate-receiver-network", m_request->fileName()});
-#else
     if (PrivilegedProcessLauncher::hasElevatedPrivileges()) process->start(app, {"--apply-receiver-network", m_request->fileName()});
     else process->start("pkexec", PrivilegedProcessLauncher::buildPkexecArguments(app, "--apply-receiver-network", m_request->fileName()));
-#endif
 }

@@ -8,33 +8,16 @@
 #include <QSaveFile>
 #include <QSet>
 #include <private/qzipwriter_p.h>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#include <io.h>
-#else
 #include <sys/stat.h>
-#endif
 
 namespace {
 // Compare the opened file, rather than its pathname: rotation can replace the
 // pathname with a new file of the same or greater length.
 QByteArray fileIdentity(const QFile &file)
 {
-#ifdef Q_OS_WIN
-    BY_HANDLE_FILE_INFORMATION info;
-    const int descriptor = file.handle();
-    if (descriptor < 0) return {};
-    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(descriptor));
-    if (handle == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(handle, &info)) return {};
-    return QByteArray::number(quint64(info.dwVolumeSerialNumber)) + ':'
-        + QByteArray::number(quint64(info.nFileIndexHigh)) + ':' + QByteArray::number(quint64(info.nFileIndexLow))
-        + ':' + QByteArray::number(quint64(info.ftCreationTime.dwHighDateTime))
-        + ':' + QByteArray::number(quint64(info.ftCreationTime.dwLowDateTime));
-#else
     struct stat info;
     if (fstat(file.handle(), &info) != 0) return {};
     return QByteArray::number(quint64(info.st_dev)) + ':' + QByteArray::number(quint64(info.st_ino));
-#endif
 }
 
 bool containedFile(const QString &root, const QString &relative)

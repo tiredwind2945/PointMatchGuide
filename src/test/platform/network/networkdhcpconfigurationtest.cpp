@@ -13,32 +13,12 @@ private slots:
             ++calls;
             return Result{true, {}, {}};
         };
-        for (const auto backend : {Backend::Windows, Backend::NetworkManager}) {
-            for (const QString &name : {QString(), QString("  "), QString("eth\n0"),
-                                       QString(257, 'x'), QString(QChar(0))})
-                QVERIFY(!apply(name, backend, runner).success);
-            QVERIFY(!apply("eth0", backend, {}).success);
-        }
+        for (const QString &name : {QString(), QString("  "), QString("eth\n0"),
+                                   QString(257, 'x'), QString(QChar(0))})
+            QVERIFY(!apply(name, runner).success);
+        QVERIFY(!apply("eth0", {}).success);
         QCOMPARE(calls, 0);
         QVERIFY(validateInterface(QString(256, 'x')).isEmpty());
-    }
-
-    void windowsTargetsOnlySelectedInterface()
-    {
-        int calls = 0;
-        const auto result = apply("  以太网 2  ", Backend::Windows,
-            [&](const QString &program, const QStringList &args) {
-                ++calls;
-                const bool correct = program == "netsh" && args == QStringList{
-                    "interface", "ipv4", "set", "address", "name=以太网 2", "source=dhcp"};
-                return Result{correct, correct ? QString() : QString("wrong target"), {}};
-            });
-        QVERIFY(result.success);
-        QCOMPARE(calls, 1);
-        const auto failure = apply("Ethernet", Backend::Windows,
-            [](const QString &, const QStringList &) { return Result{false, "access denied", {}}; });
-        QVERIFY(!failure.success);
-        QCOMPARE(failure.error, QString("access denied"));
     }
 
     void networkManagerSuccessAndFailures_data()
@@ -61,7 +41,7 @@ private slots:
         QFETCH(int, callsExpected);
         int calls = 0;
         bool correct = true;
-        const auto result = apply("eth2", Backend::NetworkManager,
+        const auto result = apply("eth2",
             [&](const QString &program, const QStringList &args) {
                 ++calls;
                 correct &= program == "nmcli";

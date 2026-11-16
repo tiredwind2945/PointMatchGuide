@@ -167,8 +167,8 @@ int main(int argc, char **argv)
     check(Iec61850NetworkValidation::validateDualNetwork(valid, networkB).isEmpty(),
           "independent A/B networks are accepted");
     networkB.netcard = valid.netcard;
-    check(!Iec61850NetworkValidation::validateDualNetwork(valid, networkB).isEmpty(),
-          "same A/B network card is rejected");
+    check(Iec61850NetworkValidation::validateDualNetwork(valid, networkB).isEmpty(),
+          "same A/B network card is accepted");
 
     check(Iec61850NetworkValidation::isSameSubnet(
               QStringLiteral("10.1.2.3"), QStringLiteral("10.1.2.200"),

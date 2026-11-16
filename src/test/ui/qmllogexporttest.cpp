@@ -130,10 +130,8 @@ private slots:
         auto invalid = files; invalid[0].archivePath = "../outside"; QVERIFY(!LogArchive::create(invalid).error.isEmpty());
         invalid = files; invalid[0].relativePath = "../outside"; QVERIFY(!LogArchive::create(invalid).error.isEmpty());
         invalid = files; invalid.append(files.first()); QVERIFY(!LogArchive::create(invalid).error.isEmpty());
-#ifndef Q_OS_WIN
         QVERIFY(QFile::link(dir.filePath("system/20260905.log"), dir.filePath("system/20260906.log")));
         QCOMPARE(LogArchive::listFiles(dir.path(), {}, QDate(2026,9,5), QDate(2026,9,6)).size(), 1);
-#endif
         QFile large(dir.filePath("system/20260907.log")); QVERIFY(large.open(QIODevice::WriteOnly)); QVERIFY(large.resize(LogArchive::MaxSourceBytes + 1)); large.close();
         LogExportState state(nullptr, dir.path()); state.refresh({}, "2026-09-07", "2026-09-07"); QTRY_VERIFY(!state.busy());
         state.save(QUrl::fromLocalFile(dir.filePath("too-big.zip"))); QVERIFY(!state.busy()); QVERIFY(state.message().contains("64 MiB"));

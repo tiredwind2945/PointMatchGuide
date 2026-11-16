@@ -8,6 +8,8 @@ Controls.Button {
     property bool outlined: false
     property string toolTipText: ""
     property bool compact: false
+    readonly property bool focusBorderVisible: activeFocus
+        && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)
     implicitWidth: Math.max(80, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: compact ? 36 : 40
     leftPadding: 15
@@ -49,8 +51,8 @@ Controls.Button {
         color: control.primary ? (control.down ? Qt.darker(control.colors.primaryFill, 1.2) : control.hovered ? Qt.lighter(control.colors.primaryFill, 1.1) : control.colors.primaryFill)
             : control.down || control.hovered || control.checked ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f"))
             : control.flat ? "transparent" : control.colors.surface
-        border.color: control.outlined ? control.colors.accent
+        border.color: control.focusBorderVisible ? control.colors.accent : control.outlined ? control.colors.accent
             : control.primary ? color : control.flat ? "transparent" : control.colors.edge
-        border.width: 1
+        border.width: control.focusBorderVisible ? 2 : 1
     }
 }

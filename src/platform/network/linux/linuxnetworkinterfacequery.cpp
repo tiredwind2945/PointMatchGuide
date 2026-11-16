@@ -21,6 +21,14 @@ QString cidrToNetmask(int cidr)
         .arg(mask & 0xFF);
 }
 
+QString ipProgram()
+{
+    for (const auto &path : {QStringLiteral("/usr/sbin/ip"), QStringLiteral("/sbin/ip"),
+                             QStringLiteral("/usr/bin/ip"), QStringLiteral("/bin/ip")})
+        if (QFileInfo(path).isExecutable()) return path;
+    return {};
+}
+
 bool interfaceIsUp(const QString &interfaceName)
 {
     QFile file(QStringLiteral("/sys/class/net/%1/operstate").arg(interfaceName));
@@ -39,11 +47,14 @@ NetworkInterfaceInfo find(const QString &interfaceName)
     info.name = interfaceName;
     info.up = interfaceIsUp(interfaceName);
 
+    const auto executable = ipProgram();
+    if (executable.isEmpty()) return info;
     QProcess addressProcess;
-    addressProcess.start(QStringLiteral("ip"),
+    addressProcess.start(executable,
                          {QStringLiteral("addr"), QStringLiteral("show"),
                           QStringLiteral("dev"), interfaceName});
-    if (!addressProcess.waitForFinished(3000))
+    if (!addressProcess.waitForFinished(3000) || addressProcess.exitStatus() != QProcess::NormalExit
+        || addressProcess.exitCode() != 0)
         return info;
 
     const QString output = QString::fromUtf8(addressProcess.readAllStandardOutput());
@@ -53,8 +64,10 @@ NetworkInterfaceInfo find(const QString &interfaceName)
     while (matches.hasNext()) {
         const QRegularExpressionMatch match = matches.next();
         const QString address = QHostAddress(match.captured(1)).toString();
-        if (!address.isEmpty() && !info.ipv4Addresses.contains(address))
+        if (!address.isEmpty() && !info.ipv4Addresses.contains(address)) {
             info.ipv4Addresses.append(address);
+            info.ipv4Entries.append({address, cidrToNetmask(match.captured(2).toInt())});
+        }
         if (info.ip.isEmpty()) {
             info.ip = address;
             info.netmask = cidrToNetmask(match.captured(2).toInt());
@@ -62,10 +75,12 @@ NetworkInterfaceInfo find(const QString &interfaceName)
     }
 
     QProcess routeProcess;
-    routeProcess.start(QStringLiteral("ip"),
+    routeProcess.start(executable,
                        {QStringLiteral("route"), QStringLiteral("show"),
                         QStringLiteral("dev"), interfaceName});
-    if (routeProcess.waitForFinished(3000)) {
+    if (!routeProcess.waitForFinished(3000) || routeProcess.exitStatus() != QProcess::NormalExit
+        || routeProcess.exitCode() != 0) return info;
+    {
         const QRegularExpression gatewayExpression(
             QStringLiteral(R"(default\s+via\s+(\d+\.\d+\.\d+\.\d+))"));
         const auto gatewayMatch = gatewayExpression.match(

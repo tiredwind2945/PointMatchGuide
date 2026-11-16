@@ -8,7 +8,6 @@ Item {
     required property QtObject colors
     property int cornerRadius: 12
     property int titleBarRadius: 0
-    property int resizeInset: 0
     property bool closeEnabled: true
     readonly property bool maximized: window.visibility === Window.Maximized
     function toggleMaximized() {
@@ -18,11 +17,7 @@ Item {
     NativeWindowChrome {
         id: nativeChrome
         objectName: "adapter_window_chrome"
-        titleBar: titleBarSurface
-        dark: chrome.colors.dark
         cornerRadius: chrome.cornerRadius
-        resizeInset: chrome.resizeInset
-        onMaximizeClicked: chrome.toggleMaximized()
     }
     Rectangle {
         id: titleBarSurface
@@ -40,7 +35,6 @@ Item {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: chrome.colors.edge }
         MouseArea {
             objectName: "area_window_drag"
-            enabled: !nativeChrome.nativeEnabled
             anchors.fill: parent
             anchors.rightMargin: 152
             property point pressPosition
@@ -68,7 +62,7 @@ Item {
             font.pixelSize: 15; font.bold: true
             elide: Text.ElideRight
             HoverHandler { id: titleHover }
-            ToolTip.visible: (titleHover.hovered || nativeChrome.captionHovered) && windowTitle.truncated
+            ToolTip.visible: titleHover.hovered && windowTitle.truncated
             ToolTip.text: text
         }
         Row {
@@ -77,11 +71,6 @@ Item {
             spacing: 9
             Repeater {
                 model: ["minimize", "maximize", "close"]
-                onItemAdded: function(index, item) {
-                    if (index === 0) nativeChrome.minimizeButton = item
-                    else if (index === 1) nativeChrome.maximizeButton = item
-                    else nativeChrome.closeButton = item
-                }
                 delegate: ToolButton {
                     id: control
                     required property string modelData
@@ -89,8 +78,7 @@ Item {
                     width: 40; height: 32; padding: 8
                     enabled: modelData !== "close" || chrome.closeEnabled
                     focusPolicy: Qt.NoFocus
-                    readonly property bool chromeHovered: hovered || (modelData === "maximize" && nativeChrome.maximizeHovered)
-                    down: pressed || (modelData === "maximize" && nativeChrome.maximizePressed && nativeChrome.maximizeHovered)
+                    readonly property bool chromeHovered: hovered
                     icon.source: "qrc:/qml/assets/window" + (modelData === "maximize" && chrome.maximized ? "restore" : modelData) + ".svg"
                     icon.width: 16; icon.height: 16
                     icon.color: hovered && modelData === "close" ? "white" : chrome.colors.ink
@@ -121,7 +109,7 @@ Item {
             required property int modelData
             readonly property bool horizontal: modelData === Qt.TopEdge || modelData === Qt.BottomEdge
             readonly property bool vertical: modelData === Qt.LeftEdge || modelData === Qt.RightEdge
-            visible: !nativeChrome.nativeEnabled && !chrome.maximized && chrome.window.visibility !== Window.FullScreen
+            visible: !chrome.maximized && chrome.window.visibility !== Window.FullScreen
             x: (modelData & Qt.RightEdge) ? chrome.width - width : horizontal ? 14 : 0
             y: (modelData & Qt.BottomEdge) ? chrome.height - height : vertical ? 14 : 0
             width: horizontal ? chrome.width - 28 : vertical ? 7 : 14

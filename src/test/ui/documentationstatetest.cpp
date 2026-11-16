@@ -464,7 +464,7 @@ private slots:
         QTest::newRow("absolute") << QStringLiteral("/104字段速查.md");
         QTest::newRow("relative-directory") << QStringLiteral("../104字段速查.md");
         QTest::newRow("encoded-traversal") << QStringLiteral("%2E%2E%2F104字段速查.md");
-        QTest::newRow("windows") << QStringLiteral("C:\\104字段速查.md");
+        QTest::newRow("drive-prefix") << QStringLiteral("C:\\104字段速查.md");
         QTest::newRow("resource") << QStringLiteral("qrc:/help/iec104.md");
         QTest::newRow("query") << QStringLiteral("104字段速查.md?file=other");
     }

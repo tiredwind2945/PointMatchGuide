@@ -5,20 +5,18 @@ set(PMG_QT6_CORE_TEST_SOURCES
     logging/performancelog.cpp logging/performancemonitor.cpp
     platform/diagnostics/processmetrics.cpp
     platform/network/common/networkdhcpconfiguration.cpp
+    platform/network/common/networkstaticconfiguration.cpp
     platform/network/common/iec61850dualnetworkpolicy.cpp
     platform/network/common/iec61850networkvalidation.cpp
     platform/network/common/iec61850receiverconfig.cpp
     platform/network/common/iec61850timesyncconfig.cpp
     platform/network/common/receivernetworkplan.cpp
     platform/network/common/managednetworktransaction.cpp
+    platform/network/common/networkinterfacerebuild.cpp
     platform/network/common/managednetworkrecovery.cpp
     platform/network/linux/linuxnetworkresourcecodec.cpp
     platform/network/linux/linuxreceivernetworkexecutor.cpp
-    platform/network/windows/windowsnetworkbroker.cpp
-    platform/network/windows/windowsnetworkstate.cpp
-    platform/network/windows/windowsnetworkrows.cpp
-    platform/network/windows/windowsreceivernetworkexecutor.cpp
-    platform/network/windows/windowsnetworkresourcepolicy.cpp
+    platform/network/linux/linuxinterfacerebuild.cpp
     platform/privilege/privilegedprocesslauncher.cpp
     platform/privilege/privilegedsockettransfer.cpp
     platform/timesync/iec61850timesyncservice.cpp
@@ -70,12 +68,7 @@ target_link_libraries(pmg_qt6core_test_support PUBLIC
     Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network Qt6::Concurrent
     PowerComm::Data PowerComm::Logging PowerComm::TimeSync QXlsx::QXlsx)
 set_target_properties(pmg_qt6core_test_support PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
-if(WIN32)
-    target_link_libraries(pmg_qt6core_test_support PUBLIC ws2_32 iphlpapi advapi32 shell32 psapi)
-endif()
-if(MSVC)
-    target_compile_options(pmg_qt6core_test_support PUBLIC /utf-8)
-endif()
+
 
 function(pmg_add_qt6_rule_test name source)
     add_executable(pmg_${name}_test "${PMG_SOURCE_ROOT}/test/${source}" ${ARGN})
@@ -83,9 +76,7 @@ function(pmg_add_qt6_rule_test name source)
         ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
     target_compile_features(pmg_${name}_test PRIVATE cxx_std_17)
     target_link_libraries(pmg_${name}_test PRIVATE Qt6::Core Qt6::Test)
-    if(MSVC)
-        target_compile_options(pmg_${name}_test PRIVATE /utf-8)
-    endif()
+
     set_target_properties(pmg_${name}_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC ON)
     add_test(NAME ${name} COMMAND pmg_${name}_test)
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 LABELS "core;qt6"
@@ -100,6 +91,23 @@ endfunction()
 pmg_add_qt6_core_test(loggingintegration logging/asynclogwritertest.cpp)
 pmg_add_qt6_rule_test(networkdhcpconfiguration platform/network/networkdhcpconfigurationtest.cpp)
 target_link_libraries(pmg_networkdhcpconfiguration_test PRIVATE pmg_network_rules)
+pmg_add_qt6_rule_test(networkstaticconfiguration platform/network/networkstaticconfigurationtest.cpp)
+target_link_libraries(pmg_networkstaticconfiguration_test PRIVATE pmg_network_rules)
+pmg_add_qt6_rule_test(networkinterfacerebuild platform/network/networkinterfacerebuildtest.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/networkinterfacerebuild.cpp)
+target_link_libraries(pmg_networkinterfacerebuild_test PRIVATE pmg_network_rules)
+pmg_add_qt6_rule_test(linuxinterfacerebuild platform/network/linuxinterfacerebuildtest.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/linux/linuxinterfacerebuild.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/networkinterfacerebuild.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.cpp)
+target_link_libraries(pmg_linuxinterfacerebuild_test PRIVATE pmg_network_rules)
+pmg_add_qt6_rule_test(linuxinterfacerebuild_kernel platform/network/linuxinterfacerebuildkerneltest.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/linux/linuxinterfacerebuild.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/networkinterfacerebuild.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.cpp)
+target_link_libraries(pmg_linuxinterfacerebuild_kernel_test PRIVATE pmg_network_rules)
+set_tests_properties(linuxinterfacerebuild_kernel PROPERTIES SKIP_RETURN_CODE 77 LABELS "network;linux;opt-in")
+
 pmg_add_qt6_core_test(privilegedlaunch platform/network/privilegedlaunchtest.cpp)
 pmg_add_qt6_core_test(privilegedsockettransfer platform/network/privilegedsockettransfertest.cpp)
 pmg_add_qt6_rule_test(iec61850dualnetworkpolicy platform/network/iec61850dualnetworkpolicytest.cpp)
@@ -109,7 +117,7 @@ target_link_libraries(pmg_iec61850networkvalidation_test PRIVATE pmg_network_rul
 pmg_add_qt6_rule_test(iec61850receiverconfig platform/network/iec61850receiverconfigtest.cpp)
 target_link_libraries(pmg_iec61850receiverconfig_test PRIVATE pmg_network_rules)
 pmg_add_qt6_core_test(receivernetworktransaction platform/network/receivernetworktransactiontest.cpp)
-pmg_add_qt6_core_test(windowsreceivernetwork platform/network/windowsreceivernetworktest.cpp)
+pmg_add_qt6_core_test(managednetworkrecovery platform/network/managednetworkrecoverytest.cpp)
 pmg_add_qt6_core_test(linuxreceivernetwork_smoke platform/network/linuxreceivernetworksmoketest.cpp)
 set_tests_properties(linuxreceivernetwork_smoke PROPERTIES
     TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "smoke;linux;opt-in;qt6")
@@ -122,6 +130,8 @@ pmg_add_qt6_core_test(baystore store/baystoretest.cpp
     ${PMG_SOURCE_ROOT}/store/pointdata/bayrepository.cpp
     ${PMG_SOURCE_ROOT}/store/metadata/projectdatabase.cpp)
 pmg_add_qt6_core_test(channelconfigstoredualnetwork store/channelconfigstoredualnetworktest.cpp)
+pmg_add_qt6_core_test(channelconfigunified store/channelconfigunifiedtest.cpp
+    ${PMG_SOURCE_ROOT}/store/configuration/channelconfigrepository.cpp)
 pmg_add_qt6_rule_test(pointtype projectdata/pointtypetest.cpp)
 pmg_add_qt6_rule_test(mmsreferenceindex simulation/mmsreferenceindextest.cpp)
 target_link_libraries(pmg_mmsreferenceindex_test PRIVATE pmg_mms_reference_index)

@@ -10,7 +10,7 @@ Qt 6.8+ 是唯一测试入口，测试源码按生产模块镜像组织：
 - `store/`：持久化和临时数据库集成。
 - `report/`：报告完整性、封存与审计契约。
 - `ui/`：QML 页面、状态、Model 和跨模块工作流。
-- `packaging/`：Linux/Windows 打包脚本与依赖闭包。
+- `packaging/`：Linux 打包脚本与依赖闭包。
 
 `cmake/qmltests.cmake` 注册 QML 回归并加载 `qt6coretests.cmake` 的共享业务回归；`packagingtests.cmake` 注册当前平台的打包回归。新增测试必须加入相应清单。
 QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自己的入口。安全开关开启和关闭使用独立构建目录，避免混用不同编译设置的工作流对象。
@@ -19,6 +19,8 @@ QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自�
 `networkdhcpconfiguration`、`iec61850dualnetworkpolicy`、`iec61850networkvalidation` 和 `iec61850receiverconfig` 复用网络规则模块；网络规则额外链接 Qt Network，测试使用虚拟配置或注入的命令执行器，不修改实际网卡。`reportintegrity` 仅依赖 Qt Core/Test，以临时文件验证无覆盖发布、只读属性与失败撤回。
 
 `qmlnetwork` 覆盖站内模式未配置通道时默认启用 SNTP、保留已保存的开关、其他模式默认值不变，以及对时参数默认展开、手动收起和重载恢复；打开页面不写库、不启动服务。`channelconfigstoredualnetwork` 同时覆盖区分配置缺失、已保存及读取失败的结果。
+
+涉及真实 104 报文的 QML 用例注入独立网卡快照和模拟网络助手，不修改系统网卡；客户端绑定本机现有的非回环 IPv4，并连接本地 TCP 测试服务。运行环境须允许读取网卡地址和创建本地套接字。
 
 `qmlnetworkinput` 同时覆盖含多个 IED 时启停 SNTP 开关、删除首个/末个接收方不触发 IED 清单通知、保留已有 IED 控件及选择范围；SNTP 开关也不触发接收方清单通知。
 
@@ -73,7 +75,7 @@ ctest --test-dir .build/qmltests \
 
 `qmlprojectmanagement` 的 `largeScdReadAndSelectedCreation` 使用合成 DOI/SDI/DAI 实例值验证后台读取与所选 IED 创建。设置 `PMG_SCD_REGRESSION_FILE` 为共享样本“镇边堡站大同_全设备.scd”的路径时，额外验证该站 176 个 IED、86524 个点的读取和单 IED 创建；未设置时只运行合成数据行，不复制现场文件到仓库。
 
-`linuxreceivernetwork_smoke` 是显式启用的系统网络诊断，可能修改测试网卡；普通回归不运行它，不能将跳过视为通过。Windows 原生系统网络、权限和部署仍须在对应环境验收。
+`linuxreceivernetwork_smoke` 是显式启用的系统网络诊断，可能修改测试网卡；普通回归不运行它，不能将跳过视为通过。Linux 真实系统网络和权限仍须在目标环境验收。
 
 打包脚本也可以独立配置，不构建业务程序：
 
@@ -83,7 +85,6 @@ ctest --test-dir .build/packagingtests \
   -R '^(linuxpackagingdependencies|linuxqmlpackaging)$' --output-on-failure
 ```
 
-Windows 用例名为 `windowspackagingdependencies`、`windowsqmlpackaging`，使用 Windows PowerShell 运行；在其他平台用 PowerShell 执行脚本只能验证模拟部署契约，不能替代原生发布验收。
 
 `scdvalidator` 仅链接 SCD 校验及引用规则，直接构造解析门面公开的值类型，不构建解析器或业务支撑库。`sequenceforwardingmapping` 验证快照索引的匹配优先级、前缀最小 ID、状态叶子兼容、未命中、快照替换及合成子信号映射。
 

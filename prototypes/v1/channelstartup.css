@@ -46,12 +46,11 @@ body.channel-startup-visible > .statusbar { display: none; }
 .channel-operation-menu button:hover { background: var(--soft); }
 #page-network .network-layout { min-height: 0; }
 #channel-add { width: 100%; margin-top: 18px; }
-#page-network .server-protocol { border-top: 1px solid var(--line); }
 #page-network .ied-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; margin-top: 22px; border-top: 1px solid var(--line); color: var(--ink); font-size: 13px; font-weight: 600; }
 #ied-count { color: var(--channel-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 #ied-summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-#page-network .server-protocol > summary, #page-network .sntp > summary { font-size: 13px; }
-#page-network .server-protocol > summary .muted, #page-network .sntp > summary .muted { margin-left: auto; min-width: 0; text-align: right; font-weight: 400; font-size: 12px; }
+#page-network .sntp > summary { font-size: 13px; }
+#page-network .sntp > summary .muted { margin-left: auto; min-width: 0; text-align: right; font-weight: 400; font-size: 12px; }
 #page-network .sntp { padding-top: 0; padding-bottom: 0; }
 #page-network .sntp[open] { padding-bottom: 24px; }
 #page-network .server-network > p, #page-network .receiver-section > p { font-size: 13px; line-height: 1.6; }
@@ -127,3 +126,371 @@ body.channel-startup-visible > .statusbar { display: none; }
   .channel-details-item-heading > div { flex-wrap: wrap; gap: 6px; }
   .channel-details-empty { padding: 24px 14px; }
 }
+
+/* Network inputs stay next to the protocol they configure. */
+#page-network .client-network { padding: 20px; border-bottom: 1px solid var(--line); }
+#page-network .client-network-fields { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+#page-network .client-network-fields input, #page-network .client-network-fields select { padding-left: 8px; padding-right: 8px; }
+#page-network .client-network label { min-width: 0; margin-top: 14px; }
+#page-network .client-network-advanced { margin-top: 6px; }
+#page-network .client-network-advanced summary { padding: 8px 0 0; color: var(--blue); font-size: 13px; font-weight: 500; }
+#page-network .client-network-advanced .client-network-fields label { margin-top: 10px; }
+#page-network .client-network-advanced[open] { padding-bottom: 4px; }
+
+/* Low-frequency protocol parameters open from each card header. */
+#page-network .network-layout .module-header > div { min-width: 0; }
+#page-network .network-layout .module-header :is(.protocol, .server-protocol) { position: relative; flex: 0 0 auto; margin-left: auto; padding: 0; border: 0; }
+#page-network .network-layout .module-header :is(.protocol, .server-protocol) > summary { display: grid; place-items: center; width: 34px; height: 34px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--blue); }
+#page-network .network-layout .module-header :is(.protocol, .server-protocol) > summary:hover, #page-network .network-layout .module-header :is(.protocol, .server-protocol)[open] > summary { background: var(--soft); }
+#page-network .network-layout .module-header :is(.protocol, .server-protocol) > summary::after { content: none; }
+#page-network .network-layout .module-header :is(.protocol, .server-protocol) svg { width: 18px; height: 18px; }
+#page-network .protocol-popover { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: 270px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--channel-surface); box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 16%, transparent); }
+#page-network .protocol-popover-heading strong, #page-network .protocol-popover-heading span { display: block; }
+#page-network .protocol-popover-heading strong { color: var(--ink); font-size: 14px; }
+#page-network .protocol-popover-heading span { color: var(--muted); font-size: 12px; margin-top: 2px; }
+#page-network .protocol-popover .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 0; margin-top: 14px; }
+#page-network .protocol-popover label { min-width: 0; }
+#page-network .protocol-popover input, #page-network .protocol-popover select { padding-left: 8px; padding-right: 8px; }
+
+/* Access method and receiver cards mirror the live channel page. */
+#page-network .access-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 14px 0; color: var(--muted); font-size: 13px; }
+#page-network #refresh-cards { border: 0; background: transparent; padding: 2px 7px; font-size: 20px; line-height: 1; }
+#page-network .access-options { margin-left: auto; }
+#page-network .access-direct-hint { line-height: 1.6; }
+#page-network .receiver-enable { color: var(--ink); font-size: 13px; }
+#page-network .receiver-fields .receiver-card-wide, #page-network .receiver-fields .receiver-role-wide { grid-column: 1 / -1; }
+#page-network select[aria-invalid=true] { border-color: var(--red); }
+#page-network .server-network.direct-access .ied-summary { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* Time synchronization is a separate card beneath the 104 module. */
+#page-network .client-column { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+#page-network .time-panel .sntp { border: 0; padding-left: 20px; padding-right: 20px; }
+#page-network .time-panel .sntp > summary { font-size: 15px; }
+#page-network .time-panel .sntp .form-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+#page-network .time-panel .sntp .form-grid input, #page-network .time-panel .sntp .form-grid select { padding-left: 8px; padding-right: 8px; }
+#page-network .network-layout.only-61850 .client-column { order: 2; }
+@media (max-width: 650px) { #page-network .client-column { gap: 16px; } }
+
+/* A direct connection belongs to a device; its protocols share one address. */
+#page-network .device-shared .client-network,
+#page-network .device-shared .channel-body > .row,
+#page-network .device-shared #channels,
+#page-network .device-shared #channel-add,
+#page-network .device-shared #channel-address-hint { display: none; }
+#page-network .device-link-summary { padding: 20px 20px 0; }
+#page-network .device-link-summary strong { font-size: 14px; }
+#page-network .device-link-summary p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+#page-network .device-shared .channel-body { padding-top: 0; }
+#page-network .receiver-advanced > summary { padding: 0; justify-content: flex-start; color: var(--blue); font-size: 13px; font-weight: 500; }
+#page-network .receiver-advanced > summary::after { font-size: 15px; }
+#page-network .receiver-advanced .form-grid { margin-top: 12px; padding-bottom: 0; }
+#page-network .receiver-usage { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+#page-network .protocol-pill { padding: 3px 9px; border-radius: 4px; background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue); font-size: 12px; }
+#page-network .use-104 { color: var(--ink); font-size: 12px; }
+#page-network .device-shared .server-columns { display: block; }
+#page-network .device-shared .server-left { border-right: 0; }
+#page-network .device-shared .server-network { padding-bottom: 0; }
+#page-network .device-shared .receiver-section { padding-top: 16px; }
+#page-network .device-shared #receivers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#page-network .device-shared .receiver-card { margin-bottom: 0; }
+#page-network .device-shared #add-receiver { margin-top: 12px; }
+@media (max-width: 650px) { #page-network .device-shared #receivers { grid-template-columns: 1fr; } }
+/* Station channel setup is organised around device connections. */
+#page-network .network-layout.station-view { display: block; }
+#page-network .station-view > .client-column,
+#page-network .station-view > .server-panel { display: none !important; }
+#page-network .device-view { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, .9fr); gap: 22px; align-items: start; }
+#page-network .device-sidebar { display: grid; gap: 20px; min-width: 0; }
+#page-network .device-view .module-header > span[id] { margin-left: auto; }
+#page-network .device-view .receiver-section { padding: 22px 24px 0; }
+#page-network .device-view .access-heading { margin: 12px 0; }
+#page-network .device-view #receivers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#page-network .device-view .receiver-card { margin: 0; }
+#page-network .device-view #add-receiver { margin-top: 12px; }
+#page-network .device-current { padding: 0 24px 24px; max-width: 350px; }
+#page-network .device-view .active-channel { margin-top: 18px; }
+#page-network .station-shared-network { padding: 16px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+#page-network .station-shared-network .form-grid { margin-top: 12px; }
+#page-network .station-shared-network h2 { font-size: 13px; }
+#page-network .station-shared-network .shared-advanced { margin-top: 12px; }
+#page-network .switch-network { display: flex; align-items: end; gap: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+#page-network .switch-network[hidden] { display: none; }
+#page-network .switch-network label { width: min(100%, 360px); color: var(--channel-muted); font-size: 12px; }
+#page-network .switch-network select { margin-top: 5px; background: var(--channel-surface); }
+#page-network .switch-network p { margin: 0 0 9px; color: var(--channel-muted); font-size: 12px; }
+#page-network .sequence-switch-layout #sequence-switch-mode { margin-left: auto; min-width: 180px; }
+#page-network .sequence-switch-layout #switch-dual-hint { order: 1; }
+#page-network .sequence-switch-layout #sequence-switch-mode { order: 2; }
+#page-network .sequence-switch-layout #server-network-mode { gap: 12px; }
+#page-network .sequence-switch-layout #server-network-mode h2 { font-size: 13px; }
+#page-network .ied-carrier-choice { display: inline-flex; align-items: center; color: var(--ink); font-size: 12px; white-space: nowrap; }
+#page-network .ied-carrier-choice input[type=radio] { width: 14px; min-width: 14px; height: 14px; padding: 0; margin: 0 5px 0 0; accent-color: var(--blue); }
+@media (max-width: 650px) { #page-network .switch-network { align-items: stretch; flex-direction: column; gap: 8px; } #page-network .switch-network p { margin: 0; } }
+@media (max-width: 650px) { #page-network .sequence-switch-layout #sequence-switch-mode { margin-left: 0; } }
+#page-network .station-shared-network.station-switch-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; align-items: start; }
+#page-network .station-shared-network.station-switch-layout[hidden] { display: none; }
+#page-network .station-switch-layout #switch-network { display: block; padding: 0; border: 0; background: transparent; }
+#page-network .station-switch-layout #switch-network label { display: block; width: 100%; }
+#page-network .station-switch-layout #switch-dual-hint { margin: 8px 0 0; line-height: 1.5; }
+#page-network .station-switch-layout #station-uplink-shared .client-network h2 { display: none; }
+#page-network .station-switch-layout #station-uplink-shared .client-network { padding: 0; }
+#page-network .station-switch-layout #station-uplink-shared .client-network-fields { grid-template-columns: minmax(0, 1fr); }
+#page-network .station-switch-layout #station-uplink-shared .client-network-fields > label { margin-top: 0; }
+#page-network .master-switch-layout #station-uplink-shared .client-network-advanced { display: none; }
+#page-network .station-switch-layout #station-downlink-shared .shared-advanced { display: none; }
+#page-network .station-switch-layout #station-downlink-shared, #page-network .station-switch-layout #station-shared-conflict { grid-column: 1 / -1; }
+#page-network #station-ied-source { margin: 8px 0 0; color: var(--channel-muted); font-size: 12px; line-height: 1.5; }
+@media (max-width: 650px) { #page-network .station-shared-network.station-switch-layout { grid-template-columns: minmax(0, 1fr); } }
+#page-network .simulation-service-body { padding: 20px 24px 24px; }
+#page-network .simulation-service-body .ied-summary { margin: 0; padding: 0; border: 0; }
+#page-network .simulation-service-body p { margin-top: 10px; }
+@media (max-width: 900px) { #page-network .device-view { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { #page-network .device-view #receivers { grid-template-columns: 1fr; } }
+#page-network .device-panel, #page-network .simulation-service-panel { overflow: visible; }
+#page-network .simulation-service-panel { position: relative; z-index: 2; }
+
+/* Each device is its own card, without an enclosing card. */
+#page-network .station-view .device-panel { min-width: 0; }
+#page-network .station-view .device-panel > .module-header { padding: 4px 0 14px; border: 0; }
+#page-network .station-view .device-panel > .module-header .module-icon { display: none; }
+#page-network .station-view .device-panel > .module-header h1 { font-size: 18px; }
+#page-network .station-view .receiver-section { padding: 0; }
+#page-network .station-view .receiver-section > .row:first-child { display: none; }
+#page-network .station-view .access-heading { margin: 0 0 12px; }
+#page-network .station-view .receiver-card { background: var(--channel-surface); border-radius: 10px; padding: 20px; }
+#page-network .station-view .receiver-card > .row { margin-bottom: 20px; }
+#page-network .station-view .receiver-enable { font-size: 16px; font-weight: 600; }
+#page-network .station-view .receiver-card .receiver-fields { gap: 14px; }
+#page-network .station-view .receiver-card input:not([type=checkbox]),
+#page-network .station-view .receiver-card select { background: var(--soft); }
+#page-network .station-view .device-current { padding: 0 0 24px; }
+#page-network .station-view #receivers { gap: 16px; align-items: stretch; }
+/* Protocol parameters and IED scope share a single settings dialog. */
+#page-network .module-header #client-protocol,
+#page-network .module-header #server-protocol { display: none; }
+.channel-settings-trigger { display: grid; place-items: center; width: 34px; height: 34px; padding: 7px; margin-left: auto; }
+.channel-settings-trigger svg { width: 18px; height: 18px; }
+#page-network .ied-summary[role=button] { cursor: pointer; border-radius: 5px; }
+#page-network .ied-summary[role=button]:hover { color: var(--blue); }
+#page-network .ied-summary #ied-count { margin-left: auto; }
+#page-network .ied-summary .ied-summary-action { color: var(--blue); font-size: 12px; font-weight: 400; }
+.channel-settings { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 0; border-radius: 10px; background: var(--channel-surface); color: var(--ink); overflow: hidden; }
+.channel-settings::backdrop { background: #102e5766; }
+.channel-settings-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 22px 24px 18px; }
+.channel-settings-header h2 { font-size: 17px; }
+.channel-settings-header p { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.channel-settings-header > button { padding: 0 4px; border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; }
+.channel-settings-tabs { display: flex; gap: 20px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.channel-settings-tabs button { padding: 10px 2px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }
+.channel-settings-tabs button[aria-selected=true] { border-bottom-color: var(--blue); color: var(--blue); font-weight: 600; }
+.channel-settings-content { padding: 22px 24px; max-height: min(55dvh, 510px); overflow-y: auto; }
+.channel-settings-content [hidden], .channel-settings [hidden] { display: none !important; }
+.channel-settings h3 { margin: 0; font-size: 14px; color: var(--ink); }
+.channel-settings-content p { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.settings-fields { margin-top: 18px; }
+.settings-fields input, .settings-fields select, .settings-port input, #settings-ied-search { background: var(--soft); }
+.settings-ied-network { margin-top: 24px; }
+.settings-ied-network h3 { margin: 0; font-size: 14px; }
+.settings-ied-network p { color: var(--muted); font-size: 12px; }
+.settings-ied-network .settings-fields { margin-top: 12px; }
+.settings-port { max-width: 220px; margin-top: 14px; }
+.settings-ied-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-top: 28px; }
+.settings-ied-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.settings-ied-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 15px; }
+.settings-select-all { color: var(--ink); white-space: nowrap; }
+#settings-ied-search { width: min(260px, 65%); padding: 8px 10px; }
+.settings-ied-list { margin-top: 10px; border: 1px solid var(--line); border-radius: 7px; overflow: auto; max-height: 220px; }
+.settings-ied-row { display: flex; align-items: center; padding: 10px 13px; color: var(--ink); }
+.settings-ied-row + .settings-ied-row { border-top: 1px solid var(--line); }
+.settings-ied-row > span { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex: 1; min-width: 0; }
+.settings-ied-row strong { font-weight: 500; }
+.settings-ied-row small { color: var(--muted); font-size: 12px; }
+.channel-settings-content .settings-empty { padding: 16px; margin: 0; text-align: center; }
+.channel-settings-error { margin: 0; padding: 0 24px 14px; color: var(--red); font-size: 13px; }
+.channel-settings-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
+.channel-settings-footer span { color: var(--muted); font-size: 12px; }
+.channel-settings-footer div { display: flex; gap: 10px; }
+.channel-settings input[aria-invalid=true] { border-color: var(--red); }
+@media (max-width: 520px) { .channel-settings-content { padding: 18px; } .channel-settings-header, .channel-settings-footer { padding-left: 18px; padding-right: 18px; } .settings-ied-row > span { align-items: flex-start; flex-direction: column; gap: 2px; } }
+
+/* Keep the IED scope accessible without a separate service card. */
+#page-network .station-ied-brief { margin-left: auto; }
+#page-network .station-ied-brief .ied-summary { gap: 8px; margin: 0; padding: 4px 0; border: 0; font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+#page-network .station-ied-brief .ied-summary-action { display: none; }
+#page-network .station-ied-brief + .channel-settings-trigger { margin-left: 0; }
+#page-network .device-view.no-sidebar { grid-template-columns: minmax(0, 1fr); }
+#page-network .device-view.no-sidebar > .device-sidebar { display: none; }
+/* Remote and monitoring devices and time synchronization are peer cards. */
+#page-network .station-view .receiver-section { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+#page-network .station-view .receiver-section > :not(#receivers):not(#station-time) { grid-column: 1 / -1; }
+#page-network .station-view .receiver-section #receivers { display: contents; }
+#page-network .station-view .receiver-section #station-time { min-width: 0; }
+#page-network .station-view .receiver-section #station-time > .time-panel { height: 100%; }
+#page-network .station-view .time-panel .sntp { padding: 0 20px; }
+#page-network .station-view .time-panel .sntp[open] { padding-bottom: 20px; }
+#page-network .station-view .receiver-section .access-heading { margin: 0; }
+#page-network .station-view .receiver-section > p { margin: 0; }
+#page-network .station-view .receiver-section #add-receiver { margin-top: 0; }
+#page-network .time-direct-source { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+#page-network .time-direct-source strong { text-align: right; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+#page-network .time-direct-source p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+@media (max-width: 1000px) { #page-network .station-view .receiver-section { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 650px) { #page-network .station-view .receiver-section { grid-template-columns: minmax(0, 1fr); } }
+
+#page-network .time-collapsed-hint { margin: 0; padding: 0 20px 20px; color: var(--muted); font-size: 12px; }
+#page-network .time-panel .sntp[open] + .time-collapsed-hint { display: none; }
+
+/* Current device is selected on its card when there is a choice. */
+#page-network .station-view #station-current-channel { display: none; }
+#page-network .receiver-header-actions { display: inline-flex; align-items: center; gap: 10px; }
+#page-network .current-device-badge { color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); border-radius: 4px; padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+#page-network .set-current-device { border: 0; padding: 3px 2px; background: transparent; color: var(--blue); font-size: 12px; }
+#page-network .set-current-device:hover { text-decoration: underline; }
+
+/* Time synchronization follows the selected remote device. */
+#page-network .station-view #station-time { display: none; }
+#page-network .station-view .receiver-section { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#page-network .remote-time-choice { display: flex; align-items: center; color: var(--ink); font-size: 13px; margin-top: 14px; }
+@media (max-width: 650px) { #page-network .station-view .receiver-section { grid-template-columns: minmax(0, 1fr); } }
+
+/* Mode selector is visible here only to compare the four prototype layouts. */
+#page-network .prototype-mode { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+#page-network .prototype-mode select { width: auto; margin: 0; padding: 5px 28px 5px 9px; background: var(--channel-surface); }
+#page-network .channel-review-bar #channel-scope { margin-right: auto; }
+#page-network .device-add-actions { display: flex; gap: 12px; }
+#page-network .device-add-actions .add-button { flex: 1; margin: 0; }
+@media (max-width: 650px) { #page-network .device-add-actions { flex-direction: column; } }
+
+/* Device-led channel setup: compact controls and a consistent card rhythm. */
+#page-network { max-width: 1240px; }
+#page-network .channel-review-bar { min-height: 48px; padding: 4px 0 13px; gap: 12px; }
+#page-network .prototype-mode { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 9px; font-size: 12px; }
+#page-network .prototype-mode select { width: 170px; height: 34px; padding: 5px 26px 5px 10px; font-size: 13px; }
+#page-network .channel-review-bar #channel-scope { color: var(--channel-muted); font-size: 12px; }
+#page-network .station-view .device-panel > .module-header { padding: 14px 0 16px; }
+#page-network .station-view .device-panel > .module-header h1 { font-size: 18px; line-height: 1.4; }
+#page-network .station-view .device-panel > .module-header p { margin-top: 3px; }
+#page-network .station-view .receiver-section { gap: 12px 16px; }
+#page-network .station-view .receiver-section .access-heading { min-height: 38px; margin: 0; }
+#page-network .access-heading > span { color: var(--ink); font-weight: 600; }
+#page-network .access-heading #refresh-cards { margin-left: 0; font-size: 18px; }
+#page-network .station-view .receiver-section > p { font-size: 12px; line-height: 1.5; }
+#page-network .station-view .receiver-card { min-width: 0; padding: 20px 22px; border-color: var(--line); box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 4%, transparent); }
+#page-network .station-view .receiver-card > .device-card-header { align-items: flex-start; margin: 0 0 19px; }
+#page-network .device-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+#page-network .device-icon { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 9px; color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, var(--channel-surface)); }
+#page-network .device-icon svg { width: 21px; height: 21px; }
+#page-network .device-heading { min-width: 0; }
+#page-network .station-view .receiver-enable { display: block; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
+#page-network .device-protocols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+#page-network .protocol-pill { padding: 1px 6px; border-radius: 3px; color: var(--channel-muted); background: var(--soft); font-size: 11px; line-height: 1.5; }
+#page-network .station-view .receiver-card .receiver-fields { gap: 13px 14px; }
+#page-network .receiver-fields > label { min-width: 0; font-size: 12px; }
+#page-network .receiver-fields > .device-address:not(.dual-address) { grid-column: 1 / -1; }
+#page-network .receiver-fields > .receiver-nic-wide { grid-column: 1 / -1; }
+#page-network .receiver-fields input:not([type=checkbox]), #page-network .receiver-fields select { min-height: 38px; margin-top: 5px; padding: 8px 10px; font-size: 13px; }
+#page-network .receiver-advanced > summary { padding: 1px 0; font-size: 12px; }
+#page-network .receiver-advanced .form-grid { margin-top: 9px; }
+#page-network .receiver-usage { min-height: 0; margin-top: 0; }
+#page-network .remote-time-choice { margin-top: 12px; font-size: 12px; }
+#page-network .station-view .receiver-section .device-add-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+#page-network .station-view .device-add-actions .add-button { flex: 0 0 auto; width: auto; margin: 0; padding: 7px 12px; border: 1px dashed var(--line); border-radius: 6px; background: transparent; font-size: 12px; }
+#page-network .station-view .device-add-actions .add-button::before { content: '+'; margin-right: 5px; font-size: 15px; line-height: 1; }
+#page-network .station-view .device-add-actions .add-button:hover { background: var(--channel-surface); border-color: var(--blue); }
+@media (max-width: 800px) {
+  #page-network .channel-review-bar { flex-wrap: wrap; }
+  #page-network .channel-review-bar #channel-scope { margin-right: auto; }
+  #page-network .station-view .receiver-card { padding: 18px; }
+}
+@media (max-width: 650px) {
+  #page-network .channel-review-bar { flex-direction: row; align-items: center; gap: 8px 12px; }
+  #page-network .prototype-mode { flex-basis: 100%; }
+  #page-network .prototype-mode select { flex: 1; width: auto; }
+  #page-network .channel-demo { align-self: center; }
+  #page-network .station-view .device-add-actions .add-button { flex: 1 1 auto; }
+}
+
+/* Give a single 104 device enough space, while keeping multiple devices in columns. */
+#page-network .network-layout.only-104 { max-width: 760px; }
+#page-network .only-104 .receiver-section:has(#receivers > .receiver-card:only-child) { grid-template-columns: minmax(0, 1fr); }
+#page-network .only-104.station-view .receiver-section #receivers:has(> .receiver-card:only-child) { grid-template-columns: minmax(0, 1fr); }
+
+/* Keep remote time synchronization beside the device name. */
+#page-network .station-view .receiver-card > .device-card-header { flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+#page-network .receiver-header-actions { flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+#page-network .remote-time-choice { flex: 0 0 auto; margin: 0; color: var(--ink); font-size: 12px; white-space: nowrap; }
+#page-network .remote-time-choice input { margin-right: 5px; }
+
+/* Device cards share the available width. */
+#page-network .station-view .receiver-section { display: block; }
+#page-network .station-view .receiver-section > * { margin-bottom: 14px; }
+#page-network .station-view .receiver-section #receivers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+#page-network .station-view .receiver-section .device-add-actions { margin-top: 0; }
+@media (max-width: 800px) { #page-network .station-view .receiver-section #receivers { display: flex; flex-direction: column; gap: 10px; } }
+
+/* A remote device has separate 104 uplink and 61850 downlink connections. */
+#page-network .station-view #station-uplink-shared .client-network { display: block; padding: 0 0 16px; border: 0; }
+#page-network .station-view #station-uplink-shared .client-network label { margin-top: 10px; }
+#page-network .station-view .station-switch-layout #station-uplink-shared .client-network-fields > label { margin-top: 0; }
+#page-network .station-view .station-switch-layout #station-uplink-shared .client-network-fields input, #page-network .station-view .station-switch-layout #switch-card { height: 40px; }
+#page-network .station-view #station-uplink-shared .client-network-advanced label { margin-top: 8px; }
+#page-network .station-view #station-uplink-shared + #station-network-mode { padding-top: 4px; }
+#page-network .device-leg + .device-leg { margin-top: 18px; }
+#page-network .device-leg-title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+#page-network .device-leg-title strong { font-size: 13px; color: var(--ink); }
+#page-network .device-leg-title span { color: var(--muted); font-size: 11px; }
+#page-network .station-view .receiver-section #receivers { align-items: start; }
+
+
+/* Balance the two device nodes and place both remote interfaces side by side. */
+#page-network .station-view #receivers:has(> .split-remote:first-child) { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+#page-network .station-view #receivers .receiver-card { align-self: stretch; container-type: inline-size; }
+#page-network .device-legs { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+#page-network .device-legs .device-leg + .device-leg { margin-top: 0; padding-top: 18px; border-top: 1px solid var(--line); }
+@container (min-width: 430px) {
+  #page-network .device-legs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  #page-network .device-legs::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); }
+  #page-network .device-legs .device-leg + .device-leg { padding-top: 0; border-top: 0; }
+  #page-network .device-legs .device-leg-title { min-height: 32px; flex-wrap: wrap; gap: 0 8px; }
+}
+@media (max-width: 800px) {
+  #page-network .station-view #receivers:has(> .split-remote:first-child) { display: flex; }
+}
+
+/* Keep both interface controls in place as their shared detail panel opens. */
+#page-network .device-advanced { margin-top: 12px; }
+#page-network .device-advanced-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px 20px; }
+#page-network .device-advanced-button { display: flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; padding: 3px 0; border: 0; background: transparent; color: var(--blue); font-size: 12px; text-align: left; white-space: normal; }
+#page-network .device-advanced-button span { font-size: 15px; line-height: 1; transition: transform .15s; }
+#page-network .device-advanced-button[aria-expanded=true] { font-weight: 600; }
+#page-network .device-advanced-button[aria-expanded=true] span { transform: rotate(180deg); }
+#page-network .device-advanced-button:hover { background: transparent; text-decoration: underline; }
+#page-network .device-advanced-panel { margin-top: 8px; padding: 12px; border-radius: 6px; background: var(--soft); }
+#page-network .device-advanced-title { display: block; margin-bottom: 8px; color: var(--ink); font-size: 12px; font-weight: 600; }
+#page-network .device-advanced-panel .form-grid { gap: 12px; }
+#page-network .device-advanced-panel label { min-width: 0; font-size: 12px; }
+#page-network .device-advanced-panel input { margin-top: 5px; padding: 8px 10px; background: var(--channel-surface); font-size: 13px; }
+#page-network .receiver-advanced[open] > .form-grid { padding: 12px; border-radius: 6px; background: var(--soft); }
+#page-network .receiver-advanced[open] > .form-grid input { background: var(--channel-surface); }
+@container (min-width: 430px) { #page-network .device-advanced-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; } }
+
+/* Match the monitoring device's 61850 settings to the remote device. */
+#page-network .monitor-leg .device-leg-title { min-height: 32px; flex-wrap: wrap; gap: 0 8px; }
+#page-network .monitor-advanced .device-advanced-controls { grid-template-columns: minmax(0, 1fr); }
+#page-network .master-device-title { min-height: 32px; flex-wrap: wrap; gap: 0 8px; }
+#page-network .master-device-dual { margin-left: auto; }
+#page-network .master-card-conflict { margin: 8px 0 0; color: var(--red); font-size: 12px; line-height: 1.5; }
+#page-network .master-network-hint, #page-network .master-route-note { margin: 10px 0 0; color: var(--channel-muted); font-size: 12px; line-height: 1.5; }
+#page-network .access-options button:disabled { cursor: not-allowed; opacity: .5; }
+#settings-receive-offset-label small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
+
+/* Synchronization details appear beneath the device cards only when enabled. */
+#page-network .station-sntp-settings { padding: 18px 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--channel-surface); box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 4%, transparent); }
+#page-network .station-sntp-settings[hidden] { display: none; }
+#page-network .station-sntp-heading { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+#page-network .station-sntp-heading strong { color: var(--ink); font-size: 14px; }
+#page-network .station-sntp-heading span { color: var(--muted); font-size: 12px; }
+#page-network .station-sntp-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+#page-network .station-sntp-fields label { display: block; min-width: 0; color: var(--muted); font-size: 12px; }
+#page-network .station-sntp-fields input, #page-network .station-sntp-fields select { width: 100%; margin-top: 6px; background: var(--soft); }
+@media (max-width: 650px) { #page-network .station-sntp-fields { grid-template-columns: minmax(0, 1fr); } }

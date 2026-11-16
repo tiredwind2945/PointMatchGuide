@@ -143,7 +143,6 @@ void ReceiverNetworkTransactionTest::changedAddressIsBorrowed_data()
     QTest::newRow("linux-route-flag") << QString("noprefixroute") << QJsonValue(false);
     QTest::newRow("linux-label") << QString("label") << QJsonValue("eth0:ied");
     QTest::newRow("dhcp") << QString("dynamic") << QJsonValue(true);
-    QTest::newRow("windows-source-flag") << QString("skipSource") << QJsonValue(false);
 }
 
 void ReceiverNetworkTransactionTest::changedAddressIsBorrowed()
@@ -227,11 +226,11 @@ void ReceiverNetworkTransactionTest::cleanupRequiresOwnership()
 void ReceiverNetworkTransactionTest::settingsUseCurrentRecoveryBaseline()
 {
     FakeNetwork network;
-    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 2}, {"hostmode:eth0/send", false}};
+    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 2}};
     const QVector<ManagedNetworkResource> plan{{"link", "eth0", true},
-        {"sysctl", "arp_ignore", 0}, {"hostmode", "eth0/send", true}};
+        {"sysctl", "arp_ignore", 0}};
     QVERIFY(network.apply(plan).isEmpty());
-    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 1}, {"hostmode:eth0/send", false}};
+    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 1}};
     const auto latest = network.values;
     QVERIFY(network.apply(plan).isEmpty());
     QVERIFY(network.apply({}).isEmpty());

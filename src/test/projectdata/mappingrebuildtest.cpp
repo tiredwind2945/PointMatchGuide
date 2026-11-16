@@ -58,7 +58,7 @@ int main(int argc, char *argv[])
     QCoreApplication::addLibraryPath(QCoreApplication::applicationDirPath());
     const int projectId = 1;
 
-    // 临时目录，防止 Windows 下 SQLite 与已打开的 QTemporaryFile 句柄冲突
+    // 数据库使用独立的临时目录，测试结束后自动清理。
     QTemporaryDir tmpDir;
     if (!tmpDir.isValid()) {
         std::printf("FATAL: 无法创建临时目录\n");

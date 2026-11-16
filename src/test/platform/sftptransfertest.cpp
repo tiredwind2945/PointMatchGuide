@@ -34,11 +34,7 @@ private slots:
     void processContract_data(){QTest::addColumn<QString>("mode");for(const auto& mode:{"download","upload","failure","cancel","sealed","tampered","boundary","oversized","startFailure"})QTest::newRow(mode)<<QString(mode);}
     void processContract(){
         QFETCH(QString,mode);QTemporaryDir dir;
-#ifdef Q_OS_WIN
-        const auto program=dir.filePath("sftp.exe");
-#else
         const auto program=dir.filePath("sftp");
-#endif
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(),program));QVERIFY(QFile::setPermissions(program,QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner));
         const auto oldPath=qgetenv("PATH"),oldMode=qgetenv("PMG_SFTP_FAKE");auto restore=qScopeGuard([&]{qputenv("PATH",oldPath);qputenv("PMG_SFTP_FAKE",oldMode);});
         qputenv("PATH",dir.path().toLocal8Bit());qputenv("PMG_SFTP_FAKE",mode.toUtf8());

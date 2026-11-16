@@ -7,7 +7,7 @@
 #include <QJsonArray>
 #include <QStringList>
 
-struct ReceiverNetworkPeer { QString ip; QString interfaceName; };
+struct ReceiverNetworkPeer { QString ip; QString interfaceName; QString localIp; QString localMask; QString localGateway; };
 /// 一条独立的 IEC 61850 网络腿；双网方案固定包含 A、B 两条腿。
 struct ReceiverNetworkLeg {
     QString name;
@@ -15,13 +15,17 @@ struct ReceiverNetworkLeg {
     QString mask;
     QStringList addresses; // 首项为本机地址，其余为选中的 IED 地址。
     QVector<ReceiverNetworkPeer> peers;
+    QString gateway; // 仅整卡重建的交换机网络支持默认网关。
 };
 struct ReceiverNetworkPlan {
     bool directLink = false; // 仅单网允许直连；双网固定为交换机接入。
     // 独立装置模拟器只管理本机/IED 服务地址，不生成接收方回程路由。
     bool serviceOnly = false;
+    bool rebuildInterfaces = false; // 显式请求整卡重建；当前平台执行器尚不支持。
+    QString reserved104Interface;
     QVector<ReceiverNetworkLeg> legs;
     QJsonArray approvedMoves; // 单次请求的用户确认，不保存到工程配置；助手仍逐项匹配实际快照。
+    QStringList reserved104Interfaces; // 多个 104 通道的保留网卡。
 };
 struct Iec61850NetworkApplyRequest;
 
@@ -29,7 +33,8 @@ namespace ReceiverNetworkPlanPolicy {
 QString build(const Iec61850ReceiverConfig &receivers,
               const Iec61850NetworkSettings &networkA,
               const Iec61850NetworkSettings &networkB, bool useB, bool dualNetwork,
-              const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
+              const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan,
+              bool rebuildInterfaces = false);
 /// 把独立模拟器的 A/B 服务地址请求转换为受控事务方案。
 QString buildServiceOnly(const Iec61850NetworkApplyRequest &request,
                          ReceiverNetworkPlan *plan);

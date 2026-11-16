@@ -2,7 +2,7 @@
 
 面向变电站自动化联调、验收与对点测试的厂站段桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点、顺序对点模式”四种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测手动综合批次、本地 IEC 61850 模型更新、执行记录持久化和报告导出。Qt 6.8+ / QML 是唯一入口。
 
-当前构建版本元数据为 `1.3.0`，由 `src/CMakeLists.txt` 注入应用及 Windows/Linux 包名。现场及目标平台发布验收仍需完成。
+当前构建版本元数据为 `1.3.0`，由 `src/CMakeLists.txt` 注入应用及 Linux 包名。现场及目标平台发布验收仍需完成。
 
 应用版本的唯一现行入口是 `src/CMakeLists.txt` 的 `project(... VERSION ...)`，配置时注入 `QCoreApplication::applicationVersion()`，打包读取指定构建缓存的版本。改版本后须重新配置和构建；统一版本文件、buildinfo、依赖来源及程序来源校验尚未接入。当前关于窗口不展示版本和构建来源。
 
@@ -35,7 +35,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 - 静态校验：校验单文件结构、字段约束及跨文件一致性，支持新旧 SCD/RCD 差异比较。
 - IEC 104：通过 PowerCommCore 的 Client 门面完成总召、遥信/遥测接收及遥控/遥调处理。
 - IEC 61850：通过 PowerCommCore 的 MMS/P61850 门面提供 SCD/CID 建模、Server、Report 和控制能力；MMS Server 支持单实例承载 A/B 双网，当前产品不启用 GOOSE。
-- 61850 接收方网络：支持多远动机/后台列表；Linux 单网支持交换机或多网卡直连，Windows 和双网使用交换机。直连要求接收方各用独立网卡、地址与 IED 同网段，并在运行时禁用 SNTP。交换机可选 SNTP，首次对时成功后再启动服务；Linux 复用本次授权在程序运行期间持续对时。通道页以受控事务原子应用网络；服务运行后持续监测 A/B 链路及服务 IP，单腿故障显示网络降级并自动识别恢复。保留失败回滚与切换时的旧资源清理；Windows 使用 UAC、原生网络 API 和运行期归属记录。真实网卡应用、系统校时权限、Linux 隔离内核冒烟和现场联调仍需在目标环境验收。
+- 通道网络：按设备配置 104 和 61850；交换机接入共享网卡，双网的 A/B 地址共用物理链路，单网直连使用逐设备网卡，站内远动机可分别配置 104 上行。SNTP 支持直连和纯 104，首次对时成功后继续建立通道并在运行期间持续对时。建立时以受控事务应用网络，失败时尝试恢复；真实网卡应用、系统校时权限和现场联调仍需在目标环境验收。
 - 站内远动校核：以主站点表全部遥信为基准，先将全部可执行点输出置分并总召确认，再逐点输出置合、置分，最后总召校核全点分位；默认最小 200 ms 阶段间隔（在“校核设置”保存）；分别记录网关机 104 实收，自动阶段及证据保存结束后提醒导入后台日志，弹窗内导入并自动核对，原表展示结论，完成核对后生成同任务报告。不提供单点手动发送或遥测入口。
 - 主厂站自动对点：接收主站侧 IEC 104 初始化和逐点数据，根据主站点表、RCD 和 SCD 映射更新 IEC 61850 模型；默认处理全部遥信/遥测且不限制 IOA，冻结点集与版本依据，支持当前轮暂停/继续、同轮 Gate 通讯中断/恢复及历史任务完整覆盖报告。工作台不提供本地范围配置、历史任务继验或单点重发入口。
 - 间隔归属：主站表保留真实间隔列，RCD 可维护或继承归属；主站模拟预验收可按完整间隔显示筛选。站内自动校核使用全部主站遥信，主厂站默认全部遥信/遥测；其已有归属和历史任务依据保留。
@@ -97,7 +97,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 
 当前操作步骤见[使用说明书](docs/user/使用说明书.md)，开发契约见[QML 工作流说明](docs/development/workflow.md)。
 
-通道页底部以单行展示协议、状态及各自的“连接详情 / 接入详情”。104 连接详情窗口提供“连接详情 / 通信日志”两个页面，分别展示各启用通道的端点、CA、建立时间、真实帧计数、最近收发和连接提示，并可按通道跳转查看已采集的 104 事件和报文；61850 接入详情窗口提供“接入详情 / 通信事件”两个页面，分别展示实际 MMS 会话、RCB 和本地报告提交，以及服务、接入、RCB 状态和 Report 提交汇总事件；事件支持筛选和导出，Report 提交不代表对端实收。模拟 IED 保留已选数量摘要，可展开查看名称和 A 网 IP，双网时同时显示 B 网 IP；支持名称/IP 搜索、单个勾选及针对全部已导入 IED 的全选/取消全选。已有子集按保存值加载，展开、搜索和切换单双网不改变范围；仅空范围且工程有 IED 时提供“恢复工程范围”，调整范围后仍须经过原保存、真实网络方案确认及授权启动流程。
+通道页底部以单行展示协议、状态及各自的“连接详情 / 接入详情”。104 连接详情窗口提供“连接详情 / 通信日志”两个页面，分别展示各启用通道的端点、CA、建立时间、真实帧计数、最近收发和连接提示，并可按通道跳转查看已采集的 104 事件和报文；61850 接入详情窗口提供“接入详情 / 通信事件”两个页面，分别展示实际 MMS 会话、RCB 和本地报告提交，以及服务、接入、RCB 状态和 Report 提交汇总事件；事件支持筛选和导出，Report 提交不代表对端实收。模拟 IED 保留已选数量摘要，可展开查看名称和 A 网 IP，双网时同时显示 B 网 IP；支持名称/IP 搜索、单个勾选及针对全部已导入 IED 的全选/取消全选。已有子集按保存值加载，展开、搜索和切换单双网不改变范围；仅空范围且工程有 IED 时提供“恢复工程范围”，建立通道时自动保存并应用网络；独立启动服务时保留方案预览。
 
 站内数据模拟页集成自动发送、104 接收与后台日志核对，以主站遥信表对照 RCD 和合成点子信号，“自动校核”列显示当前阶段或汇总结果，另列展示后台结果，双击行查看各阶段明细。合成点默认选首条子信号，开始前可切换并冻结实际目标；子信号更新成功不能代替主站输出实收通过。发送间隔默认 200 ms，配置及后台日志规则收进弹窗，104 反馈等待使用内部规则；搜索/异常筛选只改变显示，暂停和结束在当前点合分边界生效，继续不重发完成阶段；异常中断不补发复归。选择稍后导入或重新打开工程仍保留当前日志待办；主站点表与后台日志核对均为必需环节，报告绑定同一自动任务。其他模式保留各自设置、筛选和清空显示契约。
 
@@ -112,7 +112,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
   MMSLite/P61850 均由该核心封装和管理。
 - [PowerCommFoundation](../powercommframework/foundation)：通过 `PowerComm::Logging` 提供公共日志运行时，不保存日志写盘器副本；产品不启用 QrTransfer、EquipmentIcons、Crypto、License 或 Updater。
 - Qt6Core5Compat：保留工程文本解码兼容能力，使用 Qt 6 库。
-- Windows、Linux
+- Linux
 
 主站 XLS/XLSX 点表导入兼容点号、转发号、序号、顺序号以及受约束的顺序/编号表头，
 偏移确认窗口会展示解析器实际选择的工作表、点号列、信号列和被跳过的数据行。
@@ -149,13 +149,13 @@ cmake --build .build/qt6-release --target pointmatchguide --parallel
 ```
 
 默认目标仍为 `pointmatchguide`，入口已切到 `src/app/qmlmain.cpp`。单配置生成器的 Release 程序输出到
-`install/bin/pointmatchguide[.exe]`；Visual Studio 多配置生成器输出到 `install/bin/Release/pointmatchguide.exe`。Linux 共享库位于 `install/lib`，Windows DLL 与程序同目录。
+`install/bin/pointmatchguide`；共享库位于 `install/lib`。
 单配置生成器默认 Release；Debug 使用 `install/bin/debug` 与 `install/lib/debug`。
 `DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用对应的构建目录。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
 ### GitLab 自动构建与 Nextcloud 发布
 
-根目录 `.gitlab-ci.yml` 在默认分支（当前 `main`）推送或正式版本标签（如 `v1.3.0`）推送后自动执行 Linux Release 构建、打包及 Nextcloud 上传。标签必须与 `src/CMakeLists.txt` 的版本完全一致，否则构建失败。Windows 包继续使用下文的本地打包入口。
+根目录 `.gitlab-ci.yml` 在默认分支（当前 `main`）推送或正式版本标签（如 `v1.3.0`）推送后自动执行 Linux Release 构建、打包及 Nextcloud 上传。标签必须与 `src/CMakeLists.txt` 的版本完全一致，否则构建失败。
 
 流水线沿用旧 Docker Runner 标签 `qt5-ubuntu20`，实际构建环境为 Qt `6.10.3` / GCC 10 / Ubuntu 20.04 镜像 `local/qt-builder:6.10.3-pointmatchguide-ubuntu20.04`；标签名称不表示使用 Qt 5。镜像基于现有 `local/qt-builder:5.15.2-6.10.3-ubuntu20.04`，其中 Qt 6 SDK 可在 glibc 2.31 上运行。`packaging/cisetup.sh` 检查完整 SDK，并补齐 ccache、回归和 Xvfb 启动验证工具。首次准备、更换 Runner 主机或升级此构建镜像时，在 Runner 的 Docker 主机执行：
 
@@ -194,8 +194,6 @@ git push origin v1.3.0
 
 Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
 
-Windows 本机入口为 `install/bin/build.bat`，默认使用 Visual Studio 2022 x64、自动检测 Qt 6.8+ 并构建 Release 主程序到 `.build/qt6-release`，可直接用于下方默认打包命令。成功编译后脚本将 Qt 运行依赖部署到 `install/bin`，并更新该目录下的 `pointmatchguide.exe`。支持 `Debug`、`-qt <目录>`、`-jobs <并行数>` 和 `--dry-run`；也可通过 `QT6_ROOT` 或 `CMAKE_PREFIX_PATH` 指定 Qt，设置 `PMG_NO_PAUSE=1` 可用于非交互执行。
-
 `PointMatchGuideQml` 配置命名空间用于保存主题、最近工程和本机报告审计。
 
 默认 `BUILD_TESTING=OFF`；显式开启后仅注册 Qt 6 测试。
@@ -211,7 +209,7 @@ Windows 本机入口为 `install/bin/build.bat`，默认使用 Visual Studio 202
 | `POWERCOMM_QXLSX_SOURCE_DIR` | PowerCommCore 默认位置 | 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
 | `CMAKE_PREFIX_PATH` | 用户指定 | Qt 6.8+ 安装位置 |
 
-默认 Release 主程序位于 `install/bin/pointmatchguide[.exe]`。
+默认 Release 主程序位于 `install/bin/pointmatchguide`。
 
 ## 测试
 
@@ -233,7 +231,7 @@ ctest --test-dir .build/qmltests \
 
 主厂站、顺序转发和模拟主站的完整交互回归由 `qmlpointmatchmodes`、`qmlpointmatchmodesmapping`、`qmlpointmatchmodesworkbench`、`qmlpointmatchmodesworkflow` 和 `qmlpointmatchstarthints` 五组共同覆盖，需同时选择；前四组保留 120 秒超时和原有断言，启动提示专项组保留 60 秒超时。共享表格的行标记、隐藏列、横向滚动及复制行为由 `qmltablecopy` 覆盖。
 
-Windows 原生部署、真实网卡/系统校时、现场闭环、大文件及目标发行版验收仍须完成；网页原型和离屏测试不代替这些验收。
+真实网卡/系统校时、现场闭环、大文件及目标发行版验收仍须完成；网页原型和离屏测试不代替这些验收。
 
 ### 测试验收安全开关
 
@@ -260,17 +258,6 @@ Qt 6 账号回归使用独立入口 `src/test/ui`，在单独测试目录配置 
 
 打包脚本面向默认 Qt 6.8+ / QML 的 Release 产物。先按上文配置生产构建目录；脚本从其 `CMakeCache.txt` 读取 Qt SDK、`DEP_ROOT` 和产品版本，校验产物位置，仅接受与 Qt 6 SDK 匹配的 Release 构建。默认输出位于仓库 `dist/`。
 
-```powershell
-# Windows：复用 .build/qt6-release，生成单文件自解压程序
-.\packaging\package_windows.bat
-
-# 指定构建目录，先构建主程序再打包
-.\packaging\package_windows.bat -Build -BuildDir .build/qt6-release
-
-# 输出目录包及 ZIP
-.\packaging\package_windows.bat -Directory
-```
-
 ```bash
 # Linux：复用 .build/linux-qt6-release，生成单文件 .run
 bash packaging/package_linux.sh
@@ -282,15 +269,13 @@ bash packaging/package_linux.sh --build --build-dir=.build/linux-qt6-release
 bash packaging/package_linux.sh --dir
 ```
 
-Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件包还需要 7-Zip；`-QtBin`、`-SevenZip`、`-Dumpbin` 可指定工具路径。`windeployqt --qmldir` 扫描产品 QML，脚本从同一 SDK 补齐扫描器列出但部署工具遗漏的 QML 组件，并检查部署完整性；随后递归检查主程序、QML 和 Qt 插件的 DLL 导入，收集工程私有库及本地 VC 运行库；SQL 驱动只保留 QSQLITE。
-
 Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖。默认输入法策略 `auto` 部署同一 SDK 中已有的 IBus / Compose 和 Fcitx / Fcitx5 插件，默认仍优先 IBus、其次 Compose；桌面设置的 `QT_IM_MODULE=fcitx` 可使用包内 Fcitx 插件。`--input-method=fcitx` 要求所选 SDK 已安装匹配的 Qt 6 插件，并将 Fcitx 设为默认。
 
 Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 库，包括 `libxcb-cursor.so.0` 及其传递依赖；Qt Core 使用的 PCRE2 16 位运行库也随包提供。目标机不必另装这些库。系统 glibc、X11 服务和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
 
-两端通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
+通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
 
-Windows 启动仍尊重用户设置的 Qt/QML 环境变量；运行发布包前应清除指向其他 Qt SDK 的插件及 QML 导入路径。Linux 启动器覆盖这些开发路径，继承的输入法未部署时回退到包内默认输入法。
+Linux 启动器覆盖开发环境中的 Qt 路径，继承的输入法未部署时回退到包内默认输入法。
 
 中文输入还需要目标桌面运行对应的 IBus / Fcitx 服务并安装中文引擎，Compose 只提供组合键输入。Fcitx 桌面使用的发布包须包含与应用 Qt 6 SDK 匹配的 Fcitx 输入上下文插件；仅设置 `QT_IM_MODULE=fcitx` 或复制目标机 Qt 5 / 其他 Qt SDK 的插件不能补齐该依赖。
 
@@ -302,8 +287,6 @@ CI 镜像构建与所选 Qt 6 SDK 匹配的 Fcitx5 Qt 输入法插件，该插�
 cmake -S src/test/packaging -B .build/packagingtests
 ctest --test-dir .build/packagingtests -R '^(linuxpackagingdependencies|linuxqmlpackaging|linuxreleasepipeline|linuxpackagingabi)$' --output-on-failure --no-tests=error
 ```
-
-Windows 对应命令为 `powershell -NoProfile -ExecutionPolicy Bypass -File src/test/packaging/windowsdependenciestest.ps1`，CTest 用例为 `windowspackagingdependencies`，完整入口模拟回归为 `windowsqmlpackaging`（`windowsentrypointtest.ps1`）；Qt 6 测试配置也按平台注册这些打包用例。
 
 运行注意事项：
 

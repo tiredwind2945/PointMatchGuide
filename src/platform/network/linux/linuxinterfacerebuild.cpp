@@ -1,0 +1,680 @@
+#include "linuxinterfacerebuild.h"
+#include "platform/network/common/networkdhcpconfiguration.h"
+#include "platform/network/common/iec61850networkvalidation.h"
+#include "platform/network/common/managednetworkrecovery.h"
+#include "platform/network/common/networkstaticconfiguration.h"
+
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMap>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+
+namespace {
+using Target = NetworkInterfaceRebuild::Target;
+using Runner = LinuxInterfaceRebuild::Runner;
+using Result = LinuxInterfaceRebuild::Result;
+
+QString call(const Runner &run, const QString &program, const QStringList &args,
+             QByteArray *output = nullptr, const QByteArray &input = {})
+{
+    const auto result = run(program, args, input);
+    if (!result.ok) return result.error.isEmpty() ? program + QStringLiteral(" 执行失败。") : result.error;
+    if (output) *output = result.output;
+    return {};
+}
+QString readSysctl(const Runner &run, const QString &key, int *number)
+{
+    QByteArray value;
+    const auto error = call(run, "sysctl", {"-n", key}, &value);
+    bool ok = false;
+    *number = value.trimmed().toInt(&ok);
+    const int maximum = key.endsWith("arp_ignore") ? 8 : key.endsWith("arp_announce") ? 2 : 1;
+    return !error.isEmpty() ? error : !ok || *number < 0 || *number > maximum
+        ? QStringLiteral("无法读取合法的 ARP 设置：") + key : QString();
+}
+QString profileUuid(const Runner &run, const QString &name, QString *uuid)
+{
+    QByteArray output;
+    const auto error = call(run, "nmcli", {"-g", "GENERAL.CON-UUID", "device", "show", name}, &output);
+    if (!error.isEmpty()) return error;
+    *uuid = QString::fromUtf8(output).trimmed();
+    static const QRegularExpression pattern(QStringLiteral("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    return pattern.match(*uuid).hasMatch() ? QString() : QStringLiteral("网卡没有活动的 NetworkManager 连接。");
+}
+QString identity(const Runner &run, const QString &name, QJsonObject *identity)
+{
+    QByteArray output;
+    const auto error = call(run, "ip", {"-j", "link", "show", "dev", name}, &output);
+    if (!error.isEmpty()) return error;
+    const auto rows = QJsonDocument::fromJson(output).array();
+    if (rows.size() != 1) return QStringLiteral("无法唯一识别网卡。 ");
+    const auto row = rows.first().toObject();
+    if (row.value("ifname") != name || row.value("ifindex").toInt() < 1
+        || row.value("address").toString().isEmpty())
+        return QStringLiteral("网卡身份不完整。");
+    *identity = {{"index", row.value("ifindex")}, {"mac", row.value("address")}};
+    return {};
+}
+QString targetError(const Target &target)
+{
+    static const QRegularExpression interfacePattern(QStringLiteral("^[a-zA-Z0-9_-]{1,15}$"));
+    if (!interfacePattern.match(target.interfaceName).hasMatch() || target.interfaceName == "lo"
+        || target.interfaceName == "all" || target.interfaceName == "default")
+        return QStringLiteral("网卡名称不合法。");
+    auto error = NetworkDhcpConfiguration::validateInterface(target.interfaceName);
+    if (!error.isEmpty()) return error;
+    const auto config = target.configuration;
+    const bool static104 = config.value("kind") == "static104";
+    if (config.contains("kind") && !static104) return QStringLiteral("网卡目标类型不合法。");
+    if (!config.value("ip").isString() || !config.value("mask").isString()
+        || !config.value("addresses").isArray() || !config.value("peers").isArray()
+        || !config.value("sources").isArray()
+        || !config.value("direct").isBool()) return QStringLiteral("网卡目标配置损坏。");
+    const auto ip = config.value("ip").toString(), mask = config.value("mask").toString();
+    if (static104) {
+        if (!config.value("gateway").isString()) return QStringLiteral("104 网关配置无效。");
+        error = NetworkStaticConfiguration::validate({target.interfaceName, ip, mask, config.value("gateway").toString()});
+        if (!error.isEmpty()) return error;
+    }
+    error = Iec61850NetworkValidation::validate({target.interfaceName, ip, mask, {}});
+    if (!error.isEmpty()) return error;
+    const auto addresses = config.value("addresses").toArray(), peers = config.value("peers").toArray();
+    if (addresses.isEmpty() || addresses.size() > 4096 || (!static104 && peers.isEmpty()) || peers.size() > 32
+        || (static104 && (addresses.size() != 1 || !peers.isEmpty() || config.value("direct").toBool()))
+        || addresses.first() != ip) return QStringLiteral("网卡目标地址数量无效。");
+    if (!static104 && config.contains("gateway")) {
+        if (!config.value("gateway").isString() || !config.value("gatewayIp").isString()
+            || !config.value("gatewayMask").isString()) return QStringLiteral("网关配置损坏。");
+        const auto gateway = config.value("gateway").toString();
+        if (!gateway.isEmpty()) {
+            if (!addresses.contains(config.value("gatewayIp")))
+                return QStringLiteral("默认网关不属于网卡网络方案。");
+            error = NetworkStaticConfiguration::validate({target.interfaceName, config.value("gatewayIp").toString(),
+                config.value("gatewayMask").toString(), gateway});
+            if (!error.isEmpty() || addresses.contains(gateway)) return QStringLiteral("默认网关配置无效。");
+        }
+    }
+    QSet<QString> ips;
+    for (const auto &value : addresses) {
+        const auto text = value.toString();
+        if (!value.isString() || text != text.trimmed() || ips.contains(text)
+            || !Iec61850NetworkValidation::validateClientAddress(text, "IP", true).isEmpty())
+            return QStringLiteral("目标服务 IP 无效或重复。");
+        ips.insert(text);
+    }
+    for (const auto &value : peers) {
+        const auto text = value.toString();
+        if (!value.isString() || text != text.trimmed() || ips.contains(text)
+            || !Iec61850NetworkValidation::validateClientAddress(text, "IP", true).isEmpty())
+            return QStringLiteral("接收方 IP 无效或重复。");
+        ips.insert(text);
+    }
+    const auto sources = config.value("sources").toArray();
+    if (sources.isEmpty() || sources.size() > 4096) return QStringLiteral("服务源 IP 数量不合法。");
+    QSet<QString> seenSources;
+    for (const auto &value : sources) {
+        const auto text = value.toString();
+        if (!value.isString() || text != text.trimmed() || seenSources.contains(text)
+            || !Iec61850NetworkValidation::validateClientAddress(text, "IP", true).isEmpty())
+            return QStringLiteral("服务源 IP 无效或重复。");
+        seenSources.insert(text);
+    }
+    return {};
+}
+QString normalizedProfileValue(const QString &property, QString value)
+{
+    if (property == "ipv4.addresses" || property == "ipv4.routes" || property == "ipv4.routing-rules") {
+        value.replace('\n', ',');
+        value.replace(QRegularExpression(QStringLiteral("[ \\t]*,[ \\t]*")), QStringLiteral(","));
+    }
+    return value;
+}
+bool profilesEqual(const QJsonObject &left, QJsonObject right)
+{
+    // 恢复日志可能由旧版本写入，其中保留了 nmcli 列表分隔符后的空格。
+    for (const auto &key : {QStringLiteral("ipv4.addresses"), QStringLiteral("ipv4.routes"),
+                            QStringLiteral("ipv4.routing-rules")}) {
+        if (right.value(key).isString()) right.insert(key, normalizedProfileValue(key, right.value(key).toString()));
+    }
+    return left == right;
+}
+QString readProfile(const Runner &run, const QString &uuid, QJsonObject *profile)
+{
+    QJsonObject result;
+    for (const auto &property : {QStringLiteral("ipv4.method"), QStringLiteral("ipv4.addresses"),
+            QStringLiteral("ipv4.gateway"), QStringLiteral("ipv4.routes"), QStringLiteral("ipv4.routing-rules"),
+            QStringLiteral("ipv4.route-table"), QStringLiteral("ipv4.route-metric"), QStringLiteral("ipv4.never-default")}) {
+        QByteArray output;
+        const auto error = call(run, "nmcli", {"-g", property, "connection", "show", "uuid", uuid}, &output);
+        if (!error.isEmpty()) return error;
+        auto value = QString::fromUtf8(output).trimmed();
+        if (value == "--") value.clear();
+        value = normalizedProfileValue(property, value);
+        if (value.contains('\n') || value.contains('\r') || value.size() > 1024 * 1024)
+            return QStringLiteral("无法可靠读取旧连接配置。");
+        result.insert(property, value);
+    }
+    *profile = result;
+    return {};
+}
+QStringList canonicalRoutes(const QJsonArray &rows)
+{
+    QStringList result;
+    for (const auto &value : rows) {
+        auto row = value.toObject();
+        row.remove("expires"); row.remove("cache"); row.remove("used");
+        result.append(QString::fromUtf8(QJsonDocument(row).toJson(QJsonDocument::Compact)));
+    }
+    result.sort();
+    return result;
+}
+QString checkRoutesBeforeRestore(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    if (!snapshot.value("routeView").isArray()) return QStringLiteral("网络恢复记录不完整。");
+    QSet<QByteArray> previous;
+    for (const auto &value : snapshot.value("routeView").toArray()) {
+        const auto document = QJsonDocument::fromJson(value.toString().toUtf8());
+        if (!value.isString() || !document.isObject()) return QStringLiteral("网络恢复路由记录损坏。");
+        auto route = document.object();
+        route.remove("metric");
+        previous.insert(QJsonDocument(route).toJson(QJsonDocument::Compact));
+    }
+    QByteArray output;
+    const auto error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto document = QJsonDocument::fromJson(output);
+    if (!document.isArray()) return QStringLiteral("无法检查恢复后的路由。");
+    for (const auto &encoded : canonicalRoutes(document.array())) {
+        auto route = QJsonDocument::fromJson(encoded.toUtf8()).object();
+        route.remove("metric");
+        if (!previous.contains(QJsonDocument(route).toJson(QJsonDocument::Compact)))
+            return QStringLiteral("网卡出现外部路由，停止恢复。");
+    }
+    return {};
+}
+QStringList canonicalAddresses(const QJsonArray &rows)
+{
+    QStringList result;
+    for (const auto &value : rows) {
+        const auto link = value.toObject();
+        for (const auto &address : link.value("addr_info").toArray()) {
+            auto row = address.toObject();
+            if (row.value("family") != "inet") continue;
+            row.remove("valid_life_time"); row.remove("preferred_life_time");
+            result.append(QString::fromUtf8(QJsonDocument(row).toJson(QJsonDocument::Compact)));
+        }
+    }
+    result.sort();
+    return result;
+}
+QString checkIdentity(const Runner &run, const Target &target, const QJsonObject &snapshot, bool requireActive = true)
+{
+    QJsonObject current;
+    auto error = identity(run, target.interfaceName, &current);
+    if (error.isEmpty() && current != snapshot.value("identity").toObject())
+        error = QStringLiteral("网卡身份已变化，拒绝修改或恢复。");
+    QString uuid;
+    if (error.isEmpty() && requireActive) error = profileUuid(run, target.interfaceName, &uuid);
+    if (error.isEmpty() && requireActive && uuid.compare(snapshot.value("uuid").toString(), Qt::CaseInsensitive) != 0)
+        error = QStringLiteral("网卡活动连接已变化，拒绝修改或恢复。");
+    return error;
+}
+QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
+{
+    auto error = targetError(target);
+    if (!error.isEmpty()) return error;
+    QJsonObject id, profile;
+    QString uuid;
+    if ((error = identity(run, target.interfaceName, &id)).isEmpty()) error = profileUuid(run, target.interfaceName, &uuid);
+    if (error.isEmpty()) error = readProfile(run, uuid, &profile);
+    QByteArray routesJson, addressesJson, routes, addresses;
+    if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &routesJson);
+    const auto document = QJsonDocument::fromJson(routesJson);
+    if (error.isEmpty() && !document.isArray()) error = QStringLiteral("无法读取网卡全部路由。");
+    if (error.isEmpty()) for (const auto &value : document.array()) {
+        if (value.toObject().contains("nexthops")) { error = QStringLiteral("网卡存在多路径路由，无法安全重建。"); break; }
+    }
+    if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &addressesJson);
+    const auto addressDocument = QJsonDocument::fromJson(addressesJson);
+    if (error.isEmpty() && (!addressDocument.isArray() || addressDocument.array().size() != 1))
+        error = QStringLiteral("无法读取网卡全部 IPv4 地址。");
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "save", "table", "all", "dev", target.interfaceName}, &routes);
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "save", "dev", target.interfaceName}, &addresses);
+    if (error.isEmpty() && (routes.isEmpty() || addresses.isEmpty() || routes.size() > 4 * 1024 * 1024 || addresses.size() > 4 * 1024 * 1024))
+        error = QStringLiteral("网卡地址或路由快照不完整。");
+    if (!error.isEmpty()) return error;
+    QJsonObject sysctls;
+    if (target.configuration.value("direct").toBool()) {
+        const auto base = QStringLiteral("net.ipv4.conf.") + target.interfaceName;
+        for (const auto &key : {QStringLiteral("net.ipv4.conf.all.arp_ignore"), base + ".arp_ignore",
+                                 base + ".arp_announce", base + ".arp_filter"}) {
+            int number = 0;
+            error = readSysctl(run, key, &number);
+            if (!error.isEmpty()) return error;
+            sysctls.insert(key, number);
+        }
+        if (sysctls.value(QStringLiteral("net.ipv4.conf.all.arp_ignore")).toInt() != 0)
+            return QStringLiteral("系统全局 ARP 设置不允许直连；为避免影响其他网卡，未修改该设置。");
+    }
+    *out = {{"identity", id}, {"uuid", uuid}, {"profile", profile},
+            {"routes", QString::fromLatin1(routes.toBase64())}, {"addresses", QString::fromLatin1(addresses.toBase64())},
+            {"routeView", QJsonArray::fromStringList(canonicalRoutes(document.array()))},
+            {"addressView", QJsonArray::fromStringList(canonicalAddresses(addressDocument.array()))},
+            {"sysctls", sysctls}};
+    return {};
+}
+QString setProfile(const Runner &run, const QString &uuid, const QJsonObject &profile)
+{
+    QStringList args{"connection", "modify", "uuid", uuid};
+    for (const auto &key : {QStringLiteral("ipv4.method"), QStringLiteral("ipv4.addresses"),
+             QStringLiteral("ipv4.gateway"), QStringLiteral("ipv4.routes"), QStringLiteral("ipv4.routing-rules"),
+             QStringLiteral("ipv4.route-table"), QStringLiteral("ipv4.route-metric"), QStringLiteral("ipv4.never-default")}) {
+        if (!profile.value(key).isString()) return QStringLiteral("旧连接配置记录损坏。");
+        args << key << profile.value(key).toString();
+    }
+    return call(run, "nmcli", args);
+}
+QString activate(const Runner &run, const Target &target, const QString &uuid)
+{
+    return call(run, "nmcli", {"--wait", "15", "connection", "up", "uuid", uuid, "ifname", target.interfaceName});
+}
+QString unchangedSnapshot(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    if (!snapshot.value("addressView").isArray() || !snapshot.value("routeView").isArray())
+        return QStringLiteral("旧地址或路由记录损坏。");
+    QByteArray value;
+    auto error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &value);
+    if (!error.isEmpty()) return error;
+    auto doc = QJsonDocument::fromJson(value);
+    if (!doc.isArray() || QJsonArray::fromStringList(canonicalAddresses(doc.array())) != snapshot.value("addressView").toArray())
+        return QStringLiteral("网卡原地址已变化，未覆盖。");
+    error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &value);
+    if (!error.isEmpty()) return error;
+    doc = QJsonDocument::fromJson(value);
+    if (!doc.isArray() || QJsonArray::fromStringList(canonicalRoutes(doc.array())) != snapshot.value("routeView").toArray())
+        return QStringLiteral("网卡原路由已变化，未覆盖。");
+    return {};
+}
+QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
+{
+    const auto config = target.configuration;
+    const quint32 mask = QHostAddress(config.value("mask").toString()).toIPv4Address();
+    int prefix = 0;
+    for (quint32 bit = 0x80000000u; bit && (mask & bit); bit >>= 1) ++prefix;
+    QStringList addresses, routes;
+    const auto ips = config.value("addresses").toArray();
+    for (qsizetype i = 0; i < ips.size(); ++i)
+        addresses << ips.at(i).toString() + '/' + QString::number(i == 0 ? prefix : 32);
+    for (const auto &peer : config.value("peers").toArray()) routes << peer.toString() + "/32";
+    if (config.value("kind") == "static104") {
+        auto profile = snapshot.value("profile").toObject();
+        profile.insert("ipv4.method", "manual");
+        profile.insert("ipv4.addresses", addresses.join(','));
+        profile.insert("ipv4.gateway", config.value("gateway"));
+        if (!config.value("gateway").toString().isEmpty()) profile.insert("ipv4.never-default", "no");
+        return profile;
+    }
+    const auto gateway = config.value("gateway").toString();
+    if (!gateway.isEmpty() && !routes.contains(gateway + "/32")) routes.append(gateway + "/32");
+    return {{"ipv4.method", "manual"}, {"ipv4.addresses", addresses.join(',')},
+        {"ipv4.gateway", gateway}, {"ipv4.routes", routes.join(',')}, {"ipv4.routing-rules", ""},
+        {"ipv4.route-table", "254"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", gateway.isEmpty() ? "yes" : "no"}};
+}
+QString verify(const Runner &run, const Target &target, const QJsonObject &snapshot);
+QString prepare(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    auto error = targetError(target);
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot);
+    QJsonObject profile;
+    const auto uuid = snapshot.value("uuid").toString();
+    if (error.isEmpty()) error = readProfile(run, uuid, &profile);
+    if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject())) error = QStringLiteral("原连接配置已变化，未覆盖。");
+    if (error.isEmpty()) error = unchangedSnapshot(run, target, snapshot);
+    if (!error.isEmpty()) return error;
+    error = setProfile(run, uuid, targetProfile(target, snapshot));
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
+    return error;
+}
+QString apply(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    auto error = checkIdentity(run, target, snapshot);
+    QJsonObject profile;
+    const auto uuid = snapshot.value("uuid").toString();
+    if (error.isEmpty()) error = readProfile(run, uuid, &profile);
+    if (error.isEmpty() && profile != targetProfile(target, snapshot)) return QStringLiteral("网卡目标连接配置已变化，未应用。");
+    if (error.isEmpty()) error = activate(run, target, uuid);
+    if (error.isEmpty() && target.configuration.value("direct").toBool()) {
+        const auto base = QStringLiteral("net.ipv4.conf.") + target.interfaceName;
+        for (const auto &entry : {base + ".arp_ignore=0",
+                                   base + ".arp_announce=2", base + ".arp_filter=1"}) {
+            error = call(run, "sysctl", {"-w", entry});
+            if (!error.isEmpty()) break;
+        }
+    }
+    return error;
+}
+QString clearForRestore(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    auto error = targetError(target);
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, false);
+    QJsonObject profile;
+    if (error.isEmpty()) error = readProfile(run, snapshot.value("uuid").toString(), &profile);
+    if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject()) && profile != targetProfile(target, snapshot))
+        error = QStringLiteral("连接配置已被外部修改，停止恢复。");
+    if (!error.isEmpty()) return error;
+    if (!snapshot.value("addressView").isArray() || !snapshot.value("routeView").isArray())
+        return QStringLiteral("网络恢复记录不完整。");
+    QSet<QString> oldAddresses, oldRoutes, targetAddresses, peers;
+    for (const auto &v : snapshot.value("addressView").toArray()) oldAddresses.insert(v.toString());
+    for (const auto &v : snapshot.value("routeView").toArray()) oldRoutes.insert(v.toString());
+    for (const auto &v : target.configuration.value("addresses").toArray()) targetAddresses.insert(v.toString());
+    for (const auto &v : target.configuration.value("peers").toArray()) peers.insert(v.toString());
+    if (!target.configuration.value("gateway").toString().isEmpty())
+        peers.insert(target.configuration.value("gateway").toString());
+    QByteArray output;
+    error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
+    auto doc = QJsonDocument::fromJson(output);
+    if (!error.isEmpty()) return error;
+    if (!doc.isArray() || doc.array().size() != 1) return QStringLiteral("无法检查恢复前的地址。");
+    for (const auto &encoded : canonicalAddresses(doc.array())) {
+        const auto row = QJsonDocument::fromJson(encoded.toUtf8()).object();
+        if (!oldAddresses.contains(encoded) && !targetAddresses.contains(row.value("local").toString()))
+            return QStringLiteral("网卡出现外部 IPv4 地址，停止恢复。");
+    }
+    error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
+    doc = QJsonDocument::fromJson(output);
+    if (!error.isEmpty()) return error;
+    if (!doc.isArray()) return QStringLiteral("无法检查恢复前的路由。");
+    for (const auto &encoded : canonicalRoutes(doc.array())) {
+        if (oldRoutes.contains(encoded)) continue;
+        const auto row = QJsonDocument::fromJson(encoded.toUtf8()).object();
+        auto destination = row.value("dst").toString();
+        if (destination.endsWith("/32")) destination.chop(3);
+        const bool staticDefault = destination == "default" && row.value("gateway") == target.configuration.value("gateway")
+            && !target.configuration.value("gateway").toString().isEmpty();
+        if (!staticDefault && (row.contains("gateway") || row.contains("nexthops")
+            || (row.value("protocol") != "kernel" && !peers.contains(destination)))
+           )
+            return QStringLiteral("网卡出现外部路由，停止恢复。");
+    }
+    error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
+    return error;
+}
+QString restore(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    auto error = targetError(target);
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, false);
+    const auto uuid = snapshot.value("uuid").toString();
+    static const QRegularExpression pattern(QStringLiteral("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    if (!pattern.match(uuid).hasMatch()) return QStringLiteral("连接恢复记录损坏。");
+    const auto routes = QByteArray::fromBase64(snapshot.value("routes").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+    const auto addresses = QByteArray::fromBase64(snapshot.value("addresses").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+    if (routes.isEmpty() || addresses.isEmpty()) return QStringLiteral("地址或路由恢复记录损坏。");
+    QJsonObject currentProfile;
+    if (error.isEmpty()) error = readProfile(run, uuid, &currentProfile);
+    if (error.isEmpty() && !profilesEqual(currentProfile, snapshot.value("profile").toObject())
+        && currentProfile != targetProfile(target, snapshot))
+        error = QStringLiteral("连接配置已被外部修改，停止恢复。");
+    // 若配置未修改且现况与快照不同，无法区分外部变更与中断的恢复；
+    // 不得通过清空网卡覆盖它，保留恢复记录供人工检查。
+    if (error.isEmpty() && profilesEqual(currentProfile, snapshot.value("profile").toObject()) && !snapshot.value("staged").toBool())
+        return unchangedSnapshot(run, target, snapshot);
+    if (error.isEmpty()) error = setProfile(run, uuid, snapshot.value("profile").toObject());
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
+    if (error.isEmpty()) error = activate(run, target, uuid);
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "restore"}, nullptr, addresses);
+    // 重连后 NetworkManager 的自动路由 metric 可能改变，先清除新路由再恢复快照。
+    if (error.isEmpty()) error = checkRoutesBeforeRestore(run, target, snapshot);
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "restore"}, nullptr, routes);
+    if (error.isEmpty() && target.configuration.value("direct").toBool()) {
+        const auto sysctls = snapshot.value("sysctls").toObject();
+        const auto base = QStringLiteral("net.ipv4.conf.") + target.interfaceName;
+        for (const auto &key : {base + ".arp_filter", base + ".arp_announce", base + ".arp_ignore"}) {
+            const int number = sysctls.value(key).toInt(-1);
+            const int maximum = key.endsWith("arp_ignore") ? 8 : key.endsWith("arp_announce") ? 2 : 1;
+            if (number < 0 || number > maximum) { error = QStringLiteral("ARP 恢复记录损坏。"); break; }
+            error = call(run, "sysctl", {"-w", key + '=' + QString::number(number)});
+            int actual = -1;
+            if (error.isEmpty()) error = readSysctl(run, key, &actual);
+            if (error.isEmpty() && actual != number) error = QStringLiteral("恢复后的 ARP 设置回读不一致。");
+            if (!error.isEmpty()) break;
+        }
+    }
+    QJsonObject profile;
+    if (error.isEmpty()) error = readProfile(run, uuid, &profile);
+    if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject()))
+        error = QStringLiteral("恢复后的 NetworkManager 配置与快照不一致。");
+    QByteArray view;
+    if (error.isEmpty() && (!snapshot.value("addressView").isArray() || !snapshot.value("routeView").isArray()))
+        error = QStringLiteral("地址或路由校验记录损坏。");
+    if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &view);
+    if (error.isEmpty()) {
+        const auto doc = QJsonDocument::fromJson(view);
+        if (!doc.isArray() || QJsonArray::fromStringList(canonicalAddresses(doc.array())) != snapshot.value("addressView").toArray())
+            error = QStringLiteral("恢复后的网卡地址与快照不一致。");
+    }
+    if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &view);
+    if (error.isEmpty()) {
+        const auto doc = QJsonDocument::fromJson(view);
+        if (!doc.isArray() || QJsonArray::fromStringList(canonicalRoutes(doc.array())) != snapshot.value("routeView").toArray())
+            error = QStringLiteral("恢复后的网卡路由与快照不一致。");
+    }
+    return error;
+}
+QString verify(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    auto error = checkIdentity(run, target, snapshot);
+    if (!error.isEmpty()) return error;
+    QByteArray output;
+    error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto document = QJsonDocument::fromJson(output);
+    const auto rows = document.array();
+    if (!document.isArray() || rows.size() != 1) return QStringLiteral("无法回读网卡 IPv4 地址。");
+    QSet<QString> actual;
+    int actualPrefix = -1;
+    const auto config = target.configuration;
+    const auto first = config.value("ip").toString();
+    for (const auto &value : rows.first().toObject().value("addr_info").toArray()) {
+        const auto row = value.toObject();
+        if (row.value("family") != "inet") continue;
+        const auto ip = row.value("local").toString();
+        if (ip.isEmpty() || actual.contains(ip)) return QStringLiteral("网卡地址回读无效或重复。");
+        actual.insert(ip);
+        if (ip == first) actualPrefix = row.value("prefixlen").toInt(-1);
+    }
+    QSet<QString> desired;
+    for (const auto &value : config.value("addresses").toArray()) desired.insert(value.toString());
+    const quint32 mask = QHostAddress(config.value("mask").toString()).toIPv4Address();
+    int prefix = 0;
+    for (quint32 bit = 0x80000000u; bit && (mask & bit); bit >>= 1) ++prefix;
+    if (actual != desired || actualPrefix != prefix)
+        return QStringLiteral("网卡 IPv4 地址或掩码回读与目标不一致。");
+    error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto routeView = QJsonDocument::fromJson(output);
+    if (!routeView.isArray()) return QStringLiteral("无法回读网卡全部 IPv4 路由。");
+    if (config.value("kind") == "static104") {
+        QJsonObject actualProfile;
+        error = readProfile(run, snapshot.value("uuid").toString(), &actualProfile);
+        if (!error.isEmpty()) return error;
+        if (!profilesEqual(actualProfile, targetProfile(target, snapshot)))
+            return QStringLiteral("104 网卡连接配置回读与目标不一致。");
+        const auto gateway = config.value("gateway").toString();
+        bool foundGateway = gateway.isEmpty();
+        for (const auto &value : routeView.array()) {
+            const auto row = value.toObject();
+            if (!value.isObject() || row.contains("nexthops")) return QStringLiteral("无法确认 104 网关路由。");
+            if (row.value("dst").toString() != "default") continue;
+            if (row.value("gateway").toString() != gateway)
+                return QStringLiteral("104 网关路由回读不一致。");
+            foundGateway = true;
+        }
+        return foundGateway ? QString() : QStringLiteral("104 网关路由尚未应用。");
+    }
+    QSet<QString> wantedRoutes;
+    for (const auto &peer : config.value("peers").toArray()) wantedRoutes.insert(peer.toString());
+    const auto gateway = config.value("gateway").toString();
+    if (!gateway.isEmpty()) wantedRoutes.insert(gateway);
+    QSet<QString> foundRoutes;
+    bool foundDefault = gateway.isEmpty();
+    for (const auto &value : routeView.array()) {
+        const auto route = value.toObject();
+        if (!value.isObject() || route.contains("nexthops"))
+            return QStringLiteral("网卡仍有不属于目标配置的路由。");
+        if (route.value("dst") == "default" && !gateway.isEmpty() && route.value("gateway") == gateway) {
+            foundDefault = true; continue;
+        }
+        if (route.contains("gateway")) return QStringLiteral("网卡仍有不属于目标配置的路由。");
+        if (route.value("protocol") == "kernel") continue;
+        auto destination = route.value("dst").toString();
+        if (destination.endsWith("/32")) destination.chop(3);
+        if (!wantedRoutes.contains(destination)) return QStringLiteral("网卡仍有不属于目标配置的路由。");
+        foundRoutes.insert(destination);
+    }
+    if (foundRoutes != wantedRoutes || !foundDefault) return QStringLiteral("接收方或默认网关路由尚未完整应用。");
+    if (config.value("direct").toBool()) {
+        const auto base = QStringLiteral("net.ipv4.conf.") + target.interfaceName;
+        const QMap<QString, int> expected{{"net.ipv4.conf.all.arp_ignore", 0}, {base + ".arp_ignore", 0},
+                                          {base + ".arp_announce", 2}, {base + ".arp_filter", 1}};
+        for (auto it = expected.cbegin(); it != expected.cend(); ++it) {
+            int actualValue = -1;
+            error = readSysctl(run, it.key(), &actualValue);
+            if (!error.isEmpty()) return error;
+            if (actualValue != it.value()) return QStringLiteral("直连 ARP 设置回读不一致：") + it.key();
+        }
+    }
+    for (const auto &peer : config.value("peers").toArray()) for (const auto &source : config.value("sources").toArray()) {
+        error = call(run, "ip", {"-j", "-4", "route", "get", peer.toString(), "from", source.toString()}, &output);
+        if (!error.isEmpty()) return error;
+        const auto route = QJsonDocument::fromJson(output).array();
+        if (route.size() != 1 || route.first().toObject().value("dev") != target.interfaceName
+            || route.first().toObject().contains("gateway"))
+            return QStringLiteral("接收方 %1 的回程路由不符合目标网卡。").arg(peer.toString());
+    }
+    return {};
+}
+}
+
+NetworkInterfaceRebuild::Backend LinuxInterfaceRebuild::backend(const Runner &run)
+{
+    NetworkInterfaceRebuild::Backend result;
+    result.snapshot = [run](const auto &target, auto *out) { return snapshot(run, target, out); };
+    result.prepare = [run](const auto &target, const auto &old) { return prepare(run, target, old); };
+    result.clearForRestore = [run](const auto &target, const auto &old) { return clearForRestore(run, target, old); };
+    result.apply = [run](const auto &target, const auto &old) { return apply(run, target, old); };
+    result.restore = [run](const auto &target, const auto &old) { return restore(run, target, old); };
+    result.verify = [run](const auto &target, const auto &old) { return verify(run, target, old); };
+    return result;
+}
+
+QString LinuxInterfaceRebuild::validateAddressOwnership(const QVector<Target> &targets, const Runner &run)
+{
+    if (!run || targets.isEmpty() || targets.size() > 32) return QStringLiteral("目标网卡列表无效。");
+    QMap<QString, QString> owners;
+    QSet<QString> peers;
+    QSet<QString> selectedCards;
+    for (const auto &target : targets) {
+        const auto error = targetError(target);
+        if (!error.isEmpty()) return error;
+        selectedCards.insert(target.interfaceName);
+        for (const auto &value : target.configuration.value("addresses").toArray()) {
+            const auto ip = value.toString();
+            if (owners.contains(ip)) return QStringLiteral("多个网卡目标使用同一 IP：") + ip;
+            owners.insert(ip, target.interfaceName);
+        }
+        for (const auto &value : target.configuration.value("peers").toArray()) peers.insert(value.toString());
+    }
+    QByteArray output;
+    const auto error = call(run, "ip", {"-j", "-4", "address", "show"}, &output);
+    if (!error.isEmpty()) return error;
+    const auto document = QJsonDocument::fromJson(output);
+    if (!document.isArray()) return QStringLiteral("无法读取本机全部 IPv4 地址。");
+    for (const auto &value : document.array()) {
+        const auto link = value.toObject();
+        const auto card = link.value("ifname").toString();
+        if (!value.isObject() || card.isEmpty() || !link.value("addr_info").isArray())
+            return QStringLiteral("本机 IPv4 地址列表不完整。");
+        for (const auto &address : link.value("addr_info").toArray()) {
+            const auto ip = address.toObject().value("local").toString();
+            if (peers.contains(ip) && !selectedCards.contains(card))
+                return QStringLiteral("接收方 IP %1 已用于本机网卡 %2。").arg(ip, card);
+            if (owners.contains(ip) && owners.value(ip) != card && !selectedCards.contains(card))
+                return QStringLiteral("目标 IP %1 已属于其他网卡 %2，请先检查地址冲突。").arg(ip, card);
+        }
+    }
+    return {};
+}
+
+QString LinuxInterfaceRebuild::partitionLegacyState(const QJsonObject &input, const QStringList &selectedCards,
+                                                    QJsonObject *remaining)
+{
+    if (!remaining || selectedCards.isEmpty()) return QStringLiteral("旧网络记录转换参数不完整。");
+    QSet<QString> cards;
+    for (const auto &card : selectedCards) {
+        static const QRegularExpression pattern(QStringLiteral("^[a-zA-Z0-9_-]{1,15}$"));
+        if (!pattern.match(card).hasMatch() || cards.contains(card)) return QStringLiteral("网卡列表无效。");
+        cards.insert(card);
+    }
+    const auto state = input.isEmpty() ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}} : input;
+    if (state.value("phase") != "committed" || !ManagedNetworkRecovery::fromState(state).known)
+        return QStringLiteral("旧网络记录未完成或损坏，请先恢复。");
+    QJsonArray kept;
+    for (const auto &value : state.value("resources").toArray()) {
+        const auto resource = value.toObject();
+        const auto kind = resource.value("kind").toString(), key = resource.value("key").toString();
+        QString card;
+        if (kind == "address" || kind == "route") {
+            if (!resource.value("applied").isObject()) return QStringLiteral("旧地址或路由记录损坏。");
+            card = resource.value("applied").toObject().value("dev").toString();
+            if (card.isEmpty()) return QStringLiteral("旧地址或路由缺少网卡。");
+        } else if (kind == "link") {
+            card = key;
+        } else if (kind == "sysctl") {
+            static const QRegularExpression pattern(QStringLiteral("^net\\.ipv4\\.conf\\.([a-zA-Z0-9_-]{1,15})\\.(arp_ignore|arp_announce|arp_filter)$"));
+            const auto match = pattern.match(key);
+            if (!match.hasMatch()) return QStringLiteral("旧 ARP 设置记录无效。");
+            card = match.captured(1);
+            if (card == "all") continue;
+        } else {
+            return QStringLiteral("旧网络记录包含不支持的资源类型。");
+        }
+        if (!cards.contains(card)) kept.append(value);
+    }
+    *remaining = {{"version", 1}, {"phase", "committed"}, {"resources", kept}};
+    return {};
+}
+
+LinuxInterfaceRebuild::Runner LinuxInterfaceRebuild::systemRunner()
+{
+    return [](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+        if (program != "nmcli" && program != "ip" && program != "sysctl") return {false, {}, QStringLiteral("不支持的网络程序。")};
+        const auto path = QStandardPaths::findExecutable(program, {"/usr/sbin", "/sbin", "/usr/bin", "/bin"});
+        if (path.isEmpty()) return {false, {}, QStringLiteral("找不到系统网络工具：") + program};
+        // ip address/route restore 需要可寻址的标准输入，管道会因 ftell 失败。
+        QTemporaryFile restoreData(QStringLiteral("/tmp/pointmatchguide-network-XXXXXX"));
+        if (!input.isEmpty()) {
+            if (!restoreData.open() || !restoreData.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+                || restoreData.write(input) != input.size() || !restoreData.flush())
+                return {false, {}, QStringLiteral("无法安全准备网络恢复数据。")};
+        }
+        QProcess process;
+        if (!input.isEmpty()) process.setStandardInputFile(restoreData.fileName());
+        process.start(path, args);
+        if (!process.waitForStarted(5000)) return {false, {}, process.errorString()};
+        if (input.isEmpty()) process.closeWriteChannel();
+        if (!process.waitForFinished(30000)) { process.kill(); process.waitForFinished(); return {false, {}, QStringLiteral("网络命令超时。")}; }
+        const auto output = process.readAllStandardOutput();
+        const auto error = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+        return {process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, output, error};
+    };
+}

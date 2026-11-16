@@ -283,12 +283,10 @@ int runPdfReportTests()
 
 int main(int argc, char *argv[])
 {
-    // Windows 使用已部署的原生平台插件；Linux 无显示服务时默认离屏绘制。
+    // 无显示服务时默认离屏绘制。
     // 允许测试调用方通过环境或 -platform 指定平台，不覆盖其选择。
-#ifndef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("offscreen"));
-#endif
     QGuiApplication app(argc, argv);
     // 合并源码和测试目标，但保留 CTest 的独立分组及单项失败定位。
     const QStringList arguments = app.arguments();

@@ -11,6 +11,9 @@ struct Iec61850ReceiverEntry {
     QString ipB;
     QString directInterface;
     bool enabled = true;
+    QString localIp;
+    QString localMask;
+    QString localGateway;
 };
 
 struct Iec61850ReceiverConfig {
@@ -27,6 +30,9 @@ Iec61850ReceiverConfig defaults(bool includeMonitoringBackend = true);
 /// 双网仅允许交换机接入；单网仍保留原有直连能力。
 QString validate(const Iec61850ReceiverConfig &config, bool useB = false,
                  bool dualNetwork = false);
+/// 同一工程中 104 网卡不能与实际启用的 61850 网卡重复。
+QString validate104InterfaceSeparation(const QString &clientCard,
+    const Iec61850ReceiverConfig &config, bool useB = false, bool dualNetwork = false);
 QString encode(const Iec61850ReceiverConfig &config);
 bool decode(const QString &json, Iec61850ReceiverConfig *config);
 }

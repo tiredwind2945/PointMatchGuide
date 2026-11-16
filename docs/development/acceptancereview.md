@@ -77,9 +77,9 @@ PointMatchGuide 作为厂站侧自动验收装置（测试仪），已具备工�
 | 场景 | 当前差距 | 完成条件 |
 | --- | --- | --- |
 | 在运远动通道同步验收 | 现有路径只创建主动 IEC 104 Client，未交付镜像口被动监听验收。 | 提供镜像采集、会话归属、报文解析及记录流程，并验证不建立额外控制连接、不干扰原有通道。 |
-| 仿真 IED 接入前的 IP 冲突 | Linux 当前检查配置及本机地址、路由，未形成现场服务 IP 占用探测；Windows 已有 DAD 重复地址拒绝。 | 启动仿真前验证现场 IP 唯一；真实冲突时拒绝启动，并验证失败收口及不影响运行设备。 |
+| 仿真 IED 接入前的 IP 冲突 | 当前检查配置及本机地址、路由，未形成现场服务 IP 占用探测。 | 启动仿真前验证现场 IP 唯一；真实冲突时拒绝启动，并验证失败收口及不影响运行设备。 |
 
-依据见 [104 运行边界](runtime.md#104-产品边界)、[Linux 网络执行器](../../src/platform/network/linux/linuxreceivernetworkexecutor.cpp)和 [Windows 网络执行器](../../src/platform/network/windows/windowsreceivernetworkexecutor.cpp)。新建站场景的验证不能直接替代改扩建在运场景。
+依据见 [104 运行边界](runtime.md#104-产品边界)和 [Linux 网络执行器](../../src/platform/network/linux/linuxreceivernetworkexecutor.cpp)。新建站场景的验证不能直接替代改扩建在运场景。
 
 ## 性能与整机交付验证
 

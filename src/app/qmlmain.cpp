@@ -13,15 +13,9 @@
 #include "logging/performancemonitor.h"
 #include "logging/logcategories.h"
 #include "platform/network/common/receivernetworkhelper.h"
-#include "platform/network/windows/windowsnetworkbroker.h"
 
 int main(int argc, char *argv[])
 {
-    if (argc >= 2 && (qstrcmp(argv[1], "--elevate-receiver-network") == 0
-        || qstrcmp(argv[1], "--apply-windows-receiver-network") == 0)) {
-        QCoreApplication helper(argc, argv);
-        return WindowsNetworkBroker::dispatch(helper.arguments());
-    }
     if (argc >= 3 && qstrcmp(argv[1], "--apply-receiver-network") == 0) {
         QCoreApplication helper(argc, argv);
         return runReceiverNetworkHelper(helper.arguments().at(2));

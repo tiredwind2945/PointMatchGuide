@@ -76,6 +76,26 @@ QString Iec61850ReceiverConfigPolicy::validate(
     return {};
 }
 
+QString Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation(
+    const QString &clientCard, const Iec61850ReceiverConfig &config, bool useB, bool dualNetwork)
+{
+    const QString card = clientCard.trimmed();
+    if (card.isEmpty()) return {};
+    const auto conflict = [&card](const QString &other) {
+        if (other.trimmed().isEmpty()) return false;
+        return card == other.trimmed();
+    };
+    if (config.directLink) {
+        for (const auto &receiver : config.receivers)
+            if (receiver.enabled && conflict(receiver.directInterface))
+                return QStringLiteral("104 与 61850 不能共用网卡 %1，请分别选择网卡。").arg(card);
+    } else if (((dualNetwork || !useB) && conflict(config.switchInterface))
+            || ((dualNetwork || useB) && conflict(config.switchInterfaceB))) {
+        return QStringLiteral("104 与 61850 不能共用网卡 %1，请分别选择网卡。").arg(card);
+    }
+    return {};
+}
+
 QString Iec61850ReceiverConfigPolicy::encode(const Iec61850ReceiverConfig &config)
 {
     QJsonArray rows;
@@ -83,6 +103,9 @@ QString Iec61850ReceiverConfigPolicy::encode(const Iec61850ReceiverConfig &confi
         rows.append(QJsonObject{{"name", receiver.name.trimmed()}, {"role", receiver.role},
                                {"ipA", receiver.ip.trimmed()}, {"ipB", receiver.ipB.trimmed()},
                                {"interface", receiver.directInterface.trimmed()},
+                               {"localIp", receiver.localIp.trimmed()},
+                               {"localMask", receiver.localMask.trimmed()},
+                               {"localGateway", receiver.localGateway.trimmed()},
                                {"enabled", receiver.enabled}});
     }
     QJsonObject object{
@@ -131,13 +154,17 @@ bool Iec61850ReceiverConfigPolicy::decode(const QString &json, Iec61850ReceiverC
         if (!row.value("enabled").isBool() || !row.value("name").isString()
             || !row.value(ipAKey).isString() || !row.value("interface").isString()
             || (version == 2 && !row.value("ipB").isString())
+            || (row.contains("localIp") && !row.value("localIp").isString())
+            || (row.contains("localMask") && !row.value("localMask").isString())
+            || (row.contains("localGateway") && !row.value("localGateway").isString())
             || (role != "remote" && role != "backend"))
             return false;
         result.receivers.append({row.value("name").toString(), row.value("role").toString(),
                                  row.value(ipAKey).toString(),
                                  version == 2 ? row.value("ipB").toString() : QString(),
                                  row.value("interface").toString(),
-                                 row.value("enabled").toBool()});
+                                 row.value("enabled").toBool(), row.value("localIp").toString(),
+                                 row.value("localMask").toString(), row.value("localGateway").toString()});
     }
     *config = result;
     return true;

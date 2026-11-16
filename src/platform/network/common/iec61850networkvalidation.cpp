@@ -134,8 +134,6 @@ QString Iec61850NetworkValidation::validateDualNetwork(
     const QString errorB = validate(networkB);
     if (!errorB.isEmpty())
         return QStringLiteral("B网：") + errorB;
-    if (networkA.netcard.trimmed() == networkB.netcard.trimmed())
-        return QStringLiteral("A网与B网不能使用同一张网卡。");
     if (networkA.ip.trimmed() == networkB.ip.trimmed())
         return QStringLiteral("A网与B网不能使用同一个本机 IP。");
     return {};

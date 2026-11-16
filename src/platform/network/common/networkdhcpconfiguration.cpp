@@ -2,9 +2,6 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QFileInfo>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
 
 namespace NetworkDhcpConfiguration {
 QString validateInterface(const QString &interfaceName)
@@ -19,7 +16,7 @@ QString validateInterface(const QString &interfaceName)
     return {};
 }
 
-Result apply(const QString &interfaceName, Backend backend, const Runner &runner)
+Result apply(const QString &interfaceName, const Runner &runner)
 {
     const QString error = validateInterface(interfaceName);
     if (!error.isEmpty())
@@ -27,10 +24,6 @@ Result apply(const QString &interfaceName, Backend backend, const Runner &runner
     if (!runner)
         return {false, QStringLiteral("网络配置执行器不可用。"), {}};
     const QString name = interfaceName.trimmed();
-    if (backend == Backend::Windows) {
-        return runner(QStringLiteral("netsh"),
-            {"interface", "ipv4", "set", "address", "name=" + name, "source=dhcp"});
-    }
     // UUID 避免连接名称中的冒号、空格和转义字符导致配置到其他连接。
     const Result query = runner(QStringLiteral("nmcli"),
         {"-g", "GENERAL.CON-UUID", "device", "show", name});
@@ -55,27 +48,15 @@ Result apply(const QString &interfaceName, Backend backend, const Runner &runner
 
 Result apply(const QString &interfaceName)
 {
-#ifdef Q_OS_WIN
-    const Backend backend = Backend::Windows;
-#else
-    const Backend backend = Backend::NetworkManager;
-#endif
-    return apply(interfaceName, backend, [](const QString &program, const QStringList &arguments) -> Result {
+    return apply(interfaceName, [](const QString &program, const QStringList &arguments) -> Result {
         // 助手已提权，只运行系统工具，不能从工作目录或用户 PATH 查找同名程序。
         QString executable;
-#ifdef Q_OS_WIN
-        wchar_t systemDirectory[MAX_PATH];
-        const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
-        if (length > 0 && length < MAX_PATH)
-            executable = QString::fromWCharArray(systemDirectory) + QStringLiteral("/netsh.exe");
-#else
         for (const QString &path : {QStringLiteral("/usr/bin/nmcli"), QStringLiteral("/bin/nmcli")}) {
             if (QFileInfo(path).isExecutable()) {
                 executable = path;
                 break;
             }
         }
-#endif
         if (executable.isEmpty())
             return {false, QStringLiteral("找不到 %1；请在系统网络设置中恢复 DHCP。").arg(program), {}};
         QProcess process;

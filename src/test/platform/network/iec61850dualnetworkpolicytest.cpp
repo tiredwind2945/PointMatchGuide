@@ -38,7 +38,7 @@ void Iec61850DualNetworkPolicyTest::rejectsMissingAndDuplicateNetworkConfig()
     config.localIp = "192.168.1.10";
     config.localIpB = "192.168.2.10";
     config.localMask = config.localMaskB = "255.255.255.0";
-    QVERIFY(!Iec61850DualNetworkPolicy::validateConfig(config).isEmpty());
+    QVERIFY(Iec61850DualNetworkPolicy::validateConfig(config).isEmpty());
 
     config.netcardB = "eth1";
     config.localMaskB = "invalid";

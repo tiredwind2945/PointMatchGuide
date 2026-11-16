@@ -50,13 +50,14 @@ if mode == 'invalid': print('{invalid'); sys.exit(0)
 if mode == 'empty': print('[]'); sys.exit(0)
 names = ['QtQuick', 'QtQuick.Controls', 'QtQuick.Controls.Basic', 'QtQuick.Layouts', 'QtQuick.Shapes', 'QtQuick.Dialogs']
 records = [{'type':'module', 'name':name, 'path':str(prefix/'qml'/name.replace('.', '/')), 'relativePath':name.replace('.', '/'), 'plugin':'qmlfixtureplugin'} for name in names]
-records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'PointMatch.Document', 'PointMatch.Clipboard', 'QtQuick.Controls.Windows', 'QtQuick.Controls.macOS', 'QtQuick.Controls.iOS']]
+records += [{'type':'module', 'name':name} for name in ['PointMatch.Window', 'PointMatch.Document', 'PointMatch.Clipboard', 'QtQuick.Controls.NativeFixture']]
 records += [{'type':'directory', 'name':'controls', 'path':'qrc:/controls'}]
 source = pathlib.Path(sys.argv[sys.argv.index('-rootPath') + 1])
 script = source / 'scripts/fixture.js'
 if script.is_file():
     records.append({'type':'javascript', 'name':'scripts/fixture.js', 'path':str(script)})
 if mode == 'unknown': records.append({'type':'module', 'name':'QtQuick.Unresolved'})
+if mode == 'unknown-style': records.append({'type':'module', 'name':'QtQuick.Controls.Unlisted'})
 if mode == 'unknown-runtime': records.append({'type':'module', 'name':'PointMatch.Unknown'})
 if mode == 'invalid-record': records.append({'type':'unknown', 'name':'unexpected'})
 print(json.dumps(records))
@@ -69,6 +70,7 @@ for module in QtQuick QtQuick/Controls QtQuick/Controls/Basic QtQuick/Layouts Qt
     printf 'development symbols\n' > "$FIXTURE_QT/qml/$module/libqmlfixtureplugin.so.debug"
     printf 'development types\n' > "$FIXTURE_QT/qml/$module/plugins.qmltypes"
 done
+printf 'optional import QtQuick.Controls.NativeFixture auto\n' >> "$FIXTURE_QT/qml/QtQuick/Controls/qmldir"
 # An unrelated child module must not be copied just because QtQuick was selected.
 mkdir -p "$FIXTURE_QT/qml/QtQuick/Unused"
 printf 'module QtQuick.Unused\n' > "$FIXTURE_QT/qml/QtQuick/Unused/qmldir"
@@ -280,7 +282,7 @@ FAKE_LDD_MODE=xcb-leak expect_failure 'XCB/XKB 运行库不能由系统路径掩
 FAKE_FIND_FAILED=1 expect_failure '依赖枚举工具失败停止' --dir
 FAKE_ABI_MODE=high expect_failure 'QML 插件超出 Ubuntu20 glibc 基线停止' --dir
 FAKE_ABI_MODE=failed expect_failure 'ABI 检查工具失败停止' --dir
-for mode in failed invalid empty unknown; do FAKE_SCANNER_MODE="$mode" expect_failure "scanner $mode 停止" --dir; done
+for mode in failed invalid empty unknown unknown-style; do FAKE_SCANNER_MODE="$mode" expect_failure "scanner $mode 停止" --dir; done
 FAKE_SCANNER_MODE=invalid-record expect_failure 'scanner 未知记录类型停止' --dir
 rg -q 'QML import 扫描器返回无效模块记录' "$TEST_ROOT/package.log"
 FAKE_SCANNER_MODE=unknown-runtime expect_failure '未注册的 PointMatch 模块停止' --dir
@@ -292,7 +294,7 @@ rm "$FIXTURE_REPO/src/ui/widgets/qml/unknownruntime.qml"
 mv "$FIXTURE_QT/qml/QtQuick/Dialogs/libqmlfixtureplugin.so" "$FIXTURE_QT/qml/QtQuick/Dialogs/plugin.saved"
 expect_failure '缺少 Quick Dialogs QML 插件停止' --dir
 mv "$FIXTURE_QT/qml/QtQuick/Dialogs/plugin.saved" "$FIXTURE_QT/qml/QtQuick/Dialogs/libqmlfixtureplugin.so"
-printf 'import QtQuick.Controls.Windows\n' > "$FIXTURE_REPO/src/ui/qml/linuxinvalid.qml"
+printf 'import QtQuick.Controls.NativeFixture\n' > "$FIXTURE_REPO/src/ui/qml/linuxinvalid.qml"
 expect_failure 'Linux 源码显式导入未解析平台模块时停止' --dir
 rm "$FIXTURE_REPO/src/ui/qml/linuxinvalid.qml"
 OTHER_QT="$TEST_ROOT/other kit"

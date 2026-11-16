@@ -1,5 +1,6 @@
 #pragma once
 #include "receivernetworkplan.h"
+#include "networkstaticconfiguration.h"
 #include "iec61850timesyncconfig.h"
 #include "managednetworktransaction.h"
 #include <QObject>
@@ -18,12 +19,18 @@ public:
     ~QmlNetworkOperation() override;
     void start(const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
                quint16 port, bool restore = false);
+    void startStatic104(const NetworkStaticConfiguration::Settings &settings);
+    void startStatic104Batch(const QVector<NetworkStaticConfiguration::Settings> &settings);
+    // 独立对时须使用单独的操作对象，并在网卡静态配置完成后启动。
+    void startTimeSync(const Iec61850TimeSyncConfig &timeSync);
     void stopTimeSync();
     bool busy() const { return m_busy; }
 signals:
     void finished(bool ok, qintptr socket, const QString &message);
     void timeSyncStatus(const QString &message);
+    void timeSyncStopped();
 private:
+    void launchRequest(const QJsonObject &request, bool restore, bool static104);
     void complete(bool ok, const QString &message, const ManagedNetworkFeedback &feedback = {});
     void updateTimeSync(const ManagedNetworkFeedback &feedback);
     Launcher m_launcher;

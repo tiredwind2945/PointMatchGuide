@@ -1,0 +1,324 @@
+#include "platform/network/linux/linuxinterfacerebuild.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMap>
+#include <QtTest>
+
+namespace {
+struct Fake {
+    QString uuid = "11111111-2222-3333-4444-555555555555";
+    QMap<QString, QString> profile{{"ipv4.method", "auto"}, {"ipv4.addresses", ""},
+        {"ipv4.gateway", ""}, {"ipv4.routes", ""}, {"ipv4.routing-rules", ""},
+        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"}};
+    QStringList calls;
+    QString failContains;
+    bool failed = false;
+    bool multiPath = false;
+    bool formatListsWithSpaces = false;
+    bool simulateChangedAutomaticRoute = false;
+    bool extraRoute = false;
+    QString extraRouteDestination = "203.0.113.0/24";
+    bool routesRestored = false, addressesRestored = false;
+    QByteArray globalAddresses = R"([{"ifname":"eth0","addr_info":[]},{"ifname":"eth9","addr_info":[]}])";
+    QMap<QString, int> sysctls{{"net.ipv4.conf.all.arp_ignore", 0}, {"net.ipv4.conf.eth0.arp_ignore", 1},
+        {"net.ipv4.conf.eth0.arp_announce", 0}, {"net.ipv4.conf.eth0.arp_filter", 0}};
+    LinuxInterfaceRebuild::Runner runner()
+    {
+        return [this](const QString &program, const QStringList &args, const QByteArray &input) -> LinuxInterfaceRebuild::Result {
+            const auto command = program + ' ' + args.join(' ');
+            calls << command;
+            if (!failContains.isEmpty() && command.contains(failContains) && !failed) {
+                failed = true; return {false, {}, QStringLiteral("injected error")};
+            }
+            if (program == "sysctl") {
+                if (args.value(0) == "-n") return {true, QByteArray::number(sysctls.value(args.value(1), -1)), {}};
+                if (args.value(0) == "-w") {
+                    const auto key = args.value(1).section('=', 0, 0);
+                    sysctls[key] = args.value(1).section('=', 1).toInt();
+                    return {true, {}, {}};
+                }
+            }
+            if (program == "nmcli") {
+                if (args.contains("GENERAL.CON-UUID")) return {true, uuid.toUtf8(), {}};
+                if (args.value(0) == "-g") {
+                    auto value = profile.value(args.value(1));
+                    if (formatListsWithSpaces && (args.value(1) == "ipv4.addresses"
+                            || args.value(1) == "ipv4.routes" || args.value(1) == "ipv4.routing-rules"))
+                        value.replace(",", ", ");
+                    return {true, value.toUtf8(), {}};
+                }
+                if (args.value(0) == "connection" && args.value(1) == "modify") {
+                    for (int i = 4; i + 1 < args.size(); i += 2) profile[args.at(i)] = args.at(i + 1);
+                }
+                if (args.contains("up") && simulateChangedAutomaticRoute && profile.value("ipv4.method") == "auto")
+                    extraRoute = true;
+                return {true, {}, {}};
+            }
+            if (args.contains("link")) return {true, R"([{"ifname":"eth0","ifindex":3,"address":"02:00:00:00:00:01"}])", {}};
+            if (args.contains("route") && args.contains("flush")) extraRoute = false;
+            if (args.contains("route") && args.contains("show")) {
+                if (multiPath) return {true, R"([{"nexthops":[{}]}])", {}};
+                if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.addresses") == "192.0.2.100/24")
+                    return {true, R"([{"dst":"default","gateway":"192.0.2.1","protocol":"static"}])", {}};
+                if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.gateway") == "192.0.2.254")
+                    return {true, R"([{"dst":"default","gateway":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.1","protocol":"static"}])", {}};
+                if (profile.value("ipv4.method") == "manual")
+                    return {true, R"([{"dst":"192.0.2.1","protocol":"static"}])", {}};
+                if (simulateChangedAutomaticRoute) {
+                    if (extraRoute)
+                        return {true, QString(R"([{"dst":"%1","protocol":"static","metric":554}])").arg(extraRouteDestination).toUtf8(), {}};
+                    return {true, R"([{"dst":"203.0.113.0/24","protocol":"static","metric":550}])", {}};
+                }
+                return {true, "[]", {}};
+            }
+            if (args.contains("route") && args.contains("save")) return {true, QByteArray("routes\0", 7), {}};
+            if (args.contains("address") && args.contains("save")) return {true, QByteArray("addresses\0", 10), {}};
+            if (args.contains("address") && args.contains("restore")) { addressesRestored = input == QByteArray("addresses\0", 10); return {addressesRestored, {}, {}}; }
+            if (args.contains("route") && args.contains("restore")) { routesRestored = input == QByteArray("routes\0", 7); return {routesRestored, {}, {}}; }
+            if (args.contains("address") && args.contains("show") && !args.contains("dev")) return {true, globalAddresses, {}};
+            if (args.contains("address") && args.contains("show"))
+                if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.addresses") == "192.0.2.100/24")
+                    return {true, R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24}]}])", {}};
+            if (args.contains("address") && args.contains("show"))
+                return {true, profile.value("ipv4.method") == "auto" ? QByteArray(R"([{"addr_info":[]}])") : QByteArray(R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24},{"family":"inet","local":"192.0.2.101","prefixlen":32}]}])"), {}};
+            if (args.contains("route") && args.contains("get")) return {true, R"([{"dev":"eth0"}])", {}};
+            return {true, {}, {}};
+        };
+    }
+};
+NetworkInterfaceRebuild::Target target()
+{
+    return {"eth0", {{"ip", "192.0.2.100"}, {"mask", "255.255.255.0"},
+        {"addresses", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+        {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+        {"peers", QJsonArray{"192.0.2.1"}}, {"direct", false}}};
+}
+}
+class LinuxInterfaceRebuildTest : public QObject {
+    Q_OBJECT
+private slots:
+    void success();
+    void networkManagerFormatsListsWithSpaces();
+    void recoveryAcceptsLegacyListFormatting();
+    void rejectsMalformedProfileReadback();
+    void rollbackRestoresRoutesAfterAutomaticMetricChanges();
+    void rollbackPreservesUnexpectedRoutes();
+    void failedApplyRestores();
+    void unsafeAndChangedInput();
+    void directArpSettingsRestore();
+    void globalArpSettingIsNotChanged();
+    void preventsOtherInterfaceIpCollision();
+    void preservesOtherLegacyInterfaces();
+    void static104GatewayAndRollback();
+    void switchGatewayAndRollback();
+};
+void LinuxInterfaceRebuildTest::switchGatewayAndRollback()
+{
+    auto desired = target();
+    desired.configuration.insert("gateway", "192.0.2.254");
+    desired.configuration.insert("gatewayIp", "192.0.2.100");
+    desired.configuration.insert("gatewayMask", "255.255.255.0");
+    Fake fake;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject journal;
+    backend.persist = [&journal](const auto &state) { journal = state; return QString(); };
+    const auto result = NetworkInterfaceRebuild::apply({desired}, journal, backend);
+    QVERIFY2(result.isEmpty(), qPrintable(result));
+    QCOMPARE(fake.profile.value("ipv4.gateway"), QString("192.0.2.254"));
+    QCOMPARE(fake.profile.value("ipv4.routes"), QString("192.0.2.1/32,192.0.2.254/32"));
+    QVERIFY(journal.isEmpty());
+    Fake failing;
+    failing.failContains = "route get";
+    auto failingBackend = LinuxInterfaceRebuild::backend(failing.runner());
+    failingBackend.persist = [&journal](const auto &state) { journal = state; return QString(); };
+    const auto failure = NetworkInterfaceRebuild::apply({desired}, journal, failingBackend);
+    QVERIFY2(failure.contains("已恢复原网络配置"), qPrintable(failure));
+    QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::static104GatewayAndRollback()
+{
+    const auto settings = QVector<NetworkStaticConfiguration::Settings>{{"eth0", "192.0.2.100", "255.255.255.0", "192.0.2.1"}};
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    QVERIFY(NetworkInterfaceRebuild::targetsForStatic104(settings, &targets).isEmpty());
+    Fake fake;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const auto &state) { saved = state; return QString(); };
+    const auto success = NetworkInterfaceRebuild::apply(targets, saved, backend);
+    QVERIFY2(success.isEmpty(), qPrintable(success));
+    QCOMPARE(fake.profile.value("ipv4.gateway"), QString("192.0.2.1"));
+    QCOMPARE(fake.profile.value("ipv4.never-default"), QString("no"));
+    QVERIFY(saved.isEmpty());
+
+    Fake failing;
+    failing.failContains = "connection up";
+    auto failingBackend = LinuxInterfaceRebuild::backend(failing.runner());
+    failingBackend.persist = [&saved](const auto &state) { saved = state; return QString(); };
+    const auto failure = NetworkInterfaceRebuild::apply(targets, saved, failingBackend);
+    QVERIFY2(failure.contains("已恢复原网络配置"), qPrintable(failure));
+    QCOMPARE(failing.profile.value("ipv4.method"), QString("auto"));
+    QVERIFY(failing.addressesRestored && failing.routesRestored);
+    QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::success()
+{
+    Fake fake;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto result = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(result.isEmpty(), qPrintable(result));
+    QCOMPARE(fake.profile.value("ipv4.method"), QString("manual"));
+    QCOMPARE(fake.profile.value("ipv4.addresses"), QString("192.0.2.100/24,192.0.2.101/32"));
+    QCOMPARE(fake.profile.value("ipv4.routes"), QString("192.0.2.1/32"));
+    QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::networkManagerFormatsListsWithSpaces()
+{
+    Fake fake;
+    fake.formatListsWithSpaces = true;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    fake.failContains = "route get";
+    const auto failure = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(failure.contains("已恢复原网络配置"), qPrintable(failure));
+    QVERIFY(saved.isEmpty());
+    const auto success = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(success.isEmpty(), qPrintable(success));
+    QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::recoveryAcceptsLegacyListFormatting()
+{
+    Fake fake;
+    fake.profile["ipv4.addresses"] = "192.0.2.20/24,192.0.2.21/24";
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject snapshot;
+    QVERIFY(backend.snapshot(target(), &snapshot).isEmpty());
+    auto profile = snapshot.value("profile").toObject();
+    profile.insert("ipv4.addresses", "192.0.2.20/24, 192.0.2.21/24");
+    snapshot.insert("profile", profile);
+    snapshot.insert("staged", true);
+    QVERIFY(backend.prepare(target(), snapshot).isEmpty());
+    QVERIFY(backend.clearForRestore(target(), snapshot).isEmpty());
+    const auto error = backend.restore(target(), snapshot);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(fake.addressesRestored);
+    QVERIFY(fake.routesRestored);
+}
+void LinuxInterfaceRebuildTest::rejectsMalformedProfileReadback()
+{
+    Fake fake;
+    fake.profile["ipv4.addresses"] = "192.0.2.20/24,\r192.0.2.21/24";
+    const auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject snapshot;
+    QVERIFY(!backend.snapshot(target(), &snapshot).isEmpty());
+}
+void LinuxInterfaceRebuildTest::rollbackRestoresRoutesAfterAutomaticMetricChanges()
+{
+    Fake fake;
+    fake.simulateChangedAutomaticRoute = true;
+    fake.failContains = "route get";
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+    QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::rollbackPreservesUnexpectedRoutes()
+{
+    Fake fake;
+    fake.simulateChangedAutomaticRoute = true;
+    fake.extraRouteDestination = "203.0.114.0/24";
+    fake.failContains = "route get";
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(error.contains("外部路由"), qPrintable(error));
+    QVERIFY(!saved.isEmpty());
+    QVERIFY(fake.extraRoute);
+}
+void LinuxInterfaceRebuildTest::failedApplyRestores()
+{
+    Fake fake;
+    fake.failContains = "address flush";
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({target()}, saved, backend);
+    QVERIFY2(!error.isEmpty(), qPrintable(error));
+    QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+    QVERIFY(fake.addressesRestored); QVERIFY(fake.routesRestored); QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::unsafeAndChangedInput()
+{
+    Fake fake;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject snapshot;
+    auto invalid = target(); invalid.interfaceName = "eth0;reboot";
+    QVERIFY(!backend.snapshot(invalid, &snapshot).isEmpty());
+    QVERIFY(fake.calls.isEmpty());
+    fake.multiPath = true;
+    QVERIFY(!backend.snapshot(target(), &snapshot).isEmpty());
+    fake.multiPath = false;
+    QVERIFY(backend.snapshot(target(), &snapshot).isEmpty());
+    fake.profile["ipv4.method"] = "manual";
+    QVERIFY(!backend.apply(target(), snapshot).isEmpty());
+    QVERIFY(!backend.restore(target(), snapshot).isEmpty());
+}
+void LinuxInterfaceRebuildTest::directArpSettingsRestore()
+{
+    Fake fake;
+    fake.failContains = "route get";
+    auto direct = target(); direct.configuration.insert("direct", true);
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({direct}, saved, backend);
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(fake.sysctls.value("net.ipv4.conf.all.arp_ignore"), 0);
+    QCOMPARE(fake.sysctls.value("net.ipv4.conf.eth0.arp_ignore"), 1);
+    QCOMPARE(fake.sysctls.value("net.ipv4.conf.eth0.arp_announce"), 0);
+    QCOMPARE(fake.sysctls.value("net.ipv4.conf.eth0.arp_filter"), 0);
+    QVERIFY(saved.isEmpty());
+}
+void LinuxInterfaceRebuildTest::globalArpSettingIsNotChanged()
+{
+    Fake fake;
+    fake.sysctls["net.ipv4.conf.all.arp_ignore"] = 1;
+    auto direct = target(); direct.configuration.insert("direct", true);
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject saved;
+    backend.persist = [&saved](const QJsonObject &state) { saved = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({direct}, saved, backend);
+    QVERIFY(error.contains("全局 ARP"));
+    QCOMPARE(fake.sysctls.value("net.ipv4.conf.all.arp_ignore"), 1);
+    QVERIFY(saved.isEmpty());
+    for (const auto &call : fake.calls) QVERIFY(!call.startsWith("sysctl -w"));
+}
+void LinuxInterfaceRebuildTest::preventsOtherInterfaceIpCollision()
+{
+    Fake fake;
+    QVERIFY(LinuxInterfaceRebuild::validateAddressOwnership({target()}, fake.runner()).isEmpty());
+    fake.globalAddresses = R"([{"ifname":"eth9","addr_info":[{"local":"192.0.2.101"}]}])";
+    QVERIFY(!LinuxInterfaceRebuild::validateAddressOwnership({target()}, fake.runner()).isEmpty());
+    fake.globalAddresses = R"([{"ifname":"eth0","addr_info":[{"local":"192.0.2.101"}]}])";
+    QVERIFY(LinuxInterfaceRebuild::validateAddressOwnership({target()}, fake.runner()).isEmpty());
+}
+void LinuxInterfaceRebuildTest::preservesOtherLegacyInterfaces()
+{
+    const QJsonObject selected{{"kind", "address"}, {"key", "192.0.2.101"},
+        {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth0"}}}};
+    const QJsonObject other{{"kind", "route"}, {"key", "198.51.100.1"},
+        {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth9"}}}};
+    const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{selected, other}}};
+    QJsonObject remaining;
+    QVERIFY(LinuxInterfaceRebuild::partitionLegacyState(state, {"eth0"}, &remaining).isEmpty());
+    QCOMPARE(remaining.value("resources").toArray(), QJsonArray{other});
+    auto invalid = state; invalid.insert("phase", "pending");
+    QVERIFY(!LinuxInterfaceRebuild::partitionLegacyState(invalid, {"eth0"}, &remaining).isEmpty());
+}
+QTEST_GUILESS_MAIN(LinuxInterfaceRebuildTest)
+#include "linuxinterfacerebuildtest.moc"

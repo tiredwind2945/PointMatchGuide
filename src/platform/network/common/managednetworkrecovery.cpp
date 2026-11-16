@@ -5,15 +5,10 @@
 #include <QMap>
 #include <QSet>
 #include <QSaveFile>
-#ifdef Q_OS_LINUX
+#include <QRegularExpression>
 #include <sys/stat.h>
+#include <cerrno>
 #include <unistd.h>
-#endif
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#include <sddl.h>
-#include <aclapi.h>
-#endif
 
 namespace {
 constexpr qint64 maxBytes = 16 * 1024 * 1024;
@@ -27,7 +22,7 @@ QString describe(const QJsonObject &entry)
     if (kind == "address") return QStringLiteral("辅助 IP：%1%2").arg(key, card.isEmpty() ? QString() : QStringLiteral(" · 网卡 %1").arg(card));
     if (kind == "route") return QStringLiteral("回程路由：%1%2").arg(key, card.isEmpty() ? QString() : QStringLiteral(" · 网卡 %1").arg(card));
     if (kind == "link") return QStringLiteral("网卡启用状态：%1").arg(key);
-    if (kind == "sysctl" || kind == "hostmode") return QStringLiteral("网络参数：%1").arg(key);
+    if (kind == "sysctl") return QStringLiteral("网络参数：%1").arg(key);
     return QStringLiteral("网络资源：%1 · %2").arg(kind, key);
 }
 ManagedNetworkRecoverySnapshot decode(const QByteArray &bytes, bool summary)
@@ -45,26 +40,58 @@ ManagedNetworkRecoverySnapshot decode(const QByteArray &bytes, bool summary)
     }
     return result;
 }
-#ifdef Q_OS_WIN
-constexpr auto summaryKey = L"SOFTWARE\\PointMatchGuideReceiverNetworkSummary";
-ManagedNetworkRecoverySnapshot readKey(const wchar_t *path, bool summary)
+ManagedNetworkRecoverySnapshot merge(const ManagedNetworkRecoverySnapshot &left,
+                                     const ManagedNetworkRecoverySnapshot &right)
 {
-    HKEY key = nullptr;
-    const auto opened = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
-    if (opened == ERROR_FILE_NOT_FOUND) return {};
-    if (opened != ERROR_SUCCESS) return unknown(QStringLiteral("恢复记录暂不可读取；确认后由权限助手检查。"));
-    DWORD type = 0, size = 0;
-    auto status = RegQueryValueExW(key, L"State", nullptr, &type, nullptr, &size);
-    QByteArray bytes;
-    if (status == ERROR_SUCCESS && type == REG_BINARY && size <= maxBytes) {
-        bytes.resize(int(size));
-        status = RegQueryValueExW(key, L"State", nullptr, &type, reinterpret_cast<BYTE *>(bytes.data()), &size);
-    } else if (status == ERROR_SUCCESS) status = ERROR_INVALID_DATA;
-    RegCloseKey(key);
-    if (status == ERROR_FILE_NOT_FOUND) return {};
-    return status == ERROR_SUCCESS ? decode(bytes, summary) : unknown(QStringLiteral("网络恢复记录无法读取。"));
+    ManagedNetworkRecoverySnapshot result;
+    result.known = left.known && right.known;
+    result.error = QStringList{left.error, right.error}.filter(QRegularExpression(".+")).join('\n');
+    result.resources = left.resources;
+    result.resources.append(right.resources);
+    return result;
 }
-#endif
+ManagedNetworkRecoverySnapshot rebuildState(const QJsonObject &object)
+{
+    if (object.isEmpty()) return {};
+    const auto entries = object.value("entries").toArray();
+    const int started = object.value("started").toInt(-1);
+    if (object.value("version") != 1 || object.value("phase") != "pending"
+        || !object.value("entries").isArray() || entries.isEmpty() || entries.size() > 32
+        || !object.value("started").isDouble() || started < 0 || started > entries.size()
+        || object.value("started").toDouble() != double(started))
+        return unknown(QStringLiteral("整卡网络恢复记录损坏。"));
+    ManagedNetworkRecoverySnapshot result;
+    for (const auto &value : entries) {
+        const auto entry = value.toObject();
+        const auto name = entry.value("interface").toString();
+        static const QRegularExpression validName(
+            QStringLiteral("^[a-zA-Z0-9_-]{1,15}$")
+        );
+        if (!value.isObject() || !validName.match(name).hasMatch())
+            return unknown(QStringLiteral("整卡网络恢复记录包含无效网卡。"));
+        result.resources.append(QStringLiteral("未完成整卡重建 · 网卡 %1").arg(name));
+    }
+    return result;
+}
+ManagedNetworkRecoverySnapshot readRebuild(bool privileged)
+{
+    const QString path = privileged ? QStringLiteral("/var/lib/pointmatchguide-network/rebuild.json")
+                                    : QStringLiteral("/var/lib/pointmatchguide-network-summary.json");
+    struct stat metadata{};
+    if (::lstat(QFile::encodeName(path).constData(), &metadata) != 0) {
+        if (errno == ENOENT && (privileged || !QFile::exists(QStringLiteral("/var/lib/pointmatchguide-network")))) return {};
+        return unknown(QStringLiteral("整卡网络恢复记录暂不可读取。"));
+    }
+    if (!S_ISREG(metadata.st_mode) || metadata.st_uid != 0
+        || (metadata.st_mode & (privileged ? 0077 : 0022)) != 0)
+        return unknown(QStringLiteral("整卡网络恢复记录权限异常。"));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes)
+        return unknown(QStringLiteral("整卡网络恢复记录无法读取。"));
+    if (!privileged) return decode(file.readAll(), true);
+    const auto doc = QJsonDocument::fromJson(file.readAll());
+    return doc.isObject() ? rebuildState(doc.object()) : unknown(QStringLiteral("整卡网络恢复记录损坏。"));
+}
 }
 
 QString ManagedNetworkRecoverySnapshot::preview() const
@@ -113,15 +140,67 @@ ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::fromState(const QJsonObje
     return result;
 }
 
+ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::fromRebuildState(const QJsonObject &state)
+{
+    return rebuildState(state);
+}
+
+QString ManagedNetworkRecovery::validate104CardState(const QJsonObject &state, const QString &card)
+{
+    if (state.isEmpty()) return {};
+    if (card.trimmed().isEmpty() || state.value("phase") != "committed" || !fromState(state).known)
+        return QStringLiteral("旧网络记录未完成或损坏，无法确认 104 网卡归属。");
+    for (const auto &value : state.value("resources").toArray()) {
+        const auto entry = value.toObject();
+        const auto kind = entry.value("kind").toString(), key = entry.value("key").toString();
+        QString ownedCard;
+        if (kind == "address" || kind == "route") {
+            if (!entry.value("applied").isObject()) return QStringLiteral("旧网络记录缺少网卡归属。");
+            ownedCard = entry.value("applied").toObject().value("dev").toString();
+            if (ownedCard.isEmpty()) return QStringLiteral("旧网络记录缺少网卡归属。");
+        } else if (kind == "link") ownedCard = key;
+        else if (kind == "sysctl") {
+            static const QRegularExpression pattern(QStringLiteral("^net\\.ipv4\\.conf\\.([a-zA-Z0-9_-]{1,15})\\.(arp_ignore|arp_announce|arp_filter)$"));
+            const auto match = pattern.match(key);
+            if (!match.hasMatch()) return QStringLiteral("旧网络参数记录损坏。");
+            ownedCard = match.captured(1);
+        } else return QStringLiteral("旧网络记录包含未知资源。");
+        if (ownedCard == card) return QStringLiteral("104 网卡 %1 仍被旧 61850 网络记录使用，请先清理或选择其他网卡。").arg(card);
+    }
+    return {};
+}
+
+QString ManagedNetworkRecovery::validate104Card(const QString &card)
+{
+    if (readRebuild(true).needsRecovery()) return QStringLiteral("存在待恢复的整卡网络记录，未应用 104 网络。");
+    const QString path = QStringLiteral("/run/pointmatchguide-network/state.json");
+    struct stat metadata{};
+    if (::lstat(QFile::encodeName(path).constData(), &metadata) != 0)
+        return errno == ENOENT ? QString() : QStringLiteral("旧网络记录无法读取。");
+    if (!S_ISREG(metadata.st_mode) || metadata.st_uid != 0 || (metadata.st_mode & 0077) != 0)
+        return QStringLiteral("旧网络记录权限异常。");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes) return QStringLiteral("旧网络记录无法读取。");
+    const auto document = QJsonDocument::fromJson(file.readAll());
+    if (!document.isObject()) return QStringLiteral("旧网络记录损坏。");
+    return validate104CardState(document.object(), card);
+}
+
 ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::read()
 {
-#ifdef Q_OS_LINUX
+    const auto managed = []() -> ManagedNetworkRecoverySnapshot {
     QFile file(QStringLiteral("/run/pointmatchguide-network-summary.json"));
     bool summary = file.exists();
     if (!summary) {
         // Older installations keep the journal private; retain an explicit recovery entry when its state is unknown.
         if (!QFile::exists(QStringLiteral("/run/pointmatchguide-network"))) return {};
         file.setFileName(QStringLiteral("/run/pointmatchguide-network/state.json"));
+        struct stat privateMetadata{};
+        if (::lstat(QFile::encodeName(file.fileName()).constData(), &privateMetadata) != 0 && errno == ENOENT) {
+            if (QFile::exists(QStringLiteral("/run/pointmatchguide-network/apply.lock")))
+                return unknown(QStringLiteral("网络操作正在执行，请稍后刷新。"));
+            return {};
+        }
     }
     struct stat metadata{};
     const auto path = QFile::encodeName(file.fileName());
@@ -130,14 +209,52 @@ ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::read()
         return unknown(QStringLiteral("网络恢复记录权限异常。"));
     if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes) return unknown(QStringLiteral("网络恢复记录无法读取。"));
     return decode(file.readAll(), summary);
-#elif defined(Q_OS_WIN)
-    HKEY key = nullptr;
-    const auto status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, summaryKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
-    if (key) RegCloseKey(key);
-    return status == ERROR_FILE_NOT_FOUND ? readKey(L"SOFTWARE\\PointMatchGuideReceiverNetwork", false) : readKey(summaryKey, true);
-#else
+    }();
+    return merge(managed, readRebuild(false));
     return {};
-#endif
+}
+
+ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readManagedAuthoritative()
+{
+    const QString path = QStringLiteral("/run/pointmatchguide-network/state.json");
+    struct stat metadata{};
+    if (::lstat(QFile::encodeName(path).constData(), &metadata) != 0)
+        return errno == ENOENT ? ManagedNetworkRecoverySnapshot{} : unknown(QStringLiteral("网络恢复记录无法读取。"));
+    if (!S_ISREG(metadata.st_mode) || metadata.st_uid != 0 || (metadata.st_mode & 0077) != 0)
+        return unknown(QStringLiteral("网络恢复记录权限异常。"));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes)
+        return unknown(QStringLiteral("网络恢复记录无法读取。"));
+    return decode(file.readAll(), false);
+    return {};
+}
+
+ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readAuthoritative()
+{
+    return merge(readManagedAuthoritative(), readRebuildAuthoritative());
+}
+
+ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readRebuildAuthoritative()
+{
+    return readRebuild(true);
+    return {};
+}
+
+QString ManagedNetworkRecovery::publishRebuild(const QJsonObject &state)
+{
+    if (::geteuid() != 0) return QStringLiteral("网络摘要发布需要管理员权限。");
+    const auto snapshot = rebuildState(state);
+    if (!snapshot.known) return snapshot.error;
+    const auto data = QJsonDocument(QJsonObject{{"version", 1},
+        {"resources", QJsonArray::fromStringList(snapshot.resources)}}).toJson(QJsonDocument::Compact);
+    QSaveFile file(QStringLiteral("/var/lib/pointmatchguide-network-summary.json"));
+    if (!file.open(QIODevice::WriteOnly)) return file.errorString();
+    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                             | QFileDevice::ReadGroup | QFileDevice::ReadOther)) return file.errorString();
+    if (file.write(data) != data.size() || !file.commit()) return file.errorString();
+    return {};
+    Q_UNUSED(state);
+    return QStringLiteral("当前平台不支持整卡网络恢复摘要。");
 }
 
 QString ManagedNetworkRecovery::publish(const QJsonObject &state)
@@ -145,25 +262,10 @@ QString ManagedNetworkRecovery::publish(const QJsonObject &state)
     const auto snapshot = fromState(state);
     if (!snapshot.known) return snapshot.error;
     const QByteArray data = QJsonDocument(QJsonObject{{"version", 1}, {"resources", QJsonArray::fromStringList(snapshot.resources)}}).toJson(QJsonDocument::Compact);
-#ifdef Q_OS_LINUX
     if (::geteuid() != 0) return QStringLiteral("网络摘要发布需要管理员权限。");
     QSaveFile file(QStringLiteral("/run/pointmatchguide-network-summary.json"));
     if (!file.open(QIODevice::WriteOnly)) return file.errorString();
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
     if (file.write(data) != data.size() || !file.commit()) return file.errorString();
-#elif defined(Q_OS_WIN)
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAG:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;KR;;;BU)", SDDL_REVISION_1, &descriptor, nullptr))
-        return QStringLiteral("无法创建网络摘要访问控制。");
-    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    HKEY key = nullptr;
-    const auto opened = RegCreateKeyExW(HKEY_LOCAL_MACHINE, summaryKey, 0, nullptr, REG_OPTION_VOLATILE,
-        KEY_SET_VALUE | WRITE_DAC | KEY_WOW64_64KEY, &security, &key, nullptr);
-    LocalFree(descriptor);
-    if (opened != ERROR_SUCCESS) return QStringLiteral("无法发布网络摘要（%1）。").arg(opened);
-    const auto written = RegSetValueExW(key, L"State", 0, REG_BINARY, reinterpret_cast<const BYTE *>(data.constData()), DWORD(data.size()));
-    RegCloseKey(key);
-    if (written != ERROR_SUCCESS) return QStringLiteral("无法写入网络摘要（%1）。").arg(written);
-#endif
     return {};
 }

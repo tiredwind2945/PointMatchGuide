@@ -12,9 +12,11 @@
 #include <QtConcurrentRun>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QSet>
+#include <algorithm>
 #include <QTimer>
 #include <QUuid>
 #ifdef Q_OS_UNIX
@@ -91,11 +93,7 @@ QString mmsStartupDetail(int port, const QVector<PowerComm::Iec61850::IedNetwork
 
 constexpr bool directLinkSupported()
 {
-#ifdef Q_OS_LINUX
     return true;
-#else
-    return false;
-#endif
 }
 
 QVector<NetworkInterfaceInfo> readNetworkInterfaces()
@@ -106,11 +104,7 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
             || NetworkInterfaceQuery::isVirtualInterfaceName(card.name())
             || NetworkInterfaceQuery::isVirtualInterfaceName(card.humanReadableName())) continue;
         NetworkInterfaceInfo info;
-#ifdef Q_OS_WIN
-        info.name = card.humanReadableName();
-#else
         info.name = card.name();
-#endif
         for (const auto &address : card.addressEntries()) {
             if (address.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
             const NetworkIpv4Address entry{address.ip().toString(), address.netmask().toString()};
@@ -120,6 +114,7 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
                 info.netmask = entry.netmask;
             }
         }
+        info.gateway = NetworkInterfaceQuery::find(info.name).gateway;
         interfaces.append(info);
     }
     return interfaces;
@@ -128,7 +123,7 @@ QVector<NetworkInterfaceInfo> readNetworkInterfaces()
 
 NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader,
                                  QmlNetworkOperation::Launcher launcher, InterfaceReader interfaceReader)
-    : QObject(imports), m_imports(imports), m_iedModel(this), m_iedFilter(this), m_network(this, std::move(launcher)),
+    : QObject(imports), m_imports(imports), m_iedModel(this), m_iedFilter(this), m_clientNetwork(this, launcher), m_network(this, launcher), m_timeSync(this, std::move(launcher)),
       m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read)),
       m_interfaceReader(interfaceReader ? std::move(interfaceReader) : InterfaceReader(readNetworkInterfaces))
 {
@@ -159,6 +154,10 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(imports, &ImportPageState::busyChanged, this, &NetworkPageState::canStopServicesChanged);
     connect(this, &NetworkPageState::serviceStartupAborted, this, [this] {
+        if (!active104() && !activeServer() && m_timeSyncActive) {
+            m_timeSync.stopTimeSync();
+            m_timeSyncActive = false;
+        }
         if (!startupInProgress()) return;
         m_startupFailed = true;
         m_editFailedConfiguration = false;
@@ -194,7 +193,11 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         const auto error = m_saver.result();
         if (error.isEmpty()) emit configurationSaved();
         if (m_cancelingStartup) { emit changed(); return; }
-        if (!error.isEmpty()) { setMessage(m_saveServer, error); emit serviceStartupAborted(); emit changed(); return; }
+        if (!error.isEmpty()) {
+            setMessage(m_saveServer, error);
+            if (m_saveStartup) { cancelStartup(); m_startupFailed = true; m_startupStatus = QStringLiteral("配置保存失败"); m_startupDetail = error; }
+            emit serviceStartupAborted(); emit changed(); return;
+        }
         if (m_saveStartup && (!startupInProgress() || !canOperate() || parametersFrozen())) {
             cancelStartup();
             m_startupStatus = QStringLiteral("本次建立已取消");
@@ -208,112 +211,82 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 QStringLiteral("\n模拟 IED：%1 台").arg(m_selectedIeds.size()));
             if (m_sync.enabled) m_preview += QStringLiteral("\nSNTP：使用 %1 向 %2 校准系统时钟。").arg(m_sync.interfaceName, m_sync.serverIp);
             setMessage(true, QStringLiteral("配置已保存，请确认应用网络并启动服务。"));
-        } else {
-            const auto config = m_config.client;
-            for (int i = 0; i < max104Channels(); ++i) {
-                if (!config.channels.at(i).enabled) continue;
-                if (!m_clients[i]) {
-                    auto *client = new Client104(this); m_clients[i] = client;
-                    m_communication.attachClient(i, client);
-                    client->setAutoReconnect(false);
-                    connect(client, &Client104::initializationComplete, this, [this,i] {
-                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentInitializationComplete();
-                    });
-                    // Include handshake and disconnect diagnostics; these arrive outside Connected.
-                    connect(client, &Client104::frameSent, this, [this, i](const QByteArray &raw) {
-                        if (i == m_config.client.activeChannel) emit currentFrame(raw, true);
-                    });
-                    connect(client, &Client104::frameReceived, this, [this, i](const QByteArray &raw) {
-                        if (i == m_config.client.activeChannel) emit currentFrame(raw, false);
-                    });
-                    connect(client, &Client104::frameObservedDetailed, this,
-                            [this, i](const PowerComm::Iec104::FrameObservation &frame) {
-                        if (m_clients[i]->state() == Client104::Disconnected) return;
-                        (frame.sent ? m_lastTx[i] : m_lastRx[i]) = frame.observedAtUtc;
-                        scheduleChannelDiagnostics();
-                    });
-                    connect(client, &Client104::eventOccurred, this, [this, i](const QString &event) {
-                        if (i == m_config.client.activeChannel) emit currentEvent(event);
-                    });
-                    connect(client, &Client104::stateChanged, this, [this, i](Client104::ConnState state) {
-                        if (state == Client104::Connecting && m_clients[i]->autoReconnect())
-                            m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(m_config.client.channels.at(i).remoteIp).arg(m_config.client.remotePort));
-                        if (state == Client104::Disconnected || state == Client104::Connecting) {
-                            m_lastTx[i] = {}; m_lastRx[i] = {};
-                        }
-                        if (state != Client104::Connected) m_connectedAt[i] = {};
-                        else if (!m_connectedAt[i].isValid()) m_connectedAt[i] = QDateTime::currentDateTime();
-                        if (state == Client104::Connected) {
-                            m_channelErrors[i].clear();
-                            if (m_masterReconnectEligible) m_clients[i]->setAutoReconnect(true);
-                        }
-                        if (state == Client104::Disconnected) {
-                            if (m_clients[i]->autoReconnect()) {
-                                m_channelErrors[i] = QStringLiteral("连接已断开，正在自动重连");
-                                setMessage(false, m_channelErrors[i]);
-                            }
-                            if (m_startupStage == StartupStage::Clients && m_config.client.channels.value(i).enabled) {
-                                if (m_channelErrors[i].isEmpty()) m_channelErrors[i] = QStringLiteral("连接已断开");
-                                setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(m_channelErrors[i]));
-                            }
-                            emit serviceStartupAborted();
-                        }
-                        emit changed();
-                    });
-                    connect(client, &Client104::errorOccurred, this, [this, i](const PowerComm::Error &error) {
-                        if (!m_clients[i]->isConnected()) {
-                            m_channelErrors[i] = error.message;
-                            const auto target = error.context.value(QStringLiteral("ip")).toString();
-                            if (!target.isEmpty()) m_channelErrors[i].prepend(QStringLiteral("%1:%2 · ")
-                                .arg(target).arg(error.context.value(QStringLiteral("port")).toInt()));
-                        }
-                        setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message)); emit serviceStartupAborted(); emit changed();
-                    });
-                    connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
-                        if (m_clients[i]->isConnected()) emit channelYx(i, ioa, value, quality, ts);
-                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYx(ioa, value, quality, ts);
-                    });
-                    connect(client, &Client104::ycDataReceived, this, [this, i](quint32 ioa, float value, quint8 quality, const QDateTime &ts) {
-                        if (m_clients[i]->isConnected()) emit channelYc(i, ioa, value, quality, ts);
-                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYc(ioa, value, quality, ts);
-                    });
-                    connect(client, &Client104::generalInterrogationFinished, this, [this,i](quint64 id,const PowerComm::Error &error) {
-                        emit channelInterrogationFinished(i,id,!error.isError(),error.message);
-                    });
-                    connect(client, &Client104::pointSampleReceived, this, [this, i](const PowerComm::Iec104::PointSample &sample) {
-                        const auto receivedAt = QDateTime::currentDateTime();
-                        if (m_clients[i]->isConnected()) {
-                            emit channelSampleWithReceipt(i, sample, receivedAt);
-                            emit channelSample(i,sample);
-                        }
-                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) {
-                            emit currentSampleWithReceipt(sample, receivedAt);
-                            emit currentSample(sample);
-                        }
-                    });
-                }
-                auto *client = m_clients[i];
-                if (client->isConnected()) continue;
-                m_masterReconnectEligible = projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch);
-                m_channelErrors[i].clear();
-                m_lastTx[i] = {}; m_lastRx[i] = {};
-                client->setLocalAddress({}); client->setAsduAddr(quint16(config.asdu));
-                if (!client->setCommonAddressSize(config.commonAddressSize)) {
-                    cancelStartup();
-                    setMessage(false, QStringLiteral("设置 104 公共地址长度失败。"));
-                    emit serviceStartupAborted(); emit changed(); return;
-                }
-                client->setCommandTimeoutMs(config.timeout);
-                client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
-                m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(config.channels.at(i).remoteIp).arg(config.remotePort));
-                client->connectTo(config.channels.at(i).remoteIp, config.remotePort);
+            if (m_saveStartup && m_plan.rebuildInterfaces && startupInProgress()) {
+                // 一键建立已授权该方案；保存完成后直接进入网络事务。
+                confirmNetwork(true);
             }
-            setMessage(false, QStringLiteral("配置已保存，正在连接启用的通道。"));
+        } else {
+            start104Network();
+        }
+        emit changed();
+    });
+    connect(&m_settingsSaver, &QFutureWatcher<QString>::finished, this, [this] {
+        m_busy = false;
+        const auto error = m_settingsSaver.result();
+        if (m_settingsSaveGeneration != m_generation) {
+            emit changed();
+            emit settingsSaveFinished(QStringLiteral("工程已切换，请重新打开设置。"), true);
+            return;
+        }
+        if (!error.isEmpty()) {
+            m_config = m_settingsPreviousConfig;
+            m_selectedIeds = m_settingsPreviousIeds;
+            m_channelErrors = m_settingsPreviousErrors;
+            m_lastTx = m_settingsPreviousTx;
+            m_lastRx = m_settingsPreviousRx;
+            refreshIedRows();
+        }
+        setLoadMessage(error.isEmpty() ? QStringLiteral("通道设置已保存。") : error);
+        if (error.isEmpty()) emit configurationSaved();
+        emit changed();
+        emit settingsSaveFinished(error, false);
+    });
+    connect(&m_clientNetwork, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr, const QString &text) {
+        m_busy = false;
+        setMessage(false, text);
+        if (m_cancelingStartup) { emit changed(); return; }
+        if (!ok) {
+            m_applied104 = {}; m_applied104Batch = {};
+            cancelStartup(); m_startupFailed = true; m_startupStatus = QStringLiteral("104 网络配置失败");
+            m_startupDetail = text;
+            emit serviceStartupAborted(); emit changed(); return;
+        }
+        const auto &c = m_config.client;
+        m_applied104 = NetworkStaticConfiguration::encode({c.netcard, c.ip, c.mask, c.gateway});
+        m_applied104Batch = {};
+        for (const auto &settings : clientNetworkSettings()) m_applied104Batch.append(NetworkStaticConfiguration::encode(settings));
+        if (m_saveStartup && m_startupStage == StartupStage::Network104 && m_startServerAfterNetwork) {
+            startServerOrIndependentTimeSync();
+        } else {
+            start104ClientsOrTimeSync();
         }
         emit changed();
     });
     connect(&m_network, &QmlNetworkOperation::timeSyncStatus, this, [this](const QString &text) {
         m_timeSyncStatus = text; emit changed();
+    });
+    connect(&m_timeSync, &QmlNetworkOperation::timeSyncStatus, this, [this](const QString &text) {
+        m_timeSyncStatus = text; emit changed();
+    });
+    connect(&m_timeSync, &QmlNetworkOperation::timeSyncStopped, this, [this] {
+        m_timeSyncActive = false; emit changed();
+    });
+    connect(&m_timeSync, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr, const QString &text) {
+        m_busy = false;
+        if (m_cancelingStartup) { m_timeSync.stopTimeSync(); emit changed(); return; }
+        if (!ok) {
+            setMessage(false, text); cancelStartup(); m_startupFailed = true;
+            m_startupStatus = QStringLiteral("SNTP 对时失败"); m_startupDetail = text;
+            emit serviceStartupAborted(); emit changed(); return;
+        }
+        m_timeSyncActive = true;
+        if (m_saveStartup && m_startupStage == StartupStage::Network104 && m_startServerAfterNetwork) {
+            m_startupStage = StartupStage::Server;
+            save(true, true, true);
+            emit changed(); return;
+        }
+        if (m_saveStartup) m_startupStage = StartupStage::Clients;
+        connect104Clients(); emit changed();
     });
     connect(&m_network, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr socket, const QString &text) {
         m_busy = false; setMessage(true, text);
@@ -336,13 +309,275 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     refreshInterfaces();
 }
+void NetworkPageState::connect104Clients()
+{
+    const auto config = m_config.client;
+    for (int i = 0; i < max104Channels(); ++i) {
+        if (!config.channels.at(i).enabled) continue;
+        if (!m_clients[i]) {
+            auto *client = new Client104(this); m_clients[i] = client;
+            m_communication.attachClient(i, client);
+            client->setAutoReconnect(false);
+            connect(client, &Client104::initializationComplete, this, [this,i] {
+                if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentInitializationComplete();
+            });
+            // Include handshake and disconnect diagnostics; these arrive outside Connected.
+            connect(client, &Client104::frameSent, this, [this, i](const QByteArray &raw) {
+                if (i == m_config.client.activeChannel) emit currentFrame(raw, true);
+            });
+            connect(client, &Client104::frameReceived, this, [this, i](const QByteArray &raw) {
+                if (i == m_config.client.activeChannel) emit currentFrame(raw, false);
+            });
+            connect(client, &Client104::frameObservedDetailed, this,
+                    [this, i](const PowerComm::Iec104::FrameObservation &frame) {
+                if (m_clients[i]->state() == Client104::Disconnected) return;
+                (frame.sent ? m_lastTx[i] : m_lastRx[i]) = frame.observedAtUtc;
+                scheduleChannelDiagnostics();
+            });
+            connect(client, &Client104::eventOccurred, this, [this, i](const QString &event) {
+                if (i == m_config.client.activeChannel) emit currentEvent(event);
+            });
+            connect(client, &Client104::stateChanged, this, [this, i](Client104::ConnState state) {
+                if (state == Client104::Connecting && m_clients[i]->autoReconnect())
+                    m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(m_config.client.channels.at(i).remoteIp).arg(m_config.client.remotePort));
+                if (state == Client104::Disconnected || state == Client104::Connecting) {
+                    m_lastTx[i] = {}; m_lastRx[i] = {};
+                }
+                if (state != Client104::Connected) m_connectedAt[i] = {};
+                else if (!m_connectedAt[i].isValid()) m_connectedAt[i] = QDateTime::currentDateTime();
+                if (state == Client104::Connected) {
+                    m_channelErrors[i].clear();
+                    if (m_masterReconnectEligible) m_clients[i]->setAutoReconnect(true);
+                }
+                if (state == Client104::Disconnected) {
+                    if (m_clients[i]->autoReconnect()) {
+                        m_channelErrors[i] = QStringLiteral("连接已断开，正在自动重连");
+                        setMessage(false, m_channelErrors[i]);
+                    }
+                    if (m_startupStage == StartupStage::Clients && m_config.client.channels.value(i).enabled) {
+                        if (m_channelErrors[i].isEmpty()) m_channelErrors[i] = QStringLiteral("连接已断开");
+                        setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(m_channelErrors[i]));
+                    }
+                    emit serviceStartupAborted();
+                }
+                emit changed();
+            });
+            connect(client, &Client104::errorOccurred, this, [this, i](const PowerComm::Error &error) {
+                if (!m_clients[i]->isConnected()) {
+                    m_channelErrors[i] = error.message;
+                    const auto target = error.context.value(QStringLiteral("ip")).toString();
+                    if (!target.isEmpty()) m_channelErrors[i].prepend(QStringLiteral("%1:%2 · ")
+                        .arg(target).arg(error.context.value(QStringLiteral("port")).toInt()));
+                }
+                setMessage(false, QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message)); emit serviceStartupAborted(); emit changed();
+            });
+            connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
+                if (m_clients[i]->isConnected()) emit channelYx(i, ioa, value, quality, ts);
+                if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYx(ioa, value, quality, ts);
+            });
+            connect(client, &Client104::ycDataReceived, this, [this, i](quint32 ioa, float value, quint8 quality, const QDateTime &ts) {
+                if (m_clients[i]->isConnected()) emit channelYc(i, ioa, value, quality, ts);
+                if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYc(ioa, value, quality, ts);
+            });
+            connect(client, &Client104::generalInterrogationFinished, this, [this,i](quint64 id,const PowerComm::Error &error) {
+                emit channelInterrogationFinished(i,id,!error.isError(),error.message);
+            });
+            connect(client, &Client104::pointSampleReceived, this, [this, i](const PowerComm::Iec104::PointSample &sample) {
+                const auto receivedAt = QDateTime::currentDateTime();
+                if (m_clients[i]->isConnected()) {
+                    emit channelSampleWithReceipt(i, sample, receivedAt);
+                    emit channelSample(i,sample);
+                }
+                if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) {
+                    emit currentSampleWithReceipt(sample, receivedAt);
+                    emit currentSample(sample);
+                }
+            });
+        }
+        auto *client = m_clients[i];
+        if (client->isConnected()) continue;
+        m_masterReconnectEligible = projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch);
+        m_channelErrors[i].clear();
+        m_lastTx[i] = {}; m_lastRx[i] = {};
+        QString localIp = config.ip;
+        if (m_receivers.directLink) {
+            for (const auto &entry : devices()) {
+                const auto row = entry.toMap();
+                if (row.value("channelIndex").toInt() == i) { localIp = row.value("clientIp").toString(); break; }
+            }
+        }
+        client->setLocalAddress(localIp); client->setAsduAddr(quint16(config.asdu));
+        if (!client->setCommonAddressSize(config.commonAddressSize)) {
+            cancelStartup();
+            setMessage(false, QStringLiteral("设置 104 公共地址长度失败。"));
+            emit serviceStartupAborted(); emit changed(); return;
+        }
+        client->setCommandTimeoutMs(config.timeout);
+        client->setCommandFormat(static_cast<Client104::CommandFormat>(config.scoFormat));
+        m_communication.startAttempt(i, QStringLiteral("%1:%2").arg(config.channels.at(i).remoteIp).arg(config.remotePort));
+        client->connectTo(config.channels.at(i).remoteIp, config.remotePort);
+    }
+    setMessage(false, QStringLiteral("配置已保存，正在连接启用的通道。"));
+
+}
+QString NetworkPageState::resolveTimeSync(Iec61850TimeSyncConfig *config) const
+{
+    if (!config) return QStringLiteral("对时配置不可用。");
+    *config = {Iec61850TimeSyncConfigPolicy::isEnabledMode(m_config.server.timeSync),
+               m_config.server.sntpServer, m_config.server.sntpInterface};
+    if (!config->enabled) return {};
+    QVariantMap remote;
+    for (const auto &entry : m_devices) {
+        const auto row = entry.toMap();
+        if (row.value("role") != "remote" || !row.value("enabled").toBool()) continue;
+        if (remote.isEmpty() || row.value("id").toString() == m_currentDeviceId) remote = row;
+    }
+    if (m_sntpSide != "other") {
+        if (remote.isEmpty()) return QStringLiteral("请选择启用的对时远动机。");
+        if (m_sntpSide == "uplink") {
+            if (!channel104Supported() || ProjectMode::uiPolicy(projectMode()).masterStationPointMatch)
+                return QStringLiteral("当前远动机没有 104 上行地址。");
+            config->serverIp = remote.value("ip104").toString();
+            config->interfaceName = m_receivers.directLink ? remote.value("clientCard").toString() : m_config.client.netcard;
+        } else {
+            if (!serverSupported() || (m_sntpSide == "downlinkB" && !m_config.server.dualNetworkEnabled))
+                return QStringLiteral("所选对时网络不可用。");
+            config->serverIp = remote.value(m_sntpSide == "downlinkB" ? "ipB" : "ip").toString();
+            config->interfaceName = m_receivers.directLink ? remote.value("directInterface").toString()
+                : m_sntpSide == "downlinkB" ? m_config.server.netcardB : m_config.server.netcard;
+        }
+    } else if (config->interfaceName.trimmed().isEmpty() && !m_receivers.directLink) {
+        config->interfaceName = serverSupported() ? m_config.server.netcard : m_config.client.netcard;
+    }
+    return Iec61850TimeSyncConfigPolicy::validateInput(*config, true, {});
+}
+
+void NetworkPageState::start104ClientsOrTimeSync()
+{
+    Iec61850TimeSyncConfig sync;
+    const auto error = resolveTimeSync(&sync);
+    if (!error.isEmpty()) {
+        setMessage(false, error); cancelStartup(); m_startupFailed = true;
+        emit serviceStartupAborted(); emit changed(); return;
+    }
+    if (!serverSupported() && sync.enabled && !m_timeSyncActive) {
+        m_busy = true;
+        setMessage(false, QStringLiteral("正在启动 SNTP 对时…"));
+        m_timeSync.startTimeSync(sync);
+        emit changed(); return;
+    }
+    if (m_saveStartup) m_startupStage = StartupStage::Clients;
+    connect104Clients();
+}
+
+bool NetworkPageState::requiresIndependentTimeSync() const
+{
+    if (!m_receivers.directLink || !channel104Supported() || !serverSupported()
+        || !Iec61850TimeSyncConfigPolicy::isEnabledMode(m_config.server.timeSync)) return false;
+    if (m_sntpSide == "uplink") return true;
+    if (m_sntpSide != "other") return false;
+    const auto selectedCard = m_config.server.sntpInterface.trimmed();
+    if (selectedCard.isEmpty()) return false;
+    for (const auto &network : clientNetworkSettings())
+        if (network.netcard.trimmed() == selectedCard) return true;
+    return false;
+}
+
+void NetworkPageState::startServerOrIndependentTimeSync()
+{
+    if (requiresIndependentTimeSync() && !m_timeSyncActive) {
+        Iec61850TimeSyncConfig sync;
+        const auto error = resolveTimeSync(&sync);
+        if (!error.isEmpty()) {
+            setMessage(false, error); cancelStartup(); m_startupFailed = true;
+            emit serviceStartupAborted(); emit changed(); return;
+        }
+        m_busy = true;
+        setMessage(false, QStringLiteral("正在启动 SNTP 对时…"));
+        m_timeSync.startTimeSync(sync);
+        return;
+    }
+    m_startupStage = StartupStage::Server;
+    save(true, true, true);
+}
+
+QVector<NetworkStaticConfiguration::Settings> NetworkPageState::clientNetworkSettings() const
+{
+    QVector<NetworkStaticConfiguration::Settings> result;
+    if (!m_receivers.directLink) {
+        const auto &c = m_config.client;
+        result.append({c.netcard, c.ip, c.mask, c.gateway});
+        return result;
+    }
+    for (const auto &entry : devices()) {
+        const auto row = entry.toMap();
+        if (row.value("channelIndex").toInt() < 0 || !row.value("enabled").toBool()) continue;
+        result.append({row.value("clientCard").toString(), row.value("clientIp").toString(),
+                       row.value("clientMask").toString(), row.value("clientGateway").toString()});
+    }
+    return result;
+}
+
+void NetworkPageState::start104Network()
+{
+    const auto settings = clientNetworkSettings();
+    QJsonArray request;
+    for (const auto &item : settings) request.append(NetworkStaticConfiguration::encode(item));
+    bool matchesRunningServer = activeServer() && !m_receivers.directLink && settings.size() == 1;
+    if (matchesRunningServer) {
+        matchesRunningServer = false;
+        for (const auto &leg : m_plan.legs) {
+            const auto &network = settings.first();
+            if (leg.carrier == network.netcard && leg.addresses.contains(network.ip)
+                && leg.mask == network.mask && leg.gateway == network.gateway) {
+                matchesRunningServer = true; break;
+            }
+        }
+    }
+    bool appliedAddressPresent = !settings.isEmpty() && (request == m_applied104Batch || matchesRunningServer)
+        && (activeServer() || active104());
+    const auto cards = NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader());
+    for (const auto &item : settings) {
+        bool found = false;
+        for (const auto &card : cards) {
+            if (card.name != item.netcard || card.gateway != item.gateway) continue;
+            if (card.ip == item.ip && card.netmask == item.mask) found = true;
+            for (const auto &entry : card.ipv4Entries)
+                if (entry.ip == item.ip && entry.netmask == item.mask) found = true;
+        }
+        appliedAddressPresent &= found;
+    }
+    if (appliedAddressPresent) {
+        if (m_saveStartup && m_startupStage == StartupStage::Network104 && m_startServerAfterNetwork) {
+            startServerOrIndependentTimeSync();
+        } else {
+            start104ClientsOrTimeSync();
+        }
+        return;
+    }
+    bool serverCardInUse = false;
+    if (activeServer()) for (const auto &network : settings) for (const auto &leg : m_plan.legs) {
+        if (leg.carrier == network.netcard) serverCardInUse = true;
+        for (const auto &peer : leg.peers) if (peer.interfaceName == network.netcard) serverCardInUse = true;
+    }
+    if (active104() || serverCardInUse) {
+        setMessage(false, QStringLiteral("所选网卡上的通信正在运行，请先断开通道，再应用 104 静态网络配置。"));
+        cancelStartup(); m_startupFailed = true; emit serviceStartupAborted(); emit changed(); return;
+    }
+    m_busy = true;
+    setMessage(false, QStringLiteral("正在应用 104 静态网络配置…"));
+    if (!settings.isEmpty()) m_clientNetwork.startStatic104Batch(settings);
+    else { m_busy = false; setMessage(false, QStringLiteral("没有可用的 104 网络配置。")); cancelStartup(); emit serviceStartupAborted(); }
+    emit changed();
+}
 NetworkPageState::~NetworkPageState()
 {
-    m_loader.waitForFinished(); m_saver.waitForFinished();
+    m_loader.waitForFinished(); m_saver.waitForFinished(); m_settingsSaver.waitForFinished();
     m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->shutdownAndWait(10000);
     m_network.stopTimeSync();
+    m_timeSync.stopTimeSync();
 }
 bool NetworkPageState::active104() const
 {
@@ -385,6 +620,7 @@ QString NetworkPageState::startupStatus() const
 }
 QString NetworkPageState::startupDetail() const
 {
+    if (m_startupStage == StartupStage::Network104) return m_clientMessage;
     if (m_startupStage == StartupStage::Server) return m_serverMessage;
     if (m_startupStage == StartupStage::Clients && !m_startupFailed)
         return QStringLiteral("正在连接未就绪的 104 通道，已就绪的服务保持运行。");
@@ -435,19 +671,23 @@ void NetworkPageState::establishChannels()
     if (!m_imports->accounts()->authorize(this, "ESTABLISH_CHANNELS", target, [this]{ establishChannels(); })) return;
     m_editFailedConfiguration = false;
     m_startupFailed = false;
-    m_startupStage = startMms ? StartupStage::Server : StartupStage::Clients;
+    m_startServerAfterNetwork = startMms;
+    const bool syncBeforeServer = !startClient && startMms && requiresIndependentTimeSync();
+    m_startupStage = startClient || syncBeforeServer ? StartupStage::Network104 : StartupStage::Server;
     emit serviceStartupStarted();
-    save(startMms, true, startMms);
+    if (syncBeforeServer) { m_saveStartup = true; startServerOrIndependentTimeSync(); }
+    else save(!startClient, true, !startClient && startMms);
 }
 void NetworkPageState::advanceStartup()
 {
     if (!startupInProgress() || busy() || !m_preview.isEmpty()) return;
     if (!canOperate() || parametersFrozen()) { cancelStartup(); emit serviceStartupAborted(); emit changed(); return; }
+    if (m_startupStage == StartupStage::Network104) return;
     if (m_startupStage == StartupStage::Server) {
         if (!m_server || !m_server->isRunning()) return;
         if (channel104Supported() && !clientChannelsReady()) {
             m_startupStage = StartupStage::Clients;
-            save(false, true); return;
+            connect104Clients(); return;
         }
     } else if (clientsConnecting()) return;
     const bool ready = servicesReady() && !m_startupFailed;
@@ -495,6 +735,7 @@ void NetworkPageState::cancelStartupOperation()
     emit serviceStartupAborted();
     for (auto *client : m_clients) if (client && client->state() == Client104::Connecting) client->disconnect();
     if (m_server && m_server->isRunning() && m_serverStarting) m_server->stopServer();
+    if (!active104() && !activeServer()) { m_timeSync.stopTimeSync(); m_timeSyncActive = false; }
     emit changed();
 }
 void NetworkPageState::settleChannelOperation()
@@ -504,7 +745,7 @@ void NetworkPageState::settleChannelOperation()
         if (!m_busy && !m_serverStarting && !clientsConnecting()) {
             m_cancelingStartup = false;
             m_startupStatus = QStringLiteral("本次建立已取消");
-            m_startupDetail = QStringLiteral("未完成的连接已取消；已就绪的服务保持运行。");
+            m_startupDetail = QStringLiteral("未完成的连接已取消；已就绪的服务保持运行。静态网络操作可能已完成，请检查网卡配置。");
             emit changed();
         }
     }
@@ -835,6 +1076,7 @@ void NetworkPageState::reload()
     m_channelErrors.fill({});
     m_lastTx.fill({}); m_lastRx.fill({});
     m_startupFailed = false;
+    m_applied104 = {}; m_applied104Batch = {};
     m_startupStatus = QStringLiteral("准备建立通道");
     m_startupDetail = QStringLiteral("配置自动保存，全部就绪后进入数据模拟。");
     emit serviceStartupAborted();
@@ -845,6 +1087,8 @@ void NetworkPageState::reload()
     m_serverStarting = false;
     if (m_loading) { emit changed(); return; }
     m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
+    m_devices.clear(); m_currentDeviceId.clear(); m_sntpSide = QStringLiteral("other");
+    emit devicesChanged();
     m_receivers = Iec61850ReceiverConfigPolicy::defaults(
         !ProjectMode::uiPolicy(projectMode()).masterStationPointMatch);
     refreshIedRows();
@@ -852,7 +1096,7 @@ void NetworkPageState::reload()
     if (!m_imports->hasProject()) { emit changed(); return; }
     m_loading = true; m_loadGeneration = m_generation;
     const auto path = m_imports->projectDirectory();
-    m_loader.setFuture(QtConcurrent::run([path] { return ChannelConfigRepository::read(path); }));
+    m_loader.setFuture(QtConcurrent::run([path] { return ChannelConfigRepository::readUnified(path); }));
     emit changed();
 }
 void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
@@ -860,8 +1104,6 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     setLoadMessage(snapshot.error);
     if (!snapshot.error.isEmpty()) return;
     m_config = snapshot;
-    if (!snapshot.serverConfigured && projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck))
-        m_config.server.timeSync = Iec61850TimeSyncConfigPolicy::modeName(true);
     // These settings are fixed in the QML workflow, including saved configurations.
     m_config.server.mmsPort = 102;
     m_config.server.netType = QStringLiteral("A");
@@ -896,28 +1138,19 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
             receiver.ip = receiver.role == QLatin1String("remote")
                 ? snapshot.server.remoteDeviceClientIp : snapshot.server.monitoringBackendClientIp;
     }
+    if (!loadDevices()) return;
     m_ready = true;
-    if (m_config.server.netcard.isEmpty() && !m_interfaces.isEmpty()) {
-        auto selected = m_interfaces.first().toMap();
-        for (const auto &entry : m_interfaces) {
-            const auto card = entry.toMap();
-            if (card.value("ip").toString().isEmpty()) continue;
-            selected = card;
-            break;
-        }
-        setField("netcard", selected.value("name"));
-    }
     m_timeSyncStatus = Iec61850TimeSyncConfigPolicy::isEnabledMode(m_config.server.timeSync)
         ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
 }
 QVariantMap NetworkPageState::fields() const
 {
     const auto &c = m_config.client; const auto &s = m_config.server;
-    return {{"port104", c.remotePort}, {"asdu", c.asdu}, {"commonAddressSize", c.commonAddressSize}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
+    return {{"clientCard", c.netcard}, {"clientIp", c.ip}, {"clientMask", c.mask}, {"clientGateway", c.gateway}, {"port104", c.remotePort}, {"asdu", c.asdu}, {"commonAddressSize", c.commonAddressSize}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
         {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"directLink", m_receivers.directLink}, {"directLinkSupported", directLinkSupported()}, {"side", s.netType},
-        {"ip", s.localIp}, {"mask", s.localMask}, {"ipB", s.localIpB}, {"maskB", s.localMaskB},
+        {"ip", s.localIp}, {"mask", s.localMask}, {"gateway", s.localGateway}, {"ipB", s.localIpB}, {"maskB", s.localMaskB}, {"gatewayB", s.localGatewayB},
         {"port", s.mmsPort}, {"sync", Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync)},
-        {"sntpIp", s.sntpServer}, {"sntpCard", s.sntpInterface}, {"selectedCount", m_selectedIeds.size()}};
+        {"sntpIp", s.sntpServer}, {"sntpCard", s.sntpInterface}, {"sntpSide", m_sntpSide}, {"selectedCount", m_selectedIeds.size()}};
 }
 QVariantList NetworkPageState::channels() const
 {
@@ -971,60 +1204,24 @@ void NetworkPageState::refreshIedRows()
     m_iedModel.replace(m_config.ieds, m_selectedIeds);
     emit iedsChanged();
 }
-QVariantList NetworkPageState::receivers() const
-{
-    QVariantList rows;
-    for (const auto &r : m_receivers.receivers) rows.append(QVariantMap{{"name", r.name}, {"role", r.role}, {"ip", r.ip}, {"ipB", r.ipB}, {"directInterface", r.directInterface}, {"enabled", r.enabled}});
-    return rows;
-}
-void NetworkPageState::refreshInterfaces()
-{
-    if (busy() || activeServer()) return;
-    QVariantList interfaces;
-    for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
-        interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
-                                      {"ip", info.ip}, {"mask", info.netmask}});
-    }
-    if (m_interfaces != interfaces) {
-        m_interfaces = std::move(interfaces);
-        emit interfacesChanged();
-    }
-    refreshRecovery();
-}
-void NetworkPageState::refreshRecovery()
-{
-    if (m_busy || m_network.busy()) return;
-    m_recovery = m_recoveryReader();
-    emit changed();
-}
-QString NetworkPageState::addressInputError(const QString &kind, const QString &text) const
-{
-    if (kind == QLatin1String("mask"))
-        return Iec61850NetworkValidation::validateSubnetMask(text, QStringLiteral("子网掩码"));
-    const QString label = kind == QLatin1String("104")
-        ? (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
-            ? QStringLiteral("主站对点模块 IP") : QStringLiteral("通信网关机 / 远动机 IP"))
-        : kind == QLatin1String("ip") ? QStringLiteral("服务地址")
-        : kind == QLatin1String("sntpIp") ? QStringLiteral("对时 IP")
-        : kind == QLatin1String("receiver") ? QStringLiteral("接收设备 IP") : QString();
-    if (label.isEmpty()) return {};
-    const auto error = Iec61850NetworkValidation::validateIpv4Address(text, label);
-    if (!error.isEmpty() || kind == QLatin1String("104")) return error;
-    return Iec61850NetworkValidation::validateClientAddress(text, label);
-}
 void NetworkPageState::setField(const QString &key, const QVariant &value)
 { updateField(key, value, true); }
 void NetworkPageState::setFieldDraft(const QString &key, const QString &value)
 {
     if (key != QLatin1String("ip") && key != QLatin1String("ipB")
         && key != QLatin1String("mask") && key != QLatin1String("maskB")
-        && key != QLatin1String("sntpIp") && key != QLatin1String("receiveIoaOffset")) return;
+        && key != QLatin1String("sntpIp") && key != QLatin1String("receiveIoaOffset")
+        && key != QLatin1String("clientIp") && key != QLatin1String("clientMask")
+        && key != QLatin1String("clientGateway") && key != QLatin1String("gateway") && key != QLatin1String("gatewayB")) return;
     updateField(key, value, false);
 }
 void NetworkPageState::updateField(const QString &key, const QVariant &value, bool notify)
 {
-    const bool clientField = QStringList{"port104", "asdu", "commonAddressSize", "timeout", "format", "activeChannel", "receiveIoaOffset"}.contains(key);
-    if (!editable(!clientField)) return;
+    const bool clientField = QStringList{"port104", "asdu", "commonAddressSize", "timeout", "format", "activeChannel", "receiveIoaOffset", "clientCard", "clientIp", "clientMask", "clientGateway"}.contains(key);
+    const bool syncField = QStringList{"sync", "sntpIp", "sntpCard", "sntpSide"}.contains(key);
+    if (!(syncField ? deviceEditable() : editable(!clientField))) return;
+    if (!m_receivers.directLink && ((active104() && QStringList{"netcard", "ip", "mask", "gateway"}.contains(key))
+        || (activeServer() && QStringList{"clientCard", "clientIp", "clientMask", "clientGateway"}.contains(key)))) return;
     auto &c = m_config.client; auto &s = m_config.server;
     const int number = value.toInt(); const QString text = value.toString().trimmed();
     if (key == "port104") {
@@ -1044,6 +1241,20 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     }
     else if (key == "format") c.scoFormat = number;
     else if (key == "activeChannel") { if (number < 0 || number >= max104Channels()) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
+    else if (key == "clientCard") {
+        c.netcard = text;
+        for (const auto &entry : m_interfaces) {
+            const auto row = entry.toMap();
+            if (row.value("name").toString() != text) continue;
+            c.ip = row.value("ip").toString();
+            c.mask = row.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : row.value("mask").toString();
+            c.gateway = row.value("gateway").toString();
+            break;
+        }
+    }
+    else if (key == "clientIp") { c.ip = text; if (serverSupported() && !m_receivers.directLink) s.localIp = text; }
+    else if (key == "clientMask") c.mask = text;
+    else if (key == "clientGateway") { c.gateway = text; if (serverSupported() && !m_receivers.directLink) s.localGateway = text; }
     else if (key == "dual") {
         if (value.toBool() && m_receivers.directLink) return;
         s.dualNetworkEnabled = value.toBool();
@@ -1055,36 +1266,40 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
             if (notify) emit fieldsChanged();
             return;
         }
-        const bool firstDirectLink = value.toBool() && !m_receivers.directLink
-            && !m_receivers.directLinkVisited;
         m_receivers.directLink = value.toBool();
-        if (firstDirectLink) {
-            m_receivers.directLinkVisited = true;
-            if (m_receivers.receivers.size() == 1) {
-                appendReceiver();
-                emit receiversChanged();
-            }
-        }
+        m_receivers.directLinkVisited = true;
+        projectDevices();
         if (notify) emit fieldsChanged();
         return;
     }
     else if (key == "netcard" || key == "netcardB") {
-        if (key == "netcard") s.netcard = text; else s.netcardB = text;
+        if (key == "netcard") {
+            s.netcard = text;
+            if (!m_receivers.directLink) {
+                s.netcardB = text;
+                if (channel104Supported()) c.netcard = text;
+            }
+        } else s.netcardB = text;
         for (const auto &entry : m_interfaces) { const auto row = entry.toMap(); if (row.value("name") != value) continue;
-            if (key == "netcard") { s.localIp = row.value("ip").toString(); s.localMask = row.value("mask").toString(); }
-            else { s.localIpB = row.value("ip").toString(); s.localMaskB = row.value("mask").toString(); }
+            if (key == "netcard") { s.localIp = row.value("ip").toString(); s.localMask = row.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : row.value("mask").toString(); if (channel104Supported() && !m_receivers.directLink) { c.ip = s.localIp; c.mask = s.localMask; c.gateway = row.value("gateway").toString(); } }
+            else { s.localIpB = row.value("ip").toString(); s.localMaskB = row.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : row.value("mask").toString(); }
         }
-    } else if (key == "ip") s.localIp = text;
+    } else if (key == "ip") { s.localIp = text; if (channel104Supported() && !m_receivers.directLink) c.ip = text; }
     else if (key == "ipB") s.localIpB = text;
-    else if (key == "mask") s.localMask = text;
+    else if (key == "mask") { s.localMask = text; if (channel104Supported() && !m_receivers.directLink) c.mask = text; }
     else if (key == "maskB") s.localMaskB = text;
+    else if (key == "gateway") { s.localGateway = text; if (channel104Supported() && !m_receivers.directLink) c.gateway = text; }
+    else if (key == "gatewayB") s.localGatewayB = text;
     else if (key == "sync") {
-        if (m_receivers.directLink) return;
         s.timeSync = Iec61850TimeSyncConfigPolicy::modeName(value.toBool());
-        m_timeSyncStatus = value.toBool() ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
+        m_timeSyncStatus = value.toBool() ? QStringLiteral("已启用 · 建立通道时开始对时") : QStringLiteral("未启用 · 使用本地时钟");
     }
     else if (key == "sntpIp") s.sntpServer = text;
     else if (key == "sntpCard") s.sntpInterface = text;
+    else if (key == "sntpSide") {
+        if (!QStringList{"other", "uplink", "downlink", "downlinkB"}.contains(text)) return;
+        m_sntpSide = text;
+    }
     else return;
     if (notify) emit changed();
 }
@@ -1151,7 +1366,8 @@ void NetworkPageState::setReceiver(int index, const QString &key, const QString 
 { updateReceiver(index, key, value, true); }
 void NetworkPageState::setReceiverDraft(int index, const QString &key, const QString &value)
 {
-    if (key != QLatin1String("ip") && key != QLatin1String("ipB")) return;
+    if (key != QLatin1String("ip") && key != QLatin1String("ipB")
+        && key != QLatin1String("localIp") && key != QLatin1String("localMask")) return;
     updateReceiver(index, key, value, false);
 }
 void NetworkPageState::updateReceiver(int index, const QString &key, const QString &value, bool notify)
@@ -1161,7 +1377,21 @@ void NetworkPageState::updateReceiver(int index, const QString &key, const QStri
     if (key == "role" && (value == "remote" || value == "backend")) row.role = value;
     else if (key == "ip") row.ip = value.trimmed();
     else if (key == "ipB") row.ipB = value.trimmed();
-    else if (key == "directInterface") row.directInterface = value.trimmed();
+    else if (key == "localIp") row.localIp = value.trimmed();
+    else if (key == "localMask") row.localMask = value.trimmed();
+    else if (key == "directInterface") {
+        const auto selected = value.trimmed();
+        if (row.directInterface != selected) {
+            row.directInterface = selected;
+            row.localIp.clear(); row.localMask = QStringLiteral("255.255.255.0");
+            for (const auto &card : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
+                if (card.name != selected) continue;
+                row.localIp = card.ip;
+                if (!card.netmask.isEmpty()) row.localMask = card.netmask;
+                break;
+            }
+        }
+    }
     else if (key == "enabled") row.enabled = value == "true";
     else return;
     if (notify) { emit receiversChanged(); emit changed(); }
@@ -1209,9 +1439,39 @@ void NetworkPageState::filterIeds(const QString &text, bool dualNetwork)
     m_iedFilter.setFilterRole(dualNetwork ? NetworkIedModel::SearchBRole : NetworkIedModel::SearchARole);
     m_iedFilter.setFilterFixedString(text.trimmed());
 }
+QString NetworkPageState::networkCardConflict() const
+{
+    if (!channel104Supported() || !serverSupported()) return {};
+    if (!m_receivers.directLink) return {};
+    auto receivers = m_receivers;
+    receivers.switchInterface = m_config.server.netcard;
+    receivers.switchInterfaceB = m_config.server.netcardB;
+    for (const auto &settings : clientNetworkSettings()) {
+        const auto error = Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation(
+            settings.netcard, receivers, m_config.server.netType == "B", m_config.server.dualNetworkEnabled);
+        if (!error.isEmpty()) return error;
+    }
+    return {};
+}
 QString NetworkPageState::validate104() const
 {
     const auto &c = m_config.client;
+    const auto settings = clientNetworkSettings();
+    if (settings.isEmpty()) return QStringLiteral("请启用至少一个 104 通道。");
+    QSet<QString> cards, localAddresses;
+    for (const auto &network : settings) {
+        const auto networkError = NetworkStaticConfiguration::validate(network);
+        if (!networkError.isEmpty()) return QStringLiteral("104 网络设置：") + networkError;
+        if (cards.contains(network.netcard) || localAddresses.contains(network.ip))
+            return QStringLiteral("各 104 上行的网卡和本机 IP 不能重复。");
+        cards.insert(network.netcard); localAddresses.insert(network.ip);
+        bool found = false;
+        for (const auto &row : m_interfaces)
+            if (row.toMap().value("name").toString() == network.netcard) { found = true; break; }
+        if (!found) return QStringLiteral("104 所选网卡不可用，请重新选择。");
+    }
+    const auto conflict = networkCardConflict();
+    if (!conflict.isEmpty()) return conflict;
     if ((c.commonAddressSize != 1 && c.commonAddressSize != 2)
         || (c.commonAddressSize == 1 && (c.asdu < 1 || c.asdu > 254)))
         return QStringLiteral("1 字节公共地址（CA）须为 1–254；公共地址长度须为 1 或 2 字节。");
@@ -1231,14 +1491,51 @@ QString NetworkPageState::validate104() const
         if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }
+    if (m_receivers.directLink) {
+        for (const auto &entry : devices()) {
+            const auto row = entry.toMap();
+            if (row.value("channelIndex").toInt() < 0 || !row.value("enabled").toBool()) continue;
+            const auto remote = row.value("ip104").toString();
+            const auto local = row.value("clientIp").toString();
+            if (remote == local || !Iec61850NetworkValidation::isSameSubnet(remote, local, row.value("clientMask").toString()))
+                return QStringLiteral("104 远端 IP 与本机 IP 必须不同且属于同一网段。");
+        }
+    }
     if (used.isEmpty() || !c.channels.value(c.activeChannel).enabled) return QStringLiteral("请启用至少一个通道，并选择一个已启用的当前通道。");
+    if (!serverSupported()) {
+        Iec61850TimeSyncConfig sync;
+        const auto error = resolveTimeSync(&sync);
+        if (!error.isEmpty()) return error;
+    }
     return {};
 }
 QString NetworkPageState::prepareServer()
 {
+    const auto conflict = networkCardConflict();
+    if (!conflict.isEmpty()) return conflict;
     auto &s = m_config.server;
+    if (projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck)) {
+        bool remote = false, backend = false;
+        for (const auto &entry : m_devices) {
+            const auto row = entry.toMap();
+            if (!row.value("enabled").toBool()) continue;
+            remote |= row.value("role") == "remote";
+            backend |= row.value("role") == "backend";
+        }
+        if (!remote || !backend) return QStringLiteral("站内远动校核需要启用远动机和监控后台。");
+    }
     if (m_receivers.directLink && !directLinkSupported())
         return QStringLiteral("当前系统不支持多网卡直连。");
+    if (m_receivers.directLink) {
+        bool carrierSelected = false;
+        for (const auto &entry : m_devices) {
+            const auto row = entry.toMap();
+            if (!row.value("enabled").toBool() || row.value("role") == "master") continue;
+            carrierSelected |= row.value("iedCarrier").toBool();
+        }
+        if (ProjectMode::uiPolicy(projectMode()).sequenceForwarding && !carrierSelected)
+            return QStringLiteral("请选择承载模拟 IED 的网卡。");
+    }
     if (m_selectedIeds.isEmpty()) return m_config.ieds.isEmpty()
         ? QStringLiteral("当前工程没有可模拟的 IED，请先导入 SCD 文件。")
         : QStringLiteral("当前 IED 模拟范围为空，请恢复工程范围。");
@@ -1249,42 +1546,21 @@ QString NetworkPageState::prepareServer()
     const bool useB = s.netType == "B";
     Iec61850NetworkSettings networkA{s.netcard, s.localIp, s.localMask, s.localGateway};
     Iec61850NetworkSettings networkB{s.netcardB, s.localIpB, s.localMaskB, s.localGatewayB};
+    constexpr bool rebuildInterfaces = true;
     QVector<Iec61850NetworkSettings> directNetworks;
     if (m_receivers.directLink) {
-        QString carrier;
-        bool hasEnabledReceiver = false;
+        const auto cards = NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader());
         for (const auto &receiver : m_receivers.receivers) {
-            if (receiver.enabled) { hasEnabledReceiver = true; carrier = receiver.directInterface.trimmed(); break; }
-        }
-        if (!hasEnabledReceiver)
-            return QStringLiteral("请至少启用一个接收方。");
-        if (carrier.isEmpty())
-            return QStringLiteral("请为第一个启用的接收方选择直连网卡。");
-        bool found = false;
-        for (const auto &card : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
-            if (card.name != carrier) continue;
-            if (card.ipv4Entries.isEmpty()) {
-                directNetworks.append({card.name, card.ip, card.netmask, {}});
-            } else {
-                for (const auto &entry : card.ipv4Entries)
-                    directNetworks.append({card.name, entry.ip, entry.netmask, {}});
-            }
-            found = true;
-            break;
-        }
-        if (!found)
-            return QStringLiteral("直连承载网卡 %1 不存在，请刷新网卡列表并重新选择。").arg(carrier);
-        QString networkError;
-        QVector<Iec61850NetworkSettings> validNetworks;
-        for (const auto &network : directNetworks) {
+            if (!receiver.enabled) continue;
+            const auto name = receiver.directInterface.trimmed();
+            const auto found = std::find_if(cards.cbegin(), cards.cend(), [&](const auto &card) { return card.name == name; });
+            if (found == cards.cend()) return receiver.name + QStringLiteral("：请选择存在的直连网卡。");
+            const Iec61850NetworkSettings network{name, receiver.localIp, receiver.localMask, receiver.localGateway};
             const auto error = Iec61850NetworkValidation::validate(network);
-            if (error.isEmpty()) validNetworks.append(network);
-            else if (networkError.isEmpty()) networkError = error;
+            if (!error.isEmpty()) return receiver.name + QStringLiteral(" 本机网络：") + error;
+            if (directNetworks.isEmpty()) directNetworks.append(network);
         }
-        if (validNetworks.isEmpty())
-            return QStringLiteral("直连承载网卡 %1 的 IPv4 地址或掩码无效：%2\n请在系统中配置该网卡的 IPv4 地址和掩码，或选择已配置的网卡后重试。")
-                .arg(carrier, networkError);
-        directNetworks = validNetworks;
+        if (directNetworks.isEmpty()) return QStringLiteral("请至少启用一个接收方。");
     }
     QVector<Iec61850IedAddressRow> rows;
     QVector<Iec61850ServiceEndpoint> endpoints;
@@ -1309,7 +1585,7 @@ QString NetworkPageState::prepareServer()
             ReceiverNetworkPlan candidate;
             const auto candidateError = ReceiverNetworkPlanPolicy::build(m_receivers,
                 useB ? networkA : network, useB ? network : networkB,
-                useB, s.dualNetworkEnabled, rows, &candidate);
+                useB, s.dualNetworkEnabled, rows, &candidate, rebuildInterfaces);
             if (!candidateError.isEmpty()) {
                 if (firstError.isEmpty()) firstError = candidateError;
                 continue;
@@ -1327,13 +1603,17 @@ QString NetworkPageState::prepareServer()
         if (useB) networkB = match; else networkA = match;
     } else {
         error = ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB,
-            useB, s.dualNetworkEnabled, rows, &m_plan);
+            useB, s.dualNetworkEnabled, rows, &m_plan, rebuildInterfaces);
         if (!error.isEmpty()) return error;
     }
-    // 直连暂不支持对时；保留交换机方案的设置，切回后仍可使用。
-    m_sync = {!m_receivers.directLink && Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync), s.sntpServer, s.sntpInterface};
-    error = Iec61850TimeSyncConfigPolicy::validateInput(m_sync, false, useB && !s.dualNetworkEnabled ? s.netcardB : s.netcard);
-    if (error.isEmpty()) error = Iec61850TimeSyncConfigPolicy::appendToPlan(m_sync, &m_plan);
+    if (channel104Supported() && m_receivers.directLink)
+        for (const auto &network : clientNetworkSettings()) m_plan.reserved104Interfaces.append(network.netcard.trimmed());
+    error = ReceiverNetworkPlanPolicy::validate(m_plan);
+    if (!error.isEmpty()) return error;
+    error = resolveTimeSync(&m_sync);
+    const bool independentSync = requiresIndependentTimeSync();
+    if (error.isEmpty() && independentSync) m_sync.enabled = false;
+    else if (error.isEmpty()) error = Iec61850TimeSyncConfigPolicy::appendToPlan(m_sync, &m_plan);
     if (!error.isEmpty()) return error;
     s.selectedIeds = m_selectedIeds; s.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(m_receivers);
     if (m_receivers.directLink) {
@@ -1344,6 +1624,7 @@ QString NetworkPageState::prepareServer()
             {"interface", network.netcard}, {"ip", network.ip}, {"mask", network.mask}});
         s.receiverNetworkJson = QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact));
     }
+    m_config.scdChanged = false;
     s.remoteDeviceClientIp.clear(); s.monitoringBackendClientIp.clear();
     for (const auto &r : m_receivers.receivers) if (r.enabled) {
         auto &ip = r.role == "remote" ? s.remoteDeviceClientIp : s.monitoringBackendClientIp;
@@ -1355,6 +1636,10 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized, bool ser
 {
     if (!(serverSection ? serverSupported() : channel104Supported())) {
         setMessage(serverSection, QStringLiteral("当前工程模式不使用此通道。")); emit serviceStartupAborted(); emit changed(); return;
+    }
+    if (serverSection && !startupAuthorized && requiresIndependentTimeSync() && !m_timeSyncActive) {
+        setMessage(true, QStringLiteral("请使用建立通道，先配置 104 网络并启动上行对时。"));
+        emit serviceStartupAborted(); emit changed(); return;
     }
     const bool startupEditable = startupAuthorized && startupInProgress() && canOperate() && m_ready
         && !parametersFrozen() && !busy() && m_preview.isEmpty()
@@ -1387,19 +1672,24 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized, bool ser
     const auto error = serverSection ? (serverPlanPrepared && startupInProgress() ? QString() : prepareServer()) : validate104();
     setMessage(serverSection, error);
     if (!error.isEmpty()) { emit configurationInvalid(serverSection); emit serviceStartupAborted(); emit changed(); return; }
-    m_config.client.netcard.clear(); m_config.client.ip.clear();
-    m_config.client.mask.clear(); m_config.client.gateway.clear();
     m_config.client.remoteIp = m_config.client.channels.value(m_config.client.activeChannel).remoteIp;
     QStringList endpoints;
     for (const auto &channel : m_config.client.channels) if (channel.enabled) endpoints.append(channel.remoteIp);
     const auto authorizationTarget = serverSection ? QStringLiteral("启动 61850：网卡 %1，%2 台 IED，%3 个接收方").arg(m_plan.legs.first().carrier).arg(m_selectedIeds.size()).arg(receivers().size()) : QStringLiteral("连接 104：%1，端口 %2").arg(endpoints.join(QStringLiteral("、"))).arg(m_config.client.remotePort);
     if (!startupAuthorized && !m_imports->accounts()->authorize(this, serverSection ? "START_61850_SERVICE" : "APPLY_NETWORK_104", authorizationTarget, [this,serverSection]{save(serverSection);})) return;
+    const auto receiverNetwork = !serverSection && !serverPlanPrepared ? receiverNetworkForSave() : QString{};
+    m_config.server.selectedIeds = m_selectedIeds.isEmpty()
+        ? QStringList{Iec61850DualNetworkPolicy::noIedSelectedSentinel()} : m_selectedIeds;
+    if (!serverSection && !serverPlanPrepared)
+        m_config.server.receiverNetworkJson = receiverNetwork;
+    serializeDevices();
     const auto copy = m_config;
+    const bool includeServer = serverSupported();
     if (serverSection) { m_serverStartupFailed = false; m_serverStartupPending = false; }
     m_busy = true; m_saveServer = serverSection; m_saveStartup = startupAuthorized;
     setMessage(serverSection, serverSection ? QStringLiteral("正在保存 61850 配置…") : QStringLiteral("正在保存 104 配置…"));
     if (!startupAuthorized) emit serviceStartupStarted();
-    m_saver.setFuture(QtConcurrent::run([copy, serverSection] { return ChannelConfigRepository::save(copy.directory, copy.client, copy.server, serverSection); }));
+    m_saver.setFuture(QtConcurrent::run([copy, includeServer] { return ChannelConfigRepository::saveUnified(copy.directory, copy.client, copy.server, includeServer); }));
     emit changed();
 }
 void NetworkPageState::connect104() { save(false); }
@@ -1410,7 +1700,8 @@ void NetworkPageState::disconnect104()
     emit serviceStartupAborted();
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kMasterStationSimulation)) { emit servicesStopRequested(); return; }
     m_imports->accounts()->invalidate(this); m_communication.manualDisconnect();
-    for (auto *client : m_clients) if (client) client->disconnect(); emit changed(); }
+    for (auto *client : m_clients) if (client) client->disconnect();
+    m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed(); }
 void NetworkPageState::startServer() { save(true); }
 void NetworkPageState::confirmNetwork(bool accepted)
 {
@@ -1448,7 +1739,7 @@ void NetworkPageState::confirmNetwork(bool accepted)
 }
 void NetworkPageState::restoreNetwork()
 {
-    if (!serverSupported() || parametersFrozen() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
+    if ((!serverSupported() && !channel104Supported()) || parametersFrozen() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
     refreshRecovery();
     if (!recoveryPending()) { setMessage(true, QStringLiteral("没有待清理的临时网络配置。")); emit changed(); return; }
     if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("清理本机临时网络配置"),[this]{restoreNetwork();})) return;
@@ -1697,7 +1988,7 @@ void NetworkPageState::stopServer()
     m_serverStartupFailed = false;
     m_serverStartupPending = false;
     if (m_server) m_server->stopServer();
-    m_network.stopTimeSync(); emit changed();
+    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed();
 }
 
 void NetworkPageState::finishStopServices()
@@ -1717,7 +2008,7 @@ void NetworkPageState::finishStopServices()
     m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
-    m_network.stopTimeSync(); emit changed();
+    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed();
 }
 
 quint64 NetworkPageState::requestInterrogation(int channel)

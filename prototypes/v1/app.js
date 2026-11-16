@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pages=[['import','数据导入'],['validation','静态校验'],['network','通道建立'],['simulation','数据模拟'],['report','查看报告']];
-const state={connected:false,server:false,dual:false,active:0,channels:[{enabled:true,ip:'192.0.2.21'},{enabled:true,ip:'198.51.100.22'},{enabled:false,ip:''},{enabled:false,ip:''}],receivers:[{role:'远动机',ip:'192.0.2.21',ipB:''},{role:'监控后台',ip:'192.0.2.30',ipB:''}],ieds:[{name:'C_B5011X',ip:'192.0.2.11',ipB:'198.51.100.11',selected:true},{name:'C_G4500X',ip:'192.0.2.12',ipB:'198.51.100.12',selected:true},{name:'C_M5001',ip:'192.0.2.13',ipB:'198.51.100.13',selected:true}],validated:false,running:false,results:[],logs:[],tab:'站内远动校核'};
+const state={connected:false,server:false,dual:false,directLink:false,directLinkVisited:false,active:0,channels:[{enabled:true,ip:'192.0.2.21'},{enabled:true,ip:'198.51.100.22'},{enabled:false,ip:''},{enabled:false,ip:''}],receivers:[{role:'远动机',ip:'192.0.2.21',ipB:''},{role:'监控后台',ip:'198.51.100.30',ipB:''}],ieds:[{name:'C_B5011X',ip:'192.0.2.11',ipB:'198.51.100.11',selected:true},{name:'C_G4500X',ip:'192.0.2.12',ipB:'198.51.100.12',selected:true},{name:'C_M5001',ip:'192.0.2.13',ipB:'198.51.100.13',selected:true}],validated:false,running:false,results:[],logs:[],tab:'站内远动校核'};
 const fileData=[{name:'SCD',desc:'SCD 相关数据文件',file:'示例变电站.scd',counts:[60552,12194,0,2000],loaded:true},{name:'RCD',desc:'RCD 相关数据文件',file:'示例远动配置.rcd',counts:[4028,389,181,0],loaded:true},{name:'主站点表',desc:'主站点信息数据文件',file:'500kV 示例站点表.xlsx',counts:[4100,393,181,0],loaded:true},{name:'CIME',desc:'CIME 相关数据文件',file:'尚未选择文件',counts:[0,0,0,0],loaded:false}];
 const pointNames=['全站事故总信号','1号主变5011开关合位','1号主变5011开关分位','5011开关控制回路断线','5011开关储能未完成','5011 A相开关位置','5011 B相开关位置','5011 C相开关位置','5011-1刀闸位置','5011-2刀闸位置','5011保护装置告警','5011测控装置通信中断'];
 let timer=null,toastTimer=null,selectedFile=0;
@@ -25,21 +25,215 @@ function validIp(ip){const parts=ip.split('.');return parts.length===4&&parts.ev
 function validMask(value){const parts=value.split('.');if(parts.length!==4||parts.some(p=>!/^\d{1,3}$/.test(p)||String(Number(p))!==p||+p>255))return false;const bits=parts.map(p=>(+p).toString(2).padStart(8,'0')).join('');return /^1+0*$/.test(bits)}
 function updateConnection(){ $('#connect104').textContent=state.connected?'断开全部连接':'保存并连接';$('#start-server').textContent=state.server?'停止服务':'▷ 保存并启动';$('#connection-status').textContent=`104 ${state.connected?'已连接 · 当前远动机 '+(state.active+1):'未连接'}　|　61850 ${state.server?'运行中':'未启动'}`;$('#sntp-status').textContent=$('#sntp-enabled').checked?(state.server?'模拟对时成功 · '+$('#sntp-card').value:'待启动对时'):'未启用 · 使用本地时钟';updateSubtitle();document.dispatchEvent(new Event('prototype-connection-change'))}
 $('#connect104').onclick=()=>{if(state.running)return toast('请先暂停模拟对点');if(!state.connected){const enabled=state.channels.filter(x=>x.enabled);if(!enabled.length||state.active<0)return toast('至少启用一路并选择当前通道');if(enabled.some(x=>!validIp(x.ip)))return toast('请填写有效的远动机 IPv4 地址');if(new Set(enabled.map(x=>x.ip)).size!==enabled.length)return toast('远动机 IP 地址不能重复');if(!$('#port104').checkValidity()||!$('#asdu104').checkValidity()||!$('#timeout104').checkValidity())return toast('请检查协议参数范围')}state.connected=!state.connected;$$('.protocol input,.protocol select').forEach(x=>x.disabled=state.connected);renderChannels();updateConnection();log(state.connected?'104 已模拟连接，当前通道：远动机 '+(state.active+1):'104 全部通道已断开','log.comm');saveDraft()};
-function renderReceivers(){ $('#receiver-count').textContent=`${state.receivers.length} 台`;$('#receivers').innerHTML=state.receivers.map((r,i)=>`<div class="receiver-card"><div class="row"><span>设备 ${i+1}</span><button class="delete" data-delete="${i}" aria-label="删除接收设备 ${i+1}" ${state.server?'disabled':''}>×</button></div><div class="form-grid"><label>设备类型<select data-receiver="${i}" data-key="role" ${state.server?'disabled':''}><option ${r.role==='远动机'?'selected':''}>远动机</option><option ${r.role==='监控后台'?'selected':''}>监控后台</option></select></label><label>${state.dual?'A 网设备 IP':'设备 IP'}<input data-receiver="${i}" data-key="ip" value="${escapeHtml(r.ip)}" placeholder="填写接收设备 IP" ${state.server?'disabled':''}></label>${state.dual?`<label>B 网设备 IP<input data-receiver="${i}" data-key="ipB" value="${escapeHtml(r.ipB)}" placeholder="填写 B 网设备 IP" ${state.server?'disabled':''}></label>`:''}</div></div>`).join('') }
-$('#receivers').addEventListener('input',e=>{if(e.target.dataset.receiver!==undefined){state.receivers[+e.target.dataset.receiver][e.target.dataset.key]=e.target.value}});
-$('#receivers').addEventListener('click',e=>{const b=e.target.closest('[data-delete]');if(b){state.receivers.splice(+b.dataset.delete,1);renderReceivers()}});
-$('#add-receiver').onclick=()=>{state.receivers.push({role:'远动机',ip:'',ipB:''});renderReceivers();$('#receivers .receiver-card:last-child input').focus()};
-function setDual(dual){state.dual=dual;$('#single').classList.toggle('selected',!dual);$('#dual').classList.toggle('selected',dual);$('#single').setAttribute('aria-pressed',String(!dual));$('#dual').setAttribute('aria-pressed',String(dual));$('#card-b-field').hidden=!dual;$$('.dual-field').forEach(el=>el.hidden=!dual);renderReceivers();renderIeds()}
+function usesDeviceLinks(){ return true; }
+function enabled104Remotes(){ return state.receivers.filter(r=>r.enabled!==false&&r.role===($('#mode').value==='主厂站自动对点'?'主站对点模块':'远动机')); }
+function enabledTimeRemotes(){ return state.receivers.filter(r=>r.enabled!==false&&r.role==='远动机'); }
+function deviceHas61850(r){ return $('#mode').value!=='主站模拟预验收' && r.role!=='主站对点模块'; }
+function splitStationRemote(r){ return $('#mode').value==='站内远动校核'&&r.role==='远动机'; }
+function masterMode(){ return $('#mode').value==='主厂站自动对点'; }
+function isIedAddressCarrier(r){ const carrier=state.receivers.findIndex(item=>item.enabled!==false&&deviceHas61850(item)&&($('#mode').value!=='顺序转发'||item.iedCarrier));return deviceHas61850(r)&&carrier>=0&&(r.index===undefined?state.receivers[carrier]===r:r.index===carrier); }
+function deviceHas104(r){ return $('#mode').value==='主厂站自动对点'?r.role==='主站对点模块':$('#mode').value!=='顺序转发'&&r.role==='远动机'; }
+function remoteDisplayName(remote){ const matches=state.receivers.filter(r=>r.role==='远动机'); return '远动机'+(matches.length>1?' '+(matches.indexOf(remote)+1):''); }
+function directTimeRemote(){ const remotes=enabledTimeRemotes(); return ($('#mode').value==='站内远动校核'||$('#mode').value==='主站模拟预验收'?enabled104Remotes()[state.active]:remotes[0])||null; }
+function initializeDirectReceivers(){
+ const initializeCarrier=$('#mode').value==='顺序转发'&&!state.receivers.some(r=>typeof r.iedCarrier==='boolean');
+ const firstCarrier=initializeCarrier?state.receivers.findIndex(r=>r.enabled!==false&&deviceHas61850(r)):-1;
+ state.receivers.forEach((r,i)=>{
+  if(initializeCarrier) r.iedCarrier=i===firstCarrier;
+  if(r.directInterface===undefined) r.directInterface=i===0?'以太网 1 · eth0':i===1?'以太网 2 · eth1':'';
+  if(r.localIp===undefined) r.localIp=validIp(r.ip)?r.ip.split('.').slice(0,3).join('.')+'.10':'';
+  if(r.localMask===undefined) r.localMask='255.255.255.0';
+  if(r.gateway===undefined) r.gateway='';
+  if(splitStationRemote(r)){
+   if(r.uplinkIp===undefined) r.uplinkIp=i===0?'203.0.113.21':'';
+   if(r.uplinkInterface===undefined) r.uplinkInterface=i===0?'以太网 3 · eth2':'';
+   if(r.uplinkLocalIp===undefined) r.uplinkLocalIp=i===0?'203.0.113.10':'';
+   if(r.uplinkMask===undefined) r.uplinkMask='255.255.255.0';
+   if(r.uplinkGateway===undefined) r.uplinkGateway='';
+   if(r.sntpSide===undefined) r.sntpSide='';
+  }
+ });
+}
+function syncDeviceLinks(preferredRemote){
+ if(!usesDeviceLinks()) return;
+ const remotes=enabled104Remotes();
+ state.channels=Array.from({length:4},(_,i)=>({enabled:i<remotes.length,ip:(remotes[i]&&splitStationRemote(remotes[i])?remotes[i].uplinkIp:remotes[i]?.ip)||''}));
+ if(preferredRemote) state.active=remotes.includes(preferredRemote)?remotes.indexOf(preferredRemote):(remotes.length?0:-1);
+ if(!state.channels[state.active]?.enabled) state.active=state.channels.findIndex(c=>c.enabled);
+ if(remotes[0]&&!splitStationRemote(remotes[0])&&state.directLink) {
+  $('#client-card').value=state.directLink?(remotes[0].directInterface||''):$('#server-card').value;
+  $('#client-ip').value=state.directLink?(remotes[0].localIp||''):$('#service-ip').value;
+  $('#client-mask').value=state.directLink?(remotes[0].localMask||''):$('#mask').value;
+  $('#client-gateway').value=state.directLink?(remotes[0].gateway||''):$('#station-shared-gateway').value;
+ }
+ renderChannels();
+}
+function renderStationRemoteFields(r,i,cards,locked){
+ const disabled=locked?'disabled':'';
+ const input=(key,label,placeholder='')=>`<label class="${['uplinkIp','ip','ipB'].includes(key)?`device-address ${state.dual&&key!=='uplinkIp'?'dual-address':''}`:''}">${label}<input data-receiver="${i}" data-key="${key}" value="${escapeHtml(r[key]||'')}" placeholder="${placeholder}" ${disabled}></label>`;
+ const nic=(key)=>`<label class="${key==='directInterface'?'receiver-nic-wide':''}">本机网卡<select data-receiver="${i}" data-key="${key}" ${disabled}><option value="">请选择网卡</option>${cards.map(card=>`<option value="${escapeHtml(card)}" ${r[key]===card?'selected':''}>${escapeHtml(card.split(' · ').reverse().join(' · '))}</option>`).join('')}</select></label>`;
+ const advanced=(mask,gateway,side,key)=>`<div class="device-advanced-panel" id="network-advanced-${i}-${key}" data-advanced-panel hidden><strong class="device-advanced-title">${side}</strong><div class="form-grid">${input(mask,'子网掩码')}${input(gateway,'默认网关（选填）','可留空')}</div></div>`;
+ const advancedButton=(side,key)=>`<button type="button" class="device-advanced-button" data-advanced-trigger aria-expanded="false" aria-controls="network-advanced-${i}-${key}">${side} · 掩码与网关 <span aria-hidden="true">⌄</span></button>`;
+ const dual=!state.directLink&&state.receivers.find(item=>item.role==='远动机')===r?`<div class="segmented master-device-dual" aria-label="61850 网络"><button type="button" data-master-dual="false" aria-pressed="${!state.dual}" class="${!state.dual?'selected':''}" ${disabled}>单网</button><button type="button" data-master-dual="true" aria-pressed="${state.dual}" class="${state.dual?'selected':''}" ${disabled}>双网</button></div>`:'';
+ return `<div class="device-legs"><div class="device-leg"><div class="device-leg-title"><strong>104 上行</strong><span>连接远动机</span></div><div class="form-grid receiver-fields">${input('uplinkIp','远动机上行 IP','填写 104 上行 IP')}${state.directLink?`${nic('uplinkInterface')}${input('uplinkLocalIp','本机 IP','填写本机上行 IP')}`:''}</div></div><div class="device-leg"><div class="device-leg-title master-device-title"><strong>61850 下行</strong><span>接收模拟 IED 数据</span>${dual}</div><div class="form-grid receiver-fields">${input('ip',state.dual?'远动机 A 网 IP':'远动机下行 IP','填写 61850 下行 IP')}${state.dual?input('ipB','远动机 B 网 IP','填写 B 网设备 IP'):''}${state.directLink?`${nic('directInterface')}${isIedAddressCarrier(r)?'':input('localIp','本机 IP','填写本机 IP')}`:''}</div><p class="master-network-hint" data-ied-peer="${i}" aria-live="polite"></p></div></div>${state.directLink?`<div class="device-advanced"><div class="device-advanced-controls">${advancedButton('104 上行','uplink')}${advancedButton('61850 下行','downlink')}</div>${advanced('uplinkMask','uplinkGateway','104 上行','uplink')}${advanced('localMask','gateway','61850 下行','downlink')}</div>`:''}`;
+}
+function render61850DeviceFields(r,i,cards,locked){
+ const disabled=locked?'disabled':'';
+ const input=(key,label,placeholder='')=>`<label class="${['ip','ipB'].includes(key)?`device-address ${state.dual?'dual-address':''}`:''}">${label}<input data-receiver="${i}" data-key="${key}" value="${escapeHtml(r[key]||'')}" placeholder="${placeholder}" ${disabled}></label>`;
+ const card=`<label class="${isIedAddressCarrier(r)?'receiver-nic-wide':''}">本机网卡<select data-receiver="${i}" data-key="directInterface" ${disabled}><option value="">请选择网卡</option>${cards.map(item=>`<option value="${escapeHtml(item)}" ${r.directInterface===item?'selected':''}>${escapeHtml(item.split(' · ').reverse().join(' · '))}</option>`).join('')}</select></label>`;
+ return `<div class="device-leg monitor-leg"><div class="device-leg-title"><strong>61850 接入</strong><span>接收模拟 IED 数据</span></div><div class="form-grid receiver-fields">${input('ip',state.dual?`${r.role} A 网 IP`:`${r.role} IP`,`填写${r.role} IP`)}${state.dual?input('ipB',`${r.role} B 网 IP`,'填写 B 网设备 IP'):''}${state.directLink?`${card}${isIedAddressCarrier(r)?'':input('localIp','本机 IP','填写本机 IP')}`:''}</div><p class="master-network-hint" data-ied-peer="${i}" aria-live="polite"></p></div>${state.directLink?`<div class="device-advanced monitor-advanced"><div class="device-advanced-controls"><button type="button" class="device-advanced-button" data-advanced-trigger aria-expanded="false" aria-controls="network-advanced-${i}-monitor">61850 接入 · 掩码与网关 <span aria-hidden="true">⌄</span></button></div><div class="device-advanced-panel" id="network-advanced-${i}-monitor" data-advanced-panel hidden><strong class="device-advanced-title">61850 接入</strong><div class="form-grid">${input('localMask','子网掩码')}${input('gateway','默认网关（选填）','可留空')}</div></div></div>`:''}`;
+}
+function renderMasterDeviceFields(r,i,cards,locked){
+ const disabled=locked?'disabled':'', isRemote=r.role==='远动机';
+ const field=(key,label,placeholder='')=>`<label class="${key==='ip'&&(!isRemote||!state.dual)?'device-address':''}">${label}<input data-receiver="${i}" data-key="${key}" value="${escapeHtml(r[key]||'')}" placeholder="${placeholder}" ${disabled}></label>`;
+ const sharedInput=(id,label,placeholder='')=>`<label>${label}<input data-shared-field="${id}" value="${escapeHtml($('#'+id).value)}" placeholder="${placeholder}" ${disabled}></label>`;
+ const directSelect=`<label class="${isRemote?'receiver-nic-wide':''}">本机网卡<select data-receiver="${i}" data-key="directInterface" ${disabled}><option value="">请选择网卡</option>${cards.map(card=>`<option value="${escapeHtml(card)}" ${r.directInterface===card?'selected':''}>${escapeHtml(card.split(' · ').reverse().join(' · '))}</option>`).join('')}</select></label>`;
+ const network=state.directLink?`${directSelect}${isRemote?'':field('localIp','本机 IP','填写本机 IP')}`:'';
+ const advancedFields=state.directLink?`${field('localMask','子网掩码')}${field('gateway','默认网关（选填）','可留空')}`:isRemote?`${sharedInput('mask',state.dual?'A 网子网掩码':'子网掩码')}${sharedInput('station-shared-gateway',state.dual?'A 网网关（选填）':'网关（选填）','可留空')}${state.dual?`${sharedInput('master-mask-b','B 网子网掩码')}${sharedInput('master-gateway-b','B 网网关（选填）','可留空')}`:''}`:`${sharedInput('client-mask','子网掩码')}${sharedInput('client-gateway','默认网关（选填）','可留空')}`;
+ const side=isRemote?'61850 接入':'104 连接', id=`network-advanced-${i}-master`;
+ const dual=isRemote&&!state.directLink?`<div class="segmented master-device-dual" aria-label="61850 网络"><button type="button" data-master-dual="false" aria-pressed="${!state.dual}" class="${!state.dual?'selected':''}" ${disabled}>单网</button><button type="button" data-master-dual="true" aria-pressed="${state.dual}" class="${state.dual?'selected':''}" ${disabled}>双网</button></div>`:'';
+ return `<div class="device-leg"><div class="device-leg-title master-device-title"><strong>${side}</strong><span>${isRemote?'接收模拟 IED 数据':'接收主站点位'}</span>${dual}</div><div class="form-grid receiver-fields">${field('ip',isRemote?(state.dual?'远动机 A 网 IP':'远动机 IP'):'主站对点模块 IP','填写设备 IP')}${isRemote&&state.dual?field('ipB','远动机 B 网 IP','填写 B 网设备 IP'):''}${network}</div><p class="master-card-conflict" data-master-conflict="${i}" role="alert" hidden>所选网卡与另一连接重复，请更换网卡。</p>${isRemote&&!state.directLink?'<p class="master-network-hint" id="master-network-hint" aria-live="polite"></p>':''}</div><div class="device-advanced monitor-advanced"><div class="device-advanced-controls"><button type="button" class="device-advanced-button" data-advanced-trigger aria-expanded="false" aria-controls="${id}">${side} · 掩码与网关 <span aria-hidden="true">⌄</span></button></div><div class="device-advanced-panel" id="${id}" data-advanced-panel hidden><strong class="device-advanced-title">${side}</strong><div class="form-grid">${advancedFields}</div>${isRemote&&!state.directLink?'<p class="master-route-note">网关用于跨网段路由；实际访问需现场网络具备相应路由。</p>':''}</div></div>`;
+}
+function updateIedNetworkHints(){
+ const ieds=state.ieds.filter(ied=>ied.selected);
+ const number=ip=>ip.split('.').reduce((value,part)=>(value*256+Number(part))>>>0,0);
+ function textFor(remote){
+  const sides=state.dual?[['A 网','ip','mask'],['B 网','ipB','master-mask-b']]:[['','ip','mask']];
+  const parts=sides.map(([label,key,maskId])=>{const ip=remote?.[key]||'',mask=state.directLink?(remote?.localMask||''):$('#'+maskId).value,addresses=ieds.map(ied=>ied[key]||'');if(!validIp(ip)||!validMask(mask)||addresses.some(address=>!validIp(address)))return `${label?label+'：':''}地址待检查`;const different=addresses.filter(address=>(number(address)&number(mask))!==(number(ip)&number(mask))).length;return `${label?label+'：':''}${different?`${different} 台 IED 地址跨网段，需确认双向路由`:'IED 与设备地址同网段'}`});
+  let text=ieds.length?'按所填掩码估算：'+parts.join('；'):'尚未选择模拟 IED';
+  if(state.directLink&&remote&&!isIedAddressCarrier(remote)&&validIp(remote.localIp||'')&&validMask(remote.localMask||'')&&ieds.some(ied=>validIp(ied.ip||'')&&(number(ied.ip)&number(remote.localMask))===(number(remote.localIp)&number(remote.localMask))))text+='；多网卡网段重叠，需确认路由';
+  return text;
+ }
+ const hint=$('#master-network-hint');if(hint)hint.textContent=textFor(state.receivers.find(r=>r.role==='远动机'&&r.enabled!==false));
+ $$('[data-ied-peer]').forEach(item=>{item.textContent=textFor(state.receivers[Number(item.dataset.iedPeer)])});
+}
+function renderReceivers(){
+ $('#receiver-count').textContent=`${state.receivers.length} 台`;
+ const remotes=enabled104Remotes();
+ $('#receivers').innerHTML=state.receivers.map((r,i)=>{
+  const enabled=r.enabled!==false, locked=state.server||state.connected||!enabled;
+  const cards=['以太网 1 · eth0','以太网 2 · eth1','以太网 3 · eth2','以太网 4 · eth3'];
+  const sameRole=state.receivers.filter(item=>item.role===r.role);
+  const roleNumber=sameRole.length>1?' '+(state.receivers.slice(0,i+1).filter(item=>item.role===r.role).length):'';
+  const activeIndex=remotes.indexOf(r);
+  const currentChoice=r.role==='远动机'&&remotes.length>1&&activeIndex>=0?(activeIndex===state.active?'<span class="current-device-badge">当前对点</span>':`<button type="button" class="set-current-device" data-set-current="${i}" ${locked?'disabled':''}>设为当前对点</button>`):'';
+  const timeChoice=r===directTimeRemote()?`<label class="remote-time-choice" title="启用 SNTP 对时"><input type="checkbox" data-remote-time ${$('#sntp-enabled').checked?'checked':''} ${locked?'disabled':''}>SNTP 对时</label>`:'';
+  const carrierChoice=$('#mode').value==='顺序转发'&&state.directLink?`<label class="ied-carrier-choice"><input type="radio" name="sequence-ied-carrier" data-ied-carrier="${i}" ${r.iedCarrier?'checked':''} ${locked?'disabled':''}>IED 网卡</label>`:'';
+  const required=($('#mode').value==='站内远动校核'&&sameRole[0]===r)||(masterMode()&&r.role!=='监控后台'&&sameRole[0]===r)||($('#mode').value==='主站模拟预验收'&&sameRole[0]===r);
+  const protocols=[deviceHas104(r)?'104':'',deviceHas61850(r)?'61850':''].filter(Boolean).map(p=>`<span class="protocol-pill">${p}</span>`).join('');
+  const icon=r.role==='监控后台'?'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/>':r.role==='主站对点模块'?'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>':'<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/>';
+  return `<article class="receiver-card ${splitStationRemote(r)?'split-remote':''}"><div class="row device-card-header"><div class="device-identity"><span class="device-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span><div class="device-heading"><label class="receiver-enable">${required?'':`<input type="checkbox" data-receiver="${i}" data-key="enabled" ${enabled?'checked':''} ${state.server||state.connected?'disabled':''}>`}${escapeHtml(r.role)+roleNumber}</label><div class="device-protocols">${protocols}</div></div></div><span class="receiver-header-actions">${carrierChoice}${timeChoice}${currentChoice}${required?'':`<button class="delete" data-delete="${i}" aria-label="删除${escapeHtml(r.role)}" ${state.server||state.connected?'disabled':''}>×</button>`}</span></div>${masterMode()&&['主站对点模块','远动机'].includes(r.role)?renderMasterDeviceFields(r,i,cards,locked):splitStationRemote(r)?renderStationRemoteFields(r,i,cards,locked):(r.role==='监控后台'||($('#mode').value==='顺序转发'&&r.role==='远动机'))?render61850DeviceFields(r,i,cards,locked):`<div class="form-grid receiver-fields"><label class="device-address ${state.dual&&deviceHas61850(r)?'dual-address':''}">${state.dual?'A 网设备 IP':$('#mode').value==='主站模拟预验收'?'远动机 IP':'设备 IP'}<input data-receiver="${i}" data-key="ip" value="${escapeHtml(r.ip)}" placeholder="填写设备 IP" ${locked?'disabled':''}></label>${state.dual&&deviceHas61850(r)?`<label>B 网设备 IP<input data-receiver="${i}" data-key="ipB" value="${escapeHtml(r.ipB)}" placeholder="填写 B 网设备 IP" ${locked?'disabled':''}></label>`:''}${state.directLink?`<label>本机网卡<select data-receiver="${i}" data-key="directInterface" ${locked?'disabled':''}><option value="">请选择网卡</option>${cards.map(card=>`<option value="${escapeHtml(card)}" ${r.directInterface===card?'selected':''}>${escapeHtml(card)}</option>`).join('')}</select></label>${isIedAddressCarrier(r)?'':`<label>本机 IP<input data-receiver="${i}" data-key="localIp" value="${escapeHtml(r.localIp||'')}" placeholder="填写本机 IP" ${locked?'disabled':''}></label>`}<details class="receiver-advanced receiver-card-wide"><summary>子网掩码与网关</summary><div class="form-grid"><label>子网掩码<input data-receiver="${i}" data-key="localMask" value="${escapeHtml(r.localMask||'255.255.255.0')}" ${locked?'disabled':''}></label><label>默认网关（选填）<input data-receiver="${i}" data-key="gateway" value="${escapeHtml(r.gateway||'')}" placeholder="可留空" ${locked?'disabled':''}></label></div></details>`:''}</div>${deviceHas61850(r)?`<p class="master-network-hint" data-ied-peer="${i}" aria-live="polite"></p>`:''}`}</article>`;
+ }).join('');
+ renderTimeSettings();updateIedNetworkHints();
+}
+function timeSource(remote){
+ const savedSide=remote ? (remote.sntpSide || 'other') : '';
+ const side=savedSide==='downlinkB'&&!state.dual?'downlink':savedSide;
+ if(side==='other') return {side,ip:remote.sntpIp||'',card:state.directLink?(remote.sntpCard||''):$('#switch-card').value};
+ const up=side==='uplink', ip=side ? (up ? remote?.uplinkIp : side==='downlinkB'?remote?.ipB:remote?.ip) : '';
+ const card=!side ? '' : state.directLink ? (up ? remote?.uplinkInterface : remote?.directInterface) : $(up || $('#mode').value==='主站模拟预验收' ? '#client-card' : '#server-card').value;
+ return {side,ip:ip||'',card:card||''};
+}
+function renderTimeSettings(){
+ const panel=$('#station-sntp-settings'), remote=directTimeRemote();
+ panel.hidden=!remote||!$('#sntp-enabled').checked;
+ if(panel.hidden){panel.innerHTML='';return}
+ const source=timeSource(remote), locked=state.connected||state.server||remote.enabled===false, disabled=locked?'disabled':'';
+ const cards=['以太网 1 · eth0','以太网 2 · eth1','以太网 3 · eth2','以太网 4 · eth3'];
+ panel.innerHTML=`<div class="station-sntp-heading"><strong>SNTP 对时设置</strong><span>${escapeHtml(remoteDisplayName(remote))}</span></div><div class="station-sntp-fields"><label>对时来源<select data-time-key="sntpSide" ${disabled}><option value="other" ${source.side==='other'?'selected':''}>对时 IP</option>${splitStationRemote(remote)?`<option value="uplink" ${source.side==='uplink'?'selected':''}>104 上行</option><option value="downlink" ${source.side==='downlink'?'selected':''}>${state.dual?'61850 下行（A 网）':'61850 下行'}</option>${state.dual?`<option value="downlinkB" ${source.side==='downlinkB'?'selected':''}>61850 下行（B 网）</option>`:''}`:`<option value="downlink" ${source.side==='downlink'?'selected':''}>远动机 IP</option>`}</select></label><label>对时 IP<input data-time-key="sntpIp" value="${escapeHtml(source.ip)}" placeholder="${source.side==='other'?'填写对时 IP':'随所选来源自动填写'}" ${source.side==='other'?'':'readonly'} ${disabled}></label><label>本机网卡${source.side==='other'&&state.directLink?`<select data-time-key="sntpCard" ${disabled}><option value="">请选择网卡</option>${cards.map(card=>`<option value="${escapeHtml(card)}" ${source.card===card?'selected':''}>${escapeHtml(card)}</option>`).join('')}</select>`:`<input data-time-card value="${escapeHtml(source.card)}" placeholder="随所选来源自动填写" readonly ${disabled}>`}</label></div>`;
+}
+$('#station-sntp-settings').addEventListener('input',e=>{const remote=directTimeRemote(), key=e.target.dataset.timeKey;if(remote&&key)remote[key]=e.target.value});
+$('#station-sntp-settings').addEventListener('change',e=>{if(e.target.dataset.timeKey==='sntpSide'){renderTimeSettings();updateConnection()}});
+$('#receivers').addEventListener('input',e=>{if(e.target.dataset.sharedField){$('#'+e.target.dataset.sharedField).value=e.target.value;updateIedNetworkHints();return}if(e.target.dataset.receiver!==undefined){const current=enabled104Remotes()[state.active], key=e.target.dataset.key;state.receivers[+e.target.dataset.receiver][key]=e.target.type==='checkbox'?e.target.checked:e.target.value;syncDeviceLinks(current);updateIedNetworkHints()}});
+$('#receivers').addEventListener('change',e=>{
+ if(e.target.dataset.iedCarrier!==undefined){const index=+e.target.dataset.iedCarrier;state.receivers.forEach((r,i)=>{r.iedCarrier=i===index});renderReceivers();updateConnection();$(`[data-ied-carrier="${index}"]`)?.focus();return}
+ if(e.target.dataset.sharedField){$('#'+e.target.dataset.sharedField).value=e.target.value;return}
+ if(e.target.hasAttribute('data-remote-time')){$('#sntp-enabled').checked=e.target.checked;renderReceivers();updateConnection();return}
+ if(['enabled'].includes(e.target.dataset.key)){syncDeviceLinks();if(!directTimeRemote())$('#sntp-enabled').checked=false;renderReceivers()}
+});
+$('#receivers').addEventListener('click',e=>{
+ const dualButton=e.target.closest('[data-master-dual]');if(dualButton){setDual(dualButton.dataset.masterDual==='true');return}
+ const advancedButton=e.target.closest('[data-advanced-trigger]');
+ if(advancedButton){
+  const group=advancedButton.closest('.device-advanced'), wasOpen=advancedButton.getAttribute('aria-expanded')==='true';
+  group.querySelectorAll('[data-advanced-trigger]').forEach(button=>{const open=!wasOpen&&button===advancedButton;button.setAttribute('aria-expanded',String(open));document.getElementById(button.getAttribute('aria-controls')).hidden=!open});
+  return;
+ }
+ const selected=e.target.closest('[data-set-current]');
+ if(selected&&!selected.disabled){const remote=state.receivers[+selected.dataset.setCurrent], index=enabled104Remotes().indexOf(remote);if(index>=0){state.active=index;renderChannels();renderReceivers();updateConnection()}return}
+ const b=e.target.closest('[data-delete]');if(b){const current=enabled104Remotes()[state.active];state.receivers.splice(+b.dataset.delete,1);syncDeviceLinks(current);if(!directTimeRemote())$('#sntp-enabled').checked=false;renderReceivers();updateConnection()}
+});
+function addDevice(role){if(masterMode())return;if(role==='远动机'&&$('#mode').value!=='顺序转发'&&state.receivers.filter(r=>r.role===role).length>=4)return;state.receivers.push({role,ip:'',ipB:'',enabled:true,directInterface:'',localIp:'',localMask:'255.255.255.0',gateway:''});initializeDirectReceivers();syncDeviceLinks();renderReceivers();updateConnection();$$('#receivers .receiver-card input[data-key="ip"]').at(-1)?.focus()}
+$('#add-receiver').onclick=()=>addDevice('远动机');
+$('#add-backend').onclick=()=>addDevice('监控后台');
+function syncSwitchInterface(){
+ if(state.directLink)return;
+ for(const id of ['client-card','server-card','server-card-b'])$('#'+id).value=$('#switch-card').value;
+}
+$('#switch-card').addEventListener('change',()=>{syncSwitchInterface();renderTimeSettings();updateConnection()});
+function renderAccessMode(){
+ syncSwitchInterface();
+ const stationSwitch=$('#mode').value==='站内远动校核'&&!state.directLink;
+ $('#server-card').parentElement.firstChild.textContent=usesDeviceLinks()&&!state.dual?'本机网卡':'服务网卡 A';
+ $('#service-ip').parentElement.firstChild.textContent=usesDeviceLinks()&&!state.dual?'本机 IP':'服务 IP A';
+ $('.server-network').classList.toggle('direct-access',state.directLink);
+ $('#server-network-mode').hidden=state.directLink;
+ $('#server-network-fields').hidden=true;
+ $('#server-network-hint').hidden=state.directLink;
+ $('#server-mask-field').hidden=state.directLink;
+ $('#service-ip').parentElement.hidden=usesDeviceLinks();
+ $('#service-ip-b').parentElement.hidden=usesDeviceLinks()||!state.dual;
+ $('#client-card').parentElement.hidden=!state.directLink;
+ $('#switch-network').hidden=state.directLink;
+ $('#switch-dual-hint').hidden=!state.dual;
+ $('#switch-dual-hint').textContent=stationSwitch?'61850 A、B 网地址共用一条物理链路，不具备链路冗余；隔离网络需先确认可达。':'A、B 网地址共用一条物理链路，不具备链路冗余。';
+ $('#single').textContent='单网';
+ $('#dual').textContent='双网';
+ $('#station-ied-source').hidden=true;
+ $('#client-ip').parentElement.firstChild.textContent='本机 IP';
+ $('#client-gateway').parentElement.firstChild.textContent=stationSwitch?'本机默认网关（选填）':'默认网关（选填）';
+ $('.client-network-advanced summary').firstChild.textContent=stationSwitch?'子网掩码与默认网关':'子网掩码与网关';
+ $('#station-downlink-shared .shared-advanced summary').firstChild.textContent=stationSwitch?'IED 地址掩码':'子网掩码与网关';
+ $('#station-shared-gateway').parentElement.hidden=stationSwitch;
+ $('#server-mask-field').firstChild.textContent=state.dual?'A 网子网掩码':'子网掩码';
+ $('#station-gateway-label').textContent=state.dual?'A 网网关（选填）':'网关（选填）';
+ $$('[data-station-dual-network]').forEach(el=>el.hidden=!state.dual);
+ $('[data-station-shared-b="master-gateway-b"]').parentElement.hidden=stationSwitch||!state.dual;
+ $$('[data-station-shared-b]').forEach(el=>{el.value=$('#'+el.dataset.stationSharedB).value});
+ $('.time-panel').hidden=(state.directLink&&!usesDeviceLinks())||$('#mode').value==='主站模拟预验收';
+ $('#access-options').hidden=false;
+ $('#access-direct').disabled=state.dual;
+ $('#access-direct').title=state.dual?'双网仅支持交换机接入，请先切换单网':'';
+ $('#access-direct-hint').hidden=!state.directLink;
+ $('#receiver-hint').hidden=state.directLink;
+ $('#access-switch').classList.toggle('selected',!state.directLink);
+ $('#access-direct').classList.toggle('selected',state.directLink);
+ $('#access-switch').setAttribute('aria-pressed',String(!state.directLink));
+ $('#access-direct').setAttribute('aria-pressed',String(state.directLink));
+}
+function setDual(dual){if(dual&&state.directLink)return;state.dual=dual;$('#single').classList.toggle('selected',!dual);$('#dual').classList.toggle('selected',dual);$('#single').setAttribute('aria-pressed',String(!dual));$('#dual').setAttribute('aria-pressed',String(dual));$('#card-b-field').hidden=!dual;$$('.dual-field').forEach(el=>el.hidden=!dual);renderAccessMode();renderReceivers();renderIeds();updateConnection()}
+function setDirectLink(direct){
+ if(state.server||state.dual||state.directLink===direct)return;
+ if(direct&&!state.directLinkVisited) state.directLinkVisited=true;
+ state.directLink=direct; if(direct) initializeDirectReceivers();
+ if(usesDeviceLinks()) syncDeviceLinks();
+ renderAccessMode();renderReceivers();updateConnection();
+}
 $('#single').onclick=()=>setDual(false);$('#dual').onclick=()=>setDual(true);
+$('#access-switch').onclick=()=>setDirectLink(false);$('#access-direct').onclick=()=>setDirectLink(true);
+$('#refresh-cards').onclick=()=>toast('已刷新演示网卡列表');
 function renderIeds(){
  $('#ied-count').textContent=`${state.ieds.filter(ied=>ied.selected).length} 台`;
 }
 $('#sntp-enabled').onchange=updateConnection;
-$('#start-server').onclick=()=>{if(state.running)return toast('请先暂停模拟对点');if(!state.server){if(!state.ieds.some(x=>x.selected)){ $('#ied-summary').focus();return toast('当前工程没有可模拟的 IED，请检查 SCD 导入。')}if(!validIp($('#service-ip').value)||!validMask($('#mask').value)){$('#service-ip').focus();return toast('请检查服务地址与掩码')}if(!state.receivers.length||state.receivers.some(r=>!validIp(r.ip)||(state.dual&&!validIp(r.ipB))))return toast('请为每个接收方填写有效的源 IP 地址');if(new Set(state.receivers.map(r=>r.ip)).size!==state.receivers.length)return toast('接收方源 IP 不能重复');if(state.dual&&($('#server-card').value===$('#server-card-b').value||!validIp($('#service-ip-b').value)))return toast('双网请选择不同网卡并填写 B 网服务地址');if($('#sntp-enabled').checked&&!validIp($('#sntp-ip').value))return toast('请填写有效的 SNTP 对时 IP')}state.server=!state.server;$$('.server-columns input,.server-columns select,.server-columns button').forEach(x=>x.disabled=state.server);renderReceivers();renderIeds();updateConnection();log(state.server?'61850 服务已模拟启动':'61850 服务已停止','log.comm');saveDraft()};
-const savedFields=['port104','asdu104','timeout104','server-card','server-card-b','service-ip','service-ip-b','mask','sntp-ip','sntp-card'];
-// IED scope belongs to the demo project; legacy channel selection drafts are ignored.
-function saveDraft(showToast=true){try{localStorage.setItem('pmg-prototype-v1',JSON.stringify({channels:state.channels,active:state.active,receivers:state.receivers,dual:state.dual,sntp:$('#sntp-enabled').checked,fields:Object.fromEntries(savedFields.map(id=>[id,$('#'+id).value]))}));if(showToast)toast('演示配置已保存在此浏览器')}catch{toast('浏览器不允许本地保存，配置仅在本次页面内保留')}}
-function loadDraft(){try{const d=JSON.parse(localStorage.getItem('pmg-prototype-v1'));if(!d)return;if(Array.isArray(d.channels)&&d.channels.length===4&&d.channels.every(x=>typeof x.ip==='string'&&typeof x.enabled==='boolean'))state.channels=d.channels;if(Number.isInteger(d.active)&&d.active>=0&&d.active<4)state.active=d.active;if(Array.isArray(d.receivers)&&d.receivers.every(x=>['远动机','监控后台'].includes(x.role)&&typeof x.ip==='string'&&typeof x.ipB==='string'))state.receivers=d.receivers;state.dual=!!d.dual;$('#sntp-enabled').checked=!!d.sntp;for(const id of savedFields)if(typeof d.fields?.[id]==='string')$('#'+id).value=d.fields[id]}catch{/* 损坏或被禁用的浏览器存储使用示例默认值。 */}}
+$('#start-server').onclick=()=>{if(state.running)return toast('请先暂停模拟对点');if(!state.server){if(!state.ieds.some(x=>x.selected)){ $('#ied-summary').focus();return toast('当前工程没有可模拟的 IED，请检查 SCD 导入。')}if(!validIp($('#service-ip').value)||!validMask($('#mask').value)){$('#service-ip').focus();return toast('请检查服务地址与掩码')}if(!state.receivers.length||state.receivers.some(r=>!validIp(r.ip)||(state.dual&&!validIp(r.ipB))))return toast('请为每个接收方填写有效的源 IP 地址');if(new Set(state.receivers.map(r=>r.ip)).size!==state.receivers.length)return toast('接收方源 IP 不能重复');if(state.dual&&!validMask($('#master-mask-b').value))return toast('请检查 B 网子网掩码');if($('#sntp-enabled').checked&&!validIp($('#sntp-ip').value))return toast('请填写有效的 SNTP 对时 IP')}state.server=!state.server;$$('.server-columns input,.server-columns select,.server-columns button').forEach(x=>x.disabled=state.server);renderReceivers();renderIeds();updateConnection();log(state.server?'61850 服务已模拟启动':'61850 服务已停止','log.comm');saveDraft()};
+['server-card','service-ip','mask','station-shared-gateway'].forEach(id=>$('#'+id).addEventListener('input',syncDeviceLinks));
+['mask','master-mask-b'].forEach(id=>$('#'+id).addEventListener('input',updateIedNetworkHints));
+$('#station-downlink-shared').addEventListener('input',e=>{if(e.target.dataset.stationSharedB){$('#'+e.target.dataset.stationSharedB).value=e.target.value;updateIedNetworkHints()}else if(e.target.id==='mask')updateIedNetworkHints()});
+const savedFields=['switch-card','station-shared-gateway','master-mask-b','master-gateway-b','client-card','client-ip','client-mask','client-gateway','port104','asdu104','timeout104','cot104','receiveIoaOffset','server-card','server-card-b','service-ip','service-ip-b','mask','sntp-ip','sntp-card'];
+// Persist only the IED names and selections from the current demonstration fixture.
+function saveDraft(showToast=true){try{localStorage.setItem('pmg-prototype-v1',JSON.stringify({channels:state.channels,active:state.active,receivers:state.receivers,dual:state.dual,directLink:state.directLink,directLinkVisited:state.directLinkVisited,iedSelection:state.ieds.filter(ied=>ied.selected).map(ied=>ied.name),sntp:$('#sntp-enabled').checked,fields:Object.fromEntries(savedFields.map(id=>[id,$('#'+id).value]))}));if(showToast)toast('演示配置已保存在此浏览器')}catch{toast('浏览器不允许本地保存，配置仅在本次页面内保留')}}
+function loadDraft(){try{const d=JSON.parse(localStorage.getItem('pmg-prototype-v1'));if(!d)return;if(Array.isArray(d.channels)&&d.channels.length===4&&d.channels.every(x=>typeof x.ip==='string'&&typeof x.enabled==='boolean'))state.channels=d.channels;if(Number.isInteger(d.active)&&d.active>=0&&d.active<4)state.active=d.active;if(Array.isArray(d.receivers)&&d.receivers.every(x=>['远动机','监控后台','主站对点模块'].includes(x.role)&&typeof x.ip==='string'&&typeof x.ipB==='string'))state.receivers=d.receivers;if(Array.isArray(d.iedSelection)&&d.iedSelection.every(name=>typeof name==='string'))state.ieds.forEach(ied=>{ied.selected=d.iedSelection.includes(ied.name)});state.dual=!!d.dual;state.directLink=!state.dual&&!!d.directLink;state.directLinkVisited=!!d.directLinkVisited;$('#sntp-enabled').checked=!!d.sntp;for(const id of savedFields)if(typeof d.fields?.[id]==='string')$('#'+id).value=d.fields[id];if(typeof d.fields?.['switch-card']!=='string'&&d.fields?.['client-card'])$('#switch-card').value=d.fields['client-card']}catch{/* 损坏或被禁用的浏览器存储使用示例默认值。 */}}
 function importIcon(name){return `<span class="import-icon icon-${name}" aria-hidden="true"></span>`}
 function renderImports(){
  $('#imports').innerHTML=fileData.map((f,i)=>`<div class="import-row file-${i}">
@@ -249,7 +443,7 @@ $('#export').onclick=()=>{
  const rows=[['演示报告（非真实验收结果）'],['工程','500kV 示例变电站'],['模式',report.task?.mode],['任务状态',report.task?.status],['开始时间',report.task?.started],['计划点数',report.task?.total],recording?['IOA','点名','类型','接收值','品质','状态','异常原因','源端时标']:['IOA','点名','类型','测试值','实际值','结果','异常原因','执行时间'],...records.map(r=>[r.ioa,r.name,r.type,r.value,recording?r.quality:r.actual,r.status,r.reason,r.time])];
  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='PointMatchGuide-演示报告.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('已导出本轮全部 '+records.length+' 条演示记录','log.file');
 };
-loadDraft();renderChannels();setDual(state.dual);renderIeds();renderImports();renderValidation();renderSimulationTabs();renderPoints();renderReport();updateConnection();navigate(location.hash.slice(1)||'network');
+loadDraft();if(state.directLink || usesDeviceLinks()) initializeDirectReceivers();if(usesDeviceLinks()) syncDeviceLinks();renderChannels();setDual(state.dual);renderIeds();renderImports();renderValidation();renderSimulationTabs();renderPoints();renderReport();updateConnection();navigate(location.hash.slice(1)||'network');
 
 const themeChoices=[['standard','标准','palettemenu'],['light','浅色模式','sun'],['dark','深色模式','moon']];
 let menuOwner=null;

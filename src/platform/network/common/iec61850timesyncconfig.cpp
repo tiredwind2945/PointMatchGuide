@@ -47,8 +47,23 @@ namespace {
 const ReceiverNetworkLeg *selectedLeg(const Iec61850TimeSyncConfig &config,
                                        const ReceiverNetworkPlan &plan)
 {
-    if (config.interfaceName.trimmed().isEmpty() || plan.directLink)
+    if (config.interfaceName.trimmed().isEmpty())
         return ReceiverNetworkPlanPolicy::leg(plan, QStringLiteral("A"));
+    if (plan.directLink) {
+        for (const auto &leg : plan.legs)
+            for (const auto &peer : leg.peers)
+                if (peer.interfaceName == config.interfaceName.trimmed()) return &leg;
+        return nullptr;
+    }
+    // A/B 可共用一张物理卡；按目标地址所属网络腿选择源地址。
+    for (const auto &leg : plan.legs)
+        if (leg.carrier == config.interfaceName.trimmed())
+            for (const auto &peer : leg.peers)
+                if (peer.ip == config.serverIp.trimmed()) return &leg;
+    for (const auto &leg : plan.legs)
+        if (leg.carrier == config.interfaceName.trimmed()
+            && Iec61850NetworkValidation::isSameSubnet(config.serverIp.trimmed(),
+                                                       leg.addresses.value(0), leg.mask)) return &leg;
     for (const auto &leg : plan.legs)
         if (leg.carrier == config.interfaceName.trimmed()) return &leg;
     return nullptr;
@@ -58,8 +73,16 @@ const ReceiverNetworkLeg *selectedLeg(const Iec61850TimeSyncConfig &config,
 QString Iec61850TimeSyncConfigPolicy::sourceAddress(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan)
 {
-    if (const auto *leg = selectedLeg(config, plan))
+    if (const auto *leg = selectedLeg(config, plan)) {
+        if (plan.directLink) {
+            for (const auto &peer : leg->peers)
+                if (peer.interfaceName == config.interfaceName.trimmed())
+                    return peer.localIp.isEmpty() && peer.interfaceName == leg->carrier
+                        ? leg->addresses.value(0).trimmed() : peer.localIp.trimmed();
+            return {};
+        }
         return leg->addresses.value(0).trimmed();
+    }
     // 独立对时网卡只使用操作系统已经配置的同网段地址，不创建别名或默认路由。
     const QHostAddress server(config.serverIp);
     for (const auto &card : QNetworkInterface::allInterfaces()) {
@@ -101,8 +124,20 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
             ? QStringLiteral("所选对时网卡须已有与对时 IP 同网段的有效 IPv4 地址。") : QString();
     const QString name = leg->name;
     auto result = *plan;
-    for (auto &network : result.legs)
-        if (network.name == name) network.peers.append({ip, interface});
+    for (auto &network : result.legs) {
+        if (network.name != name) continue;
+        ReceiverNetworkPeer timePeer{ip, interface};
+        if (result.directLink) {
+            for (const auto &peer : network.peers) {
+                if (peer.interfaceName != interface) continue;
+                timePeer.localIp = peer.localIp;
+                timePeer.localMask = peer.localMask;
+                timePeer.localGateway = peer.localGateway;
+                break;
+            }
+        }
+        network.peers.append(timePeer);
+    }
     const QString planError = ReceiverNetworkPlanPolicy::validate(result);
     if (!planError.isEmpty()) return QStringLiteral("对时装置网络配置无效：") + planError;
     *plan = result;

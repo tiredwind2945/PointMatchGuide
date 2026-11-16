@@ -1,0 +1,389 @@
+#include "networkpagestate.h"
+#include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "platform/network/common/iec61850networkvalidation.h"
+#include "pointmatch/common/core/projectmode.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+#include <QUuid>
+#include <QtConcurrentRun>
+
+QVariantList NetworkPageState::receivers() const
+{
+    QVariantList rows;
+    for (const auto &r : m_receivers.receivers) rows.append(QVariantMap{{"name", r.name}, {"role", r.role}, {"ip", r.ip}, {"ipB", r.ipB}, {"directInterface", r.directInterface}, {"localIp", r.localIp}, {"localMask", r.localMask}, {"gateway", r.localGateway}, {"enabled", r.enabled}});
+    return rows;
+}
+bool NetworkPageState::deviceEditable() const
+{
+    return canOperate() && m_ready && !parametersFrozen() && !busy()
+        && !startupInProgress() && !active104() && !activeServer() && m_preview.isEmpty();
+}
+
+QVariantList NetworkPageState::devices() const
+{
+    QVariantList rows;
+    int channel = 0, receiver = 0;
+    const auto policy = ProjectMode::uiPolicy(projectMode());
+    for (const auto &entry : m_devices) {
+        auto row = entry.toMap();
+        const auto role = row.value("role").toString();
+        const bool has104 = policy.channel104 && (policy.masterStationPointMatch ? role == "master" : role == "remote");
+        const bool has61850 = policy.channel61850 && role != "master";
+        row.insert("channelIndex", has104 ? channel++ : -1);
+        row.insert("receiverIndex", has61850 ? receiver++ : -1);
+        row.insert("current", row.value("id").toString() == m_currentDeviceId);
+        rows.append(row);
+    }
+    return rows;
+}
+
+bool NetworkPageState::loadDevices()
+{
+    m_devices.clear();
+    const auto config = QJsonDocument::fromJson(m_config.client.deviceConfigJson.toUtf8()).object();
+    if (config.value("version").toInt() == 1) {
+        for (const auto &item : config.value("devices").toArray()) m_devices.append(item.toObject().toVariantMap());
+        m_currentDeviceId = config.value("currentDeviceId").toString();
+        m_sntpSide = config.value("sntpSide").toString(QStringLiteral("other"));
+    }
+    const auto makeDevice = [](const QString &role) {
+        return QVariantMap{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                           {"role", role}, {"enabled", true},
+                           {"iedCarrier", role == "remote"},
+                           {"localMask", QStringLiteral("255.255.255.0")},
+                           {"clientMask", QStringLiteral("255.255.255.0")}};
+    };
+    if (m_devices.isEmpty()) {
+        if (m_config.client.mask.isEmpty()) m_config.client.mask = QStringLiteral("255.255.255.0");
+        if (m_config.server.localMask.isEmpty()) m_config.server.localMask = QStringLiteral("255.255.255.0");
+        if (m_config.server.localMaskB.isEmpty()) m_config.server.localMaskB = QStringLiteral("255.255.255.0");
+        const auto policy = ProjectMode::uiPolicy(projectMode());
+        if (policy.masterStationPointMatch) m_devices.append(makeDevice(QStringLiteral("master")));
+        m_devices.append(makeDevice(QStringLiteral("remote")));
+        if (policy.channelBackend || policy.sequenceForwarding) m_devices.append(makeDevice(QStringLiteral("backend")));
+    }
+    const auto policy = ProjectMode::uiPolicy(projectMode());
+    int remotes = 0, backends = 0, masters = 0;
+    for (const auto &entry : m_devices) {
+        const auto role = entry.toMap().value("role").toString();
+        if (role == "remote") ++remotes;
+        else if (role == "backend") ++backends;
+        else if (role == "master") ++masters;
+    }
+    const bool invalid = policy.masterStationPointMatch
+        ? masters != 1 || remotes != 1 || backends != 0
+        : masters != 0 || (policy.channel104 && (remotes < 1 || remotes > policy.max104Channels))
+            || (!policy.channel61850 && backends != 0) || (policy.sequenceForwarding && remotes + backends == 0);
+    if (invalid) {
+        setLoadMessage(QStringLiteral("设备通道配置与当前工程模式不匹配。"));
+        return false;
+    }
+    const auto rows = devices();
+    bool currentExists = false;
+    for (const auto &entry : rows) {
+        const auto row = entry.toMap();
+        if (row.value("id").toString() == m_currentDeviceId && row.value("enabled").toBool()) currentExists = true;
+    }
+    if (!currentExists) {
+        m_currentDeviceId.clear();
+        for (const auto &entry : rows) {
+            const auto row = entry.toMap();
+            if (row.value("enabled").toBool() && (row.value("channelIndex").toInt() >= 0 || row.value("role") == "remote")) {
+                m_currentDeviceId = row.value("id").toString(); break;
+            }
+        }
+    }
+    projectDevices();
+    emit devicesChanged();
+    return true;
+}
+
+void NetworkPageState::projectDevices(bool notify)
+{
+    auto &client = m_config.client;
+    client.channels = QVector<Iec104ChannelConfig>(4);
+    m_receivers.receivers.clear();
+    m_channelCount = 0;
+    bool directClientConfigured = false;
+    int remoteNumber = 0, backendNumber = 0;
+    for (const auto &entry : devices()) {
+        const auto row = entry.toMap();
+        const int channel = row.value("channelIndex").toInt();
+        if (channel >= 0 && channel < max104Channels()) {
+            client.channels[channel] = {row.value("ip104").toString().trimmed(), row.value("enabled").toBool()};
+            ++m_channelCount;
+            if (m_receivers.directLink && row.value("enabled").toBool() && !directClientConfigured) {
+                client.netcard = row.value("clientCard").toString();
+                client.ip = row.value("clientIp").toString();
+                client.mask = row.value("clientMask").toString();
+                client.gateway = row.value("clientGateway").toString();
+                directClientConfigured = true;
+            }
+            if (row.value("current").toBool()) client.activeChannel = channel;
+        }
+        if (row.value("receiverIndex").toInt() >= 0) {
+            Iec61850ReceiverEntry receiver;
+            receiver.role = row.value("role").toString();
+            receiver.name = receiver.role == "backend" ? QStringLiteral("监控后台 %1").arg(++backendNumber)
+                                                        : QStringLiteral("远动机 %1").arg(++remoteNumber);
+            receiver.ip = row.value("ip").toString().trimmed();
+            receiver.ipB = row.value("ipB").toString().trimmed();
+            receiver.directInterface = row.value("directInterface").toString().trimmed();
+            receiver.enabled = row.value("enabled").toBool();
+            receiver.localIp = row.value("localIp").toString().trimmed();
+            receiver.localMask = row.value("localMask").toString().trimmed();
+            receiver.localGateway = row.value("gateway").toString().trimmed();
+            m_receivers.receivers.append(receiver);
+        }
+    }
+    if (m_receivers.directLink && ProjectMode::uiPolicy(projectMode()).sequenceForwarding) {
+        for (const auto &entry : devices()) {
+            const auto row = entry.toMap();
+            if (!row.value("enabled").toBool() || !row.value("iedCarrier").toBool()) continue;
+            const int index = row.value("receiverIndex").toInt();
+            if (index >= 0 && index < m_receivers.receivers.size()) m_receivers.receivers.move(index, 0);
+            break;
+        }
+    }
+    m_channelCount = qMax(1, m_channelCount);
+    client.activeChannel = qBound(0, client.activeChannel, 3);
+    client.remoteIp = client.channels.value(client.activeChannel).remoteIp;
+    if (notify) emit receiversChanged();
+}
+
+void NetworkPageState::serializeDevices()
+{
+    QJsonArray rows;
+    for (const auto &entry : m_devices) rows.append(QJsonObject::fromVariantMap(entry.toMap()));
+    const QJsonObject config{{"version", 1}, {"devices", rows}, {"currentDeviceId", m_currentDeviceId}, {"sntpSide", m_sntpSide}};
+    m_config.client.deviceConfigJson = QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact));
+}
+
+QString NetworkPageState::receiverNetworkForSave() const
+{
+    auto next = QJsonDocument::fromJson(Iec61850ReceiverConfigPolicy::encode(m_receivers).toUtf8()).object();
+    auto previous = QJsonDocument::fromJson(m_config.server.receiverNetworkJson.toUtf8()).object();
+    const auto carrier = previous.take(QStringLiteral("directCarrier"));
+    const auto carrierObject = carrier.toObject();
+    bool carrierMatches = false;
+    for (const auto &receiver : m_receivers.receivers) {
+        if (receiver.enabled && !receiver.directInterface.isEmpty()
+            && receiver.directInterface == carrierObject.value("interface").toString()
+            && !receiver.localIp.isEmpty() && receiver.localIp == carrierObject.value("ip").toString()
+            && !receiver.localMask.isEmpty() && receiver.localMask == carrierObject.value("mask").toString()) {
+            carrierMatches = true; break;
+        }
+    }
+    const QSet<QString> previousIeds(m_config.server.selectedIeds.cbegin(), m_config.server.selectedIeds.cend());
+    const QSet<QString> selectedIeds(m_selectedIeds.cbegin(), m_selectedIeds.cend());
+    if (m_receivers.directLink && !m_config.server.dualNetworkEnabled && !m_config.scdChanged
+        && carrierMatches && carrierObject.value("leg").toString() == m_config.server.netType
+        && previous == next && previousIeds == selectedIeds)
+        next.insert(QStringLiteral("directCarrier"), carrier);
+    return QString::fromUtf8(QJsonDocument(next).toJson(QJsonDocument::Compact));
+}
+
+void NetworkPageState::addDevice(const QString &role)
+{
+    if (!deviceEditable()) return;
+    const auto policy = ProjectMode::uiPolicy(projectMode());
+    if ((role != "remote" && role != "backend") || policy.masterStationPointMatch
+        || (role == "backend" && !policy.channel61850)) return;
+    int count = 0;
+    for (const auto &entry : m_devices) if (entry.toMap().value("role") == role) ++count;
+    if ((role == "remote" && policy.channel104 && count >= policy.max104Channels) || m_devices.size() >= 32) return;
+    m_devices.append(QVariantMap{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+        {"role", role}, {"enabled", true}, {"localMask", QStringLiteral("255.255.255.0")},
+        {"clientMask", QStringLiteral("255.255.255.0")}});
+    projectDevices(); emit devicesChanged(); emit changed();
+}
+
+void NetworkPageState::removeDevice(const QString &id)
+{
+    if (!deviceEditable()) return;
+    for (int i = 0; i < m_devices.size(); ++i) {
+        const auto row = m_devices.at(i).toMap();
+        if (row.value("id").toString() != id) continue;
+        int sameRole = 0;
+        for (const auto &entry : m_devices) if (entry.toMap().value("role") == row.value("role")) ++sameRole;
+        const auto policy = ProjectMode::uiPolicy(projectMode());
+        if ((row.value("role") == "remote" || row.value("role") == "master") && sameRole <= 1
+            && !policy.sequenceForwarding) return;
+        if (policy.sequenceForwarding && m_devices.size() <= 1) return;
+        m_devices.removeAt(i);
+        if (m_currentDeviceId == id) {
+            m_currentDeviceId.clear();
+            for (const auto &candidate : m_devices) {
+                const auto next = candidate.toMap();
+                if (next.value("enabled").toBool() && (next.value("role") == "remote" || next.value("role") == "master")) {
+                    m_currentDeviceId = next.value("id").toString(); break;
+                }
+            }
+        }
+        m_channelErrors.fill({}); m_lastTx.fill({}); m_lastRx.fill({});
+        projectDevices(); emit devicesChanged(); emit changed(); return;
+    }
+}
+
+void NetworkPageState::setCurrentDevice(const QString &id)
+{
+    if (!deviceEditable()) return;
+    for (const auto &entry : devices()) {
+        const auto row = entry.toMap();
+        if (row.value("id").toString() == id && row.value("enabled").toBool()
+            && (row.value("channelIndex").toInt() >= 0 || row.value("role") == "remote")) {
+            m_currentDeviceId = id; projectDevices(); emit devicesChanged(); emit changed(); return;
+        }
+    }
+}
+
+void NetworkPageState::setDeviceField(const QString &id, const QString &key, const QVariant &value)
+{ updateDeviceField(id, key, value, true); }
+
+void NetworkPageState::setDeviceFieldDraft(const QString &id, const QString &key, const QString &value)
+{
+    static const QSet<QString> addressFields{"ip104", "ip", "ipB", "localIp", "localMask", "gateway", "clientIp", "clientMask", "clientGateway", "sntpIp"};
+    if (addressFields.contains(key)) updateDeviceField(id, key, value, false);
+}
+
+void NetworkPageState::updateDeviceField(const QString &id, const QString &key, const QVariant &value, bool notify)
+{
+    static const QSet<QString> fields{"enabled", "ip104", "ip", "ipB", "directInterface", "localIp", "localMask",
+        "gateway", "clientCard", "clientIp", "clientMask", "clientGateway", "sntpSide", "sntpIp", "sntpCard", "iedCarrier"};
+    if (!fields.contains(key)) return;
+    for (int i = 0; i < m_devices.size(); ++i) {
+        auto row = m_devices.at(i).toMap();
+        if (row.value("id").toString() != id) continue;
+        const auto displayed = devices().value(i).toMap();
+        if (!deviceEditable() && !(key == "ip104" && canEditChannel(displayed.value("channelIndex").toInt()))) return;
+        row.insert(key, key == "enabled" || key == "iedCarrier" ? QVariant(value.toBool()) : QVariant(value.toString().trimmed()));
+        if (key == "iedCarrier" && value.toBool()) {
+            for (int other = 0; other < m_devices.size(); ++other) {
+                if (other == i) continue;
+                auto candidate = m_devices.at(other).toMap();
+                candidate.insert("iedCarrier", false); m_devices[other] = candidate;
+            }
+        }
+        if (key == "directInterface" || key == "clientCard") {
+            const auto ipKey = key == "directInterface" ? "localIp" : "clientIp";
+            const auto maskKey = key == "directInterface" ? "localMask" : "clientMask";
+            for (const auto &entry : m_interfaces) {
+                const auto card = entry.toMap();
+                if (card.value("name").toString() != value.toString()) continue;
+                row.insert(ipKey, card.value("ip"));
+                row.insert(maskKey, card.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : card.value("mask"));
+                break;
+            }
+        }
+        m_devices[i] = row;
+        if (key == "enabled" && !value.toBool() && m_currentDeviceId == id) {
+            m_currentDeviceId.clear();
+            for (const auto &entry : m_devices) {
+                const auto candidate = entry.toMap();
+                if (candidate.value("enabled").toBool() && candidate.value("role") == row.value("role")) {
+                    m_currentDeviceId = candidate.value("id").toString(); break;
+                }
+            }
+        }
+        projectDevices(notify);
+        if (notify) { emit devicesChanged(); emit changed(); }
+        return;
+    }
+}
+
+QVariantMap NetworkPageState::configurationDraft() const
+{
+    return {{"fields", fields()}, {"selectedIeds", m_selectedIeds}};
+}
+
+bool NetworkPageState::applyConfigurationDraft(const QVariantMap &draft)
+{
+    if (!deviceEditable()) return false;
+    const auto proposed = draft.value("fields").toMap();
+    bool portOk, addressOk, sizeOk, timeoutOk, offsetOk;
+    const int port = proposed.value("port104", m_config.client.remotePort).toString().toInt(&portOk);
+    const int address = proposed.value("asdu", m_config.client.asdu).toString().toInt(&addressOk);
+    const int size = proposed.value("commonAddressSize", m_config.client.commonAddressSize).toString().toInt(&sizeOk);
+    const int timeout = proposed.value("timeout", m_config.client.timeout).toString().toInt(&timeoutOk);
+    const int offset = proposed.value("receiveIoaOffset", m_config.client.receiveIoaOffset).toString().toInt(&offsetOk);
+    if (channel104Supported() && (!portOk || !addressOk || !sizeOk || !timeoutOk || !offsetOk
+        || port < 1 || port > 65535 || address < 1 || address > (size == 1 ? 254 : 65535)
+        || (size != 1 && size != 2) || timeout < 100 || timeout > 60000 || offset < -0xffffff || offset > 0xffffff)) return false;
+    QStringList selected;
+    if (draft.contains("selectedIeds") && serverSupported()) {
+        selected = draft.value("selectedIeds").toStringList();
+        QSet<QString> known;
+        for (const auto &ied : m_config.ieds) known.insert(ied.value("name").toString());
+        for (const auto &name : selected) if (!known.contains(name)) return false;
+    }
+    if (serverSupported() && !m_receivers.directLink) {
+        if (proposed.contains("mask") && !addressInputError(QStringLiteral("mask"), proposed.value("mask").toString()).isEmpty()) return false;
+        if (m_config.server.dualNetworkEnabled && proposed.contains("maskB")
+            && !addressInputError(QStringLiteral("mask"), proposed.value("maskB").toString()).isEmpty()) return false;
+    }
+    m_settingsPreviousConfig = m_config;
+    m_settingsPreviousIeds = m_selectedIeds;
+    m_settingsPreviousErrors = m_channelErrors;
+    m_settingsPreviousTx = m_lastTx;
+    m_settingsPreviousRx = m_lastRx;
+    m_settingsSaveGeneration = m_generation;
+    const QStringList keys{"port104", "asdu", "commonAddressSize", "timeout", "format", "receiveIoaOffset", "mask", "maskB"};
+    for (const auto &key : keys) if (proposed.contains(key)) updateField(key, proposed.value(key), false);
+    if (draft.contains("selectedIeds") && serverSupported()) {
+        m_selectedIeds = selected;
+        refreshIedRows();
+    }
+    const auto receiverNetwork = receiverNetworkForSave();
+    m_config.server.selectedIeds = m_selectedIeds.isEmpty()
+        ? QStringList{Iec61850DualNetworkPolicy::noIedSelectedSentinel()} : m_selectedIeds;
+    m_config.server.receiverNetworkJson = receiverNetwork;
+    serializeDevices();
+    const auto copy = m_config;
+    const bool includeServer = serverSupported();
+    m_busy = true;
+    m_settingsSaver.setFuture(QtConcurrent::run([copy, includeServer] {
+        return ChannelConfigRepository::saveUnified(copy.directory, copy.client, copy.server, includeServer);
+    }));
+    emit changed();
+    return true;
+}
+void NetworkPageState::refreshInterfaces()
+{
+    if (busy() || activeServer()) return;
+    QVariantList interfaces;
+    for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader())) {
+        interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
+                                      {"ip", info.ip}, {"mask", info.netmask}, {"gateway", info.gateway}});
+    }
+    if (m_interfaces != interfaces) {
+        m_interfaces = std::move(interfaces);
+        emit interfacesChanged();
+    }
+    refreshRecovery();
+}
+void NetworkPageState::refreshRecovery()
+{
+    if (m_busy || m_network.busy()) return;
+    m_recovery = m_recoveryReader();
+    emit changed();
+}
+QString NetworkPageState::addressInputError(const QString &kind, const QString &text) const
+{
+    if (kind == QLatin1String("clientGateway") && text.trimmed().isEmpty()) return {};
+    if (kind == QLatin1String("mask"))
+        return Iec61850NetworkValidation::validateSubnetMask(text, QStringLiteral("子网掩码"));
+    const QString label = kind == QLatin1String("104")
+        ? (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+            ? QStringLiteral("主站对点模块 IP") : QStringLiteral("通信网关机 / 远动机 IP"))
+        : kind == QLatin1String("clientIp") ? QStringLiteral("104 本机 IP")
+        : kind == QLatin1String("clientGateway") ? QStringLiteral("默认网关")
+        : kind == QLatin1String("ip") ? QStringLiteral("服务地址")
+        : kind == QLatin1String("sntpIp") ? QStringLiteral("对时 IP")
+        : kind == QLatin1String("receiver") ? QStringLiteral("接收设备 IP") : QString();
+    if (label.isEmpty()) return {};
+    const auto error = Iec61850NetworkValidation::validateIpv4Address(text, label);
+    if (!error.isEmpty() || kind == QLatin1String("104")) return error;
+    return Iec61850NetworkValidation::validateClientAddress(text, label);
+}

@@ -26,6 +26,8 @@ struct Iec104Config
     int receiveIoaOffset = 0;
     QVector<Iec104ChannelConfig> channels;
     int activeChannel = 0;
+    // Versioned device configuration, carried in channels_json for every mode.
+    QString deviceConfigJson;
 };
 
 /// 每工程唯一的 IEC 61850 服务配置。

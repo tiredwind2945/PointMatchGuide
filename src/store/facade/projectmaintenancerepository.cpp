@@ -229,7 +229,7 @@ ProjectMaintenanceResult ProjectMaintenanceRepository::remove(const ProjectMaint
     }
     out.error = safeTree(path);
     if (!out.error.isEmpty()) return out;
-    // Release all engineering connections before moving/removing the directory (also on Windows).
+    // Release all engineering connections before moving/removing the directory.
     const auto configName = "qml-delete-project-" + QUuid::createUuid().toString();
     {
         auto database = QSqlDatabase::addDatabase("QSQLITE", configName);

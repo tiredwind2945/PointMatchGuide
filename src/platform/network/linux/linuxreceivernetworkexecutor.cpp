@@ -2,6 +2,7 @@
 #include "platform/network/common/managednetworkrecovery.h"
 #include "platform/network/common/managednetworktransaction.h"
 #include "platform/network/linux/linuxnetworkresourcecodec.h"
+#include "platform/network/linux/linuxinterfacerebuild.h"
 
 #include <QDir>
 #include <QFile>
@@ -265,17 +266,21 @@ QString verify(const ReceiverNetworkPlan &plan)
 }
 }
 
-QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, bool restoreOnly, ManagedNetworkFeedback *feedback)
+static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, ManagedNetworkFeedback *feedback,
+                            const std::function<QString()> &beforeCommit,
+                            const QVector<NetworkInterfaceRebuild::Target> *staticTargets)
 {
 #ifndef Q_OS_LINUX
     Q_UNUSED(plan);
     Q_UNUSED(restoreOnly);
     Q_UNUSED(feedback);
+    Q_UNUSED(beforeCommit);
+    Q_UNUSED(staticTargets);
     return QStringLiteral("接收方网络应用仅支持 Linux。");
 #else
     if (geteuid() != 0)
         return QStringLiteral("需要管理员权限。");
-    if (!restoreOnly) {
+    if (!restoreOnly && !staticTargets) {
         const QString error = ReceiverNetworkPlanPolicy::validate(plan);
         if (!error.isEmpty())
             return error;
@@ -293,35 +298,137 @@ QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, boo
     if (!lock.tryLock(0))
         return QStringLiteral("其他网络应用正在执行，未修改网络。");
     const QString statePath = QString::fromUtf8(directory) + "/state.json";
-    QJsonObject state;
-    QFile file(statePath);
-    if (file.exists()) {
+    const auto readManaged = [statePath](QJsonObject *state) -> QString {
+        *state = {};
+        QFile file(statePath);
+        if (!file.exists()) return {};
         if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024)
             return QStringLiteral("无法安全读取网络恢复记录。");
         const auto document = QJsonDocument::fromJson(file.readAll());
-        if (!document.isObject())
-            return QStringLiteral("网络恢复记录损坏，禁止覆盖。");
-        state = document.object();
-        file.close();
+        if (!document.isObject()) return QStringLiteral("网络恢复记录损坏，禁止覆盖。");
+        *state = document.object();
+        return {};
+    };
+    const auto writeManaged = [statePath](const QJsonObject &object) -> QString {
+        QSaveFile output(statePath);
+        if (!output.open(QIODevice::WriteOnly)) return output.errorString();
+        if (!output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return output.errorString();
+        const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
+        if (output.write(data) != data.size() || !output.commit()) return output.errorString();
+        return ManagedNetworkRecovery::publish(object);
+    };
+    const QByteArray recoveryDir("/var/lib/pointmatchguide-network");
+    if (::mkdir(recoveryDir.constData(), 0700) != 0 && errno != EEXIST)
+        return QStringLiteral("无法创建整卡网络恢复目录。");
+    struct stat recoveryMetadata{};
+    if (::lstat(recoveryDir.constData(), &recoveryMetadata) != 0 || !S_ISDIR(recoveryMetadata.st_mode)
+        || recoveryMetadata.st_uid != 0 || (recoveryMetadata.st_mode & 0077) != 0)
+        return QStringLiteral("整卡网络恢复目录权限不安全。");
+    const QString rebuildPath = QString::fromUtf8(recoveryDir) + "/rebuild.json";
+    QJsonObject journal;
+    QFile rebuildFile(rebuildPath);
+    struct stat rebuildMetadata{};
+    if (::lstat(QFile::encodeName(rebuildPath).constData(), &rebuildMetadata) == 0) {
+        if (!S_ISREG(rebuildMetadata.st_mode) || rebuildMetadata.st_uid != 0 || (rebuildMetadata.st_mode & 0077) != 0
+            || !rebuildFile.open(QIODevice::ReadOnly) || rebuildFile.size() > 16 * 1024 * 1024)
+            return QStringLiteral("整卡网络恢复记录权限异常或无法读取。");
+        const auto document = QJsonDocument::fromJson(rebuildFile.readAll());
+        if (!document.isObject()) return QStringLiteral("整卡网络恢复记录损坏，禁止修改网络。");
+        journal = document.object();
+        rebuildFile.close();
+    } else if (errno != ENOENT) {
+        return QStringLiteral("无法检查整卡网络恢复记录。");
+    }
+    QJsonObject previousManaged, remainingManaged;
+    if (!journal.isEmpty()) {
+        if (!journal.value("previousManaged").isObject() || !journal.value("remainingManaged").isObject())
+            return QStringLiteral("整卡网络恢复记录缺少旧网络归属信息。");
+        previousManaged = journal.value("previousManaged").toObject();
+        remainingManaged = journal.value("remainingManaged").toObject();
+        if (previousManaged.value("version") != 1 || previousManaged.value("phase") != "committed"
+            || remainingManaged.value("version") != 1 || remainingManaged.value("phase") != "committed"
+            || !ManagedNetworkRecovery::fromState(previousManaged).known
+            || !ManagedNetworkRecovery::fromState(remainingManaged).known)
+            return QStringLiteral("整卡网络恢复记录中的旧网络归属信息损坏。");
+    }
+    bool commitReady = false;
+    auto rebuildBackend = LinuxInterfaceRebuild::backend(LinuxInterfaceRebuild::systemRunner());
+    rebuildBackend.beginRollback = [&commitReady]() { commitReady = false; };
+    rebuildBackend.persist = [rebuildPath, writeManaged, &previousManaged, &remainingManaged, &commitReady](const QJsonObject &object) {
+        QJsonObject stored = object;
+        if (object.isEmpty()) {
+            if (!previousManaged.isEmpty()) {
+                const auto error = writeManaged(commitReady ? remainingManaged : previousManaged);
+                if (!error.isEmpty()) return error;
+            }
+        } else {
+            // 若提交写入失败后重新保存 pending，后续恢复必须保留原旧记录。
+            if (commitReady) commitReady = false;
+            stored.insert("previousManaged", previousManaged);
+            stored.insert("remainingManaged", remainingManaged);
+        }
+        const auto data = QJsonDocument(stored).toJson(QJsonDocument::Compact);
+        if (data.size() > 16 * 1024 * 1024) return QStringLiteral("整卡恢复记录过大，无法安全保存。");
+        QSaveFile file(rebuildPath);
+        if (!file.open(QIODevice::WriteOnly)) return file.errorString();
+        if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return file.errorString();
+        if (file.write(data) != data.size() || !file.commit()) return file.errorString();
+        return ManagedNetworkRecovery::publishRebuild(stored);
+    };
+    if (!journal.isEmpty()) {
+        const auto error = NetworkInterfaceRebuild::recover(journal, rebuildBackend);
+        if (!error.isEmpty()) return error;
+        journal = {};
+    }
+    const auto summaryError = ManagedNetworkRecovery::publishRebuild({});
+    if (!summaryError.isEmpty()) return summaryError;
+    QJsonObject state;
+    auto stateError = readManaged(&state);
+    if (!stateError.isEmpty()) return stateError;
+    if (!restoreOnly && (plan.rebuildInterfaces || staticTargets)) {
+        QVector<NetworkInterfaceRebuild::Target> targets;
+        auto error = staticTargets ? QString() : NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
+        if (staticTargets) targets = *staticTargets;
+        if (!error.isEmpty()) return error;
+        error = LinuxInterfaceRebuild::validateAddressOwnership(targets, LinuxInterfaceRebuild::systemRunner());
+        if (!error.isEmpty()) return error;
+        QStringList cards;
+        for (const auto &target : targets) cards.append(target.interfaceName);
+        previousManaged = state.isEmpty() ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}} : state;
+        error = LinuxInterfaceRebuild::partitionLegacyState(previousManaged, cards, &remainingManaged);
+        if (!error.isEmpty()) return error;
+        if (staticTargets && previousManaged != remainingManaged)
+            return QStringLiteral("104 网卡仍被旧 61850 网络记录使用，请先清理。");
+        rebuildBackend.finalize = [&beforeCommit, &commitReady]() {
+            const auto error = beforeCommit ? beforeCommit() : QString();
+            if (error.isEmpty()) commitReady = true;
+            return error;
+        };
+        return NetworkInterfaceRebuild::apply(targets, journal, rebuildBackend);
     }
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
     backend.write = writeResource;
     backend.approvedMoves = plan.approvedMoves;
-    backend.persist = [statePath](const QJsonObject &object) {
-        QSaveFile output(statePath);
-        if (!output.open(QIODevice::WriteOnly))
-            return output.errorString();
-        output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-        const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
-        if (output.write(data) != data.size() || !output.commit())
-            return output.errorString();
-        return ManagedNetworkRecovery::publish(object);
-    };
+    backend.persist = writeManaged;
     if (!restoreOnly)
         backend.verify = [plan]() { return verify(plan); };
     // 同卡地址复用由事务在 pending 恢复后统一判断，避免提前取到过期快照。
     const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
     return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif
+}
+
+QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, bool restoreOnly,
+                                             ManagedNetworkFeedback *feedback,
+                                             const std::function<QString()> &beforeCommit)
+{
+    return applyNetwork(plan, restoreOnly, feedback, beforeCommit, nullptr);
+}
+
+QString LinuxReceiverNetworkExecutor::applyStatic104(const QVector<NetworkStaticConfiguration::Settings> &settings)
+{
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    const auto error = NetworkInterfaceRebuild::targetsForStatic104(settings, &targets);
+    return error.isEmpty() ? applyNetwork({}, false, nullptr, {}, &targets) : error;
 }

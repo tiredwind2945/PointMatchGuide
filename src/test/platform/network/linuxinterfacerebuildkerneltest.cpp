@@ -1,0 +1,188 @@
+#include "platform/network/linux/linuxinterfacerebuild.h"
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QMap>
+#include <QProcess>
+#include <QtTest>
+#ifdef Q_OS_LINUX
+#include <unistd.h>
+#endif
+
+namespace {
+using Result = LinuxInterfaceRebuild::Result;
+struct NamespaceNetwork {
+    LinuxInterfaceRebuild::Runner system = LinuxInterfaceRebuild::systemRunner();
+    QMap<QString, QString> profile{{"ipv4.method", "auto"}, {"ipv4.addresses", ""},
+        {"ipv4.gateway", ""}, {"ipv4.routes", ""}, {"ipv4.routing-rules", ""},
+        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"}};
+    bool failRouteCheck = false;
+    QString card = "pmgtest0";
+    QString oldAddress = "192.0.2.20/24";
+    QString oldDestination = "198.51.100.0/24";
+    QString oldGateway = "192.0.2.1";
+    QString uuid = "11111111-2222-3333-4444-555555555555";
+    ~NamespaceNetwork() { ip({"link", "delete", card}); }
+    Result ip(const QStringList &args, const QByteArray &input = {}) { return system("ip", args, input); }
+    QString setUp()
+    {
+        for (const QStringList &args : {QStringList{"link", "add", card, "type", "dummy"},
+             QStringList{"link", "set", card, "up"},
+             QStringList{"-4", "address", "add", oldAddress, "dev", card},
+             QStringList{"-4", "route", "add", oldDestination, "via", oldGateway, "dev", card}}) {
+            const auto result = ip(args);
+            if (!result.ok) return result.error;
+        }
+        return {};
+    }
+    LinuxInterfaceRebuild::Runner runner()
+    {
+        return [this](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+            if (program != "nmcli") {
+                if (program == "ip" && args.contains("route") && args.contains("get") && failRouteCheck) {
+                    failRouteCheck = false; return {false, {}, QStringLiteral("injected route failure")};
+                }
+                return system(program, args, input);
+            }
+            if (args.contains("GENERAL.CON-UUID")) return {true, uuid.toUtf8(), {}};
+            if (args.value(0) == "-g") return {true, profile.value(args.value(1)).toUtf8(), {}};
+            if (args.value(0) == "connection" && args.value(1) == "modify") {
+                for (int i = 4; i + 1 < args.size(); i += 2) profile[args.at(i)] = args.at(i + 1);
+                return {true, {}, {}};
+            }
+            if (args.contains("up")) {
+                if (profile.value("ipv4.method") == "auto") {
+                    auto result = ip({"-4", "address", "add", oldAddress, "dev", card});
+                    if (!result.ok) return result;
+                    return ip({"-4", "route", "add", oldDestination, "via", oldGateway, "dev", card});
+                }
+                for (const auto &address : profile.value("ipv4.addresses").split(',', Qt::SkipEmptyParts)) {
+                    const auto result = ip({"-4", "address", "add", address, "dev", card});
+                    if (!result.ok) return result;
+                }
+                for (const auto &route : profile.value("ipv4.routes").split(',', Qt::SkipEmptyParts)) {
+                    const auto result = ip({"-4", "route", "add", route, "dev", card, "proto", "static"});
+                    if (!result.ok) return result;
+                }
+                return {true, {}, {}};
+            }
+            return {false, {}, QStringLiteral("不支持的模拟 NetworkManager 命令")};
+        };
+    }
+    NetworkInterfaceRebuild::Target target() const
+    {
+        return {card, {{"ip", "192.0.2.100"}, {"mask", "255.255.255.0"},
+            {"addresses", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+            {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+            {"peers", QJsonArray{"192.0.2.1"}}, {"direct", false}}};
+    }
+};
+}
+class LinuxInterfaceRebuildKernelTest : public QObject {
+    Q_OBJECT
+private slots:
+    void applyAndRollback()
+    {
+        NamespaceNetwork network;
+        const auto setup = network.setUp(); QVERIFY2(setup.isEmpty(), qPrintable(setup));
+        auto backend = LinuxInterfaceRebuild::backend(network.runner());
+        QJsonObject journal;
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        network.failRouteCheck = true;
+        const auto failure = NetworkInterfaceRebuild::apply({network.target()}, journal, backend);
+        QVERIFY2(failure.contains("已恢复原网络配置"), qPrintable(failure));
+        QVERIFY(journal.isEmpty());
+        QCOMPARE(network.profile.value("ipv4.method"), QString("auto"));
+        const auto success = NetworkInterfaceRebuild::apply({network.target()}, journal, backend);
+        QVERIFY2(success.isEmpty(), qPrintable(success));
+        QVERIFY(journal.isEmpty());
+    }
+    void independentDirectCards()
+    {
+        NamespaceNetwork first, second;
+        first.oldDestination = "203.0.113.0/24";
+        second.card = "pmgtest1"; second.oldAddress = "198.51.100.20/24";
+        second.oldDestination = "203.0.114.0/24"; second.oldGateway = "198.51.100.1";
+        second.uuid = "11111111-2222-3333-4444-555555555556";
+        auto error = first.setUp(); QVERIFY2(error.isEmpty(), qPrintable(error));
+        error = second.setUp(); QVERIFY2(error.isEmpty(), qPrintable(error));
+        const auto firstRun = first.runner(), secondRun = second.runner();
+        auto runner = [&](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+            if (program != "nmcli") return first.system(program, args, input);
+            return args.contains(second.card) || args.contains(second.uuid)
+                ? secondRun(program, args, input) : firstRun(program, args, input);
+        };
+        auto firstTarget = first.target(); firstTarget.configuration.insert("direct", true);
+        NetworkInterfaceRebuild::Target secondTarget{second.card,
+            {{"ip", "198.51.100.100"}, {"mask", "255.255.255.0"},
+             {"addresses", QJsonArray{"198.51.100.100"}},
+             {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+             {"peers", QJsonArray{"198.51.100.1"}}, {"direct", true}}};
+        auto backend = LinuxInterfaceRebuild::backend(runner);
+        QJsonObject journal;
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        error = NetworkInterfaceRebuild::apply({firstTarget, secondTarget}, journal, backend);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(journal.isEmpty());
+    }
+    void migratesAddressBetweenSelectedCardsAndRollsBack()
+    {
+        NamespaceNetwork first, second;
+        first.oldDestination = "203.0.113.0/24";
+        second.card = "pmgtest1"; second.oldAddress = "192.0.2.101/24";
+        second.oldDestination = "203.0.114.0/24";
+        second.uuid = "11111111-2222-3333-4444-555555555556";
+        auto error = first.setUp(); QVERIFY2(error.isEmpty(), qPrintable(error));
+        error = second.setUp(); QVERIFY2(error.isEmpty(), qPrintable(error));
+        const auto firstRun = first.runner(), secondRun = second.runner();
+        bool failVerify = true;
+        auto runner = [&](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+            if (program == "ip" && args.contains("route") && args.contains("get") && failVerify) {
+                failVerify = false; return {false, {}, QStringLiteral("injected route failure")};
+            }
+            if (program != "nmcli") return first.system(program, args, input);
+            return args.contains(second.card) || args.contains(second.uuid)
+                ? secondRun(program, args, input) : firstRun(program, args, input);
+        };
+        auto firstTarget = first.target(); firstTarget.configuration.insert("direct", true);
+        NetworkInterfaceRebuild::Target secondTarget{second.card,
+            {{"ip", "198.51.100.100"}, {"mask", "255.255.255.0"},
+             {"addresses", QJsonArray{"198.51.100.100"}},
+             {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
+             {"peers", QJsonArray{"198.51.100.1"}}, {"direct", true}}};
+        auto backend = LinuxInterfaceRebuild::backend(runner);
+        const QVector<NetworkInterfaceRebuild::Target> targets{firstTarget, secondTarget};
+        QVERIFY2(LinuxInterfaceRebuild::validateAddressOwnership(targets, runner).isEmpty(), "selected-card address must be movable");
+        QJsonObject journal;
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+        QVERIFY(journal.isEmpty());
+        const auto old = second.ip({"-j", "-4", "address", "show", "dev", second.card});
+        QVERIFY(old.ok); QVERIFY(old.output.contains("192.0.2.101"));
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const auto moved = first.ip({"-j", "-4", "address", "show", "dev", first.card});
+        QVERIFY(moved.ok); QVERIFY(moved.output.contains("192.0.2.101"));
+        const auto cleared = second.ip({"-j", "-4", "address", "show", "dev", second.card});
+        QVERIFY(cleared.ok); QVERIFY(!cleared.output.contains("192.0.2.101"));
+    }
+};
+int main(int argc, char **argv)
+{
+#ifdef Q_OS_LINUX
+    // 调用方从父进程捕获命名空间标识；unshare 后必须与父标识不同。
+    if (qEnvironmentVariable("PMG_ISOLATED_NETWORK_TEST") != "1") return 77;
+    char own[128]{};
+    const auto ownLength = ::readlink("/proc/self/ns/net", own, sizeof(own));
+    const auto parent = qgetenv("PMG_PARENT_NETNS");
+    if (ownLength <= 0 || !parent.startsWith("net:[") || !parent.endsWith(']')
+        || QByteArray(own, int(ownLength)) == parent) return 77;
+    QCoreApplication app(argc, argv);
+    LinuxInterfaceRebuildKernelTest test;
+    return QTest::qExec(&test, argc, argv);
+#else
+    Q_UNUSED(argc); Q_UNUSED(argv); return 77;
+#endif
+}
+#include "linuxinterfacerebuildkerneltest.moc"

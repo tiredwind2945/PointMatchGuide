@@ -13,6 +13,7 @@
 #include <QVariantList>
 #include <array>
 #include <QMap>
+#include <QJsonArray>
 #include <QHash>
 #include <QSortFilterProxyModel>
 
@@ -57,6 +58,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(int iedCount READ iedCount NOTIFY iedsChanged)
     Q_PROPERTY(QAbstractItemModel* iedModel READ iedModel CONSTANT)
     Q_PROPERTY(QVariantList receivers READ receivers NOTIFY receiversChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString clientMessage READ clientMessage NOTIFY changed)
     Q_PROPERTY(QString serverMessage READ serverMessage NOTIFY changed)
@@ -115,6 +117,7 @@ public:
     int iedCount() const { return m_iedModel.rowCount(); }
     QAbstractItemModel *iedModel() { return &m_iedFilter; }
     QVariantList receivers() const;
+    QVariantList devices() const;
     QString message() const { return m_message; }
     QString clientMessage() const { return m_clientMessage; }
     QString serverMessage() const { return m_serverMessage; }
@@ -136,6 +139,13 @@ public:
     Q_INVOKABLE void setReceiverDraft(int index, const QString &key, const QString &value);
     Q_INVOKABLE void addReceiver();
     Q_INVOKABLE void removeReceiver(int index);
+    Q_INVOKABLE void addDevice(const QString &role);
+    Q_INVOKABLE void removeDevice(const QString &id);
+    Q_INVOKABLE void setCurrentDevice(const QString &id);
+    Q_INVOKABLE void setDeviceField(const QString &id, const QString &key, const QVariant &value);
+    Q_INVOKABLE void setDeviceFieldDraft(const QString &id, const QString &key, const QString &value);
+    Q_INVOKABLE QVariantMap configurationDraft() const;
+    Q_INVOKABLE bool applyConfigurationDraft(const QVariantMap &draft);
     Q_INVOKABLE void selectIed(const QString &name, bool enabled);
     Q_INVOKABLE void toggleAllIeds();
     Q_INVOKABLE void filterIeds(const QString &text, bool dualNetwork);
@@ -159,6 +169,7 @@ public:
 signals:
     void mmsDiagnosticsRequested();
     void configurationSaved();
+    void settingsSaveFinished(const QString &error, bool projectChanged);
     void serviceStartupStarted();
     void serviceStartupAborted();
     void configurationInvalid(bool serverSection);
@@ -184,6 +195,7 @@ signals:
     void fieldsChanged();
     void iedsChanged();
     void receiversChanged();
+    void devicesChanged();
     void currentSample(const PowerComm::Iec104::PointSample &sample);
     void currentSampleWithReceipt(const PowerComm::Iec104::PointSample &sample,
                                   const QDateTime &receivedAt);
@@ -200,17 +212,31 @@ private:
     void updateChannel(int index, bool enabled, const QString &ip, bool notify);
     void updateReceiver(int index, const QString &key, const QString &value, bool notify);
     void appendReceiver();
+    bool loadDevices();
+    void projectDevices(bool notify = true);
+    void updateDeviceField(const QString &id, const QString &key, const QVariant &value, bool notify);
+    void serializeDevices();
+    QString receiverNetworkForSave() const;
+    bool deviceEditable() const;
     void refreshIedRows();
     void scheduleChannelDiagnostics();
     void reload();
     void save(bool serverSection, bool startupAuthorized = false, bool serverPlanPrepared = false);
     void advanceStartup();
+    void connect104Clients();
+    void start104Network();
+    QVector<NetworkStaticConfiguration::Settings> clientNetworkSettings() const;
+    void start104ClientsOrTimeSync();
+    void startServerOrIndependentTimeSync();
+    bool requiresIndependentTimeSync() const;
+    QString resolveTimeSync(Iec61850TimeSyncConfig *config) const;
     void cancelStartup();
     void cancelStartupOperation();
     void settleChannelOperation();
     bool clientChannelsReady() const;
     bool clientsConnecting() const;
     QString validate104() const;
+    QString networkCardConflict() const;
     QString prepareServer();
     void launchServer(qintptr socket);
     void applySnapshot(const ChannelConfigSnapshot &snapshot);
@@ -227,14 +253,25 @@ private:
     QSortFilterProxyModel m_iedFilter;
     ChannelConfigSnapshot m_config;
     Iec61850ReceiverConfig m_receivers;
+    QVariantList m_devices;
+    QString m_currentDeviceId;
+    QString m_sntpSide = QStringLiteral("other");
     ReceiverNetworkPlan m_plan;
     Iec61850TimeSyncConfig m_sync;
+    QmlNetworkOperation m_clientNetwork;
     QmlNetworkOperation m_network;
+    QmlNetworkOperation m_timeSync;
     RecoveryReader m_recoveryReader;
     InterfaceReader m_interfaceReader;
     ManagedNetworkRecoverySnapshot m_recovery;
     QFutureWatcher<ChannelConfigSnapshot> m_loader;
     QFutureWatcher<QString> m_saver;
+    QFutureWatcher<QString> m_settingsSaver;
+    ChannelConfigSnapshot m_settingsPreviousConfig;
+    QStringList m_settingsPreviousIeds;
+    std::array<QString, 4> m_settingsPreviousErrors{};
+    std::array<QDateTime, 4> m_settingsPreviousTx{}, m_settingsPreviousRx{};
+    quint64 m_settingsSaveGeneration = 0;
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
     std::array<QDateTime, 4> m_connectedAt{};
     std::array<QDateTime, 4> m_lastTx{};
@@ -253,13 +290,17 @@ private:
     QString m_serverStatus = QStringLiteral("服务端未启动");
     QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
     bool m_lastFrozen=false;
-    enum class StartupStage { Idle, Server, Clients };
+    enum class StartupStage { Idle, Network104, Server, Clients };
     StartupStage m_startupStage = StartupStage::Idle;
     bool m_startupFailed = false;
     bool m_cancelingStartup = false, m_stoppingServices = false, m_stopDispatchFinished = false;
     bool m_masterReconnectEligible = false;
     bool m_editFailedConfiguration = false;
     bool m_saveStartup = false;
+    bool m_startServerAfterNetwork = false;
+    bool m_timeSyncActive = false;
+    QJsonObject m_applied104;
+    QJsonArray m_applied104Batch;
     QString m_startupStatus = QStringLiteral("准备建立通道");
     QString m_startupDetail = QStringLiteral("配置自动保存，全部就绪后进入数据模拟。");
     bool m_serverStartupFailed = false;

@@ -20,7 +20,7 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: imports.hasProject ? "自动对点向导 — " + imports.projectName + " 【" + imports.projectMode + "】" : "自动对点向导"
-    readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+    readonly property bool customChrome: Qt.platform.os === "linux"
     flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
                                      | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
                                      | Qt.WindowCloseButtonHint : 0)
@@ -237,7 +237,7 @@ ApplicationWindow {
         enabled: window.imports.accounts.ready
         onActivated: window.showPageHelp()
     }
-    font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
+    font.family: "Noto Sans CJK SC"
     font.pixelSize: 14
     // Standard is deep blue; both standard and dark need light foregrounds.
     readonly property bool standard: workflow.theme === 0

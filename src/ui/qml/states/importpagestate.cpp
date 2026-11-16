@@ -54,7 +54,18 @@ QObject *ImportPageState::network() const { return m_network; }
 
 QObject *ImportPageState::validation() const { return m_validation; }
 
-ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport, PointMatchTransport *stationTransport) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this,nullptr,stationTransport)), m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)), m_sequenceManual(new SequenceManualState(this,sequenceTransport)), m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
+ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport, PointMatchTransport *stationTransport, NetworkFactory networkFactory)
+    : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)),
+      m_validation(new ValidationPageState(this)), m_network([&] {
+          auto *state = networkFactory ? networkFactory(this) : nullptr;
+          if (!state) return new NetworkPageState(this);
+          if (state->parent() != this) state->setParent(this);
+          return state;
+      }()), m_simulation(new SimulationPageState(this,nullptr,stationTransport)),
+      m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)),
+      m_sequenceManual(new SequenceManualState(this,sequenceTransport)),
+      m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)),
+      m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
 {
     const QString savedFolder = QSettings().value(QStringLiteral("ImportDir")).toString();
     const QString initialFolder = QFileInfo(savedFolder).isDir()

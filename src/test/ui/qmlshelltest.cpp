@@ -13,6 +13,12 @@
 #include "store/pointdata/mappingstore.h"
 #include "ui/context/workflowprerequisites.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "pointmatch/stationremotecheck/store/backendverificationrepository.h"
+#include "pointmatch/stationremotecheck/store/stationautorepository.h"
+#include "pointmatch/stationremotecheck/store/stationremotecheckrepository.h"
+#include "pointmatch/stationremotecheck/store/yxbatchstore.h"
+#include <QJsonArray>
+#include <QJsonObject>
 #include "store/configuration/pointmatchconfigstore.h"
 #include "store/configuration/channelconfigstore.h"
 #include <QLockFile>
@@ -56,7 +62,7 @@ public:
                                 QVariantMap{{"text", QStringLiteral("失败")}}};
         case Qt::UserRole + 2: return 0;
         case Qt::UserRole + 3: return true;
-        case Qt::UserRole + 4: return QString();
+        case Qt::UserRole + 4: case Qt::UserRole + 5: case Qt::UserRole + 6: case Qt::UserRole + 7: return QString();
         default: return {};
         }
     }
@@ -64,7 +70,8 @@ public:
     {
         return {{Qt::DisplayRole, "display"}, {Qt::UserRole, "pointKey"}, {Qt::UserRole + 1, "choices"},
                 {Qt::UserRole + 2, "choice"}, {Qt::UserRole + 3, "choiceEnabled"},
-                {Qt::UserRole + 4, "pointStatus"}};
+                {Qt::UserRole + 4, "pointStatus"}, {Qt::UserRole + 5, "pointAvailability"},
+                {Qt::UserRole + 6, "availabilityReason"}, {Qt::UserRole + 7, "pointStatusDetail"}};
     }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override
     {
@@ -120,6 +127,59 @@ class QmlShellTest : public QObject
         }
         QSqlDatabase::removeDatabase(connection);
         return ok;
+    }
+    static bool prepareCompletedStation(const QString &directory, bool initialize = true)
+    {
+        const QString connection = QUuid::createUuid().toString();
+        bool prepared = false;
+        if (initialize) {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(directory + QStringLiteral("/project.db"));
+            if (db.open()) {
+                YxBatchStore batches; batches.setDatabase(db);
+                PointTableStore points; points.setDatabase(db);
+                MappingStore mappings; mappings.setDatabase(db);
+                ProjectStore projects; projects.setDatabase(db);
+                const int master = points.saveMasterPoint(1, 1, QStringLiteral("signal"), {}, 1, 1, 1);
+                prepared = batches.createTables() && master > 0
+                    && mappings.updateMappingLinks(1, 1, 1, master)
+                    && projects.saveProjectFile(4, QStringLiteral("1"), QStringLiteral("master.xlsx"),
+                                                directory + QStringLiteral("/master.xlsx")) > 0;
+            }
+        }
+        QSqlDatabase::removeDatabase(connection);
+        if (!prepared && initialize) return false;
+        const auto basis = StationRemoteCheckRepository::read(directory);
+        if (!basis.error.isEmpty() || basis.masterRows.isEmpty()) return false;
+        const auto mapping = basis.masterRows.first();
+        BackendVerificationContext context;
+        context.sourceKind = QStringLiteral("STATION_AUTO_YX");
+        context.sourceRunId = QUuid::createUuid().toString();
+        context.operatorName = QStringLiteral("tester");
+        context.channels = {0};
+        context.mappings = {mapping};
+        context.expectedIoas = {quint32(mapping.masterIoa)};
+        QJsonArray files;
+        for (const auto &file : basis.files) files.append(QJsonObject::fromVariantMap(file.toMap()));
+        context.basis = {{"files", files}, {"outputSequence", "0-1-0"},
+                         {"points", QJsonArray{QJsonObject{{"masterId", mapping.masterPointId}}}}};
+        int run = -1;
+        if (!StationAutoRepository::begin(directory, context, run).isEmpty()) return false;
+        QVector<StationAutoYxResult> stages;
+        for (const auto &stage : QStringList{"INIT", "BASELINE", "ACTION", "RESET", "FINAL"}) {
+            StationAutoYxResult result; result.masterId = mapping.masterPointId; result.stage = stage; result.status = "PASS";
+            stages.append(result);
+        }
+        if (!StationAutoRepository::saveResults(directory, run, stages, "tester").isEmpty()
+            || !BackendVerificationRepository::finishCapture(directory, run, true, "complete").isEmpty()) return false;
+        const QString log = directory + QStringLiteral("/history.csv");
+        QFile source(log);
+        if (!source.open(QIODevice::WriteOnly) || source.write("evidence") != 8) return false;
+        source.close();
+        if (!BackendVerificationRepository::replaceHistory(directory, run, {}, log).isEmpty()) return false;
+        BackendVerifyResult action; action.ioa = mapping.masterIoa; action.channel = 0; action.stage = "ACTION"; action.status = "PASS";
+        auto reset = action; reset.stage = "RESET";
+        return BackendVerificationRepository::replaceResults(directory, run, {action, reset}).isEmpty();
     }
     static QByteArray cimeContent()
     {
@@ -561,7 +621,9 @@ private slots:
                 int flowSection = -1;
                 for (int index = 0; index < sectionCombo->property("count").toInt(); ++index) {
                     QVERIFY(sectionCombo->setProperty("currentIndex", index));
-                    if (sectionCombo->property("currentText").toString() == QStringLiteral("数据流向与协议")) {
+                    const QString heading = topic == QStringLiteral("station") ? QStringLiteral("1. 用途与接线")
+                                                                               : QStringLiteral("数据流向与协议");
+                    if (sectionCombo->property("currentText").toString() == heading) {
                         flowSection = index;
                         break;
                     }
@@ -571,7 +633,8 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(documentationWindow, "navigateSection", Q_RETURN_ARG(QVariant, navigated),
                                                    Q_ARG(QVariant, QVariant(flowSection))));
                 QVERIFY(navigated.toBool());
-                QTRY_COMPARE(body->property("selectedText").toString(), QStringLiteral("数据流向与协议"));
+                QTRY_COMPARE(body->property("selectedText").toString(), topic == QStringLiteral("station")
+                             ? QStringLiteral("1. 用途与接线") : QStringLiteral("数据流向与协议"));
                 if (!captureDirectory.isEmpty()) {
                     documentationWindow->setHeight(800);
                     QTest::qWait(100);
@@ -739,7 +802,9 @@ private slots:
                 int flowSection = -1;
                 for (int index = 0; index < sectionCombo->property("count").toInt(); ++index) {
                     QVERIFY(sectionCombo->setProperty("currentIndex", index));
-                    if (sectionCombo->property("currentText").toString() == QStringLiteral("数据流向与协议")) {
+                    const QString heading = topic == QStringLiteral("station") ? QStringLiteral("1. 用途与接线")
+                                                                               : QStringLiteral("数据流向与协议");
+                    if (sectionCombo->property("currentText").toString() == heading) {
                         flowSection = index;
                         break;
                     }
@@ -1039,6 +1104,7 @@ private slots:
         QTemporaryDir directory;
         QTemporaryDir source;
         QVERIFY(createProject(directory.path(), QStringLiteral("服务入口测试站"), true, true));
+        QVERIFY(prepareCompletedStation(directory.path()));
         const QString cime = source.filePath(QStringLiteral("points.e"));
         QVERIFY(writeFile(cime, cimeContent()));
         QQmlApplicationEngine engine;
@@ -1195,11 +1261,7 @@ private slots:
         QTemporaryDir fakeDirectory;
         QVERIFY(createProject(directory.path(), QStringLiteral("传输测试站"), true, true));
         QVERIFY(createProject(second.path(), QStringLiteral("第二站")));
-#ifdef Q_OS_WIN
-        const QString program = fakeDirectory.filePath(QStringLiteral("sftp.exe"));
-#else
         const QString program = fakeDirectory.filePath(QStringLiteral("sftp"));
-#endif
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
         QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         const QByteArray previousPath = qgetenv("PATH");
@@ -1313,11 +1375,7 @@ private slots:
             else qputenv("PMG_QML_SFTP_MODE", previousMode);
         });
         if (mode == QStringLiteral("download") || mode == QStringLiteral("failure")) {
-#ifdef Q_OS_WIN
-            const QString program = directory.filePath(QStringLiteral("sftp.exe"));
-#else
             const QString program = directory.filePath(QStringLiteral("sftp"));
-#endif
             QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
             QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
             qputenv("PATH", directory.path().toLocal8Bit() + QDir::listSeparator().toLatin1() + previousPath);
@@ -1790,6 +1848,44 @@ private slots:
         QCOMPARE(label->property("text").toString(), window->title());
         QCOMPARE(warnings.size(), 0);
     }
+    void linuxWindowControls()
+    {
+        WorkflowState state;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&state)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        const auto find = [](auto &&self, QQuickItem *item, const QString &name) -> QQuickItem * {
+            if (item->objectName() == name) return item;
+            for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
+            return nullptr;
+        };
+        auto *maximize = find(find, window->contentItem(), QStringLiteral("btn_window_maximize"));
+        auto *minimize = find(find, window->contentItem(), QStringLiteral("btn_window_minimize"));
+        auto *drag = find(find, window->contentItem(), QStringLiteral("area_window_drag"));
+        auto *close = find(find, window->contentItem(), QStringLiteral("btn_window_close"));
+        QVERIFY(maximize && minimize && drag && close);
+        QVERIFY(drag->isEnabled());
+        const auto click = [window](QQuickItem *item) {
+            QTest::qWait(50);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        };
+        click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, drag->mapToScene(QPointF(80, 23)).toPoint());
+        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        click(minimize); QTRY_COMPARE(window->visibility(), QWindow::Minimized);
+        window->showNormal(); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        click(close); QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(warnings.size(), 0);
+    }
     void qmlBindingsAndLifetime()
     {
         WorkflowState state;
@@ -1798,6 +1894,7 @@ private slots:
         const QString cime = source.filePath(QStringLiteral("points.e"));
         QVERIFY(writeFile(cime, cimeContent()));
         QVERIFY(createProject(directory.path(), QStringLiteral("测试站"), true, true));
+        QVERIFY(prepareCompletedStation(directory.path()));
         for (int cycle = 0; cycle < 2; ++cycle) {
             ImportPageState imports;
             QQmlApplicationEngine engine;
@@ -1838,10 +1935,7 @@ private slots:
             QVERIFY(maximize && minimize && closeControl && dragArea);
             auto *chrome = root->findChild<QuickWindowChrome *>(QStringLiteral("adapter_window_chrome"));
             QVERIFY(chrome);
-            QCOMPARE(chrome->maximizeButton(), maximize);
-            QCOMPARE(chrome->minimizeButton(), minimize);
-            QCOMPARE(chrome->closeButton(), closeControl);
-            QVERIFY(chrome->titleBar());
+            QCOMPARE(chrome->cornerRadius(), 12);
             const auto clickControl = [window](QQuickItem *item) {
                 QTest::qWait(50); // Allow layout to follow the window-state transition.
                 QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
@@ -1870,7 +1964,7 @@ private slots:
             QTRY_VERIFY(!imports.busy());
             QVERIFY(imports.hasProject());
             QTRY_VERIFY(!projectManager->property("visible").toBool());
-            QTRY_VERIFY(state.canEnter(4));
+            QTRY_VERIFY2(state.canEnter(4), qPrintable(state.blockedReason(4)));
             state.setCurrentPage(4);
             QTRY_VERIFY(importButton->isVisible() && importButton->isEnabled());
             clickControl(importButton); // Wait for startup-popup/window layout transitions before hit testing.
@@ -1880,14 +1974,17 @@ private slots:
             QVERIFY(imports.hasProject());
             QCoreApplication::processEvents();
             state.setCurrentPage(2);
-            auto *channelCombo = findItem(findItem, window->contentItem(), QStringLiteral("cmb_network_active"));
-            QVERIFY(channelCombo);
-            auto *channelPopup = channelCombo->property("popup").value<QObject *>();
-            QVERIFY(channelPopup);
-            QVERIFY(QMetaObject::invokeMethod(channelPopup, "open"));
-            QTRY_VERIFY(channelPopup->property("visible").toBool());
-            QCoreApplication::processEvents();
-            QVERIFY(QMetaObject::invokeMethod(channelPopup, "close"));
+            QQuickItem *settingsButton = nullptr;
+            QTRY_VERIFY((settingsButton = findItem(findItem, window->contentItem(), QStringLiteral("btn_network_settings")))
+                        && settingsButton->isVisible() && settingsButton->isEnabled());
+            clickControl(settingsButton);
+            auto *settingsDialog = root->findChild<QObject *>(QStringLiteral("dlg_network_settings"));
+            QVERIFY(settingsDialog);
+            QTRY_VERIFY(settingsDialog->property("visible").toBool());
+            auto *cancelSettings = findItem(findItem, window->contentItem(), QStringLiteral("btn_network_settings_cancel"));
+            QVERIFY(cancelSettings);
+            clickControl(cancelSettings);
+            QTRY_VERIFY(!settingsDialog->property("visible").toBool());
             state.setCurrentPage(0);
             auto *detailsButton = findItem(findItem, window->contentItem(), QStringLiteral("btn_file_details_1"));
             QVERIFY(detailsButton);
@@ -1978,6 +2075,7 @@ private slots:
             QTRY_VERIFY(!imports.hasProject());
             QTRY_VERIFY(projectManager->property("visible").toBool());
             QVERIFY(!importButton->isVisible());
+            QVERIFY(prepareCompletedStation(directory.path(), false));
             imports.openProject(QUrl::fromLocalFile(directory.path()));
             QTRY_VERIFY(!imports.busy());
             QVERIFY(imports.hasProject());

@@ -3,6 +3,7 @@
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/common/iec61850networkrequestbuilder.h"
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QtTest>
 
@@ -28,18 +29,136 @@ class Iec61850ReceiverConfigTest : public QObject
     Q_OBJECT
 private slots:
     void defaultsRespectMonitoringBackendSelection();
+    void independent104Card();
     void singleReceiverDualAddressRoundTrip();
     void threeReceiversAndSingleReceiver();
     void invalidInputs_data();
     void invalidInputs();
     void roundTripAndCorruptInput();
     void directLinkVisitMarkerCodec();
+    void directLocalAddressCodec();
+    void rebuildDirectPlan();
     void dualSwitchPlan();
     void largePlanPreservesOrderAndRejectsDuplicateIedAddresses();
     void singleNetworkDirectPlan_data();
     void singleNetworkDirectPlan();
     void timeSyncValidationAndCodec();
+    void directTimeSyncUsesSelectedCard();
 };
+
+void Iec61850ReceiverConfigTest::directTimeSyncUsesSelectedCard()
+{
+    auto receivers = exampleConfig();
+    receivers.receivers.resize(2);
+    receivers.directLink = true;
+    receivers.receivers[0].localIp = "172.16.0.100";
+    receivers.receivers[0].localMask = "255.255.255.0";
+    receivers.receivers[1].ip = "192.168.20.2";
+    receivers.receivers[1].localIp = "192.168.20.100";
+    receivers.receivers[1].localMask = "255.255.255.0";
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(receivers,
+        {"eth0", "172.16.0.100", "255.255.255.0", {}}, {}, false, false,
+        {{"IED", "172.16.0.101", {}, true}}, &plan, true).isEmpty());
+    Iec61850TimeSyncConfig sync{true, "192.168.20.3", "eth1"};
+    QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress(sync, plan), QString("192.168.20.100"));
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(sync, &plan).isEmpty());
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(sync, plan).isEmpty());
+    auto decoded = ReceiverNetworkPlan{};
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+    sync.serverIp = "192.168.21.3";
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(sync, &plan).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::rebuildDirectPlan()
+{
+    auto config = exampleConfig();
+    config.directLink = true;
+    config.receivers.resize(2);
+    config.receivers[0].ip = "172.16.0.1";
+    config.receivers[0].localIp = "172.16.0.100";
+    config.receivers[0].localMask = "255.255.255.0";
+    config.receivers[1].ip = "192.168.20.2";
+    config.receivers[1].localIp = "192.168.20.100";
+    config.receivers[1].localMask = "255.255.255.0";
+    config.receivers[1].localGateway = "192.168.20.1";
+    const Iec61850NetworkSettings first{"eth0", "172.16.0.100", "255.255.255.0", {}};
+    const QVector<Iec61850IedAddressRow> ieds{{"IED", "172.16.0.101", {}, true}};
+    ReceiverNetworkPlan plan, decoded;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(config, first, {}, false, false, ieds, &plan, true).isEmpty());
+    QVERIFY(plan.rebuildInterfaces);
+    QCOMPARE(plan.legs.first().peers[1].localIp, QString("192.168.20.100"));
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+    QCOMPARE(decoded.legs.first().peers[1].localMask, QString("255.255.255.0"));
+    QCOMPARE(decoded.legs.first().peers[1].localGateway, QString("192.168.20.1"));
+    auto conflicting = ReceiverNetworkPlanPolicy::encode(plan);
+    conflicting.insert("reserved104Interface", "eth1");
+    QVERIFY(!ReceiverNetworkPlanPolicy::decode(conflicting, &decoded));
+    conflicting.insert("reserved104Interface", 7);
+    QVERIFY(!ReceiverNetworkPlanPolicy::decode(conflicting, &decoded));
+    conflicting = ReceiverNetworkPlanPolicy::encode(plan);
+    conflicting.insert("reserved104Interfaces", QJsonArray{"eth9", "eth1"});
+    QVERIFY(!ReceiverNetworkPlanPolicy::decode(conflicting, &decoded));
+    conflicting.insert("reserved104Interfaces", QJsonArray{"eth9", "eth8"});
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(conflicting, &decoded));
+    QCOMPARE(decoded.reserved104Interfaces, QStringList({"eth9", "eth8"}));
+    config.receivers[1].localIp = "172.16.0.100";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(config, first, {}, false, false, ieds, &plan, true).isEmpty());
+    config.receivers[1].localIp = "192.168.21.100";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(config, first, {}, false, false, ieds, &plan, true).isEmpty());
+    config.receivers[1].localIp.clear();
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(config, first, {}, false, false, ieds, &plan, true).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::directLocalAddressCodec()
+{
+    auto config = exampleConfig();
+    config.directLink = true;
+    config.receivers[0].localIp = "172.16.0.100";
+    config.receivers[0].localMask = "255.255.255.0";
+    config.receivers[1].localIp = "192.168.1.100";
+    config.receivers[1].localMask = "255.255.255.128";
+    auto object = QJsonDocument::fromJson(Iec61850ReceiverConfigPolicy::encode(config).toUtf8()).object();
+    Iec61850ReceiverConfig decoded;
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(QString::fromUtf8(QJsonDocument(object).toJson()), &decoded));
+    QCOMPARE(decoded.receivers[0].localIp, config.receivers[0].localIp);
+    QCOMPARE(decoded.receivers[1].localMask, config.receivers[1].localMask);
+    auto rows = object.value("receivers").toArray();
+    auto oldRows = rows;
+    auto oldRow = oldRows.at(0).toObject();
+    oldRow.remove("localIp");
+    oldRow.remove("localMask");
+    oldRows.replace(0, oldRow);
+    auto oldObject = object;
+    oldObject.insert("receivers", oldRows);
+    Iec61850ReceiverConfig oldDecoded;
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(QString::fromUtf8(QJsonDocument(oldObject).toJson()), &oldDecoded));
+    QVERIFY(oldDecoded.receivers[0].localIp.isEmpty());
+    QVERIFY(oldDecoded.receivers[0].localMask.isEmpty());
+    auto row = rows.at(0).toObject();
+    row.insert("localIp", 7);
+    rows.replace(0, row);
+    object.insert("receivers", rows);
+    QVERIFY(!Iec61850ReceiverConfigPolicy::decode(QString::fromUtf8(QJsonDocument(object).toJson()), &decoded));
+    QCOMPARE(decoded.receivers[0].localIp, config.receivers[0].localIp);
+}
+
+void Iec61850ReceiverConfigTest::independent104Card()
+{
+    auto config = exampleConfig();
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("", config).isEmpty());
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth9", config).isEmpty());
+    QVERIFY(!Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth0", config).isEmpty());
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth1", config).isEmpty());
+    QVERIFY(!Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth1", config, false, true).isEmpty());
+    QVERIFY(!Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth1", config, true, false).isEmpty());
+    config.directLink = true;
+    QVERIFY(!Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth2", config).isEmpty());
+    config.receivers[2].enabled = false;
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth2", config).isEmpty());
+    config.receivers[2].directInterface = "eth9";
+    QVERIFY(Iec61850ReceiverConfigPolicy::validate104InterfaceSeparation("eth9", config).isEmpty());
+}
 
 void Iec61850ReceiverConfigTest::directLinkVisitMarkerCodec()
 {
@@ -244,8 +363,10 @@ void Iec61850ReceiverConfigTest::dualSwitchPlan()
     QCOMPARE(plan.legs.at(1).addresses.size(), 3);
     auto sameCardB = networkB;
     sameCardB.netcard = networkA.netcard;
-    QVERIFY(!ReceiverNetworkPlanPolicy::build(
+    QVERIFY(ReceiverNetworkPlanPolicy::build(
         receivers, networkA, sameCardB, false, true, ieds, &plan).isEmpty());
+    const Iec61850TimeSyncConfig sharedCardSync{true, "172.17.0.1", networkA.netcard};
+    QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress(sharedCardSync, plan), networkB.ip);
 }
 
 void Iec61850ReceiverConfigTest::largePlanPreservesOrderAndRejectsDuplicateIedAddresses()

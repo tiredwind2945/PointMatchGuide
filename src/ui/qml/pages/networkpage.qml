@@ -68,6 +68,7 @@ ColumnLayout {
         if (!input) return
         if (input.objectName === "le_network_mask" || input.objectName === "le_network_maskB") serverProtocol.expanded = true
         if (input.objectName === "le_network_sntpIp") sntpSettings.expanded = true
+        if (["le_network_clientMask", "le_network_clientGateway"].includes(input.objectName)) clientAdvanced.expanded = true
         if (["le_network_port104", "le_network_asdu", "le_network_timeout", "le_network_receive_ioa_offset"].includes(input.objectName)) protocol.expanded = true
         if (input.validationRequested !== undefined) input.validationRequested = true
         Qt.callLater(function() {
@@ -96,64 +97,33 @@ ColumnLayout {
         return findInput(page, "btn_network_add_receiver")
     }
     function revealConfigurationError(serverSection) {
-        if (!serverSection) {
-            const channels = page.network.channels
-            const used = []
-            for (let i = 0; i < page.network.max104Channels; ++i) {
-                if (!channels[i].enabled) continue
-                if (page.network.addressInputError("104", channels[i].ip) || used.includes(channels[i].ip)) {
-                    revealInput(findInput(page, "le_network_104_" + i)); return
-                }
-                used.push(channels[i].ip)
-            }
-            for (const entry of [["port104", 1, 65535], ["asdu", 1, 65535], ["timeout", 100, 60000]]) {
-                if (page.f[entry[0]] < entry[1] || page.f[entry[0]] > entry[2]) {
-                    revealInput(findInput(page, "le_network_" + entry[0])); return
-                }
-            }
-            if (page.f.commonAddressSize === 1 && (page.f.asdu < 1 || page.f.asdu > 254)) {
-                revealInput(findInput(page, "le_network_asdu")); return
-            }
-            if (page.masterMatch && (page.f.receiveIoaOffset < -16777215 || page.f.receiveIoaOffset > 16777215)) {
-                revealInput(findInput(page, "le_network_receive_ioa_offset")); return
-            }
-            revealInput(findInput(page, used.length > 0 ? "cmb_network_active" : page.network.max104Channels === 1 ? "chk_network_104_0" : "btn_network_add_channel"))
+        const message = serverSection ? network.serverMessage : network.clientMessage
+        if (message.includes("IED") || message.includes("掩码") || message.includes("协议")
+                || message.includes("公共地址") || message.includes("端口") || message.includes("超时")) {
+            devicePanel.openSettings(serverSection ? 1 : 0)
             return
         }
-        if (!page.f.directLink && !page.f.netcard) { revealInput(findInput(page, "cmb_network_card_a")); return }
-        if (page.f.dual && (!page.f.netcardB || page.f.netcard === page.f.netcardB)) { revealInput(findInput(page, "cmb_network_card_b")); return }
-        if (page.f.selectedCount === 0 || page.network.serverMessage.includes("IED")) {
-            revealInput(page.f.selectedCount === 0 && page.network.iedCount > 0 ? restoreIeds : iedCount); return
+        let target = null
+        if (serverSection && !f.directLink) {
+            if (network.addressInputError("ip", String(f.ip || "")))
+                target = findInput(page, "le_network_shared_ip")
+            else if (f.dual && network.addressInputError("ip", String(f.ipB || "")))
+                target = findInput(page, "le_network_shared_ip_b")
+            else target = findInput(page, "cmb_network_shared_card")
         }
-        const names = page.f.directLink ? [] : ["ip", "mask"].concat(page.f.dual ? ["ipB", "maskB"] : []).concat(page.f.sync ? ["sntpIp"] : [])
-        for (const name of names) {
-            const kind = name.startsWith("mask") ? "mask" : name === "sntpIp" ? "sntpIp" : "ip"
-            if (page.network.addressInputError(kind, String(page.f[name] || ""))) {
-                const target = name === "ip" ? "cmb_network_card_a"
-                    : name === "ipB" ? "cmb_network_card_b" : "le_network_" + name
-                revealInput(findInput(page, target)); return
-            }
-        }
-        const receivers = page.receiverRows
-        for (let i = 0; i < receivers.length; ++i) {
-            if (!receivers[i].enabled) continue
-            for (const side of page.f.dual ? ["a", "b"] : ["a"]) {
-                if (page.network.addressInputError("receiver", receivers[i][side === "a" ? "ip" : "ipB"])) {
-                    revealInput(findInput(page, "le_network_receiver_" + side + "_" + i)); return
+        if (!serverSection) {
+            const devices = network.devices
+            const channels = network.channels
+            for (let i = 0; i < devices.length; ++i) {
+                const channel = devices[i].channelIndex
+                if (channel >= 0 && channels[channel] && !channels[channel].connected && network.canEditChannel(channel)) {
+                    target = findInput(page, "le_network_device_104_" + i)
+                    break
                 }
             }
         }
-        if (page.f.directLink) {
-            const cards = []
-            for (let i = 0; i < receivers.length; ++i) {
-                if (!receivers[i].enabled) continue
-                if (!receivers[i].directInterface || cards.includes(receivers[i].directInterface)) {
-                    revealInput(findInput(page, "cmb_network_receiver_card_" + i)); return
-                }
-                cards.push(receivers[i].directInterface)
-            }
-            revealInput(directCardInput())
-        }
+        if (!target || !target.visible) target = findInput(page, "le_network_device_a_0")
+        if (target) revealInput(target)
     }
     Component.onCompleted: {
         network.filterIeds(iedSearch.text, dualNetwork)
@@ -327,6 +297,7 @@ ColumnLayout {
         property string title
         property string subtitle
         property url imageSource
+        property alias actions: headerActions.data
         Layout.fillWidth: true
         implicitHeight: Math.max(92, headerText.implicitHeight + 48)
         RowLayout {
@@ -342,6 +313,7 @@ ColumnLayout {
                 Label { text: panelHeader.title; font.pixelSize: 19; font.weight: Font.DemiBold; color: page.colors.ink }
                 Label { text: panelHeader.subtitle; font.pixelSize: 12; color: page.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }
+            RowLayout { id: headerActions; spacing: 4 }
         }
     }
     component AddAction: Action {
@@ -385,6 +357,7 @@ ColumnLayout {
         property string label
         property string field
         property bool numeric: false
+        property bool optional: false
         property string helpText: ""
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: parent.label; color: page.colors.muted; wrapMode: Text.Wrap }
@@ -392,11 +365,13 @@ ColumnLayout {
             id: entryInput
             objectName: entry.field === "receiveIoaOffset" ? "le_network_receive_ioa_offset" : "le_network_" + entry.field
             Layout.fillWidth: true
-            requiredInput: true
+            requiredInput: !entry.optional
             helpText: entry.helpText
             signedIntegerInput: entry.field === "receiveIoaOffset"
             placeholderText: "填写" + entry.label
-            addressKind: entry.field === "mask" || entry.field === "maskB" ? "mask"
+            addressKind: entry.field === "mask" || entry.field === "maskB" || entry.field === "clientMask" ? "mask"
+                : entry.field === "clientIp" ? "clientIp"
+                : entry.field === "clientGateway" ? "clientGateway"
                 : entry.field === "ip" || entry.field === "ipB" ? "ip"
                 : entry.field === "sntpIp" ? "sntpIp" : ""
             configuredAddress: String(page.f[entry.field] ?? "")
@@ -433,6 +408,12 @@ ColumnLayout {
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
         color: page.colors.muted
     }
+    NetworkDevicePanel {
+        id: devicePanel
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+        visible: page.network.channel104Supported || page.network.serverSupported
+        network: page.network; colors: page.colors
+    }
     Rectangle {
         objectName: "bar_network_startup"
         Layout.fillWidth: true; implicitHeight: Math.max(64, startupLayout.implicitHeight + 20)
@@ -453,11 +434,7 @@ ColumnLayout {
                     enabled: page.network.canOperate && !page.network.busy && !page.network.parametersFrozen && !page.network.preview
                     onClicked: {
                         page.network.editFailedConfiguration()
-                        const channels = page.network.channels
-                        for (let i = 0; i < page.network.max104Channels; ++i) {
-                            if (channels[i].enabled && !channels[i].connected) { revealInput(findInput(page, "le_network_104_" + i)); return }
-                        }
-                        revealInput(page.f.directLink ? directCardInput() : findInput(page, "cmb_network_card_a"))
+                        page.revealConfigurationError(page.network.serverMessage.length > 0)
                     }
                 }
             }
@@ -607,6 +584,7 @@ ColumnLayout {
     }
     ScrollView {
         id: channelScroll
+        visible: false
         objectName: "scv_network_page"
         implicitWidth: 0; implicitHeight: 0
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
@@ -636,34 +614,62 @@ ColumnLayout {
                         Layout.preferredHeight: page.f.directLink && page.wide && page.network.serverSupported
                             ? Math.max(implicitHeight, serverHeader.implicitHeight) : implicitHeight
                         title: page.masterMatch ? "104 主站对点接收" : "104 主站"; subtitle: page.masterMatch ? "连接主站对点模块，接收初始化和测试点位" : "连接通信网关机 / 远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg"
-                    }
-                    Divider {}
-                    ScrollView {
-                        id: clientScroll
-                        objectName: "scv_network_client"
-                        implicitWidth: 0; implicitHeight: 0
-                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-                        contentWidth: availableWidth; contentHeight: clientBody.height
-                        clip: true
-                        ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
-                        ColumnLayout {
-                            id: clientBody
-                            width: clientScroll.availableWidth
-                            height: Math.max(implicitHeight, clientScroll.availableHeight)
-                            spacing: 0
-                            ColumnLayout {
-                                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; spacing: 0
-                                Layout.fillHeight: false; Layout.alignment: Qt.AlignTop
-                                Layout.topMargin: 16
-                                SectionHeading {
-                                    id: protocol; objectName: "btn_network_protocol"
-                                    title: "协议配置"; collapsible: true
+                        z: protocol.expanded ? 2 : 0
+                        actions: [
+                            Action {
+                                id: clientCleanup
+                                objectName: "btn_network_cleanup_104"
+                                visible: !page.network.serverSupported && page.network.recoveryPending
+                                enabled: page.network.canOperate && page.network.ready && !page.network.busy
+                                    && !page.network.activeServer && !page.network.active104 && !page.network.preview
+                                Layout.preferredWidth: visible ? 34 : 0; Layout.preferredHeight: 34
+                                implicitWidth: 34; implicitHeight: 34
+                                leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
+                                flat: true; display: AbstractButton.IconOnly
+                                icon.source: "qrc:/qml/assets/networkcleanup.svg"
+                                icon.width: 18; icon.height: 18
+                                Accessible.name: "清理临时网络配置"
+                                ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
+                                onClicked: page.network.restoreNetwork()
+                            },
+                            Action {
+                                id: protocol
+                                objectName: "btn_network_protocol"
+                                property bool expanded: false
+                                Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                                implicitWidth: 34; implicitHeight: 34
+                                leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
+                                display: AbstractButton.IconOnly
+                                icon.source: "qrc:/qml/assets/settings.svg"
+                                icon.width: 19; icon.height: 19
+                                Accessible.name: "104 协议配置"
+                                ToolTip.visible: hovered
+                                ToolTip.text: "协议配置"
+                                ToolTip.delay: 350
+                                onClicked: expanded = !expanded
+                                background: Rectangle {
+                                    radius: 6
+                                    color: protocol.hovered || protocol.expanded ? page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : "transparent"
                                 }
+                            }
+                        ]
+                        Rectangle {
+                            objectName: "popup_network_104_protocol"
+                            anchors.top: parent.bottom
+                            anchors.topMargin: -8
+                            anchors.right: parent.right
+                            anchors.rightMargin: 20
+                            width: Math.min(400, clientHeader.width - 24)
+                            height: protocolContent.implicitHeight + 32
+                            visible: protocol.expanded
+                            color: page.colors.surface; radius: 8; border.color: page.colors.edge
+                            ColumnLayout {
+                                id: protocolContent
+                                anchors.fill: parent; anchors.margins: 16; spacing: 12
+                                Label { text: "协议配置"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
                                 GridLayout {
-                                    visible: protocol.expanded
                                     enabled: page.edit104
                                     Layout.fillWidth: true
-                                    Layout.topMargin: 8; Layout.bottomMargin: 12
                                     columns: 2; columnSpacing: 12; rowSpacing: 12
                                     Entry { objectName: "grp_network_104_port"; label: page.masterMatch ? "主站对点模块端口" : "104 服务端口"; field: "port104"; numeric: true }
                                     Entry {
@@ -713,10 +719,52 @@ ColumnLayout {
                                     Label { Layout.columnSpan: 2; text: "传送原因长度：2 字节"; color: page.colors.muted }
                                 }
                             }
-                            Divider { visible: protocol.expanded }
+                        }
+                        Shortcut {
+                            sequence: "Escape"
+                            enabled: page.visible && protocol.expanded
+                            onActivated: protocol.expanded = false
+                        }
+                    }
+                    Divider {}
+                    ScrollView {
+                        id: clientScroll
+                        objectName: "scv_network_client"
+                        implicitWidth: 0; implicitHeight: 0
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+                        contentWidth: availableWidth; contentHeight: clientBody.height
+                        clip: true
+                        ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
+                        ColumnLayout {
+                            id: clientBody
+                            width: clientScroll.availableWidth
+                            height: Math.max(implicitHeight, clientScroll.availableHeight)
+                            spacing: 0
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
+                                Layout.topMargin: 18; spacing: 10
+                                enabled: page.edit104
+                                Label { text: "网络设置"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
+                                GridLayout {
+                                    Layout.fillWidth: true; columns: 2; columnSpacing: 12; rowSpacing: 8
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: "本机网卡"; color: page.colors.muted }
+                                        CardSelect { objectName: "cmb_network_client_card"; field: "clientCard" }
+                                    }
+                                    Entry { label: "本机 IP"; field: "clientIp" }
+                                }
+                                SectionToggle { id: clientAdvanced; objectName: "btn_network_client_advanced"; text: "子网掩码与网关"; secondary: true }
+                                GridLayout {
+                                    visible: clientAdvanced.expanded
+                                    Layout.fillWidth: true; columns: 2; columnSpacing: 12; rowSpacing: 8
+                                    Entry { label: "子网掩码"; field: "clientMask" }
+                                    Entry { label: "默认网关（选填）"; field: "clientGateway"; optional: true }
+                                }
+                            }
                             ColumnLayout {
                                 Layout.fillWidth: true; Layout.margins: 24; spacing: 8
-                                Layout.topMargin: 12
+                                Layout.topMargin: 18
                                 RowLayout {
                                     Label { objectName: "lbl_network_104_addresses"; text: page.remoteRole + "地址"; font.pixelSize: 16; font.bold: true; color: page.colors.ink }
                                     Item { Layout.fillWidth: true }
@@ -820,7 +868,7 @@ ColumnLayout {
                                 Label {
                                     objectName: "lbl_network_104_channel_scope"
                                     Layout.fillWidth: true
-                                    text: "填写" + page.remoteRole + "的 IP。本机出口由系统自动选择。"
+                                    text: "填写" + page.remoteRole + "的 IP。"
                                     color: page.colors.muted; wrapMode: Text.Wrap
                                 }
                             }
@@ -893,15 +941,15 @@ ColumnLayout {
                                             Label { text: "服务网卡 A"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_a"; field: "netcard"; implicitWidth: 100 }
                                         }
-                                        Entry { visible: false; enabled: page.editServer; label: "服务 IP A"; field: "ip"; Layout.preferredWidth: 1 }
+                                        Entry { enabled: page.editServer; label: "服务 IP A"; field: "ip"; Layout.preferredWidth: 1 }
                                         ColumnLayout {
                                             Layout.fillWidth: true; Layout.preferredWidth: 1; visible: page.f.dual; enabled: page.editServer
                                             Label { text: "服务网卡 B"; color: page.colors.muted }
                                             CardSelect { objectName: "cmb_network_card_b"; field: "netcardB"; implicitWidth: 100 }
                                         }
-                                        Entry { visible: false; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
+                                        Entry { visible: page.f.dual; enabled: page.editServer; label: "服务 IP B"; field: "ipB"; Layout.preferredWidth: 1 }
                                     }
-                                    Label { visible: !page.f.directLink; Layout.fillWidth: true; text: "选择本机用于提供 61850 服务的网卡；地址有误时请检查系统网卡配置并重新选择网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
+                                    Label { visible: !page.f.directLink; Layout.fillWidth: true; text: "选择 61850 专用网卡并填写服务 IP；不得与 104 使用同一网卡。"; color: page.colors.muted; wrapMode: Text.Wrap }
                                     Divider { visible: !page.f.directLink }
                                     RowLayout {
                                         Layout.fillWidth: true; Layout.topMargin: page.f.directLink ? 0 : 4
@@ -1165,7 +1213,7 @@ ColumnLayout {
                                 Label {
                                     visible: page.f.directLink
                                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12
-                                    text: "每台启用的设备须使用不同网卡，第一个启用设备的网卡承载服务地址，须在系统中预先配置 IPv4 地址和掩码；各设备与服务地址须处于同一网段。直连时不启用 SNTP；切回交换机接入后可恢复原对时设置。若需双网，请先切回交换机接入。"
+                                    text: "每台启用设备使用不同网卡，并填写该网卡的本机 IP 和子网掩码；第一个启用设备的网卡承载 IED 服务地址。直连时不启用 SNTP；若需双网，请先切回交换机接入。"
                                 }
                                 Repeater {
                                     model: page.receiverRows.length
@@ -1273,6 +1321,38 @@ ColumnLayout {
                                                         }
                                                     }
                                                 }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.preferredWidth: 1
+                                                    visible: page.f.directLink && page.f.directLinkSupported
+                                                    Label { text: "本机 IP"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    NetInput {
+                                                        objectName: "le_network_receiver_localIp_" + index
+                                                        onCard: true; Layout.fillWidth: true; implicitWidth: 100
+                                                        addressKind: "ip"; configuredAddress: receiver.localIp || ""
+                                                        placeholderText: "填写本机 IP"
+                                                        onTextEdited: page.network.setReceiverDraft(index, "localIp", text)
+                                                        onEditingFinished: {
+                                                            if (draftPending) page.network.setReceiver(index, "localIp", text)
+                                                            draftPending = false; editedLength = -1
+                                                        }
+                                                    }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.preferredWidth: 1
+                                                    visible: page.f.directLink && page.f.directLinkSupported
+                                                    Label { text: "子网掩码"; color: page.colors.muted; font.pixelSize: 13 }
+                                                    NetInput {
+                                                        objectName: "le_network_receiver_localMask_" + index
+                                                        onCard: true; Layout.fillWidth: true; implicitWidth: 100
+                                                        addressKind: "mask"; configuredAddress: receiver.localMask || ""
+                                                        placeholderText: "填写子网掩码"
+                                                        onTextEdited: page.network.setReceiverDraft(index, "localMask", text)
+                                                        onEditingFinished: {
+                                                            if (draftPending) page.network.setReceiver(index, "localMask", text)
+                                                            draftPending = false; editedLength = -1
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1306,19 +1386,24 @@ ColumnLayout {
         objectName: "popup_network_data_flow"
         property bool pinned: false
         property real availableBelow: 0
+        property real availableAbove: 0
+        readonly property bool opensAbove: availableAbove > availableBelow
         parent: modePreviewButton
         modal: false; focus: pinned
         padding: 12; margins: 16; topMargin: page.previewTopMargin
-        // Keep the illustration below the top bar and inside the window.
-        width: Math.min(1000, Overlay.overlay.width - 32, Math.max(0, availableBelow - 52) * 1.5)
+        // The bottom toolbar needs the illustration above the trigger when space below is limited.
+        width: Math.min(1000, Overlay.overlay.width - 32,
+                        Math.max(0, (opensAbove ? availableAbove : availableBelow) - 52) * 1.5)
         height: width * 2 / 3 + 52
-        x: 0; y: modePreviewButton.height + 8
+        x: 0; y: opensAbove ? -height - 8 : modePreviewButton.height + 8
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         function scheduleClose() {
             if (!pinned && !modePreviewButton.hovered && !modePreviewHover.hovered) modePreviewClose.restart()
         }
         function updateAvailableSpace() {
-            availableBelow = Overlay.overlay.height - modePreviewButton.mapToItem(Overlay.overlay, 0, modePreviewButton.height).y - margins - 8
+            const top = modePreviewButton.mapToItem(Overlay.overlay, 0, 0).y
+            availableAbove = top - topMargin - 8
+            availableBelow = Overlay.overlay.height - top - modePreviewButton.height - margins - 8
         }
         onAboutToShow: {
             updateAvailableSpace()

@@ -1,0 +1,355 @@
+#include "test/projectdata/qmlimportfixture.h"
+#include "test/ui/networktestfixture.h"
+#include "store/configuration/channelconfigstore.h"
+#include <QSet>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTcpServer>
+#include <QStandardPaths>
+#include <QDir>
+#include <QLockFile>
+#include <powercomm/iec104/iec104client.h>
+
+class NetworkDeviceStateTest : public QObject
+{
+    Q_OBJECT
+    static bool configure(ProjectFixture &fixture, const QString &mode)
+    {
+        if (!fixture.init() || !fixture.importScd()) return false;
+        ChannelConfigStore store; store.setDatabase(fixture.db);
+        if (!store.createTables()) return false;
+        QSqlQuery query(fixture.db);
+        query.prepare("UPDATE project SET point_match_mode=?"); query.addBindValue(mode);
+        return query.exec();
+    }
+    static QVariantMap byId(NetworkPageState *state, const QString &id)
+    {
+        for (const auto &value : state->devices())
+            if (value.toMap().value("id").toString() == id) return value.toMap();
+        return {};
+    }
+private slots:
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void modeDefaults_data()
+    {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<QStringList>("roles");
+        QTest::newRow("station") << QString("station_remote_check") << QStringList({"remote", "backend"});
+        QTest::newRow("simulation") << QString("master_station_simulation") << QStringList({"remote"});
+        QTest::newRow("master") << QString("master_station_point_match") << QStringList({"master", "remote"});
+        QTest::newRow("sequence") << QString("sequence_forwarding") << QStringList({"remote", "backend"});
+    }
+    void modeDefaults()
+    {
+        QFETCH(QString, mode); QFETCH(QStringList, roles);
+        ProjectFixture fixture; QVERIFY(configure(fixture, mode));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QCOMPARE(state->devices().size(), roles.size());
+        QSet<QString> ids;
+        for (int i = 0; i < roles.size(); ++i) {
+            const auto row = state->devices().at(i).toMap();
+            QCOMPARE(row.value("role").toString(), roles.at(i));
+            const auto id = row.value("id").toString(); QVERIFY(!id.isEmpty()); QVERIFY(!ids.contains(id)); ids.insert(id);
+            QVERIFY(row.value("ip104").toString().isEmpty()); QVERIFY(row.value("ip").toString().isEmpty());
+        }
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM iec104_config").toInt(), 0);
+    }
+    void identityAndDraft()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_simulation"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        const auto first = state->devices().first().toMap().value("id").toString();
+        state->addDevice("remote"); const auto added = state->devices().last().toMap().value("id").toString();
+        QVERIFY(added != first); state->setDeviceField(added, "ip104", "192.0.2.22");
+        state->setCurrentDevice(added); QVERIFY(byId(state, added).value("current").toBool());
+        state->removeDevice(first); QCOMPARE(byId(state, added).value("ip104").toString(), QString("192.0.2.22"));
+        QVERIFY(byId(state, added).value("current").toBool());
+        state->removeDevice(added); QVERIFY(!byId(state, added).isEmpty());
+        const auto original = state->fields().value("port104");
+        auto draft = state->configurationDraft(); auto fields = draft.value("fields").toMap(); fields["port104"] = 2504;
+        draft["fields"] = fields; QCOMPARE(state->fields().value("port104"), original);
+        QVERIFY(state->applyConfigurationDraft(draft)); QCOMPARE(state->fields().value("port104").toInt(), 2504);
+        fields["port104"] = 0; draft["fields"] = fields; QVERIFY(!state->applyConfigurationDraft(draft));
+        QCOMPARE(state->fields().value("port104").toInt(), 2504);
+    }
+    void saveReopenAndLock()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_simulation"));
+        QVERIFY(!NetworkTestFixture::localAddress().isEmpty());
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        NetworkTestFixture::selectSeparateCards(state);
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const auto id = state->devices().first().toMap().value("id").toString();
+        state->setDeviceField(id, "ip104", "127.0.0.1"); state->setField("port104", server.serverPort());
+        QSignalSpy saved(state, &NetworkPageState::configurationSaved);
+        state->connect104(); QTRY_COMPARE(saved.size(), 1); QTRY_VERIFY(server.hasPendingConnections());
+        state->setDeviceField(id, "ip104", "192.0.2.77");
+        QCOMPARE(byId(state, id).value("ip104").toString(), QString("127.0.0.1"));
+        auto draft = state->configurationDraft(); QVERIFY(!state->applyConfigurationDraft(draft));
+        state->disconnect104(); QTRY_VERIFY(!state->active104() && !state->busy());
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QCOMPARE(byId(state, id).value("ip104").toString(), QString("127.0.0.1"));
+    }
+    void settingsSaveFailureRestoresState()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "station_remote_check"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        const auto original = state->configurationDraft();
+        QVERIFY(!original.value("selectedIeds").toStringList().isEmpty());
+        auto draft = original;
+        auto fields = draft.value("fields").toMap(); fields["port104"] = 2504;
+        draft["fields"] = fields; draft["selectedIeds"] = QStringList{};
+        QSignalSpy finished(state, &NetworkPageState::settingsSaveFinished);
+        QSignalSpy saved(state, &NetworkPageState::configurationSaved);
+        QLockFile lock(QDir(fixture.directory.path()).filePath(".qmlimport.lock")); QVERIFY(lock.tryLock());
+        QVERIFY(state->applyConfigurationDraft(draft));
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!finished.at(0).at(0).toString().isEmpty());
+        QCOMPARE(saved.size(), 0);
+        QCOMPARE(state->configurationDraft(), original);
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM iec104_config").toInt(), 0);
+        lock.unlock();
+        QVERIFY(state->applyConfigurationDraft(draft));
+        QTRY_COMPARE(finished.size(), 2);
+        QVERIFY(finished.at(1).at(0).toString().isEmpty());
+        QCOMPARE(saved.size(), 1);
+        QCOMPARE(state->fields().value("port104").toInt(), 2504);
+        QCOMPARE(state->fields().value("selectedCount").toInt(), 0);
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QCOMPARE(state->fields().value("port104").toInt(), 2504);
+        QCOMPARE(state->fields().value("selectedCount").toInt(), 0);
+    }
+    void emptyIedSelectionSurvives104Save()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "station_remote_check"));
+        QVERIFY(!NetworkTestFixture::localAddress().isEmpty());
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QVERIFY(state->fields().value("selectedCount").toInt() > 0);
+        state->toggleAllIeds(); QCOMPARE(state->fields().value("selectedCount").toInt(), 0);
+        NetworkTestFixture::selectSeparateCards(state); state->setField("sync", false);
+        const auto remote = state->devices().first().toMap().value("id").toString();
+        state->setDeviceField(remote, "ip104", "127.0.0.1");
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        state->setField("port104", server.serverPort());
+        QSignalSpy saved(state, &NetworkPageState::configurationSaved);
+        state->connect104(); QTRY_COMPARE(saved.size(), 1); QTRY_VERIFY(server.hasPendingConnections());
+        state->finishStopServices(); QTRY_VERIFY(!state->active104() && !state->busy());
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QCOMPARE(state->fields().value("selectedCount").toInt(), 0);
+    }
+    void directCarrierBasisSurvivesUnchangedSave()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_point_match"));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
+        NetworkInterfaceInfo down; down.name = "down0"; down.ip = "192.0.2.10"; down.netmask = "255.255.255.0";
+        NetworkInterfaceInfo up; up.name = "up0"; up.ip = "198.51.100.10"; up.netmask = "255.255.255.0";
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [](QProcess *process, const QString &) { process->start("/bin/false", {}); },
+            [=] { return QVector<NetworkInterfaceInfo>{up, down}; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !state.busy());
+        state.setField("directLink", true); state.setField("sync", false);
+        QString remote, master;
+        for (const auto &entry : state.devices()) {
+            const auto row = entry.toMap();
+            if (row.value("role") == "remote") remote = row.value("id").toString();
+            if (row.value("role") == "master") master = row.value("id").toString();
+        }
+        QVERIFY(!remote.isEmpty()); QVERIFY(!master.isEmpty());
+        state.setDeviceField(remote, "directInterface", "down0");
+        state.setDeviceField(remote, "localIp", "192.0.2.10");
+        state.setDeviceField(remote, "localMask", "255.255.255.0");
+        state.setDeviceField(remote, "ip", "192.0.2.21");
+        state.setDeviceField(master, "clientCard", "up0");
+        state.setDeviceField(master, "clientIp", "198.51.100.10");
+        state.setDeviceField(master, "clientMask", "255.255.255.0");
+        state.setDeviceField(master, "ip104", "198.51.100.20");
+        state.startServer(); QTRY_VERIFY(!state.busy());
+        QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
+        state.confirmNetwork(false);
+        auto readCarrier = [&] {
+            const auto snapshot = ChannelConfigRepository::readUnified(fixture.directory.path());
+            return QJsonDocument::fromJson(snapshot.server.receiverNetworkJson.toUtf8()).object().value("directCarrier").toObject();
+        };
+        const auto carrier = readCarrier(); QCOMPARE(carrier.value("interface").toString(), QString("down0"));
+        QSignalSpy saved(&state, &NetworkPageState::configurationSaved);
+        QVERIFY(state.applyConfigurationDraft(state.configurationDraft())); QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(readCarrier(), carrier);
+        state.connect104(); QTRY_COMPARE(saved.size(), 2); QTRY_VERIFY(!state.busy());
+        QCOMPARE(readCarrier(), carrier);
+        state.setDeviceField(remote, "localIp", "192.0.2.30");
+        QVERIFY(state.applyConfigurationDraft(state.configurationDraft())); QTRY_COMPARE(saved.size(), 3);
+        QVERIFY(readCarrier().isEmpty());
+        state.setDeviceField(remote, "localIp", "192.0.2.10");
+        state.startServer(); QTRY_VERIFY(!state.busy()); QVERIFY(!state.preview().isEmpty()); state.confirmNetwork(false);
+        QVERIFY(!readCarrier().isEmpty());
+        state.toggleAllIeds(); QVERIFY(state.applyConfigurationDraft(state.configurationDraft()));
+        QTRY_VERIFY(!state.busy()); QVERIFY(readCarrier().isEmpty());
+        state.toggleAllIeds();
+        state.startServer(); QTRY_VERIFY(!state.busy()); QVERIFY(!state.preview().isEmpty()); state.confirmNetwork(false);
+        QVERIFY(!readCarrier().isEmpty());
+        ProjectStore projects; projects.setDatabase(fixture.db);
+        QVERIFY(projects.saveProjectFile(1, "2", "new.scd", fixture.scd()) > 0);
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !state.busy());
+        QVERIFY(state.applyConfigurationDraft(state.configurationDraft())); QTRY_VERIFY(!state.busy());
+        QVERIFY(readCarrier().isEmpty());
+    }
+    void directBatch_data()
+    {
+        QTest::addColumn<QString>("outcome");
+        QTest::newRow("success") << QString("success");
+        QTest::newRow("failure") << QString("failure");
+        QTest::newRow("cancel") << QString("cancel");
+    }
+    void directBatch()
+    {
+        QFETCH(QString, outcome);
+        ProjectFixture fixture; QVERIFY(configure(fixture, "station_remote_check"));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)"));
+        QVector<NetworkInterfaceInfo> cards;
+        for (const auto &name : {"up0", "up1", "down0", "down1", "down2"}) {
+            NetworkInterfaceInfo card; card.name = name; card.ip = "203.0.113.99"; card.netmask = "255.255.255.0";
+            cards.append(card);
+        }
+        QList<QJsonObject> requests;
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                QFile file(path);
+                if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
+                if (outcome == "cancel") process->start("/bin/sleep", {"0.5"});
+                else process->start(outcome == "success" ? "/bin/true" : "/bin/false", {});
+            }, [&] { return cards; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !state.busy());
+        state.setField("directLink", true); state.setField("sync", false);
+        const auto first = state.devices().first().toMap().value("id").toString();
+        for (const auto &item : state.devices()) {
+            const auto row = item.toMap();
+            if (row.value("role") == "backend") {
+                const auto id = row.value("id").toString();
+                state.setDeviceField(id, "directInterface", "down2");
+                state.setDeviceField(id, "localIp", "192.0.4.10");
+                state.setDeviceField(id, "localMask", "255.255.255.0");
+                state.setDeviceField(id, "ip", "192.0.4.20");
+            }
+        }
+        state.addDevice("remote");
+        const auto second = state.devices().last().toMap().value("id").toString();
+        QVERIFY(first != second);
+        for (int i = 0; i < 2; ++i) {
+            const auto id = i == 0 ? first : second;
+            state.setDeviceField(id, "clientCard", QString("up%1").arg(i));
+            state.setDeviceField(id, "clientIp", QString("198.51.%1.10").arg(100 + i));
+            state.setDeviceField(id, "clientMask", "255.255.255.0");
+            state.setDeviceField(id, "ip104", QString("198.51.%1.20").arg(100 + i));
+            state.setDeviceField(id, "directInterface", QString("down%1").arg(i));
+            state.setDeviceField(id, "localIp", QString("192.0.%1.10").arg(2 + i));
+            state.setDeviceField(id, "localMask", "255.255.255.0");
+            state.setDeviceField(id, "ip", QString("192.0.%1.20").arg(2 + i));
+        }
+        if (outcome == "cancel") state.establishChannels(); else state.connect104();
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 10000);
+        const auto batch = requests.first().value("static104Batch").toArray();
+        QCOMPARE(batch.size(), 2);
+        QCOMPARE(batch.at(0).toObject().value("interface").toString(), QString("up0"));
+        QCOMPARE(batch.at(1).toObject().value("interface").toString(), QString("up1"));
+        QCOMPARE(batch.at(0).toObject().value("ip").toString(), QString("198.51.100.10"));
+        QCOMPARE(batch.at(1).toObject().value("ip").toString(), QString("198.51.101.10"));
+        if (outcome == "cancel") state.cancelEstablishChannels();
+        QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
+        const auto clients = state.findChildren<PowerComm::Iec104::Iec104Client *>();
+        if (outcome == "success") {
+            QCOMPARE(clients.size(), 2);
+            QCOMPARE(clients.at(0)->localAddress(), QString("198.51.100.10"));
+            QCOMPARE(clients.at(1)->localAddress(), QString("198.51.101.10"));
+        } else {
+            QVERIFY(clients.isEmpty()); QVERIFY(!state.activeServer()); QCOMPARE(requests.size(), 1);
+        }
+    }
+    void directSntpOrder_data()
+    {
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("ready-then-mms") << false;
+        QTest::newRow("cancel-during-sync") << true;
+    }
+    void directSntpOrder()
+    {
+        QFETCH(bool, cancel);
+        ProjectFixture fixture; QVERIFY(configure(fixture, "station_remote_check"));
+        QSqlQuery query(fixture.db);
+        QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)"));
+        NetworkInterfaceInfo up; up.name = "up0"; up.ip = "203.0.113.10"; up.netmask = "255.255.255.0";
+        NetworkInterfaceInfo down; down.name = "down0"; down.ip = "192.0.2.10"; down.netmask = "255.255.255.0";
+        NetworkInterfaceInfo backend; backend.name = "down1"; backend.ip = "192.0.3.10"; backend.netmask = "255.255.255.0";
+        QList<QJsonObject> requests;
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                QFile file(path);
+                if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
+                if (requests.size() == 1) process->start("/bin/true", {});
+                else if (requests.size() == 2 && cancel) process->start("/bin/sleep", {"0.5"});
+                else if (requests.size() == 2) process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"ready\",\"feedback\":{\"timeSync\":{\"success\":true}}}'; read line"});
+                else process->start("/bin/false", {});
+            }, [&] { return QVector<NetworkInterfaceInfo>{up, down, backend}; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(state.ready() && !state.busy());
+        state.setField("directLink", true);
+        QString remote;
+        for (const auto &item : state.devices()) {
+            const auto row = item.toMap();
+            if (row.value("role") == "remote") remote = row.value("id").toString();
+            else {
+                const auto id = row.value("id").toString();
+                state.setDeviceField(id, "directInterface", "down1");
+                state.setDeviceField(id, "localIp", "192.0.3.10");
+                state.setDeviceField(id, "localMask", "255.255.255.0");
+                state.setDeviceField(id, "ip", "192.0.3.20");
+            }
+        }
+        QVERIFY(!remote.isEmpty());
+        state.setDeviceField(remote, "clientCard", "up0"); state.setDeviceField(remote, "clientIp", "198.51.100.10");
+        state.setDeviceField(remote, "clientMask", "255.255.255.0"); state.setDeviceField(remote, "ip104", "198.51.100.20");
+        state.setDeviceField(remote, "directInterface", "down0"); state.setDeviceField(remote, "localIp", "192.0.2.10");
+        state.setDeviceField(remote, "localMask", "255.255.255.0"); state.setDeviceField(remote, "ip", "192.0.2.20");
+        state.setField("sync", true); state.setField("sntpSide", "uplink");
+        state.establishChannels();
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 2, 10000);
+        QCOMPARE(requests[0].value("static104Batch").toArray().size(), 1);
+        const auto sync = requests[1].value("standaloneTimeSync").toObject();
+        QCOMPARE(sync.value("interface").toString(), QString("up0"));
+        QCOMPARE(sync.value("serverIp").toString(), QString("198.51.100.20"));
+        if (cancel) {
+            state.cancelEstablishChannels(); QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
+            QCOMPARE(requests.size(), 2);
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 3, 10000);
+            QVERIFY(requests[2].contains("plan")); QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
+        }
+        QVERIFY(!state.activeServer()); QVERIFY(state.findChildren<PowerComm::Iec104::Iec104Client *>().isEmpty());
+    }
+};
+QTEST_MAIN(NetworkDeviceStateTest)
+#include "networkdevicestatetest.moc"

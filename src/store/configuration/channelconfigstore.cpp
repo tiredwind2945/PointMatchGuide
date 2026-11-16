@@ -102,6 +102,15 @@ bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg
     auto firstChannel = channels.at(0).toObject();
     firstChannel.insert("receiveIoaOffset", cfg.receiveIoaOffset);
     firstChannel.insert("commonAddressSize", cfg.commonAddressSize);
+    if (!cfg.deviceConfigJson.isEmpty()) {
+        QJsonParseError parseError;
+        const auto document = QJsonDocument::fromJson(cfg.deviceConfigJson.toUtf8(), &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            if (error) *error = QStringLiteral("设备通道配置无效。");
+            return false;
+        }
+        firstChannel.insert("deviceConfig", document.object());
+    }
     channels.replace(0, firstChannel);
     QSqlQuery query(m_db);
     query.prepare(
@@ -164,6 +173,13 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId, QString *error)
         const auto channels = QJsonDocument::fromJson(query.value(9).toByteArray()).array();
         if (!channels.isEmpty()) {
             const auto metadata = channels.at(0).toObject();
+            if (metadata.contains("deviceConfig")) {
+                if (!metadata.value("deviceConfig").isObject()) {
+                    if (error) *error = QStringLiteral("设备通道配置无效。");
+                    return cfg;
+                }
+                cfg.deviceConfigJson = QString::fromUtf8(QJsonDocument(metadata.value("deviceConfig").toObject()).toJson(QJsonDocument::Compact));
+            }
             const auto offset = metadata.value("receiveIoaOffset");
             if (!offset.isUndefined()) {
                 const double value = offset.toDouble(16777216);
