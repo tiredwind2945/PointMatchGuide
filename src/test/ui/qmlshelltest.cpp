@@ -1903,10 +1903,12 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
+        QCOMPARE(window->size(), QSize(1440, 900));
+        QCOMPARE(window->minimumSize(), QSize(1440, 900));
         auto *titleBar = window->findChild<QQuickItem *>(QStringLiteral("frm_window_titlebar"));
         QVERIFY(titleBar);
         if (!window->property("customChrome").toBool()) return;
-        for (const QSize size : {QSize(1440, 900), QSize(1800, 1000), QSize(820, 600)}) {
+        for (const QSize size : {QSize(1440, 900), QSize(1800, 1000), QSize(1600, 900)}) {
             window->resize(size);
             QTRY_COMPARE(window->size(), size);
             QTRY_COMPARE(titleBar->mapToScene(QPointF()), QPointF(0, 0));

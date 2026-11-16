@@ -14,10 +14,12 @@ ApplicationWindow {
     property bool detailsLogOwnsView: false
     Binding { target: LogUi.Theme; property: "mode"; value: window.standard ? "standard" : window.dark ? "dark" : "light" }
     Binding { target: LogUi.Theme; property: "hostColors"; value: window }
-    width: 1440
-    height: 900
-    minimumWidth: 820
-    minimumHeight: 600
+    readonly property int defaultWindowWidth: 1440
+    readonly property int defaultWindowHeight: 900
+    width: defaultWindowWidth
+    height: defaultWindowHeight
+    minimumWidth: defaultWindowWidth
+    minimumHeight: defaultWindowHeight
     visible: true
     title: imports.hasProject ? "自动对点向导 — " + imports.projectName + " 【" + imports.projectMode + "】" : "自动对点向导"
     readonly property bool customChrome: Qt.platform.os === "linux"

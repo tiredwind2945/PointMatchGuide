@@ -3518,7 +3518,7 @@ private slots:
                 && barBounds.contains(bounds) && bounds.top() >= 0 && bounds.bottom() <= window->height()
                 && feedback->property("contentHeight").toReal() <= feedback->height() + 1;
         };
-        for (const auto &size : {QSize(1800, 1000), QSize(820, 600)}) {
+        for (const auto &size : {QSize(1800, 1000), QSize(1440, 900)}) {
             window->resize(size); QTest::qWait(50);
             QTRY_VERIFY(toolbarFits());
             n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled()); clickStart();

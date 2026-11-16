@@ -268,7 +268,7 @@ private slots:
         QTest::addColumn<int>("width");
         for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
                                  QString("master_station_point_match"), QString("sequence_forwarding")}) {
-            for (const int width : {1800, 820})
+            for (const int width : {1800, 1440, 820})
                 QTest::newRow(qPrintable(mode + QString::number(width))) << mode << width;
         }
         QTest::newRow("unsupported") << QString("unknown_mode") << 820;
@@ -278,7 +278,7 @@ private slots:
     {
         QFETCH(QString, mode); QFETCH(int, width);
         const bool supported = mode != "unknown_mode";
-        NetworkInputPage page; QVERIFY(page.open(supported ? mode : QString("station_remote_check"), width, width == 820 ? 720 : 1000));
+        NetworkInputPage page; QVERIFY(page.open(supported ? mode : QString("station_remote_check"), width, width == 820 ? 720 : width == 1440 ? 900 : 1000));
         if (!supported) {
             QSqlQuery query(page.fixture.db);
             QVERIFY(query.exec("UPDATE project SET point_match_mode='unknown_mode'"));
@@ -367,9 +367,9 @@ private slots:
             page.workflow.setCurrentPage(2);
             QTRY_VERIFY(button->isVisible());
             QVERIFY(page.click(button));
-            page.window->resize(820, 600);
-            QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(button->mapToScene({}), QSizeF(button->width(), button->height()))));
-            QTRY_VERIFY(QRectF(0, 0, 820, 600).contains(QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()))));
+            page.window->resize(1440, 900);
+            QTRY_VERIFY(QRectF(0, 0, 1440, 900).contains(QRectF(button->mapToScene({}), QSizeF(button->width(), button->height()))));
+            QTRY_VERIFY(QRectF(0, 0, 1440, 900).contains(QRectF(preview->mapToScene({}), QSizeF(preview->width(), preview->height()))));
             QTRY_VERIFY(preview->mapToScene({}).y() >= page.item("frm_window_titlebar")->height());
             QTRY_VERIFY(preview->mapToScene(QPointF(0, preview->height())).y() < button->mapToScene({}).y()
                         || preview->mapToScene({}).y() > button->mapToScene(QPointF(0, button->height())).y());
@@ -408,7 +408,7 @@ private slots:
         QTest::addColumn<int>("width");
         for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
                                  QString("master_station_point_match"), QString("sequence_forwarding")}) {
-            for (int width : {1800, 820})
+            for (int width : {1800, 1440, 820})
                 QTest::newRow(qPrintable(mode + QString::number(width))) << mode << width;
         }
     }
@@ -416,7 +416,7 @@ private slots:
     void deviceLayout()
     {
         QFETCH(QString, mode); QFETCH(int, width);
-        NetworkInputPage page; QVERIFY(page.open(mode, width, width == 820 ? 720 : 1000));
+        NetworkInputPage page; QVERIFY(page.open(mode, width, width == 820 ? 720 : width == 1440 ? 900 : 1000));
         // Simulation starts with one device; add another to exercise its grid.
         if (mode == "master_station_simulation") {
             QVERIFY(QMetaObject::invokeMethod(page.item("btn_network_add_remote"), "clicked"));
@@ -424,7 +424,7 @@ private slots:
         }
 
         auto *grid = page.item("grid_network_devices"); QVERIFY(grid);
-        QTRY_COMPARE(grid->property("columns").toInt(), width == 1800 ? 2 : 1);
+        QTRY_COMPARE(grid->property("columns").toInt(), width >= 1440 ? 2 : 1);
         const auto firstName = mode == "sequence_forwarding" ? "le_network_device_a_0" : "le_network_device_104_0";
         const auto secondName = mode == "master_station_simulation" ? "le_network_device_104_1" : "le_network_device_a_1";
         QTRY_VERIFY(page.item(firstName) && page.item(secondName));
@@ -438,7 +438,7 @@ private slots:
         QTRY_VERIFY(firstCard->width() > 0 && secondCard->width() > 0);
         const QRectF first(firstCard->mapToScene({}), QSizeF(firstCard->width(), firstCard->height()));
         const QRectF second(secondCard->mapToScene({}), QSizeF(secondCard->width(), secondCard->height()));
-        if (width == 1800) {
+        if (width >= 1440) {
             QVERIFY2(first.right() <= second.left() + 1, "Device cards should be in separate columns");
             QVERIFY(qAbs(first.top() - second.top()) <= 1);
         } else {
