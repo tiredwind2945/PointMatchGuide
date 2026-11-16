@@ -47,7 +47,7 @@ ColumnLayout {
             ? panel.network.addressInputError(kind, text) : ""
         readonly property bool requiredValueMissing: kind.length > 0 && kind !== "clientGateway"
             && enabled && visible && text.trim().length === 0
-        colors: panel.colors; compact: true; implicitHeight: 34
+        colors: panel.colors; compact: true; implicitHeight: 38
         enabled: editable
         placeholderText: "请填写"
         maximumLength: kind.length > 0 ? Math.max(15, editedLength >= 0 ? editedLength : value.length) : 32767
@@ -98,18 +98,17 @@ ColumnLayout {
         }
         background: Rectangle {
             radius: 6
-            color: inputControl.requiredValueMissing && !inputControl.validationError
-                ? panel.colors.themeColor("#34394d", "#fff8e8", "#342c20") : panel.colors.surface
+            color: panel.colors.themeColor("#243044", "#f7f9fc", "#182433")
             border.color: inputControl.validationError ? panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
-                : inputControl.requiredValueMissing ? panel.colors.themeColor("#efbd63", "#b7791f", "#e2ad5b") : panel.colors.edge
-            border.width: inputControl.requiredValueMissing ? 2 : 1
+                : panel.colors.edge
+            border.width: 1
         }
     }
     component Card: Ui.Combo {
         property string fieldKey: ""
         property string deviceId: ""
         property string value: ""
-        colors: panel.colors; compact: true; implicitHeight: 34
+        colors: panel.colors; compact: true; implicitHeight: 38
         enabled: panel.canEdit
         model: panel.network.interfaces; textRole: "title"; valueRole: "name"
         currentIndex: {
@@ -146,49 +145,59 @@ ColumnLayout {
     }
     component Action: Ui.Button { colors: panel.colors }
     component SntpPanel: Rectangle {
-                Layout.fillWidth: true; implicitHeight: timeContent.implicitHeight + 16
-                radius: 8; color: panel.colors.surface; border.color: panel.colors.edge
+        Layout.fillWidth: true; implicitHeight: timeContent.implicitHeight + 36
+        radius: 10; color: panel.colors.surface; border.color: panel.colors.edge
+        ColumnLayout {
+            id: timeContent; anchors.fill: parent; anchors.margins: 18; spacing: 14
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "SNTP 对时设置"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
+                Label { visible: !!panel.syncDevice.id; text: panel.labelForRole(panel.syncDevice.role || "remote"); font.pixelSize: 12; color: panel.colors.muted; Layout.fillWidth: true }
+                Item { visible: !panel.syncDevice.id; Layout.fillWidth: true }
+                Ui.CheckBox { objectName: !panel.syncDevice.id ? "chk_network_sntp_new" : ""; colors: panel.colors; visible: !panel.syncDevice.id; text: "SNTP 对时"; checked: !!panel.f.sync; enabled: panel.canEdit; onClicked: panel.network.setField("sync", checked) }
+            }
+            GridLayout {
+                visible: !!panel.f.sync; Layout.fillWidth: true; columns: width >= 650 ? 3 : 1; columnSpacing: 14; rowSpacing: 10
                 ColumnLayout {
-                    id: timeContent; anchors.fill: parent; anchors.margins: 8; spacing: 8
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "SNTP 对时设置"; font.bold: true; color: panel.colors.ink; Layout.fillWidth: true }
-                        Ui.CheckBox { objectName: "chk_network_sntp_new"; colors: panel.colors; text: "启用"; checked: !!panel.f.sync; enabled: panel.canEdit; onClicked: panel.network.setField("sync", checked) }
+                    Layout.fillWidth: true; spacing: 5
+                    Label { text: "对时来源"; font.pixelSize: 12; color: panel.colors.muted }
+                    Ui.Combo {
+                        objectName: "cmb_network_sntp_source"; colors: panel.colors; compact: true; implicitHeight: 34
+                        enabled: panel.canEdit; Layout.fillWidth: true
+                        model: [{text: "对时 IP", value: "other"}]
+                            .concat(panel.client && !panel.master ? [{text: "104 上行", value: "uplink"}] : [])
+                            .concat(panel.server ? [{text: "61850 下行（A 网）", value: "downlink"}] : [])
+                            .concat(panel.server && panel.f.dual ? [{text: "61850 下行（B 网）", value: "downlinkB"}] : [])
+                        textRole: "text"; valueRole: "value"
+                        currentIndex: Math.max(0, model.findIndex(item => item.value === panel.f.sntpSide))
+                        onActivated: panel.network.setField("sntpSide", currentValue)
                     }
-                    RowLayout {
-                        visible: panel.f.sync; Layout.fillWidth: true
-                        Label { text: "对时来源"; color: panel.colors.muted }
-                        Ui.Combo {
-                            objectName: "cmb_network_sntp_source"; colors: panel.colors; enabled: panel.canEdit; Layout.fillWidth: true
-                            model: [{text: "手填", value: "other"}]
-                                .concat(panel.client && !panel.master ? [{text: "当前远动机上行", value: "uplink"}] : [])
-                                .concat(panel.server ? [{text: "当前远动机下行 A", value: "downlink"}] : [])
-                                .concat(panel.server && panel.f.dual ? [{text: "当前远动机下行 B", value: "downlinkB"}] : [])
-                            textRole: "text"; valueRole: "value"
-                            currentIndex: Math.max(0, model.findIndex(item => item.value === panel.f.sntpSide))
-                            onActivated: panel.network.setField("sntpSide", currentValue)
-                        }
-                    }
-                    GridLayout {
-                        visible: panel.f.sync && (!panel.f.sntpSide || panel.f.sntpSide === "other"); Layout.fillWidth: true; columns: width >= 600 ? 2 : 1; columnSpacing: 12
-                        LabeledInput { title: "对时 IP"; inputName: "le_network_device_sntp_ip"; fieldKey: "sntpIp"; value: panel.f.sntpIp || ""; kind: "sntpIp" }
-                        LabeledCard { title: "对时网卡"; fieldKey: "sntpCard"; value: panel.f.sntpCard || "" }
-                    }
-                    Label {
-                        visible: panel.f.sync && panel.f.sntpSide && panel.f.sntpSide !== "other"
-                        Layout.fillWidth: true; color: panel.colors.muted; wrapMode: Text.Wrap
-                        text: "远动机 IP：" + ((panel.f.sntpSide === "uplink" ? panel.syncDevice.ip104 : panel.f.sntpSide === "downlinkB" ? panel.syncDevice.ipB : panel.syncDevice.ip) || "—")
-                            + "    本机网卡：" + ((panel.f.directLink ? (panel.f.sntpSide === "uplink" ? panel.syncDevice.clientCard : panel.syncDevice.directInterface) : (panel.server ? panel.f.netcard : panel.f.clientCard)) || "—")
-                    }
-                    Label { visible: panel.f.sync; text: panel.network.timeSyncStatus; color: panel.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                }
+                LabeledInput {
+                    title: "对时 IP"; inputName: "le_network_device_sntp_ip"; fieldKey: "sntpIp"
+                    editable: panel.canEdit && (!panel.f.sntpSide || panel.f.sntpSide === "other")
+                    value: (!panel.f.sntpSide || panel.f.sntpSide === "other") ? (panel.f.sntpIp || "")
+                        : ((panel.f.sntpSide === "uplink" ? panel.syncDevice.ip104 : panel.f.sntpSide === "downlinkB" ? panel.syncDevice.ipB : panel.syncDevice.ip) || "")
+                    kind: "sntpIp"
+                }
+                LabeledCard { visible: !panel.f.sntpSide || panel.f.sntpSide === "other"; title: "本机网卡"; fieldKey: "sntpCard"; value: panel.f.sntpCard || "" }
+                LabeledInput {
+                    visible: !!panel.f.sntpSide && panel.f.sntpSide !== "other"; title: "本机网卡"; editable: false
+                    value: (panel.f.directLink ? (panel.f.sntpSide === "uplink" ? panel.syncDevice.clientCard : panel.syncDevice.directInterface) : (panel.server ? panel.f.netcard : panel.f.clientCard)) || ""
                 }
             }
+            Label { visible: !!panel.f.sync; text: panel.network.timeSyncStatus; color: panel.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        }
+    }
     RowLayout {
-        Layout.fillWidth: true
-        Label { text: "设备连接"; font.pixelSize: 19; font.bold: true; color: panel.colors.ink }
-        Label { text: "按设备填写地址与本机网络"; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
-        Action { objectName: "btn_network_refresh_devices"; text: "刷新网卡"; flat: true; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces() }
-        Action { objectName: "btn_network_settings"; text: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings() }
+        Layout.fillWidth: true; spacing: 12
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: 4
+            Label { text: "设备连接"; font.pixelSize: 19; font.bold: true; color: panel.colors.ink }
+            Label { text: "按设备填写地址与本机网络"; font.pixelSize: 12; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
+        }
+        Label { visible: panel.server; text: "模拟 IED  " + panel.network.fields.selectedCount + " 台"; color: panel.colors.muted; font.pixelSize: 12 }
+        Action { objectName: "btn_network_settings"; text: "⚙"; Accessible.name: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings(); ToolTip.visible: hovered; ToolTip.text: "通道设置"; ToolTip.delay: 400 }
         Action { objectName: "btn_network_cleanup_devices"; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
     }
     Label {
@@ -202,158 +211,206 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
         contentWidth: availableWidth; contentHeight: content.implicitHeight
         clip: true
-        ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
+        ScrollBar.vertical: Ui.ScrollBar {
+            parent: scroll; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+            colors: panel.colors
+        }
         ColumnLayout {
             id: content
             width: scroll.availableWidth; spacing: 12
-            Rectangle {
-                visible: panel.server
-                Layout.fillWidth: true; implicitHeight: networkLayout.implicitHeight + 28
-                radius: 8; color: panel.colors.surface; border.color: panel.colors.edge
-                ColumnLayout {
-                    id: networkLayout; anchors.fill: parent; anchors.margins: 14; spacing: 10
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "接入方式"; font.bold: true; color: panel.colors.ink; Layout.fillWidth: true }
-                        Action { objectName: "btn_network_access_switch_new"; text: "交换机接入"; checkable: true; checked: !panel.f.directLink; enabled: panel.canEdit; onClicked: panel.network.setField("directLink", false) }
-                        Action { objectName: "btn_network_access_direct_new"; text: "多网卡直连"; checkable: true; checked: panel.f.directLink; enabled: panel.canEdit && panel.f.directLinkSupported && !panel.f.dual; onClicked: panel.network.setField("directLink", true) }
-                    }
-                    RowLayout {
-                        visible: !panel.f.directLink; Layout.fillWidth: true
-                        Label { text: "网络"; color: panel.colors.muted; Layout.fillWidth: true }
-                        Action { objectName: "btn_network_single_new"; text: "单网"; checkable: true; checked: !panel.f.dual; enabled: panel.canEdit; onClicked: panel.network.setField("dual", false) }
-                        Action { objectName: "btn_network_dual_new"; text: "双网"; checkable: true; checked: panel.f.dual; enabled: panel.canEdit; onClicked: panel.network.setField("dual", true) }
-                    }
-                    GridLayout {
-                        visible: !panel.f.directLink; Layout.fillWidth: true; columns: width >= 600 ? 3 : 1; columnSpacing: 12; rowSpacing: 10
-                        LabeledCard { title: "共享本机网卡"; inputName: "cmb_network_shared_card"; fieldKey: "netcard"; value: panel.f.netcard || "" }
-                        LabeledInput { title: panel.f.dual ? "本机 IP A" : "本机 IP"; inputName: "le_network_shared_ip"; fieldKey: "ip"; value: panel.f.ip || ""; kind: "ip" }
-                        LabeledInput { visible: panel.f.dual; title: "本机 IP B"; inputName: "le_network_shared_ip_b"; fieldKey: "ipB"; value: panel.f.ipB || ""; kind: "ip" }
-                        LabeledInput { title: panel.f.dual ? "A 网网关（选填）" : "默认网关（选填）"; fieldKey: "gateway"; value: panel.f.gateway || ""; kind: "clientGateway" }
-                        LabeledInput { visible: panel.f.dual; title: "B 网网关（选填）"; fieldKey: "gatewayB"; value: panel.f.gatewayB || ""; kind: "clientGateway" }
-                    }
-                    Label { visible: !panel.f.directLink && panel.f.dual; Layout.fillWidth: true; text: "A、B 网地址共用一条物理链路，不具备链路冗余。"; color: panel.colors.muted; wrapMode: Text.Wrap }
-                    Label { visible: panel.f.directLink; Layout.fillWidth: true; text: "每台设备选择网卡并填写本机地址。"; color: panel.colors.muted; wrapMode: Text.Wrap }
+            ColumnLayout {
+                id: networkSection
+                Layout.fillWidth: true; spacing: 10
+                property bool expanded: false
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Label { text: panel.server ? "接入方式" : "本机网络"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
+                    Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
+                    Item { Layout.fillWidth: true }
+                    Action { objectName: "btn_network_access_switch_new"; visible: panel.server; text: "交换机接入"; checkable: true; checked: !panel.f.directLink; enabled: panel.canEdit; onClicked: panel.network.setField("directLink", false) }
+                    Action { objectName: "btn_network_access_direct_new"; visible: panel.server; text: "多网卡直连"; checkable: true; checked: panel.f.directLink; enabled: panel.canEdit && panel.f.directLinkSupported && !panel.f.dual; onClicked: panel.network.setField("directLink", true) }
                 }
-            }
-            Rectangle {
-                visible: panel.client && !panel.server
-                Layout.fillWidth: true; implicitHeight: uplink.implicitHeight + 28
-                radius: 8; color: panel.colors.surface; border.color: panel.colors.edge
-                ColumnLayout {
-                    id: uplink; anchors.fill: parent; anchors.margins: 14; spacing: 10
-                    Label { text: "104 本机网络"; font.bold: true; color: panel.colors.ink }
-                    GridLayout {
-                        Layout.fillWidth: true; columns: width >= 600 ? 4 : 2; columnSpacing: 12; rowSpacing: 10
-                        LabeledCard { title: "本机网卡"; inputName: "cmb_network_uplink_card"; fieldKey: "clientCard"; value: panel.f.clientCard || "" }
-                        LabeledInput { title: "本机 IP"; inputName: "le_network_uplink_ip"; fieldKey: "clientIp"; value: panel.f.clientIp || ""; kind: "clientIp" }
-                        LabeledInput { title: "子网掩码"; inputName: "le_network_uplink_mask"; fieldKey: "clientMask"; value: panel.f.clientMask || ""; kind: "mask" }
-                        LabeledInput { title: "默认网关（选填）"; inputName: "le_network_uplink_gateway"; fieldKey: "clientGateway"; value: panel.f.clientGateway || ""; kind: "clientGateway" }
+                Rectangle {
+                    visible: !panel.server || !panel.f.directLink
+                    Layout.fillWidth: true; implicitHeight: sharedLayout.implicitHeight + 32
+                    radius: 10; color: panel.colors.themeColor("#202b3c", "#f7f9fc", "#172233"); border.color: panel.colors.edge
+                    ColumnLayout {
+                        id: sharedLayout; anchors.fill: parent; anchors.margins: 16; spacing: 8
+                        GridLayout {
+                            Layout.fillWidth: true; columns: width >= 600 ? 2 : 1; columnSpacing: 16; rowSpacing: 10
+                            LabeledCard { title: "本机网卡"; inputName: panel.server ? "cmb_network_shared_card" : "cmb_network_uplink_card"; fieldKey: panel.server ? "netcard" : "clientCard"; value: panel.server ? (panel.f.netcard || "") : (panel.f.clientCard || "") }
+                            LabeledInput { title: panel.server && panel.f.dual ? "本机 IP A" : "本机 IP"; inputName: panel.server ? "le_network_shared_ip" : "le_network_uplink_ip"; fieldKey: panel.server ? "ip" : "clientIp"; value: panel.server ? (panel.f.ip || "") : (panel.f.clientIp || ""); kind: panel.server ? "ip" : "clientIp" }
+                            LabeledInput { visible: panel.server && panel.f.dual; title: "本机 IP B"; inputName: "le_network_shared_ip_b"; fieldKey: "ipB"; value: panel.f.ipB || ""; kind: "ip" }
+                        }
+                        Label { visible: panel.server && panel.f.dual; text: "61850 A、B 网地址共用一条物理链路，不具备链路冗余。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        Action { objectName: "btn_network_shared_advanced"; text: "子网掩码与默认网关  " + (networkSection.expanded ? "⌃" : "⌄"); flat: true; onClicked: networkSection.expanded = !networkSection.expanded }
+                        GridLayout {
+                            visible: networkSection.expanded; Layout.fillWidth: true; columns: width >= 600 ? 2 : 1; columnSpacing: 16; rowSpacing: 10
+                            LabeledInput { title: panel.server && panel.f.dual ? "A 网子网掩码" : "子网掩码"; inputName: panel.server ? "le_network_shared_mask" : "le_network_uplink_mask"; fieldKey: panel.server ? "mask" : "clientMask"; value: panel.server ? (panel.f.mask || "") : (panel.f.clientMask || ""); kind: "mask" }
+                            LabeledInput { title: panel.server && panel.f.dual ? "A 网网关（选填）" : "默认网关（选填）"; inputName: panel.server ? "le_network_shared_gateway" : "le_network_uplink_gateway"; fieldKey: panel.server ? "gateway" : "clientGateway"; value: panel.server ? (panel.f.gateway || "") : (panel.f.clientGateway || ""); kind: "clientGateway" }
+                            LabeledInput { visible: panel.server && panel.f.dual; title: "B 网子网掩码"; inputName: "le_network_shared_mask_b"; fieldKey: "maskB"; value: panel.f.maskB || ""; kind: "mask" }
+                            LabeledInput { visible: panel.server && panel.f.dual; title: "B 网网关（选填）"; fieldKey: "gatewayB"; value: panel.f.gatewayB || ""; kind: "clientGateway" }
+                        }
                     }
                 }
+                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "每台设备分别填写本机网卡与地址。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
             }
             GridLayout {
                 id: devicesGrid
                 objectName: "grid_network_devices"
-                Layout.fillWidth: true; columns: width >= 950 && panel.network.devices.length > 1 ? 2 : 1
-                columnSpacing: 12; rowSpacing: 12
+                property var advanced104ById: ({})
+                property var advanced61850ById: ({})
+                function toggleAdvanced(id, uplink) {
+                    const states = Object.assign({}, uplink ? advanced104ById : advanced61850ById)
+                    states[id] = !states[id]
+                    if (uplink) advanced104ById = states
+                    else advanced61850ById = states
+                }
+                Layout.fillWidth: true
+                columns: width > 800 && panel.network.devices.length > 1 ? 2 : 1
+                columnSpacing: 16; rowSpacing: 16
                 Repeater {
-                model: panel.network.devices
-                delegate: Rectangle {
-                    id: deviceCard
-                    required property var modelData
-                    required property int index
-                    readonly property var device: modelData
-                    readonly property bool has104: panel.client && (device.role === "master" || device.role === "remote" && !panel.master)
-                    readonly property bool hasServer: panel.server && device.role !== "master"
-                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignTop
-                    Layout.preferredWidth: devicesGrid.columns === 1 ? devicesGrid.width
-                        : panel.station ? (devicesGrid.width - devicesGrid.columnSpacing) * (index % 2 === 0 ? 1.6 / 2.6 : 1 / 2.6)
-                        : (devicesGrid.width - devicesGrid.columnSpacing) / 2
-                    implicitHeight: deviceContent.implicitHeight + 28
-                    radius: 8; color: panel.colors.surface; border.color: panel.colors.edge
-                    ColumnLayout {
-                        id: deviceContent; anchors.fill: parent; anchors.margins: 14; spacing: 10
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Rectangle {
-                                Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 8
-                                color: panel.colors.themeColor("#164b8b", "#eaf2ff", "#1c2b3f")
-                                Accessible.ignored: true
-                                Image {
-                                    anchors.centerIn: parent; width: 22; height: 22
-                                    source: deviceCard.device.role === "backend"
-                                        ? (panel.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg")
-                                        : (panel.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg")
-                                    sourceSize: Qt.size(22, 22)
-                                }
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 3
-                                Label {
-                                    text: panel.labelForRole(deviceCard.device.role) + " "
-                                        + panel.network.devices.slice(0, deviceCard.index + 1).filter(item => item.role === deviceCard.device.role).length
-                                    font.bold: true; color: panel.colors.ink; Layout.fillWidth: true; elide: Text.ElideRight
-                                }
+                    model: panel.network.devices
+                    delegate: Rectangle {
+                        id: deviceCard
+                        required property var modelData
+                        required property int index
+                        readonly property var device: modelData
+                        readonly property bool has104: panel.client && (device.role === "master" || device.role === "remote" && !panel.master)
+                        readonly property bool hasServer: panel.server && device.role !== "master"
+                        readonly property int roleCount: panel.network.devices.filter(item => item.role === device.role).length
+                        readonly property bool requiredDevice: (panel.master || panel.station || panel.simulation)
+                            && roleCount === 1 && !!device.enabled
+                        readonly property bool advanced104: !!devicesGrid.advanced104ById[device.id]
+                        readonly property bool advanced61850: !!devicesGrid.advanced61850ById[device.id]
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: devicesGrid.columns === 1 ? devicesGrid.width
+                            : panel.station ? (devicesGrid.width - devicesGrid.columnSpacing) * (index % 2 === 0 ? 1.6 / 2.6 : 1 / 2.6)
+                            : (devicesGrid.width - devicesGrid.columnSpacing) / 2
+                        implicitHeight: deviceContent.implicitHeight + 40
+                        radius: 10; color: panel.colors.surface; border.color: panel.colors.edge
+                        ColumnLayout {
+                            id: deviceContent; anchors.fill: parent; anchors.margins: 20; spacing: 14
+                            GridLayout {
+                                Layout.fillWidth: true; columns: width >= 400 ? 2 : 1
+                                columnSpacing: 8; rowSpacing: 8
                                 RowLayout {
-                                    spacing: 4
-                                    Repeater {
-                                        model: (deviceCard.has104 ? ["104"] : []).concat(deviceCard.hasServer ? ["61850"] : [])
-                                        delegate: Rectangle {
-                                            required property string modelData
-                                            implicitWidth: protocolLabel.implicitWidth + 12; implicitHeight: 19; radius: 4
-                                            color: panel.colors.themeColor("#164b8b", "#edf2f8", "#1c2b3f")
-                                            Label { id: protocolLabel; anchors.centerIn: parent; text: parent.modelData; font.pixelSize: 11; color: panel.colors.muted }
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 12
+                                    Rectangle {
+                                        Layout.preferredWidth: 38; Layout.preferredHeight: 38; radius: 9
+                                        color: panel.colors.themeColor("#164b8b", "#eaf2ff", "#1c2b3f")
+                                        Accessible.ignored: true
+                                        Image {
+                                            anchors.centerIn: parent; width: 21; height: 21
+                                            source: deviceCard.device.role === "backend"
+                                                ? (panel.colors.dark ? "qrc:/qml/assets/networkserverdark.svg" : "qrc:/qml/assets/networkserver.svg")
+                                                : (panel.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg")
+                                            sourceSize: Qt.size(21, 21)
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
+                                        Label {
+                                            text: panel.labelForRole(deviceCard.device.role) + (deviceCard.roleCount > 1 ? " "
+                                                + panel.network.devices.slice(0, deviceCard.index + 1).filter(item => item.role === deviceCard.device.role).length : "")
+                                            font.pixelSize: 15; font.bold: true; color: panel.colors.ink; Layout.fillWidth: true; elide: Text.ElideRight
+                                        }
+                                        RowLayout {
+                                            spacing: 6
+                                            Repeater {
+                                                model: (deviceCard.has104 ? ["104"] : []).concat(deviceCard.hasServer ? ["61850"] : [])
+                                                delegate: Rectangle {
+                                                    required property string modelData
+                                                    implicitWidth: protocolLabel.implicitWidth + 12; implicitHeight: 19; radius: 3
+                                                    color: panel.colors.themeColor("#164b8b", "#edf2f8", "#1c2b3f")
+                                                    Label { id: protocolLabel; anchors.centerIn: parent; text: parent.modelData; font.pixelSize: 11; color: panel.colors.muted }
+                                                }
+                                            }
                                         }
                                     }
                                 }
+                                Flow {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    Layout.preferredHeight: implicitHeight
+                                    spacing: 6; layoutDirection: Qt.RightToLeft
+                                    Ui.CheckBox { objectName: "chk_network_device_enabled_" + deviceCard.index; colors: panel.colors; visible: !deviceCard.requiredDevice; text: "启用"; checked: !!deviceCard.device.enabled; enabled: panel.canEdit; onClicked: panel.network.setDeviceField(deviceCard.device.id, "enabled", checked) }
+                                    Ui.CheckBox { objectName: "chk_network_device_carrier_" + deviceCard.index; colors: panel.colors; visible: panel.server && !panel.client && panel.f.directLink; text: "IED 网卡"; checked: !!deviceCard.device.iedCarrier; enabled: panel.canEdit && deviceCard.device.enabled; onClicked: panel.network.setDeviceField(deviceCard.device.id, "iedCarrier", checked) }
+                                    Ui.CheckBox { objectName: deviceCard.device.id === panel.syncDevice.id ? "chk_network_sntp_new" : ""; colors: panel.colors; visible: deviceCard.device.id === panel.syncDevice.id; text: "SNTP 对时"; checked: !!panel.f.sync; enabled: panel.canEdit; onClicked: panel.network.setField("sync", checked) }
+                                    Ui.CheckBox { objectName: "chk_network_device_current_" + deviceCard.index; colors: panel.colors; visible: (deviceCard.has104 || deviceCard.device.role === "remote") && panel.network.devices.filter(item => item.role === deviceCard.device.role && item.enabled).length > 1; text: deviceCard.has104 ? "当前对点" : "当前设备"; checked: !!deviceCard.device.current; enabled: panel.network.canOperate && !panel.network.startupInProgress && !panel.network.busy && !panel.network.parametersFrozen; onClicked: panel.network.setCurrentDevice(deviceCard.device.id) }
+                                    Action { objectName: "btn_network_remove_device_" + deviceCard.index; text: "×"; flat: true; visible: !deviceCard.requiredDevice; enabled: panel.canEdit; onClicked: panel.network.removeDevice(deviceCard.device.id) }
+                                }
                             }
-                            Ui.CheckBox { objectName: "chk_network_device_enabled_" + deviceCard.index; colors: panel.colors; text: "启用"; checked: !!deviceCard.device.enabled; enabled: panel.canEdit; onClicked: panel.network.setDeviceField(deviceCard.device.id, "enabled", checked) }
-                            Ui.CheckBox { objectName: "chk_network_device_carrier_" + deviceCard.index; colors: panel.colors; visible: panel.server && !panel.client && panel.f.directLink; text: "IED 承载网卡"; checked: !!deviceCard.device.iedCarrier; enabled: panel.canEdit && deviceCard.device.enabled; onClicked: panel.network.setDeviceField(deviceCard.device.id, "iedCarrier", checked) }
-                            Ui.CheckBox { objectName: "chk_network_device_current_" + deviceCard.index; colors: panel.colors; visible: deviceCard.has104; text: "当前对点"; checked: !!deviceCard.device.current; enabled: panel.network.canOperate && !panel.network.startupInProgress && !panel.network.busy && !panel.network.parametersFrozen; onClicked: panel.network.setCurrentDevice(deviceCard.device.id) }
-                            Action { objectName: "btn_network_remove_device_" + deviceCard.index; text: "删除"; flat: true; visible: !panel.master; enabled: panel.canEdit; onClicked: panel.network.removeDevice(deviceCard.device.id) }
+                            GridLayout {
+                                id: protocolGroups
+                                Layout.fillWidth: true
+                                columns: deviceCard.has104 && deviceCard.hasServer && width >= 430 ? 2 : 1
+                                columnSpacing: 30; rowSpacing: 16
+                                ColumnLayout {
+                                    visible: deviceCard.has104; enabled: !!deviceCard.device.enabled; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: protocolGroups.columns === 2 ? (protocolGroups.width - protocolGroups.columnSpacing) / 2 : protocolGroups.width; Layout.alignment: Qt.AlignTop; spacing: 10
+                                    RowLayout {
+                                        Layout.fillWidth: true; Layout.preferredHeight: 36
+                                        Label { text: panel.station ? "104 上行" : "104 连接"; font.bold: true; font.pixelSize: 13; color: panel.colors.ink }
+                                        Label { text: panel.master ? "接收主站点位" : "连接远动机"; font.pixelSize: 11; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    }
+                                    LabeledInput { editable: {
+                                        const channel = panel.network.channels[deviceCard.device.channelIndex]
+                                        return panel.canEdit || (panel.network.editingFailedConfiguration && !panel.network.busy
+                                            && !panel.network.startupInProgress && !panel.network.parametersFrozen
+                                            && !panel.network.preview && panel.network.canOperate && panel.network.ready
+                                            && channel && !channel.connected && panel.network.canEditChannel(deviceCard.device.channelIndex))
+                                    } title: panel.master ? "主站对点模块 IP" : panel.station ? "远动机上行 IP" : "远动机 IP"; inputName: "le_network_device_104_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip104"; value: deviceCard.device.ip104 || ""; kind: "104" }
+                                    LabeledCard { visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_uplink_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientCard"; value: deviceCard.device.clientCard || "" }
+                                    LabeledInput { visible: panel.f.directLink; title: "本机 IP"; inputName: "le_network_device_uplink_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientIp"; value: deviceCard.device.clientIp || ""; kind: "clientIp" }
+                                    Action { objectName: "btn_network_device_advanced104_" + deviceCard.index; visible: panel.f.directLink; text: "104 " + (panel.station ? "上行" : "连接") + " · 掩码与网关  " + (deviceCard.advanced104 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced(deviceCard.device.id, true) }
+                                    LabeledInput { visible: panel.f.directLink && deviceCard.advanced104; title: "子网掩码"; inputName: "le_network_device_uplink_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientMask"; value: deviceCard.device.clientMask || ""; kind: "mask" }
+                                    LabeledInput { visible: panel.f.directLink && deviceCard.advanced104; title: "默认网关（选填）"; inputName: "le_network_device_uplink_gateway_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientGateway"; value: deviceCard.device.clientGateway || ""; kind: "clientGateway" }
+                                }
+                                ColumnLayout {
+                                    visible: deviceCard.hasServer; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: protocolGroups.columns === 2 ? (protocolGroups.width - protocolGroups.columnSpacing) / 2 : protocolGroups.width; Layout.alignment: Qt.AlignTop; spacing: 10
+                                    RowLayout {
+                                        Layout.fillWidth: true; Layout.preferredHeight: 36
+                                        Label { text: panel.station && deviceCard.has104 ? "61850 下行" : "61850 接入"; font.bold: true; font.pixelSize: 13; color: panel.colors.ink }
+                                        Label { text: "接收模拟 IED 数据"; font.pixelSize: 11; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
+                                        Action { objectName: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master") ? "btn_network_single_new" : ""; visible: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master"); text: "单网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: !panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", false) }
+                                        Action { objectName: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master") ? "btn_network_dual_new" : ""; visible: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master"); text: "双网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", true) }
+                                    }
+                                    GridLayout {
+                                        enabled: !!deviceCard.device.enabled; Layout.fillWidth: true; columns: panel.f.dual && width >= 260 ? 2 : 1; columnSpacing: 14; rowSpacing: 10
+                                        LabeledInput { title: panel.f.dual ? "A 网设备 IP" : (panel.station && deviceCard.has104 ? "远动机下行 IP" : panel.labelForRole(deviceCard.device.role) + " IP"); inputName: "le_network_device_a_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip"; value: deviceCard.device.ip || ""; kind: "receiver" }
+                                        LabeledInput { visible: panel.f.dual; title: "B 网设备 IP"; inputName: "le_network_device_b_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ipB"; value: deviceCard.device.ipB || ""; kind: "receiver" }
+                                    }
+                                    LabeledCard { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "directInterface"; value: deviceCard.device.directInterface || "" }
+                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink; title: "本机 IP"; inputName: "le_network_device_local_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localIp"; value: deviceCard.device.localIp || ""; kind: "ip" }
+                                    Action { enabled: !!deviceCard.device.enabled && panel.canEdit; objectName: "btn_network_device_advanced61850_" + deviceCard.index; visible: panel.f.directLink; text: "61850 接入 · 掩码与网关  " + (deviceCard.advanced61850 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced(deviceCard.device.id, false) }
+                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "子网掩码"; inputName: "le_network_device_local_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localMask"; value: deviceCard.device.localMask || ""; kind: "mask" }
+                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "默认网关（选填）"; deviceId: deviceCard.device.id; fieldKey: "gateway"; value: deviceCard.device.gateway || ""; kind: "clientGateway" }
+                                }
+                            }
                         }
-                        GridLayout {
-                            Layout.fillWidth: true; enabled: !!deviceCard.device.enabled
-                            columns: width >= 600 ? 3 : 1; columnSpacing: 12; rowSpacing: 10
-                            LabeledInput { visible: deviceCard.has104; editable: {
-                                const channel = panel.network.channels[deviceCard.device.channelIndex]
-                                return panel.canEdit || (panel.network.editingFailedConfiguration && !panel.network.busy
-                                    && !panel.network.startupInProgress && !panel.network.parametersFrozen
-                                    && !panel.network.preview && panel.network.canOperate && panel.network.ready
-                                    && channel && !channel.connected && panel.network.canEditChannel(deviceCard.device.channelIndex))
-                            } title: "104 远端 IP"; inputName: "le_network_device_104_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip104"; value: deviceCard.device.ip104 || ""; kind: "104" }
-                            LabeledInput { visible: deviceCard.hasServer; title: panel.f.dual ? "61850 接收 IP A" : "61850 接收 IP"; inputName: "le_network_device_a_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip"; value: deviceCard.device.ip || ""; kind: "receiver" }
-                            LabeledInput { visible: deviceCard.hasServer && panel.f.dual; title: "61850 接收 IP B"; inputName: "le_network_device_b_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ipB"; value: deviceCard.device.ipB || ""; kind: "receiver" }
-                            LabeledCard { visible: deviceCard.hasServer && panel.f.directLink; title: "61850 本机网卡"; inputName: "cmb_network_device_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "directInterface"; value: deviceCard.device.directInterface || "" }
-                            LabeledInput { visible: deviceCard.hasServer && panel.f.directLink; title: "61850 本机 IP"; inputName: "le_network_device_local_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localIp"; value: deviceCard.device.localIp || ""; kind: "ip" }
-                            LabeledInput { visible: deviceCard.hasServer && panel.f.directLink; title: "61850 子网掩码"; inputName: "le_network_device_local_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localMask"; value: deviceCard.device.localMask || ""; kind: "mask" }
-                            LabeledInput { visible: deviceCard.hasServer && panel.f.directLink; title: "61850 默认网关（选填）"; deviceId: deviceCard.device.id; fieldKey: "gateway"; value: deviceCard.device.gateway || ""; kind: "clientGateway" }
-                            LabeledCard { visible: (panel.station || panel.master) && panel.f.directLink && deviceCard.has104; title: "104 本机网卡"; inputName: "cmb_network_device_uplink_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientCard"; value: deviceCard.device.clientCard || "" }
-                            LabeledInput { visible: (panel.station || panel.master) && panel.f.directLink && deviceCard.has104; title: "104 本机 IP"; inputName: "le_network_device_uplink_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientIp"; value: deviceCard.device.clientIp || ""; kind: "clientIp" }
-                            LabeledInput { visible: (panel.station || panel.master) && panel.f.directLink && deviceCard.has104; title: "104 子网掩码"; inputName: "le_network_device_uplink_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientMask"; value: deviceCard.device.clientMask || ""; kind: "mask" }
-                            LabeledInput { visible: (panel.station || panel.master) && panel.f.directLink && deviceCard.has104; title: "104 默认网关（选填）"; inputName: "le_network_device_uplink_gateway_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientGateway"; value: deviceCard.device.clientGateway || ""; kind: "clientGateway" }
+                        Rectangle {
+                            visible: protocolGroups.columns === 2 && deviceCard.has104 && deviceCard.hasServer
+                            x: deviceContent.x + protocolGroups.x + protocolGroups.width / 2
+                            y: deviceContent.y + protocolGroups.y
+                            width: 1; height: protocolGroups.height; color: panel.colors.edge
                         }
-                        SntpPanel { visible: deviceCard.device.id === panel.syncDevice.id }
                     }
                 }
-                }
             }
+            SntpPanel { visible: !!panel.f.sync || !panel.syncDevice.id }
             RowLayout {
-                visible: !panel.master; Layout.fillWidth: true
-                Action { objectName: "btn_network_add_remote"; text: "＋ 添加远动机"; visible: !panel.master; Layout.fillWidth: true; enabled: panel.canEdit; onClicked: panel.network.addDevice("remote") }
-                Action { objectName: "btn_network_add_backend"; text: "＋ 添加监控后台"; visible: panel.server; Layout.fillWidth: true; enabled: panel.canEdit; onClicked: panel.network.addDevice("backend") }
+                visible: !panel.master; Layout.fillWidth: true; spacing: 8
+                Action { objectName: "btn_network_add_remote"; text: "＋ 添加远动机"; visible: !panel.master; enabled: panel.canEdit; onClicked: panel.network.addDevice("remote") }
+                Action { objectName: "btn_network_add_backend"; text: "＋ 添加监控后台"; visible: panel.server; enabled: panel.canEdit; onClicked: panel.network.addDevice("backend") }
+                Item { Layout.fillWidth: true }
             }
-            SntpPanel { visible: !panel.syncDevice.id }
-
         }
     }
     Dialog {
         id: settings
         objectName: "dlg_network_settings"
         parent: Overlay.overlay; anchors.centerIn: parent
-        width: Math.min(700, parent.width - 32); height: Math.min(640, parent.height - 32)
-        modal: true; title: "通道设置"; standardButtons: Dialog.NoButton
+        width: Math.min(680, parent.width - 32); height: Math.min(tab === 1 ? 706 : 466, parent.height - 32)
+        modal: true; padding: 0; standardButtons: Dialog.NoButton
         property var draft: ({})
         property var selected: []
         property bool saving: false
@@ -410,17 +467,59 @@ ColumnLayout {
         onClosed: { iedSearchDelay.stop(); panel.network.filterIeds("", panel.f.dual) }
         Timer { id: iedSearchDelay; interval: 120; onTriggered: panel.network.filterIeds(search.text, panel.f.dual) }
         background: Rectangle { radius: 10; color: panel.colors.surface; border.color: panel.colors.edge }
+        header: Item {
+            implicitHeight: 85
+            ColumnLayout {
+                anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
+                anchors.topMargin: 16; anchors.bottomMargin: 8; spacing: 3
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: "通道设置"; font.pixelSize: 18; font.bold: true; color: panel.colors.ink; Layout.fillWidth: true }
+                    Action {
+                        text: "×"; Accessible.name: "关闭通道设置"; flat: true; compact: true
+                        implicitWidth: 32; font.pixelSize: 22; enabled: !settings.saving
+                        onClicked: settings.close()
+                    }
+                }
+                Label { text: settings.readOnly ? "通信运行期间可查看配置" : "配置协议参数与模拟 IED 范围"; font.pixelSize: 12; color: panel.colors.muted; Layout.fillWidth: true }
+            }
+        }
+        component SettingsTab: Button {
+            id: tabButton
+            property bool selected: false
+            checkable: true; checked: selected
+            implicitWidth: tabLabel.implicitWidth; implicitHeight: 40
+            padding: 0
+            contentItem: Label {
+                id: tabLabel; text: tabButton.text; verticalAlignment: Text.AlignVCenter
+                color: tabButton.selected ? panel.colors.accent : panel.colors.muted
+                font.pixelSize: 14; font.bold: tabButton.selected
+            }
+            background: Item {
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    height: 2; color: tabButton.selected ? panel.colors.accent : "transparent"
+                }
+            }
+        }
         contentItem: ColumnLayout {
-            spacing: 10
-            Label { text: settings.readOnly ? "通信运行期间可查看配置" : "配置协议参数与模拟 IED 范围"; color: panel.colors.muted; Layout.fillWidth: true }
+            spacing: 0
             RowLayout {
-                Action { objectName: "btn_network_settings_104"; text: "104 参数"; visible: panel.client; checkable: true; checked: settings.tab === 0; onClicked: settings.tab = 0 }
-                Action { objectName: "btn_network_settings_61850"; text: "61850 与模拟 IED"; visible: panel.server; checkable: true; checked: settings.tab === 1; onClicked: settings.tab = 1 }
+                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; spacing: 24
+                SettingsTab { objectName: "btn_network_settings_104"; text: "104 参数"; visible: panel.client; selected: settings.tab === 0; onClicked: settings.tab = 0 }
+                SettingsTab { objectName: "btn_network_settings_61850"; text: "61850 与模拟 IED"; visible: panel.server; selected: settings.tab === 1; onClicked: settings.tab = 1 }
                 Item { Layout.fillWidth: true }
             }
+            Rectangle { Layout.fillWidth: true; height: 1; color: panel.colors.edge }
             ScrollView {
-                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; contentWidth: availableWidth
-                ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
+                id: settingsScroll
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 16; Layout.bottomMargin: 12
+                clip: true; contentWidth: availableWidth
+                ScrollBar.vertical: Ui.ScrollBar {
+                    parent: settingsScroll; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+                    colors: panel.colors
+                }
                 ColumnLayout {
                     width: parent.width; spacing: 12
                     Label { text: settings.tab === 0 ? "104 协议参数" : "61850 协议参数"; font.bold: true; color: panel.colors.ink }
@@ -465,7 +564,14 @@ ColumnLayout {
                     }
                     ColumnLayout {
                         visible: settings.tab === 1; Layout.fillWidth: true; spacing: 10
-                        Label { text: "MMS 端口：102（固定）"; color: panel.colors.muted }
+                        Label { text: "模拟服务参数"; color: panel.colors.muted; font.pixelSize: 12 }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            Label { text: "MMS 端口（固定）"; color: panel.colors.muted; font.pixelSize: 12 }
+                            Ui.Field { colors: panel.colors; text: "102"; readOnly: true; enabled: false; Layout.preferredWidth: 220 }
+                        }
+                        Label { visible: !panel.f.directLink; text: "IED 地址掩码"; color: panel.colors.ink; font.bold: true; Layout.topMargin: 8 }
+                        Label { visible: !panel.f.directLink; text: "所选 IED 的工程地址配置到本机网卡。"; color: panel.colors.muted; font.pixelSize: 12 }
                         GridLayout {
                             visible: !panel.f.directLink; Layout.fillWidth: true; columns: 2; columnSpacing: 12
                             Repeater {
@@ -495,7 +601,12 @@ ColumnLayout {
                                 }
                             }
                         }
-                        Label { objectName: "lbl_network_settings_ied_count"; text: "模拟 IED · 已选 " + settings.selected.length + " / " + panel.network.iedCount; color: panel.colors.ink; font.bold: true }
+                        RowLayout {
+                            Layout.fillWidth: true; Layout.topMargin: 8
+                            Label { text: "模拟 IED"; color: panel.colors.ink; font.bold: true; Layout.fillWidth: true }
+                            Label { objectName: "lbl_network_settings_ied_count"; text: "已选 " + settings.selected.length + " / " + panel.network.iedCount; color: panel.colors.muted; font.pixelSize: 12 }
+                        }
+                        Label { text: "选择本次提供服务的 IED，地址来自工程配置"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         RowLayout {
                             Layout.fillWidth: true
                             Ui.CheckBox {
@@ -513,7 +624,10 @@ ColumnLayout {
                             objectName: "lsv_network_settings_ieds"
                             Layout.fillWidth: true; Layout.preferredHeight: Math.min(240, Math.max(44, contentHeight))
                             clip: true; model: panel.network.iedModel
-                            ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
+                            ScrollBar.vertical: Ui.ScrollBar {
+                                parent: settingsIedList; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+                                colors: panel.colors
+                            }
                             delegate: Ui.CheckBox {
                                 required property string iedName
                                 required property string ip
@@ -521,6 +635,11 @@ ColumnLayout {
                                 required property int sourceIndex
                                 objectName: "chk_network_settings_ied_" + sourceIndex
                                 colors: panel.colors; width: settingsIedList.width; enabled: !settings.readOnly
+                                implicitHeight: 44; leftPadding: 12
+                                background: Rectangle {
+                                    color: "transparent"; border.color: panel.colors.edge
+                                    radius: 3
+                                }
                                 text: iedName + "   " + (ip || "未配置") + (panel.f.dual && ipB ? "  ·  " + ipB : "")
                                 checked: settings.selected.includes(iedName)
                                 onClicked: settings.toggle(iedName, checked)
@@ -529,9 +648,10 @@ ColumnLayout {
                     }
                 }
             }
-            Label { visible: settings.error.length > 0; text: settings.error; color: panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c"); Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Label { visible: settings.error.length > 0; text: settings.error; color: panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c"); Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 8; wrapMode: Text.Wrap }
+            Rectangle { Layout.fillWidth: true; height: 1; color: panel.colors.edge }
             RowLayout {
-                Layout.fillWidth: true
+                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 12; Layout.bottomMargin: 12
                 Label { text: settings.readOnly ? "通信运行期间可查看配置" : "保存后，在建立通道时生效"; color: panel.colors.muted; Layout.fillWidth: true }
                 Action { objectName: "btn_network_settings_cancel"; text: settings.readOnly ? "关闭" : "取消"; enabled: !settings.saving; onClicked: settings.close() }
                 Action { objectName: "btn_network_settings_save"; visible: !settings.readOnly || settings.saving; enabled: !settings.saving && !settings.stale; primary: true; text: settings.saving ? "保存中…" : "保存设置"; onClicked: settings.saveDraft() }

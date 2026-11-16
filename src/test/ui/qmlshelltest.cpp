@@ -1886,6 +1886,33 @@ private slots:
         click(close); QTRY_VERIFY(!window->isVisible());
         QCOMPARE(warnings.size(), 0);
     }
+    void windowChromeTracksWindowGeometry()
+    {
+        WorkflowState state;
+        ImportPageState imports;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(createProject(directory.path()));
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&state)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *titleBar = window->findChild<QQuickItem *>(QStringLiteral("frm_window_titlebar"));
+        QVERIFY(titleBar);
+        if (!window->property("customChrome").toBool()) return;
+        for (const QSize size : {QSize(1440, 900), QSize(1800, 1000), QSize(820, 600)}) {
+            window->resize(size);
+            QTRY_COMPARE(window->size(), size);
+            QTRY_COMPARE(titleBar->mapToScene(QPointF()), QPointF(0, 0));
+            QTRY_COMPARE(titleBar->width(), qreal(size.width()));
+        }
+    }
     void qmlBindingsAndLifetime()
     {
         WorkflowState state;

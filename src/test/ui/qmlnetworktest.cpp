@@ -156,8 +156,13 @@ private slots:
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
         QVERIFY(showNetworkPage(window, workflow));
         QTRY_COMPARE(n->devices().size(), roles.size());
-        for (int i = 0; i < roles.size(); ++i)
+        for (int i = 0; i < roles.size(); ++i) {
             QCOMPARE(n->devices().at(i).toMap().value("role").toString(), roles.at(i));
+            auto *enabled = find(window->contentItem(), QString("chk_network_device_enabled_%1").arg(i)); QVERIFY(enabled);
+            auto *remove = find(window->contentItem(), QString("btn_network_remove_device_%1").arg(i)); QVERIFY(remove);
+            const bool required = mode != "sequence_forwarding";
+            QCOMPARE(enabled->isVisible(), !required); QCOMPARE(remove->isVisible(), !required);
+        }
         auto *settingsButton = find(window->contentItem(), "btn_network_settings"); QVERIFY(settingsButton);
         QVERIFY(QMetaObject::invokeMethod(settingsButton, "clicked"));
         auto *dialog = window->findChild<QObject *>("dlg_network_settings"); QVERIFY(dialog);
@@ -173,6 +178,105 @@ private slots:
             QTRY_COMPARE(n->devices().size(), roles.size());
         }
         QVERIFY(warnings.isEmpty());
+    }
+    void disabledFirstDeviceCanBeEnabled_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("role");
+        QTest::newRow("station-remote") << QString("station_remote_check") << QString("remote");
+        QTest::newRow("station-backend") << QString("station_remote_check") << QString("backend");
+        QTest::newRow("simulation-remote") << QString("master_station_simulation") << QString("remote");
+    }
+    void disabledFirstDeviceCanBeEnabled()
+    {
+        QFETCH(QString, mode); QFETCH(QString, role);
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); query.prepare("UPDATE project SET point_match_mode=?");
+        query.addBindValue(mode); QVERIFY(query.exec());
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->busy());
+        int index = -1;
+        for (int i = 0; i < n->devices().size(); ++i)
+            if (n->devices().at(i).toMap().value("role") == role) { index = i; break; }
+        QVERIFY(index >= 0);
+        const auto id = n->devices().at(index).toMap().value("id").toString();
+        n->addDevice(role);
+        n->setDeviceField(id, "enabled", false);
+        QVERIFY(!n->devices().at(index).toMap().value("enabled").toBool());
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
+        QQuickItem *enabled = nullptr;
+        QTRY_VERIFY((enabled = find(window->contentItem(), QString("chk_network_device_enabled_%1").arg(index)))
+                    && enabled->isVisible() && enabled->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(enabled, "click"));
+        QTRY_VERIFY(n->devices().at(index).toMap().value("enabled").toBool());
+    }
+    void sequenceControlsRemainAvailableWithOnlyBackend()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->busy());
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
+        QQuickItem *enabled = nullptr;
+        QTRY_VERIFY((enabled = find(window->contentItem(), "chk_network_device_enabled_0"))
+                    && enabled->isVisible() && enabled->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(enabled, "click"));
+        QTRY_VERIFY(!n->devices().at(0).toMap().value("enabled").toBool());
+        QQuickItem *dual = nullptr;
+        QTRY_VERIFY((dual = find(window->contentItem(), "btn_network_dual_new"))
+                    && dual->isVisible() && dual->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(dual, "click")); QTRY_VERIFY(n->fields().value("dual").toBool());
+        QQuickItem *single = nullptr;
+        QTRY_VERIFY((single = find(window->contentItem(), "btn_network_single_new"))
+                    && single->isVisible() && single->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(single, "click")); QTRY_VERIFY(!n->fields().value("dual").toBool());
+        QQuickItem *sync = nullptr;
+        QTRY_VERIFY((sync = findVisible(window->contentItem(), "chk_network_sntp_new")) && sync->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(sync, "click")); QTRY_VERIFY(n->fields().value("sync").toBool());
+        QTRY_VERIFY(findVisible(window->contentItem(), "le_network_device_sntp_ip"));
+        sync = findVisible(window->contentItem(), "chk_network_sntp_new"); QVERIFY(sync);
+        QVERIFY(QMetaObject::invokeMethod(sync, "click")); QTRY_VERIFY(!n->fields().value("sync").toBool());
+    }
+    void sequenceCanSelectTimeSyncRemote()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->busy());
+        n->addDevice("remote"); QCOMPARE(n->devices().size(), 3);
+        const auto id = n->devices().at(2).toMap().value("id").toString();
+        n->setDeviceField(id, "ip", "192.0.2.22");
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
+        QQuickItem *current = nullptr;
+        QTRY_VERIFY((current = find(window->contentItem(), "chk_network_device_current_2"))
+                    && current->isVisible() && current->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(current, "click"));
+        QTRY_VERIFY(n->devices().at(2).toMap().value("current").toBool());
+        n->setField("sntpSide", "downlink");
+        QQuickItem *sync = nullptr;
+        QTRY_VERIFY((sync = findVisible(window->contentItem(), "chk_network_sntp_new")) && sync->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(sync, "click")); QTRY_VERIFY(n->fields().value("sync").toBool());
+        QQuickItem *address = nullptr;
+        QTRY_VERIFY((address = findVisible(window->contentItem(), "le_network_device_sntp_ip")));
+        QTRY_COMPARE(address->property("text").toString(), QString("192.0.2.22"));
     }
     void devicePageSettingsDraft()
     {
@@ -1165,9 +1269,14 @@ private slots:
                 QVERIFY(setDeviceChannel(n, 1, true, "192.0.2.2"));
                 n->setCurrentDevice(deviceForIndex(n, "channelIndex", 1));
                 QCOMPARE(n->fields().value("activeChannel").toInt(), 1);
-                auto *remove = find(window->contentItem(), "btn_network_remove_device_0"); QVERIFY(remove);
+                const auto secondId = deviceForIndex(n, "channelIndex", 1);
+                int secondDeviceIndex = -1;
+                for (int i = 0; i < n->devices().size(); ++i)
+                    if (n->devices().at(i).toMap().value("id").toString() == secondId) secondDeviceIndex = i;
+                QVERIFY(secondDeviceIndex >= 0);
+                auto *remove = find(window->contentItem(), QString("btn_network_remove_device_%1").arg(secondDeviceIndex)); QVERIFY(remove && remove->isVisible());
                 QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QTRY_COMPARE(n->channelCount(), 1);
-                QCOMPARE(n->channels()[0].toMap().value("ip").toString(), QString("192.0.2.2"));
+                QCOMPARE(n->channels()[0].toMap().value("ip").toString(), QString("192.0.2.1"));
                 QCOMPARE(n->fields().value("activeChannel").toInt(), 0);
             }
             QVERIFY(setDeviceChannel(n, 0, true, "999.0.2.1")); n->connect104();
@@ -3360,11 +3469,26 @@ private slots:
             if (button->isVisible()) QCOMPARE(button->height(), 36.0);
         }
         auto *channelScroll = find(window->contentItem(), "scv_network_devices"); QVERIFY(channelScroll);
+        const auto footerFits = [&] {
+            const QRectF scrollBounds(channelScroll->mapToScene(QPointF()), QSizeF(channelScroll->width(), channelScroll->height()));
+            const QRectF barBounds(bar->mapToScene(QPointF()), QSizeF(bar->width(), bar->height()));
+            const QRectF windowBounds(QPointF(0, 0), QSizeF(window->width(), window->height()));
+            if (!bar->isVisible() || !start->isVisible() || barBounds.left() > scrollBounds.left() + 1
+                || barBounds.right() < scrollBounds.right() - 1 || scrollBounds.bottom() > barBounds.top() + 1
+                || !windowBounds.adjusted(-1, -1, 1, 1).contains(barBounds)) return false;
+            for (const auto &name : {"btn_network_establish", "btn_network_data_flow", "btn_network_104_details", "btn_network_sessions"}) {
+                auto *button = find(window->contentItem(), name);
+                if (!button || !button->isVisible()) continue;
+                const QRectF bounds(button->mapToScene(QPointF()), QSizeF(button->width(), button->height()));
+                if (bounds.width() <= 0 || bounds.height() <= 0
+                    || !barBounds.adjusted(-1, -1, 1, 1).contains(bounds)) return false;
+            }
+            return true;
+        };
         window->resize(1600, 900);
         QTest::qWait(50);
         QCOMPARE(bar->height(), 64.0);
-        QTRY_VERIFY(channelScroll->mapToScene(QPointF(0, channelScroll->height())).y() <= bar->mapToScene(QPointF()).y());
-        QTRY_VERIFY(qAbs(bar->width() - channelScroll->width()) < 1);
+        QTRY_VERIFY(footerFits());
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
         auto *invalid = window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(invalid);
         QQuickItem *invalidMessage = nullptr;
@@ -3387,6 +3511,7 @@ private slots:
         };
         for (const auto &size : {QSize(1800, 1000), QSize(820, 600)}) {
             window->resize(size); QTest::qWait(50);
+            QTRY_VERIFY(footerFits());
             n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled()); clickStart();
             QVERIFY(n->message().contains("网卡"));
             QTRY_VERIFY(invalid->property("visible").toBool());

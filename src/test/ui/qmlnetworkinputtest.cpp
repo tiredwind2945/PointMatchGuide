@@ -291,6 +291,8 @@ private slots:
         QTRY_COMPARE(button->isEnabled(), supported);
         QVERIFY(!popup->property("visible").toBool());
         if (!supported) return;
+        if (!qEnvironmentVariableIsEmpty("PMG_QML_NETWORK_INPUT_CAPTURE_DIR")) QTest::qWait(300);
+        QVERIFY(page.capture(QString(".page.%1").arg(width)));
         QTRY_VERIFY(page.reveal(button));
         auto *separator = page.item("sep_network_data_flow"); QVERIFY(separator && separator->isVisible());
         QVERIFY(separator->mapToScene({}).x() > button->mapToScene({}).x() + button->width());
@@ -400,9 +402,83 @@ private slots:
         QQuickStyle::setStyle("Basic");
     }
 
+    void deviceLayout_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("width");
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
+                                 QString("master_station_point_match"), QString("sequence_forwarding")}) {
+            for (int width : {1800, 820})
+                QTest::newRow(qPrintable(mode + QString::number(width))) << mode << width;
+        }
+    }
+
+    void deviceLayout()
+    {
+        QFETCH(QString, mode); QFETCH(int, width);
+        NetworkInputPage page; QVERIFY(page.open(mode, width, width == 820 ? 720 : 1000));
+        // Simulation starts with one device; add another to exercise its grid.
+        if (mode == "master_station_simulation") {
+            QVERIFY(QMetaObject::invokeMethod(page.item("btn_network_add_remote"), "clicked"));
+            QTRY_COMPARE(page.network->devices().size(), 2);
+        }
+
+        auto *grid = page.item("grid_network_devices"); QVERIFY(grid);
+        QTRY_COMPARE(grid->property("columns").toInt(), width == 1800 ? 2 : 1);
+        const auto firstName = mode == "sequence_forwarding" ? "le_network_device_a_0" : "le_network_device_104_0";
+        const auto secondName = mode == "master_station_simulation" ? "le_network_device_104_1" : "le_network_device_a_1";
+        QTRY_VERIFY(page.item(firstName) && page.item(secondName));
+        auto cardFor = [grid](QQuickItem *item) {
+            while (item && item->parentItem() != grid) item = item->parentItem();
+            return item;
+        };
+        auto *firstCard = cardFor(page.item(firstName));
+        auto *secondCard = cardFor(page.item(secondName));
+        QVERIFY(firstCard && secondCard && firstCard != secondCard);
+        QTRY_VERIFY(firstCard->width() > 0 && secondCard->width() > 0);
+        const QRectF first(firstCard->mapToScene({}), QSizeF(firstCard->width(), firstCard->height()));
+        const QRectF second(secondCard->mapToScene({}), QSizeF(secondCard->width(), secondCard->height()));
+        if (width == 1800) {
+            QVERIFY2(first.right() <= second.left() + 1, "Device cards should be in separate columns");
+            QVERIFY(qAbs(first.top() - second.top()) <= 1);
+        } else {
+            QVERIFY2(first.bottom() <= second.top() + 1, "Device cards should stack in a narrow window");
+            QVERIFY(qAbs(first.left() - second.left()) <= 1);
+        }
+
+        if (mode == "station_remote_check") {
+            auto *uplink = page.item("le_network_device_104_0");
+            auto *downlink = page.item("le_network_device_a_0");
+            QVERIFY(uplink && downlink && cardFor(uplink) == cardFor(downlink));
+            // GridLayout completes its polish after the outer device grid has been sized.
+            // Re-read coordinates while waiting; a captured QRectF would stay stale.
+            QTRY_VERIFY2(uplink->width() > 0 && downlink->width() > 0
+                         && uplink->mapToScene({}).x() + uplink->width() <= downlink->mapToScene({}).x() + 1,
+                         "104 uplink and 61850 downlink must have distinct groups");
+            QTRY_VERIFY(qAbs(uplink->mapToScene({}).y() - downlink->mapToScene({}).y()) <= 1);
+        }
+
+        auto *scroll = page.item("scv_network_devices");
+        auto *footer = page.item("bar_network_startup");
+        auto *button = page.item("btn_network_establish");
+        QVERIFY(scroll && footer && button && button->isVisible());
+        const QRectF viewport(scroll->mapToScene({}), QSizeF(scroll->width(), scroll->height()));
+        const QRectF footerBounds(footer->mapToScene({}), QSizeF(footer->width(), footer->height()));
+        const QRectF buttonBounds(button->mapToScene({}), QSizeF(button->width(), button->height()));
+        QVERIFY(viewport.bottom() <= footerBounds.top() + 1);
+        QVERIFY(QRectF(0, 0, page.window->width(), page.window->height()).contains(footerBounds));
+        QVERIFY(footerBounds.contains(buttonBounds));
+        auto *lastControl = mode == "master_station_point_match" ? page.item(secondName) : page.item("btn_network_add_remote");
+        QVERIFY(page.reveal(lastControl));
+        const QRectF lastBounds(lastControl->mapToScene({}), QSizeF(lastControl->width(), lastControl->height()));
+        QVERIFY2(lastBounds.bottom() <= footerBounds.top() + 1, "Scrolled content must remain above the startup bar");
+        QVERIFY(page.warnings.isEmpty());
+    }
+
     void clientNetworkControls()
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_simulation"));
+        QVERIFY(page.click(page.item("btn_network_shared_advanced")));
         for (const auto &name : {QString("cmb_network_uplink_card"), QString("le_network_uplink_ip"),
                                  QString("le_network_uplink_mask"), QString("le_network_uplink_gateway")}) {
             auto *input = page.item(name); QVERIFY2(input && input->isVisible(), qPrintable(name));
@@ -905,6 +981,7 @@ private slots:
         if (page.network->channel104Supported()) names << "le_network_device_104_0";
         if (page.network->serverSupported()) {
             page.network->setField("dual", true); page.network->setField("sync", true);
+            page.network->setField("sntpSide", "other");
             const int remote = mode == "master_station_point_match" ? 1 : 0;
             names << "le_network_shared_ip" << "le_network_shared_ip_b" << "le_network_device_sntp_ip"
                   << QString("le_network_device_a_%1").arg(remote) << QString("le_network_device_b_%1").arg(remote);
@@ -1060,14 +1137,21 @@ private slots:
         const auto scope = page.network->ieds();
         QVERIFY(page.openIedSettings());
         auto *count = page.item("lbl_network_settings_ied_count"); QVERIFY(count && count->isVisible());
-        QCOMPARE(count->property("text").toString(), QString("模拟 IED · 已选 %1 / %2").arg(selected).arg(iedCount));
+        QQuickItem *heading = nullptr;
+        for (auto *item : count->parentItem()->childItems())
+            if (item->property("text").toString() == QString("模拟 IED")) heading = item;
+        QVERIFY(heading && heading->isVisible());
+        QTRY_VERIFY(heading->width() >= heading->implicitWidth());
+        QTRY_VERIFY(count->width() >= count->implicitWidth());
+        QTRY_VERIFY(!QRectF(heading->mapToScene({}), heading->size()).intersects(QRectF(count->mapToScene({}), count->size())));
+        QCOMPARE(count->property("text").toString(), QString("已选 %1 / %2").arg(selected).arg(iedCount));
         for (int index = 0; index < qMin(2, iedCount); ++index) {
             auto *ied = page.item(QString("chk_network_settings_ied_%1").arg(index)); QVERIFY(ied);
             QCOMPARE(ied->property("checked").toBool(), scope[index].toMap().value("selected").toBool());
         }
         page.network->setField("dual", true);
         QCOMPARE(page.network->ieds(), scope);
-        QCOMPARE(count->property("text").toString(), QString("模拟 IED · 已选 %1 / %2").arg(selected).arg(iedCount));
+        QCOMPARE(count->property("text").toString(), QString("已选 %1 / %2").arg(selected).arg(iedCount));
         page.network->setField("dual", false);
         QCOMPARE(page.network->ieds(), scope);
         QVERIFY(page.click(page.item("btn_network_settings_cancel")));
@@ -1078,7 +1162,7 @@ private slots:
         QVERIFY(page.click(all));
         QCOMPARE(page.network->ieds(), scope);
         count = page.item("lbl_network_settings_ied_count"); QVERIFY(count);
-        QCOMPARE(count->property("text").toString(), QString("模拟 IED · 已选 %1 / %1").arg(iedCount));
+        QCOMPARE(count->property("text").toString(), QString("已选 %1 / %1").arg(iedCount));
         QVERIFY(page.click(page.item("btn_network_settings_save")));
         QTRY_VERIFY(!page.network->busy());
         QCOMPARE(page.network->fields().value("selectedCount").toInt(), iedCount);
@@ -1097,6 +1181,8 @@ private slots:
         NetworkInputPage page; QVERIFY(page.open("station_remote_check", width, 1000));
         QVERIFY(page.openIedSettings());
         QTRY_VERIFY(page.item("chk_network_settings_ied_0"));
+        if (!qEnvironmentVariableIsEmpty("PMG_QML_NETWORK_INPUT_CAPTURE_DIR")) QTest::qWait(300);
+        QVERIFY(page.capture(QString(".settings.%1").arg(width)));
         const auto original = page.network->ieds(); QCOMPARE(original.size(), 2);
         QVERIFY(page.click(page.item("chk_network_settings_ied_0")));
         QCOMPARE(page.network->ieds(), original); // Dialog edits remain a draft.
@@ -1400,23 +1486,25 @@ private slots:
     {
         NetworkInputPage page; QVERIFY(page.open("master_station_point_match"));
         auto *refresh = page.item("btn_network_refresh_devices"); QVERIFY(refresh);
-        auto *single = page.item("btn_network_single_new"); QVERIFY(single);
-        auto *dual = page.item("btn_network_dual_new"); QVERIFY(dual);
         auto *direct = page.item("btn_network_access_direct_new"); QVERIFY(direct);
         auto *switchAccess = page.item("btn_network_access_switch_new"); QVERIFY(switchAccess);
+        QVERIFY(page.item("btn_network_single_new")); QVERIFY(page.item("btn_network_dual_new"));
         auto verifyRefresh = [&] {
             QVERIFY(refresh->isVisible() && refresh->isEnabled());
             const auto before = page.network->devices(); QVERIFY(page.click(refresh));
             QCOMPARE(page.network->devices(), before);
         };
-        QVERIFY(single->isVisible() && dual->isVisible()); verifyRefresh();
+        QVERIFY(page.item("btn_network_single_new")->isVisible() && page.item("btn_network_dual_new")->isVisible()); verifyRefresh();
         QVERIFY(page.click(direct)); QTRY_VERIFY(page.network->fields().value("directLink").toBool());
-        QVERIFY(!single->isVisible() && !dual->isVisible()); verifyRefresh();
+        QTRY_VERIFY(page.item("btn_network_single_new") && page.item("btn_network_dual_new"));
+        QVERIFY(page.item("btn_network_single_new")->isVisible() && !page.item("btn_network_single_new")->isEnabled());
+        QVERIFY(page.item("btn_network_dual_new")->isVisible() && !page.item("btn_network_dual_new")->isEnabled()); verifyRefresh();
         QVERIFY(page.click(switchAccess)); QTRY_VERIFY(!page.network->fields().value("directLink").toBool());
-        QVERIFY(single->isVisible() && dual->isVisible());
-        QVERIFY(page.click(dual)); QTRY_VERIFY(page.network->fields().value("dual").toBool());
+        QTRY_VERIFY(page.item("btn_network_single_new") && page.item("btn_network_dual_new"));
+        QVERIFY(page.item("btn_network_single_new")->isVisible() && page.item("btn_network_dual_new")->isVisible());
+        QVERIFY(page.click(page.item("btn_network_dual_new"))); QTRY_VERIFY(page.network->fields().value("dual").toBool());
         QVERIFY(!direct->isEnabled()); verifyRefresh();
-        QVERIFY(page.click(single)); QTRY_VERIFY(!page.network->fields().value("dual").toBool()); verifyRefresh();
+        QVERIFY(page.click(page.item("btn_network_single_new"))); QTRY_VERIFY(!page.network->fields().value("dual").toBool()); verifyRefresh();
         page.window->resize(page.window->minimumWidth(), 1000); QTRY_COMPARE(page.window->width(), page.window->minimumWidth());
         verifyRefresh(); QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
@@ -1506,8 +1594,18 @@ private slots:
         select("cmb_network_device_card_0", 0); select("cmb_network_device_card_1", 1);
         QCOMPARE(state.devices()[0].toMap().value("directInterface").toString(), QString("eth1"));
         QCOMPARE(state.devices()[1].toMap().value("directInterface").toString(), QString("eth2"));
+        QVERIFY(page.click(page.item("btn_network_device_advanced61850_0")));
         auto *mask0 = page.item("le_network_device_local_mask_0"); QVERIFY(mask0 && mask0->isVisible());
         QCOMPARE(mask0->property("text").toString(), QString("255.255.255.0"));
+        QVERIFY(page.type(mask0, "255.255.255.128"));
+        QTest::keyClick(page.window, Qt::Key_Tab);
+        QTRY_COMPARE(state.devices()[0].toMap().value("localMask").toString(), QString("255.255.255.128"));
+        QTRY_VERIFY(page.item("le_network_device_local_mask_0") && page.item("le_network_device_local_mask_0")->isVisible());
+        QVERIFY(page.click(page.item("btn_network_device_advanced104_0")));
+        QTRY_VERIFY(page.item("le_network_device_uplink_mask_0") && page.item("le_network_device_uplink_mask_0")->isVisible());
+        state.setDeviceField(firstId, "ip104", "192.0.2.23");
+        QTRY_VERIFY(page.item("le_network_device_local_mask_0") && page.item("le_network_device_local_mask_0")->isVisible());
+        QTRY_VERIFY(page.item("le_network_device_uplink_mask_0") && page.item("le_network_device_uplink_mask_0")->isVisible());
         state.setDeviceField(secondId, "localIp", "198.51.100.20"); state.setDeviceField(secondId, "localMask", "255.255.255.128");
         NetworkInterfaceInfo added; added.name = "eth0"; interfaces.prepend(added); state.refreshInterfaces();
         auto *card0 = page.item("cmb_network_device_card_0"); auto *card1 = page.item("cmb_network_device_card_1"); QVERIFY(card0 && card1);

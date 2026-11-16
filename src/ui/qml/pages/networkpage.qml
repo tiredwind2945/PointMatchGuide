@@ -411,6 +411,7 @@ ColumnLayout {
     NetworkDevicePanel {
         id: devicePanel
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+        Layout.maximumWidth: 1240; Layout.alignment: Qt.AlignHCenter
         visible: page.network.channel104Supported || page.network.serverSupported
         network: page.network; colors: page.colors
     }
@@ -422,9 +423,11 @@ ColumnLayout {
         GridLayout {
             id: startupLayout
             anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 10; anchors.bottomMargin: 10
-            columns: page.wide ? 3 : 1; columnSpacing: 24; rowSpacing: 10
+            columns: page.wide ? 3 : page.width >= 700 ? 2 : 1; columnSpacing: 24; rowSpacing: 10
             ColumnLayout {
-                Layout.fillWidth: true; Layout.preferredWidth: 2; spacing: 3
+                Layout.fillWidth: true; Layout.preferredWidth: 2
+                Layout.columnSpan: !page.wide && page.width >= 700 ? 2 : 1
+                spacing: 3
                 Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
                 Label { objectName: "lbl_network_startup_detail"; Layout.fillWidth: true; text: page.network.startupDetail; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
                 ToolbarAction {
@@ -552,7 +555,7 @@ ColumnLayout {
                 }
             }
             RowLayout {
-                Layout.fillWidth: !page.wide; Layout.alignment: Qt.AlignRight; spacing: 12
+                Layout.fillWidth: !page.wide && page.width < 700; Layout.alignment: Qt.AlignRight; spacing: 12
                 ToolbarAction {
                     objectName: "btn_network_retry_failed"
                     text: "重试失败项"; flat: true
@@ -562,7 +565,7 @@ ColumnLayout {
                 }
                 ToolbarAction {
                     id: establishButton; objectName: "btn_network_establish"
-                    primary: true; Layout.fillWidth: !page.wide; Layout.minimumWidth: 164
+                    primary: true; Layout.fillWidth: !page.wide && page.width < 700; Layout.minimumWidth: 164
                     text: page.network.cancelingStartup ? "正在取消…" : page.network.stoppingServices ? "正在断开…"
                         : page.network.startupInProgress ? "取消建立"
                         : (page.network.active104 || page.network.activeServer) ? "断开全部通道"
