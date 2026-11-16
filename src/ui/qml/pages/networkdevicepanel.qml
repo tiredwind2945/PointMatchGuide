@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import "controls" as Ui
 
 ColumnLayout {
@@ -144,6 +145,48 @@ ColumnLayout {
         Card { id: card; Layout.fillWidth: true }
     }
     component Action: Ui.Button { colors: panel.colors }
+    component AccessOption: Action {
+        id: accessOption
+        implicitWidth: contentItem.implicitWidth + 24; implicitHeight: 30
+        leftPadding: 12; rightPadding: 12; topPadding: 0; bottomPadding: 0
+        font.pixelSize: 12
+        contentItem: Label {
+            text: accessOption.text; font: accessOption.font
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            color: accessOption.checked ? panel.colors.accent : panel.colors.ink
+        }
+        background: Rectangle {
+            radius: 4
+            color: accessOption.checked || accessOption.hovered
+                ? panel.colors.themeColor("#294363", "#e9f0ff", "#263b58") : "transparent"
+            border.color: accessOption.focusBorderVisible ? panel.colors.accent : "transparent"
+        }
+    }
+    component AddAction: Action {
+        id: addAction
+        implicitWidth: contentItem.implicitWidth + 24; implicitHeight: 34
+        leftPadding: 12; rightPadding: 12; font.pixelSize: 12
+        background: Rectangle {
+            radius: 6
+            color: addAction.hovered || addAction.down ? panel.colors.surface : "transparent"
+            Shape {
+                id: addOutline; anchors.fill: parent
+                ShapePath {
+                    strokeColor: addAction.hovered || addAction.focusBorderVisible ? panel.colors.accent : panel.colors.edge
+                    strokeWidth: 1; strokeStyle: ShapePath.DashLine; dashPattern: [4, 3]; fillColor: "transparent"
+                    startX: 6.5; startY: 0.5
+                    PathLine { x: addOutline.width - 6.5; y: 0.5 }
+                    PathQuad { x: addOutline.width - 0.5; y: 6.5; controlX: addOutline.width - 0.5; controlY: 0.5 }
+                    PathLine { x: addOutline.width - 0.5; y: addOutline.height - 6.5 }
+                    PathQuad { x: addOutline.width - 6.5; y: addOutline.height - 0.5; controlX: addOutline.width - 0.5; controlY: addOutline.height - 0.5 }
+                    PathLine { x: 6.5; y: addOutline.height - 0.5 }
+                    PathQuad { x: 0.5; y: addOutline.height - 6.5; controlX: 0.5; controlY: addOutline.height - 0.5 }
+                    PathLine { x: 0.5; y: 6.5 }
+                    PathQuad { x: 6.5; y: 0.5; controlX: 0.5; controlY: 0.5 }
+                }
+            }
+        }
+    }
     component SntpPanel: Rectangle {
         Layout.fillWidth: true; implicitHeight: timeContent.implicitHeight + 36
         radius: 10; color: panel.colors.surface; border.color: panel.colors.edge
@@ -247,10 +290,17 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Label { text: panel.server ? "接入方式" : "本机网络"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
-                    Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
+                    Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; implicitWidth: 36; implicitHeight: 36; leftPadding: 4; rightPadding: 4; font.pixelSize: 22; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
                     Item { Layout.fillWidth: true }
-                    Action { objectName: "btn_network_access_switch_new"; visible: panel.server; text: "交换机接入"; checkable: true; checked: !panel.f.directLink; enabled: panel.canEdit; onClicked: panel.network.setField("directLink", false) }
-                    Action { objectName: "btn_network_access_direct_new"; visible: panel.server; text: "多网卡直连"; checkable: true; checked: panel.f.directLink; enabled: panel.canEdit && panel.f.directLinkSupported && !panel.f.dual; onClicked: panel.network.setField("directLink", true) }
+                    Rectangle {
+                        visible: panel.server; implicitWidth: accessOptions.implicitWidth + 6; implicitHeight: accessOptions.implicitHeight + 6
+                        radius: 6; color: panel.colors.themeColor("#19273b", "#f0f3f8", "#1c2c43")
+                        Row {
+                            id: accessOptions; anchors.centerIn: parent; spacing: 0
+                            AccessOption { objectName: "btn_network_access_switch_new"; text: "交换机接入"; checkable: true; checked: !panel.f.directLink; enabled: panel.canEdit; onClicked: panel.network.setField("directLink", false) }
+                            AccessOption { objectName: "btn_network_access_direct_new"; text: "多网卡直连"; checkable: true; checked: panel.f.directLink; enabled: panel.canEdit && panel.f.directLinkSupported && !panel.f.dual; onClicked: panel.network.setField("directLink", true) }
+                        }
+                    }
                 }
                 Rectangle {
                     visible: !panel.server || !panel.f.directLink
@@ -421,8 +471,8 @@ ColumnLayout {
             SntpPanel { visible: !!panel.f.sync || !panel.syncDevice.id }
             RowLayout {
                 visible: !panel.master; Layout.fillWidth: true; spacing: 8
-                Action { objectName: "btn_network_add_remote"; text: "＋ 添加远动机"; visible: !panel.master; enabled: panel.canEdit; onClicked: panel.network.addDevice("remote") }
-                Action { objectName: "btn_network_add_backend"; text: "＋ 添加监控后台"; visible: panel.server; enabled: panel.canEdit; onClicked: panel.network.addDevice("backend") }
+                AddAction { objectName: "btn_network_add_remote"; text: "＋ 添加远动机"; visible: !panel.master; enabled: panel.canEdit; onClicked: panel.network.addDevice("remote") }
+                AddAction { objectName: "btn_network_add_backend"; text: "＋ 添加监控后台"; visible: panel.server; enabled: panel.canEdit; onClicked: panel.network.addDevice("backend") }
                 Item { Layout.fillWidth: true }
             }
         }
