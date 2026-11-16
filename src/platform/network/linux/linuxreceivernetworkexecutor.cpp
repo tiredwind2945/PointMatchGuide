@@ -395,10 +395,10 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
         QStringList cards;
         for (const auto &target : targets) cards.append(target.interfaceName);
         previousManaged = state.isEmpty() ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}} : state;
-        error = LinuxInterfaceRebuild::partitionLegacyState(previousManaged, cards, &remainingManaged);
+        error = staticTargets
+            ? LinuxInterfaceRebuild::preserveLegacyStateFor104(previousManaged, cards, &remainingManaged)
+            : LinuxInterfaceRebuild::partitionLegacyState(previousManaged, cards, &remainingManaged);
         if (!error.isEmpty()) return error;
-        if (staticTargets && previousManaged != remainingManaged)
-            return QStringLiteral("104 网卡仍被旧 61850 网络记录使用，请先清理。");
         rebuildBackend.finalize = [&beforeCommit, &commitReady]() {
             const auto error = beforeCommit ? beforeCommit() : QString();
             if (error.isEmpty()) commitReady = true;

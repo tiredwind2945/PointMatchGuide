@@ -11,4 +11,5 @@ NetworkInterfaceRebuild::Backend backend(const Runner &runner);
 Runner systemRunner();
 QString validateAddressOwnership(const QVector<NetworkInterfaceRebuild::Target> &targets, const Runner &runner);
 QString partitionLegacyState(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
+QString preserveLegacyStateFor104(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
 }

@@ -654,6 +654,23 @@ QString LinuxInterfaceRebuild::partitionLegacyState(const QJsonObject &input, co
     return {};
 }
 
+QString LinuxInterfaceRebuild::preserveLegacyStateFor104(const QJsonObject &state, const QStringList &selectedCards,
+                                                          QJsonObject *remaining)
+{
+    if (!remaining) return QStringLiteral("旧网络记录转换参数不完整。");
+    QJsonObject partitioned;
+    const auto error = partitionLegacyState(state, selectedCards, &partitioned);
+    if (!error.isEmpty()) return error;
+    for (const auto &card : selectedCards) {
+        const auto conflict = ManagedNetworkRecovery::validate104CardState(state, card);
+        if (!conflict.isEmpty()) return conflict;
+    }
+    *remaining = state.isEmpty()
+        ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}}
+        : state;
+    return {};
+}
+
 LinuxInterfaceRebuild::Runner LinuxInterfaceRebuild::systemRunner()
 {
     return [](const QString &program, const QStringList &args, const QByteArray &input) -> Result {

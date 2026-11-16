@@ -109,6 +109,7 @@ private slots:
     void globalArpSettingIsNotChanged();
     void preventsOtherInterfaceIpCollision();
     void preservesOtherLegacyInterfaces();
+    void preservesLegacyStateFor104();
     void static104GatewayAndRollback();
     void switchGatewayAndRollback();
 };
@@ -319,6 +320,24 @@ void LinuxInterfaceRebuildTest::preservesOtherLegacyInterfaces()
     QCOMPARE(remaining.value("resources").toArray(), QJsonArray{other});
     auto invalid = state; invalid.insert("phase", "pending");
     QVERIFY(!LinuxInterfaceRebuild::partitionLegacyState(invalid, {"eth0"}, &remaining).isEmpty());
+}
+void LinuxInterfaceRebuildTest::preservesLegacyStateFor104()
+{
+    const QJsonObject global{{"kind", "sysctl"}, {"key", "net.ipv4.conf.all.arp_ignore"},
+        {"original", 1}, {"applied", 0}};
+    const QJsonObject other{{"kind", "route"}, {"key", "198.51.100.1"},
+        {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth9"}}}};
+    const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{global, other}}};
+    QJsonObject remaining;
+    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0", "eth1"}, &remaining).isEmpty());
+    QCOMPARE(remaining, state);
+    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0", "eth9"}, &remaining).contains("eth9"));
+    auto pending = state; pending.insert("phase", "pending");
+    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(pending, {"eth0"}, &remaining).isEmpty());
+    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {}, &remaining).isEmpty());
+    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0"}, nullptr).isEmpty());
+    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104({}, {"eth0"}, &remaining).isEmpty());
+    QCOMPARE(remaining.value("resources").toArray(), QJsonArray{});
 }
 QTEST_GUILESS_MAIN(LinuxInterfaceRebuildTest)
 #include "linuxinterfacerebuildtest.moc"
