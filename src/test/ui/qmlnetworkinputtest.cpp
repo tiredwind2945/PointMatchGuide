@@ -1137,9 +1137,17 @@ private slots:
         QTRY_VERIFY(settingsButton->height() >= 30 && settingsButton->height() <= 44);
         if (page.network->serverSupported()) {
             QVERIFY(summary && summary->isVisible());
+            auto *separator = page.item("sep_network_access_settings"); QVERIFY(separator && separator->isVisible());
+            auto *access = page.item("btn_network_access_switch_new"); QVERIFY(access && access->isVisible());
             QTRY_VERIFY(summary->width() > 0 && summary->height() > 0);
             QTRY_VERIFY(summary->mapToScene(QPointF(summary->width(), 0)).x()
                         <= settingsButton->mapToScene(QPointF()).x());
+            QTRY_VERIFY(settingsButton->mapToScene(QPointF(settingsButton->width(), 0)).x()
+                        <= separator->mapToScene(QPointF()).x());
+            QTRY_VERIFY(separator->mapToScene(QPointF(separator->width(), 0)).x()
+                        <= access->mapToScene(QPointF()).x());
+            QTRY_VERIFY(qAbs(summary->mapToScene(QPointF(0, summary->height() / 2)).y()
+                             - access->mapToScene(QPointF(0, access->height() / 2)).y()) < 1);
             QVERIFY(page.click(summary));
             QTRY_VERIFY(page.item("le_network_settings_ied_search")
                         && page.item("le_network_settings_ied_search")->isVisible());

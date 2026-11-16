@@ -232,39 +232,7 @@ ColumnLayout {
             Label { visible: !!panel.f.sync; text: panel.network.timeSyncStatus; color: panel.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true; spacing: 12
-        ColumnLayout {
-            Layout.fillWidth: true; spacing: 4
-            Label { text: "设备连接"; font.pixelSize: 19; font.bold: true; color: panel.colors.ink }
-            Label { text: "按设备填写地址与本机网络"; font.pixelSize: 12; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
-        }
-        Action {
-            id: iedSummary
-            objectName: "btn_network_ied_summary"
-            visible: panel.server; enabled: panel.network.ready; flat: true
-            implicitWidth: contentItem.implicitWidth; implicitHeight: 34
-            leftPadding: 0; rightPadding: 0
-            text: "模拟 IED  " + panel.network.fields.selectedCount + " 台"
-            contentItem: Label {
-                text: iedSummary.text; font.pixelSize: 12
-                color: iedSummary.hovered ? panel.colors.accent : panel.colors.muted
-                verticalAlignment: Text.AlignVCenter
-            }
-            onClicked: panel.openSettings(1)
-        }
-        Action {
-            objectName: "btn_network_settings"
-            implicitWidth: 34; implicitHeight: 34
-            leftPadding: 7; rightPadding: 7; topPadding: 7; bottomPadding: 7
-            display: AbstractButton.IconOnly
-            icon.source: "qrc:/qml/assets/channelsettings.svg"
-            icon.width: 18; icon.height: 18; icon.color: panel.colors.ink
-            Accessible.name: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings()
-            ToolTip.visible: hovered; ToolTip.text: "通道设置"; ToolTip.delay: 400
-        }
-        Action { objectName: "btn_network_cleanup_devices"; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
-    }
+    Action { objectName: "btn_network_cleanup_devices"; Layout.alignment: Qt.AlignRight; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
     Label {
         objectName: "lbl_network_configuration_message"
         visible: panel.network.message.length > 0
@@ -292,6 +260,36 @@ ColumnLayout {
                     Label { text: panel.server ? "接入方式" : "本机网络"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
                     Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; implicitWidth: 36; implicitHeight: 36; leftPadding: 4; rightPadding: 4; font.pixelSize: 22; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
                     Item { Layout.fillWidth: true }
+                    Action {
+                        id: iedSummary
+                        objectName: "btn_network_ied_summary"
+                        visible: panel.server; enabled: panel.network.ready; flat: true
+                        implicitWidth: contentItem.implicitWidth; implicitHeight: 34
+                        leftPadding: 0; rightPadding: 0
+                        text: "模拟 IED  " + panel.network.fields.selectedCount + " 台"
+                        contentItem: Label {
+                            text: iedSummary.text; font.pixelSize: 12
+                            color: iedSummary.hovered ? panel.colors.accent : panel.colors.muted
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: panel.openSettings(1)
+                    }
+                    Action {
+                        objectName: "btn_network_settings"
+                        implicitWidth: 34; implicitHeight: 34
+                        leftPadding: 7; rightPadding: 7; topPadding: 7; bottomPadding: 7
+                        display: AbstractButton.IconOnly
+                        icon.source: "qrc:/qml/assets/channelsettings.svg"
+                        icon.width: 18; icon.height: 18; icon.color: panel.colors.ink
+                        Accessible.name: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings()
+                        ToolTip.visible: hovered; ToolTip.text: "通道设置"; ToolTip.delay: 400
+                    }
+                    Rectangle {
+                        objectName: "sep_network_access_settings"
+                        visible: panel.server; implicitWidth: 1; implicitHeight: 24
+                        color: panel.colors.edge
+                        Accessible.ignored: true
+                    }
                     Rectangle {
                         visible: panel.server; implicitWidth: accessOptions.implicitWidth + 6; implicitHeight: accessOptions.implicitHeight + 6
                         radius: 6; color: panel.colors.themeColor("#19273b", "#f0f3f8", "#1c2c43")
