@@ -196,8 +196,30 @@ ColumnLayout {
             Label { text: "设备连接"; font.pixelSize: 19; font.bold: true; color: panel.colors.ink }
             Label { text: "按设备填写地址与本机网络"; font.pixelSize: 12; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
         }
-        Label { visible: panel.server; text: "模拟 IED  " + panel.network.fields.selectedCount + " 台"; color: panel.colors.muted; font.pixelSize: 12 }
-        Action { objectName: "btn_network_settings"; text: "⚙"; Accessible.name: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings(); ToolTip.visible: hovered; ToolTip.text: "通道设置"; ToolTip.delay: 400 }
+        Action {
+            id: iedSummary
+            objectName: "btn_network_ied_summary"
+            visible: panel.server; enabled: panel.network.ready; flat: true
+            implicitWidth: contentItem.implicitWidth; implicitHeight: 34
+            leftPadding: 0; rightPadding: 0
+            text: "模拟 IED  " + panel.network.fields.selectedCount + " 台"
+            contentItem: Label {
+                text: iedSummary.text; font.pixelSize: 12
+                color: iedSummary.hovered ? panel.colors.accent : panel.colors.muted
+                verticalAlignment: Text.AlignVCenter
+            }
+            onClicked: panel.openSettings(1)
+        }
+        Action {
+            objectName: "btn_network_settings"
+            implicitWidth: 34; implicitHeight: 34
+            leftPadding: 7; rightPadding: 7; topPadding: 7; bottomPadding: 7
+            display: AbstractButton.IconOnly
+            icon.source: "qrc:/qml/assets/channelsettings.svg"
+            icon.width: 18; icon.height: 18; icon.color: panel.colors.ink
+            Accessible.name: "通道设置"; enabled: panel.network.ready; onClicked: panel.openSettings()
+            ToolTip.visible: hovered; ToolTip.text: "通道设置"; ToolTip.delay: 400
+        }
         Action { objectName: "btn_network_cleanup_devices"; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
     }
     Label {

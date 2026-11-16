@@ -1116,6 +1116,56 @@ private slots:
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
+    void iedSummaryOpensSettings_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("width");
+        for (const auto &mode : {QString("station_remote_check"), QString("master_station_simulation"),
+                                 QString("master_station_point_match"), QString("sequence_forwarding")}) {
+            for (const int width : {820, 1800})
+                QTest::newRow(qPrintable(mode + QString::number(width))) << mode << width;
+        }
+    }
+    void iedSummaryOpensSettings()
+    {
+        QFETCH(QString, mode); QFETCH(int, width);
+        NetworkInputPage page; QVERIFY(page.open(mode, width));
+        auto *summary = page.item("btn_network_ied_summary");
+        auto *settingsButton = page.item("btn_network_settings");
+        QVERIFY(settingsButton && settingsButton->isVisible());
+        QTRY_VERIFY(settingsButton->width() >= 30 && settingsButton->width() <= 44);
+        QTRY_VERIFY(settingsButton->height() >= 30 && settingsButton->height() <= 44);
+        if (page.network->serverSupported()) {
+            QVERIFY(summary && summary->isVisible());
+            QTRY_VERIFY(summary->width() > 0 && summary->height() > 0);
+            QTRY_VERIFY(summary->mapToScene(QPointF(summary->width(), 0)).x()
+                        <= settingsButton->mapToScene(QPointF()).x());
+            QVERIFY(page.click(summary));
+            QTRY_VERIFY(page.item("le_network_settings_ied_search")
+                        && page.item("le_network_settings_ied_search")->isVisible());
+            QVERIFY(page.item("btn_network_settings_61850")->property("checked").toBool());
+            auto *port104 = page.item("le_network_settings_port104");
+            QVERIFY(!port104 || !port104->isVisible());
+            QVERIFY(page.click(page.item("btn_network_settings_cancel")));
+        } else {
+            QVERIFY(!summary || !summary->isVisible());
+        }
+        QVERIFY(page.click(settingsButton));
+        if (page.network->channel104Supported()) {
+            QTRY_VERIFY(page.item("le_network_settings_port104")
+                        && page.item("le_network_settings_port104")->isVisible());
+            QVERIFY(page.item("btn_network_settings_104")->property("checked").toBool());
+            auto *search = page.item("le_network_settings_ied_search");
+            QVERIFY(!search || !search->isVisible());
+        } else {
+            QTRY_VERIFY(page.item("le_network_settings_ied_search")
+                        && page.item("le_network_settings_ied_search")->isVisible());
+            QVERIFY(page.item("btn_network_settings_61850")->property("checked").toBool());
+        }
+        QVERIFY(page.click(page.item("btn_network_settings_cancel")));
+        QVERIFY(page.warnings.isEmpty());
+    }
+
     void iedCountSummary_data()
     {
         QTest::addColumn<int>("width");
