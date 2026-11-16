@@ -459,19 +459,20 @@ private slots:
         }
 
         auto *scroll = page.item("scv_network_devices");
-        auto *footer = page.item("bar_network_startup");
+        auto *toolbar = page.item("bar_network_startup");
         auto *button = page.item("btn_network_establish");
-        QVERIFY(scroll && footer && button && button->isVisible());
+        QVERIFY(scroll && toolbar && button && button->isVisible());
         const QRectF viewport(scroll->mapToScene({}), QSizeF(scroll->width(), scroll->height()));
-        const QRectF footerBounds(footer->mapToScene({}), QSizeF(footer->width(), footer->height()));
+        const QRectF toolbarBounds(toolbar->mapToScene({}), QSizeF(toolbar->width(), toolbar->height()));
         const QRectF buttonBounds(button->mapToScene({}), QSizeF(button->width(), button->height()));
-        QVERIFY(viewport.bottom() <= footerBounds.top() + 1);
-        QVERIFY(QRectF(0, 0, page.window->width(), page.window->height()).contains(footerBounds));
-        QVERIFY(footerBounds.contains(buttonBounds));
+        QVERIFY(toolbarBounds.bottom() <= viewport.top() + 1);
+        QVERIFY(QRectF(0, 0, page.window->width(), page.window->height()).contains(toolbarBounds));
+        QVERIFY(toolbarBounds.contains(buttonBounds));
         auto *lastControl = mode == "master_station_point_match" ? page.item(secondName) : page.item("btn_network_add_remote");
         QVERIFY(page.reveal(lastControl));
         const QRectF lastBounds(lastControl->mapToScene({}), QSizeF(lastControl->width(), lastControl->height()));
-        QVERIFY2(lastBounds.bottom() <= footerBounds.top() + 1, "Scrolled content must remain above the startup bar");
+        QVERIFY2(lastBounds.top() >= viewport.top() - 1 && lastBounds.bottom() <= viewport.bottom() + 1,
+                 "Scrolled content must remain within the device viewport");
         QVERIFY(page.warnings.isEmpty());
     }
 

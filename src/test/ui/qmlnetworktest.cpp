@@ -3478,12 +3478,12 @@ private slots:
             if (button->isVisible()) QCOMPARE(button->height(), 36.0);
         }
         auto *channelScroll = find(window->contentItem(), "scv_network_devices"); QVERIFY(channelScroll);
-        const auto footerFits = [&] {
+        const auto toolbarFits = [&] {
             const QRectF scrollBounds(channelScroll->mapToScene(QPointF()), QSizeF(channelScroll->width(), channelScroll->height()));
             const QRectF barBounds(bar->mapToScene(QPointF()), QSizeF(bar->width(), bar->height()));
             const QRectF windowBounds(QPointF(0, 0), QSizeF(window->width(), window->height()));
             if (!bar->isVisible() || !start->isVisible() || barBounds.left() > scrollBounds.left() + 1
-                || barBounds.right() < scrollBounds.right() - 1 || scrollBounds.bottom() > barBounds.top() + 1
+                || barBounds.right() < scrollBounds.right() - 1 || barBounds.bottom() > scrollBounds.top() + 1
                 || !windowBounds.adjusted(-1, -1, 1, 1).contains(barBounds)) return false;
             for (const auto &name : {"btn_network_establish", "btn_network_data_flow", "btn_network_104_details", "btn_network_sessions"}) {
                 auto *button = find(window->contentItem(), name);
@@ -3497,7 +3497,7 @@ private slots:
         window->resize(1600, 900);
         QTest::qWait(50);
         QCOMPARE(bar->height(), 64.0);
-        QTRY_VERIFY(footerFits());
+        QTRY_VERIFY(toolbarFits());
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
         auto *invalid = window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(invalid);
         QQuickItem *invalidMessage = nullptr;
@@ -3520,7 +3520,7 @@ private slots:
         };
         for (const auto &size : {QSize(1800, 1000), QSize(820, 600)}) {
             window->resize(size); QTest::qWait(50);
-            QTRY_VERIFY(footerFits());
+            QTRY_VERIFY(toolbarFits());
             n->setField("netcard", ""); QTRY_VERIFY(start->isEnabled()); clickStart();
             QVERIFY(n->message().contains("网卡"));
             QTRY_VERIFY(invalid->property("visible").toBool());

@@ -408,13 +408,6 @@ ColumnLayout {
         text: "当前没有可配置的通道，请先打开支持的工程模式。"
         color: page.colors.muted
     }
-    NetworkDevicePanel {
-        id: devicePanel
-        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-        Layout.maximumWidth: 1240; Layout.alignment: Qt.AlignHCenter
-        visible: page.network.channel104Supported || page.network.serverSupported
-        network: page.network; colors: page.colors
-    }
     Rectangle {
         objectName: "bar_network_startup"
         Layout.fillWidth: true; implicitHeight: Math.max(64, startupLayout.implicitHeight + 20)
@@ -584,6 +577,13 @@ ColumnLayout {
                 }
             }
         }
+    }
+    NetworkDevicePanel {
+        id: devicePanel
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+        Layout.maximumWidth: 1240; Layout.alignment: Qt.AlignHCenter
+        visible: page.network.channel104Supported || page.network.serverSupported
+        network: page.network; colors: page.colors
     }
     ScrollView {
         id: channelScroll
@@ -1394,7 +1394,7 @@ ColumnLayout {
         parent: modePreviewButton
         modal: false; focus: pinned
         padding: 12; margins: 16; topMargin: page.previewTopMargin
-        // The bottom toolbar needs the illustration above the trigger when space below is limited.
+        // Open on the side with enough space when the window is resized.
         width: Math.min(1000, Overlay.overlay.width - 32,
                         Math.max(0, (opensAbove ? availableAbove : availableBelow) - 52) * 1.5)
         height: width * 2 / 3 + 52
