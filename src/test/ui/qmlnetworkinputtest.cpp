@@ -1553,6 +1553,22 @@ private slots:
         }
         auto *uplinkIp = page.item("le_network_device_uplink_ip_0");
         QVERIFY(uplinkIp && uplinkIp->isVisible());
+        auto *grid = page.item("grid_network_devices"); QVERIFY(grid);
+        auto cardFor = [grid](QQuickItem *item) {
+            while (item && item->parentItem() != grid) item = item->parentItem();
+            return item;
+        };
+        auto *remoteCard = cardFor(uplinkIp);
+        auto *backendInput = page.item("le_network_device_a_1"); QVERIFY(backendInput);
+        auto *backendCard = cardFor(backendInput);
+        QVERIFY(remoteCard && backendCard && remoteCard != backendCard);
+        QTRY_VERIFY(qAbs(remoteCard->height() - backendCard->height()) <= 1);
+        const auto backendInputY = backendInput->mapToItem(backendCard, QPointF()).y();
+        QVERIFY(page.click(page.item("btn_network_device_advanced104_0")));
+        QTRY_VERIFY(page.item("le_network_device_uplink_mask_0")->isVisible());
+        QTRY_VERIFY(remoteCard->height() > 400);
+        QTRY_VERIFY(qAbs(remoteCard->height() - backendCard->height()) <= 1);
+        QTRY_VERIFY(qAbs(backendInput->mapToItem(backendCard, QPointF()).y() - backendInputY) <= 1);
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 

@@ -353,7 +353,7 @@ ColumnLayout {
                             && roleCount === 1 && !!device.enabled
                         readonly property bool advanced104: !!devicesGrid.advanced104ById[device.id]
                         readonly property bool advanced61850: !!devicesGrid.advanced61850ById[device.id]
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
                         Layout.preferredWidth: devicesGrid.columns === 1 ? devicesGrid.width
                             : panel.station ? (devicesGrid.width - devicesGrid.columnSpacing) * (index % 2 === 0 ? 1.6 / 2.6 : 1 / 2.6)
                             : (devicesGrid.width - devicesGrid.columnSpacing) / 2
@@ -455,6 +455,7 @@ ColumnLayout {
                                     LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "默认网关（选填）"; deviceId: deviceCard.device.id; fieldKey: "gateway"; value: deviceCard.device.gateway || ""; kind: "clientGateway" }
                                 }
                             }
+                            Item { Layout.fillHeight: true }
                         }
                         Rectangle {
                             visible: protocolGroups.columns === 2 && deviceCard.has104 && deviceCard.hasServer
