@@ -169,43 +169,6 @@ Column {
         executionContent: RowLayout {
             id: executionTools
             spacing: 4; Layout.alignment: Qt.AlignLeft
-            Switch {
-                id: followCurrent
-                objectName: "chk_simulation_follow"
-                text: "跟随当前校核点"
-                checked: true
-                padding: 4; spacing: 4; font.pixelSize: 13; hoverEnabled: true
-                onCheckedChanged: {
-                    if (checked) page.followPoint(page.automatic.currentPointId)
-                    else { page.followPointId = 0; table.selectedRow = -1 }
-                }
-                ToolTip.visible: hovered
-                ToolTip.text: "合、分校核时高亮并定位当前可见的点，不改变筛选条件。"
-                Accessible.description: ToolTip.text
-                indicator: Rectangle {
-                    implicitWidth: 38; implicitHeight: 22
-                    x: followCurrent.leftPadding; y: (followCurrent.height - height) / 2
-                    radius: 6
-                    color: followCurrent.checked ? page.colors.accent : page.colors.themeColor("#42648e", "#cbd5e1", "#475569")
-                    border.color: followCurrent.checked ? page.colors.accent : page.colors.edge
-                    Rectangle {
-                        width: 16; height: 16; radius: 3; y: 3
-                        x: followCurrent.checked ? parent.width - width - 3 : 3
-                        color: "white"
-                        Behavior on x { NumberAnimation { duration: 130 } }
-                    }
-                }
-                contentItem: Text {
-                    text: followCurrent.text; font: followCurrent.font; color: page.colors.ink
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: followCurrent.indicator.width + followCurrent.spacing
-                }
-            }
-            Rectangle {
-                Layout.preferredWidth: 1; Layout.preferredHeight: 24
-                Layout.leftMargin: 8; Layout.rightMargin: 8
-                color: page.colors.edge; Accessible.ignored: true
-            }
             Rectangle {
                 objectName: "grp_simulation_execution"
                 implicitWidth: executionButtons.implicitWidth + 12
@@ -235,6 +198,39 @@ Column {
                         Accessible.description: toolTipText
                         onClicked: page.automatic.finishSending()
                     }
+                }
+            }
+            Switch {
+                id: followCurrent
+                objectName: "chk_simulation_follow"
+                text: "跟随接收"
+                checked: true
+                Layout.leftMargin: 8
+                padding: 4; spacing: 4; font.pixelSize: 13; hoverEnabled: true
+                onCheckedChanged: {
+                    if (checked) page.followPoint(page.automatic.currentPointId)
+                    else { page.followPointId = 0; table.selectedRow = -1 }
+                }
+                ToolTip.visible: hovered
+                ToolTip.text: "合、分校核时高亮并定位当前可见的点，不改变筛选条件。"
+                Accessible.description: ToolTip.text
+                indicator: Rectangle {
+                    implicitWidth: 38; implicitHeight: 22
+                    x: followCurrent.leftPadding; y: (followCurrent.height - height) / 2
+                    radius: 6
+                    color: followCurrent.checked ? page.colors.accent : page.colors.themeColor("#42648e", "#cbd5e1", "#475569")
+                    border.color: followCurrent.checked ? page.colors.accent : page.colors.edge
+                    Rectangle {
+                        width: 16; height: 16; radius: 3; y: 3
+                        x: followCurrent.checked ? parent.width - width - 3 : 3
+                        color: "white"
+                        Behavior on x { NumberAnimation { duration: 130 } }
+                    }
+                }
+                contentItem: Text {
+                    text: followCurrent.text; font: followCurrent.font; color: page.colors.ink
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: followCurrent.indicator.width + followCurrent.spacing
                 }
             }
             Rectangle {

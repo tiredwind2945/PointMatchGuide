@@ -246,6 +246,11 @@ private slots:
         auto* executionGroup = findVisualItem(toolbar, groupName); QVERIFY(executionGroup);
         auto* follow = (!station && !acceptance && !sequence) ? findVisualItem(toolbar, "chk_master_station_follow") : nullptr;
         if (!station && !acceptance && !sequence) QVERIFY(follow);
+        auto* stationFollow = station ? findVisualItem(toolbar, "chk_simulation_follow") : nullptr;
+        if (station) {
+            QVERIFY(stationFollow);
+            QCOMPARE(stationFollow->property("text").toString(), QString("跟随接收"));
+        }
         QList<QQuickItem*> controls{start, finish, search, clear, filter};
         if (station || (!acceptance && !sequence)) {
             auto* pause = findVisualItem(toolbar, "btn_" + prefix + "_pause");
@@ -281,6 +286,14 @@ private slots:
                     auto* type = findVisualItem(toolbar, "tab_master_station_type"); QVERIFY(type);
                     QVERIFY(bounds(executionGroup).left() - bounds(follow).right() >= 8);
                     QVERIFY(bounds(follow).left() - bounds(type).right() >= 8);
+                }
+                if (stationFollow) {
+                    auto* settings = findVisualItem(toolbar, "btn_simulation_settings"); QVERIFY(settings);
+                    QVERIFY(stationFollow->isVisible());
+                    QVERIFY(bounds(toolbar).contains(bounds(stationFollow)));
+                    QVERIFY(bounds(stationFollow).left() >= bounds(executionGroup).right());
+                    QVERIFY(bounds(stationFollow).right() <= bounds(settings).left());
+                    QVERIFY(qAbs(bounds(stationFollow).center().y() - bounds(executionGroup).center().y()) <= 1);
                 }
                 for (int i = 0; i < controls.size(); ++i) {
                     auto* item = controls[i];
