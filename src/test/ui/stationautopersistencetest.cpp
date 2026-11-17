@@ -180,6 +180,46 @@ private slots:
         QVERIFY2(reason.contains("result disk failure"),qPrintable(reason));
         QVERIFY(!reason.contains(QStringLiteral("操作员中断")));
     }
+    void transientWriteLockDoesNotInterruptAutomaticCapture(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        automatic->start(40);QTRY_COMPARE(transport.updates,1);
+        QSqlQuery lock(fixture.db);QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+        PointMatchSoeSample sample;sample.channel=0;sample.ioa=transport.addresses.value(transport.sentReferences.first());
+        sample.cause=3;sample.typeId=1;sample.receivedTime=QDateTime::currentDateTimeUtc();
+        backend->acceptAutomaticSample(sample,QStringLiteral("INIT"));
+        transport.ack=true;
+        emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
+        QTest::qWait(1400);
+        QVERIFY(!automatic->saveFailed());QVERIFY(!backend->persistenceFailed());
+        QVERIFY(lock.exec("ROLLBACK"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.scalar("SELECT COUNT(*) FROM backend_master_yx_event WHERE ioa="+QString::number(sample.ioa)).toInt(),1,10000);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.scalar("SELECT COUNT(*) FROM backend_lifecycle_event WHERE action='AUTO_RESULT' AND json_extract(reason,'$.stage')='INIT'").toInt()>=1,10000);
+        QTRY_VERIFY_WITH_TIMEOUT(transport.updates>1,10000);
+        QVERIFY(!automatic->saveFailed());QVERIFY(!backend->persistenceFailed());
+        automatic->stop();QTRY_VERIFY_WITH_TIMEOUT(!automatic->busy(),10000);
+    }
+    void persistentWriteLockPreservesResultsForRetry(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        automatic->start(40);QTRY_COMPARE(transport.updates,1);
+        QSqlQuery lock(fixture.db);QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+        emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY_WITH_TIMEOUT(automatic->saveFailed(),8000);
+        QVERIFY(automatic->message().contains(QStringLiteral("database is locked")));
+        QVERIFY(imports.pointMatchBusy());
+        QVERIFY(lock.exec("ROLLBACK"));
+        const int sent=transport.updates;automatic->retrySave();
+        QTRY_VERIFY_WITH_TIMEOUT(!automatic->busy(),10000);QTRY_VERIFY(!backend->executing());
+        QCOMPARE(transport.updates,sent);QCOMPARE(backend->snapshot().state,QStringLiteral("INTERRUPTED"));
+        QVERIFY(fixture.scalar("SELECT COUNT(*) FROM backend_lifecycle_event WHERE action='AUTO_RESULT' AND json_extract(reason,'$.stage')='INIT'").toInt()>=1);
+    }
 };
 QTEST_MAIN(StationAutoPersistenceTest)
 #include "stationautopersistencetest.moc"

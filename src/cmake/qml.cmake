@@ -237,6 +237,7 @@ function(pmg_configure_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/models/stationautomodel.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationautorepository.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationautorepository.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationcapturewritelock.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/stationremoteautostate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/states/stationremoteautostate.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/backendverifier.h

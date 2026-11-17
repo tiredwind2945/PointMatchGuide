@@ -1,4 +1,5 @@
 #include "backendverificationrepository.h"
+#include "stationcapturewritelock.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "store/metadata/reacceptancestore.h"
@@ -63,14 +64,16 @@ QString fileHash(const QString &path,QString *error)
     while(!file.atEnd()){const auto block=file.read(65536);if(block.isEmpty() && file.error()!=QFileDevice::NoError){if(error)*error=file.errorString();return {};}hash.addData(block);}
     return QString::fromLatin1(hash.result().toHex());
 }
-QString withDatabase(const QString &directory, bool readOnly, const std::function<QString(QSqlDatabase&)> &operation)
+QString withDatabase(const QString &directory, bool readOnly, const std::function<QString(QSqlDatabase&)> &operation,
+                     int busyTimeoutMs = 1000)
 {
     if (!QFileInfo(QDir(directory).filePath("project.db")).isFile()) return QStringLiteral("工程数据库不存在。");
     const QString name="qml-backend-"+QUuid::createUuid().toString(); QString error;
     {
         auto db=QSqlDatabase::addDatabase("QSQLITE",name);
         auto url=QUrl::fromLocalFile(QDir(directory).filePath("project.db")); url.setQuery(readOnly?"mode=ro":"mode=rw");
-        db.setDatabaseName(url.toString(QUrl::FullyEncoded)); db.setConnectOptions("QSQLITE_OPEN_URI;QSQLITE_BUSY_TIMEOUT=1000");
+        db.setDatabaseName(url.toString(QUrl::FullyEncoded));
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_URI;QSQLITE_BUSY_TIMEOUT=%1").arg(busyTimeoutMs));
         if (!db.open()) error=db.lastError().text();
         else if(!BackendVerificationStore::validateSchema(db,&error)){}
         else error=operation(db);
@@ -112,6 +115,7 @@ QString BackendVerificationRepository::finish(const QString &directory,int runId
 }
 BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const BackendCaptureWrite &request)
 {
+    QMutexLocker lock(&stationCaptureWriteMutex());
     BackendCaptureWriteResult result;result.runId=request.runId;
     int selected=request.runId;
     result.error=withDatabase(request.directory,false,[&](QSqlDatabase &db){
@@ -155,7 +159,7 @@ BackendCaptureWriteResult BackendVerificationRepository::writeCapture(const Back
             result.finishedAt=finished.finishedAt;
         }
         if(!db.commit())return db.lastError().text();return QString();
-    });
+    },stationCaptureBusyTimeoutMs);
     if(result.error.isEmpty())result.runId=selected;
     else result.error=QStringLiteral("采集证据保存失败，请停止验收并重试保存：%1").arg(result.error);
     return result;

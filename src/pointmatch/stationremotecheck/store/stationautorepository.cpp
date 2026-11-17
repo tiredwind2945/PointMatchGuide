@@ -1,4 +1,5 @@
 #include "stationautorepository.h"
+#include "stationcapturewritelock.h"
 #include "backendverificationstore.h"
 #include "store/metadata/projectdatabase.h"
 #include <QJsonDocument>
@@ -69,10 +70,14 @@ QString StationAutoRepository::selectChild(const QString &directory, int masterI
 QString StationAutoRepository::saveResults(const QString &directory, int runId,
     const QVector<StationAutoYxResult> &results, const QString &actor)
 {
+    QMutexLocker lock(&stationCaptureWriteMutex());
     ProjectDatabase connection(directory, false);
     if (!connection.error().isEmpty()) return connection.error();
     auto db = connection.database();
-    QSqlQuery begin(db);if(!begin.exec("BEGIN IMMEDIATE"))
+    QSqlQuery begin(db);
+    if(!begin.exec(QStringLiteral("PRAGMA busy_timeout=%1").arg(stationCaptureBusyTimeoutMs)))
+        return QStringLiteral("自动遥信点结果保存失败：%1").arg(begin.lastError().text());
+    if(!begin.exec("BEGIN IMMEDIATE"))
         return QStringLiteral("自动遥信点结果保存失败：%1").arg(begin.lastError().text());
     BackendVerificationStore store; store.setDatabase(db);
     QVector<QString> json;json.reserve(results.size());
