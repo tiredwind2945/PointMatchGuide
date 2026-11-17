@@ -189,14 +189,14 @@ private slots:
         automatic->start(40);QTRY_COMPARE(transport.updates,1);
         QSqlQuery lock(fixture.db);QVERIFY(lock.exec("BEGIN IMMEDIATE"));
         PointMatchSoeSample sample;sample.channel=0;sample.ioa=transport.addresses.value(transport.sentReferences.first());
-        sample.cause=3;sample.typeId=1;sample.receivedTime=QDateTime::currentDateTimeUtc();
+        sample.cause=3;sample.typeId=1;sample.quality=0x40;sample.receivedTime=QDateTime::currentDateTimeUtc();
         backend->acceptAutomaticSample(sample,QStringLiteral("INIT"));
         transport.ack=true;
         emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Updated);
         QTest::qWait(1400);
         QVERIFY(!automatic->saveFailed());QVERIFY(!backend->persistenceFailed());
         QVERIFY(lock.exec("ROLLBACK"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.scalar("SELECT COUNT(*) FROM backend_master_yx_event WHERE ioa="+QString::number(sample.ioa)).toInt(),1,10000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.scalar("SELECT COUNT(*) FROM backend_master_yx_event WHERE quality=64 AND ioa="+QString::number(sample.ioa)).toInt(),1,10000);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.scalar("SELECT COUNT(*) FROM backend_lifecycle_event WHERE action='AUTO_RESULT' AND json_extract(reason,'$.stage')='INIT'").toInt()>=1,10000);
         QTRY_VERIFY_WITH_TIMEOUT(transport.updates>1,10000);
         QVERIFY(!automatic->saveFailed());QVERIFY(!backend->persistenceFailed());
@@ -219,6 +219,61 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!automatic->busy(),10000);QTRY_VERIFY(!backend->executing());
         QCOMPARE(transport.updates,sent);QCOMPARE(backend->snapshot().state,QStringLiteral("INTERRUPTED"));
         QVERIFY(fixture.scalar("SELECT COUNT(*) FROM backend_lifecycle_event WHERE action='AUTO_RESULT' AND json_extract(reason,'$.stage')='INIT'").toInt()>=1);
+    }
+    void closeDuringAutomaticCapture_data(){
+        QTest::addColumn<QString>("failure");
+        QTest::newRow("normal")<<QString();
+        QTest::newRow("in-flight")<<QStringLiteral("in-flight");
+        QTest::newRow("result-save")<<QStringLiteral("result");
+        QTest::newRow("result-save-during-exit")<<QStringLiteral("result-during-exit");
+        QTest::newRow("capture-save")<<QStringLiteral("capture");
+    }
+    void closeDuringAutomaticCapture(){
+        QFETCH(QString,failure);
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
+        transport.ack=failure!="capture" && failure!="result-during-exit" && failure!="in-flight";
+        transport.delayCancel=failure=="in-flight";
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        QSqlQuery query(fixture.db);
+        if(failure=="result")QVERIFY(query.exec("CREATE TRIGGER reject_exit_save BEFORE INSERT ON backend_lifecycle_event WHEN NEW.action='AUTO_RESULT' BEGIN SELECT RAISE(ABORT,'result disk failure'); END"));
+        if(failure=="capture")QVERIFY(query.exec("CREATE TRIGGER reject_exit_save BEFORE INSERT ON backend_master_yx_event BEGIN SELECT RAISE(ABORT,'capture disk failure'); END"));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        WorkflowState workflow;workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine qml;qml.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        qml.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!qml.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(qml.rootObjects().first());QVERIFY(window);
+        automatic->start(1000);QTRY_VERIFY(simulation->running());
+        if(failure=="result")QTRY_VERIFY(automatic->saveFailed());
+        if(failure=="capture"){
+            QTRY_COMPARE(transport.updates,1);
+            PointMatchSoeSample sample;sample.channel=0;sample.ioa=transport.addresses.value(transport.sentReferences.first());
+            sample.cause=3;sample.typeId=1;sample.receivedTime=QDateTime::currentDateTimeUtc();
+            emit transport.soeSampleReceived(sample);QTRY_VERIFY(backend->persistenceFailed());
+        }
+        if(failure=="result-during-exit"){
+            QTRY_COMPARE(transport.updates,1);
+            QVERIFY(query.exec("CREATE TRIGGER reject_exit_save BEFORE INSERT ON backend_lifecycle_event WHEN NEW.action='AUTO_RESULT' BEGIN SELECT RAISE(ABORT,'result disk failure'); END"));
+        }
+        if(failure=="in-flight")QTRY_COMPARE(transport.updates,1);
+        QVERIFY(!window->close());
+        auto *confirmation=window->findChild<QObject*>("dlg_exit_point_match");QVERIFY(confirmation);
+        QTRY_VERIFY(confirmation->property("visible").toBool());QVERIFY(QMetaObject::invokeMethod(confirmation,"accept"));
+        if(failure=="in-flight"){
+            QVERIFY(window->isVisible());QVERIFY(automatic->running());
+            emit transport.updateFinished(transport.requests.first(),PointMatchTransport::UpdateResult::Cancelled);
+        } else if(!failure.isEmpty()){
+            auto *failed=window->findChild<QObject*>("dlg_exit_save_failed");QVERIFY(failed);
+            QTRY_VERIFY(failed->property("visible").toBool());QVERIFY(window->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(failed,"reject"));
+            QTRY_VERIFY(!failed->property("visible").toBool());QVERIFY(!window->property("exitAfterPointMatch").toBool());
+            QVERIFY(!window->close());QTRY_VERIFY(confirmation->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(confirmation,"accept"));QTRY_VERIFY(failed->property("visible").toBool());
+            QVERIFY(query.exec("DROP TRIGGER reject_exit_save"));QVERIFY(QMetaObject::invokeMethod(failed,"accept"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),10000);
+        QCOMPARE(backend->snapshot().state,QStringLiteral("INTERRUPTED"));
     }
 };
 QTEST_MAIN(StationAutoPersistenceTest)

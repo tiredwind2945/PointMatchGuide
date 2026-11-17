@@ -48,6 +48,8 @@ ApplicationWindow {
         || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing
         || imports.report.exporting || imports.pointMatchBusy
         || imports.validation.running || imports.network.busy || imports.network.preview.length > 0
+    readonly property bool stationExitSaveFailed: imports.projectModeId === "station_remote_check"
+        && (imports.simulation.automatic.saveFailed || imports.simulation.backend.persistenceFailed)
     function stopCurrentPointMatch() {
         if (imports.projectModeId === "station_remote_check") imports.simulation.stopServices()
         else if (imports.projectModeId === "master_station_simulation") imports.preAcceptance.stopServices()
@@ -55,6 +57,13 @@ ApplicationWindow {
         else if (imports.projectModeId === "sequence_forwarding") imports.sequenceManual.stopServices()
     }
     function closeAfterPointMatch() {
+        if (exitAfterPointMatch && stationExitSaveFailed) {
+            Qt.callLater(function() {
+                if (exitAfterPointMatch && stationExitSaveFailed && !exitSaveFailed.visible)
+                    exitSaveFailed.open()
+            })
+            return
+        }
         if (exitAfterPointMatch && !pointMatchRunning && !shutdownBlocked) {
             exitAfterPointMatch = false
             Qt.callLater(function() { window.close() })
@@ -62,6 +71,7 @@ ApplicationWindow {
     }
     onPointMatchRunningChanged: closeAfterPointMatch()
     onShutdownBlockedChanged: closeAfterPointMatch()
+    onStationExitSaveFailedChanged: closeAfterPointMatch()
     onClosing: function(close) {
         if (pointMatchRunning) {
             close.accepted = false
@@ -876,6 +886,32 @@ ApplicationWindow {
         onAccepted: {
             window.exitAfterPointMatch = true
             window.stopCurrentPointMatch()
+            window.closeAfterPointMatch()
+        }
+    }
+    Ui.PromptDialog {
+        id: exitSaveFailed
+        objectName: "dlg_exit_save_failed"
+        parent: window.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(520, parent.width - 48)
+        colors: window
+        title: "对点结果尚未保存"
+        iconText: "!"
+        tone: "warning"
+        message: [window.imports.simulation.automatic.saveFailed ? window.imports.simulation.automatic.message : "",
+                  window.imports.simulation.backend.persistenceFailed ? window.imports.simulation.backend.message : ""]
+                 .filter(value => value.length > 0).join("\n")
+        detail: "请先排除保存错误，再重试保存。保存完成后程序会继续退出。"
+        rejectText: "返回程序"
+        acceptText: "重试保存"
+        rejectObjectName: "btn_cancel_exit_save"
+        acceptObjectName: "btn_retry_exit_save"
+        closePolicy: Popup.CloseOnEscape
+        onRejected: window.exitAfterPointMatch = false
+        onAccepted: {
+            if (window.imports.simulation.automatic.saveFailed) window.imports.simulation.automatic.retrySave()
+            if (window.imports.simulation.backend.persistenceFailed) window.imports.simulation.backend.retryCaptureSave()
             window.closeAfterPointMatch()
         }
     }
