@@ -173,6 +173,7 @@ signals:
     void serviceStartupStarted();
     void serviceStartupAborted();
     void configurationInvalid(bool serverSection);
+    void networkOperationFailed(const QString &title, const QString &message);
     void sessionsChanged();
     void accessDetailsChanged();
     void serverAvailable();

@@ -85,7 +85,8 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
             const auto saved=phases.value(mapping.masterPointId);
             row.sent=QStringLiteral("分→合→分");row.received.clear();row.reason.clear();
             bool complete=true;int severity=0,passedStages=0;QString failure;
-            const QStringList required={"INIT","BASELINE","ACTION","RESET","FINAL"};
+            const QStringList required=snapshot.context.basis.value("sequenceVersion").toInt()>=3
+                ?QStringList{"INIT","ACTION","RESET"}:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"};
             for(const auto &stage:required){
                 const auto result=saved.value(stage);const auto status=result.value("status").toString();
                 if(status.isEmpty()){complete=false;continue;}
@@ -106,8 +107,8 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
                 row.localStatus="SKIP";row.reason=saved.value("CYCLE").value("reason").toString();
             }else row.localStatus=saved.isEmpty()?"UNTESTED":snapshot.state=="RUNNING"?"SENDING":"SKIP";
             if(row.reason.isEmpty())row.reason=plan.value("error").toString();
-            if(row.reason.isEmpty() && !complete && snapshot.state!="RUNNING")row.reason=QStringLiteral("本点初始化、合位、分位或最终校核阶段未完整完成。");
-            row.received=QStringLiteral("%1/5 阶段").arg(passedStages);
+            if(row.reason.isEmpty() && !complete && snapshot.state!="RUNNING")row.reason=QStringLiteral("本点所需校核阶段未完整完成。");
+            row.received=QStringLiteral("%1/%2 阶段").arg(passedStages).arg(required.size());
         }
         int count=0;bool pass=true;QStringList details;QSet<QString> covered;
         for(const auto *entry:resultsByIoa.value(mapping.masterIoa)){const auto &result=*entry;

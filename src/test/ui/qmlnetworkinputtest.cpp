@@ -518,6 +518,7 @@ private slots:
         QCOMPARE(network.fields().value("clientGateway").toString(), adapter.gateway);
         network.setDeviceField(network.devices().first().toMap().value("id").toString(), "ip104", "192.0.2.50");
         QSignalSpy aborted(&network, &NetworkPageState::serviceStartupAborted);
+        QSignalSpy networkFailures(&network, &NetworkPageState::networkOperationFailed);
         network.setField("clientMask", "255.0.255.0"); network.establishChannels();
         QCOMPARE(attempts, 0); QVERIFY(network.clientMessage().contains("掩码"));
         network.setField("clientMask", adapter.netmask);
@@ -541,9 +542,74 @@ private slots:
         if (!helperSucceeds) {
             QVERIFY(aborted.size() >= 2); QVERIFY(!network.currentClient());
             QVERIFY(!network.startupInProgress());
+            QCOMPARE(networkFailures.size(), 1);
+            QCOMPARE(networkFailures.first().at(0).toString(), QString("104 网络配置失败"));
+            QCOMPARE(networkFailures.first().at(1).toString(), network.clientMessage());
         } else {
             QTRY_VERIFY(network.currentClient());
+            QVERIFY(networkFailures.isEmpty());
         }
+    }
+
+    void networkFailureDialog_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("104") << QString("master_station_simulation");
+        QTest::newRow("61850") << QString("sequence_forwarding");
+    }
+    void networkFailureDialog()
+    {
+        QFETCH(QString, mode);
+        NetworkInputPage page; QVERIFY(page.open(mode, 1440, 900));
+        NetworkInterfaceInfo adapter; adapter.name = "test-card"; adapter.ip = "192.0.2.10";
+        adapter.netmask = "255.255.255.0"; adapter.valid = true;
+        int attempts = 0;
+        ImportPageState testImports;
+        NetworkPageState state(&testImports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &) { ++attempts; process->start("/bin/false", {}); },
+            [adapter] { return QVector<NetworkInterfaceInfo>{adapter}; });
+        testImports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(state.ready());
+        auto *root = page.item("bar_network_startup");
+        while (root && root->metaObject()->indexOfProperty("network") < 0) root = root->parentItem();
+        QVERIFY(root); QVERIFY(root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(&state))));
+        const auto restore = qScopeGuard([&] { root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(page.network))); });
+        state.setField("sync", false);
+        if (state.channel104Supported()) {
+            state.setField("clientCard", adapter.name);
+            state.setDeviceField(state.devices().first().toMap().value("id").toString(), "ip104", "192.0.2.50");
+        } else {
+            state.setField("netcard", adapter.name);
+            const auto devices = state.devices();
+            for (int i = 0; i < devices.size(); ++i)
+                state.setDeviceField(devices[i].toMap().value("id").toString(), "ip", QString("192.0.2.%1").arg(20 + i));
+        }
+        auto *dialog = page.window->findChild<QObject *>("dlg_network_operation_failure"); QVERIFY(dialog);
+        auto *detail = page.item("lbl_network_startup_detail"); QVERIFY(detail);
+        auto *title = page.item("lbl_network_startup_title"); QVERIFY(title);
+        auto *retry = page.item("btn_network_retry_failed"); QVERIFY(retry);
+        auto *edit = page.item("btn_network_edit_failed"); QVERIFY(edit);
+        QSignalSpy failures(&state, &NetworkPageState::networkOperationFailed);
+        for (int attempt = 1; attempt <= 2; ++attempt) {
+            state.establishChannels();
+            QTRY_COMPARE(attempts, attempt); QTRY_VERIFY(!state.busy());
+            QTRY_COMPARE(failures.size(), attempt);
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QCOMPARE(dialog->property("title").toString(), mode == "master_station_simulation"
+                         ? QString("104 网络配置失败") : QString("61850 网络配置失败"));
+            QCOMPARE(dialog->property("message").toString(), state.message());
+            QVERIFY(!page.item("lbl_network_configuration_message"));
+            QVERIFY(!detail->isVisible());
+            QVERIFY(!title->isVisible());
+            if (state.serverSupported()) {
+                auto *serverStatus = page.item("lbl_network_server_status"); QVERIFY(serverStatus);
+                QCOMPARE(serverStatus->property("text").toString(), QString("未启动"));
+            }
+            auto *confirm = page.item("btn_network_operation_failure_confirm"); QVERIFY(confirm && confirm->isVisible());
+            QVERIFY(page.click(confirm)); QTRY_VERIFY(!dialog->property("visible").toBool());
+            QTest::qWait(50); QVERIFY(!dialog->property("visible").toBool());
+        }
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
     void static104RecoveryIsAccessible()
@@ -562,11 +628,40 @@ private slots:
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network.ready());
         QVERIFY(!network.serverSupported()); network.setField("clientCard", adapter.name);
         network.setDeviceField(network.devices().first().toMap().value("id").toString(), "ip104", "192.0.2.50");
+        QSignalSpy failures(&network, &NetworkPageState::networkOperationFailed);
         network.establishChannels();
         QTRY_VERIFY(network.startupFailed());
         QCOMPARE(attempts, 1); QVERIFY(!network.currentClient());
         network.restoreNetwork(); QVERIFY(network.recoveryPreview());
         network.confirmNetwork(false); QVERIFY(network.preview().isEmpty());
+        QCOMPARE(failures.size(), 1);
+        network.restoreNetwork(); QVERIFY(network.recoveryPreview());
+        network.confirmNetwork(true);
+        QTRY_COMPARE(attempts, 2); QTRY_VERIFY(!network.busy());
+        QCOMPARE(failures.size(), 2);
+        QCOMPARE(failures.last().at(0).toString(), QString("网络清理失败"));
+    }
+
+    void canceledNetworkDoesNotNotifyFailure()
+    {
+        ProjectFixture f; QVERIFY(f.init());
+        ChannelConfigStore store; store.setDatabase(f.db); QVERIFY(store.createTables());
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
+        ImportPageState imports;
+        NetworkInterfaceInfo adapter; adapter.name = "test-ethernet"; adapter.ip = "192.0.2.10";
+        adapter.netmask = "255.255.255.0"; adapter.valid = true;
+        int attempts = 0;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &) { ++attempts; process->start("/bin/sh", {"-c", "sleep 0.3; exit 1"}); },
+            [adapter] { return QVector<NetworkInterfaceInfo>{adapter}; });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network.ready());
+        network.setField("clientCard", adapter.name);
+        network.setDeviceField(network.devices().first().toMap().value("id").toString(), "ip104", "192.0.2.50");
+        QSignalSpy failures(&network, &NetworkPageState::networkOperationFailed);
+        network.establishChannels(); QTRY_COMPARE(attempts, 1); QVERIFY(network.busy());
+        network.cancelEstablishChannels();
+        QTRY_VERIFY(!network.cancelingStartup() && !network.busy());
+        QVERIFY(failures.isEmpty());
     }
 
     void conflictingCardsBlockBothStartPaths()
@@ -708,6 +803,10 @@ private slots:
             QCOMPARE(input->property("text").toString(), invalid);
             QVERIFY(page.click(page.item("btn_network_settings_save")));
             auto *dialog = page.window->findChild<QObject *>("dlg_network_settings"); QVERIFY(dialog && dialog->property("visible").toBool());
+            auto *result = page.window->findChild<QObject *>("dlg_network_settings_result"); QVERIFY(result);
+            QTRY_VERIFY(result->property("visible").toBool());
+            QCOMPARE(result->property("title").toString(), QString("无法保存通道设置"));
+            QVERIFY(page.click(page.item("btn_network_settings_result_confirm")));
             QCOMPARE(page.fixture.rows("SELECT * FROM iec104_config"), saved);
             QCOMPARE(page.network->fields().value("receiveIoaOffset").toInt(), 0);
         }
@@ -755,11 +854,17 @@ private slots:
         const auto beforeInvalid = page.fixture.rows("SELECT * FROM iec104_config");
         QVERIFY(page.click(page.item("btn_network_settings_save")));
         auto *dialog = page.window->findChild<QObject *>("dlg_network_settings"); QVERIFY(dialog && dialog->property("visible").toBool());
+        auto *result = page.window->findChild<QObject *>("dlg_network_settings_result"); QVERIFY(result);
+        QTRY_VERIFY(result->property("visible").toBool());
+        QVERIFY(page.click(page.item("btn_network_settings_result_confirm")));
         QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 2);
         QCOMPARE(page.fixture.rows("SELECT * FROM iec104_config"), beforeInvalid);
         QVERIFY(page.type(page.item("le_network_settings_asdu"), "254"));
         QVERIFY(page.click(page.item("btn_network_settings_save"))); QTRY_VERIFY(!page.network->busy());
         QCOMPARE(page.network->fields().value("commonAddressSize").toInt(), 1);
+        QTRY_VERIFY(result->property("visible").toBool());
+        QCOMPARE(result->property("title").toString(), QString("通道设置已保存"));
+        QVERIFY(page.click(page.item("btn_network_settings_result_confirm")));
         page.network->connect104(); QTRY_VERIFY(server.hasPendingConnections()); QTRY_VERIFY(!page.network->busy());
         auto saved = ChannelConfigRepository::read(page.fixture.directory.path()); QVERIFY(saved.error.isEmpty());
         QCOMPARE(saved.client.commonAddressSize, 1); QCOMPARE(saved.client.asdu, 254);
@@ -1205,6 +1310,7 @@ private slots:
         QTRY_VERIFY(!QRectF(heading->mapToScene({}), heading->size()).intersects(QRectF(count->mapToScene({}), count->size())));
         QCOMPARE(count->property("text").toString(), QString("已选 %1 / %2").arg(selected).arg(iedCount));
         for (int index = 0; index < qMin(2, iedCount); ++index) {
+            QTRY_VERIFY(page.item(QString("chk_network_settings_ied_%1").arg(index)));
             auto *ied = page.item(QString("chk_network_settings_ied_%1").arg(index)); QVERIFY(ied);
             QCOMPARE(ied->property("checked").toBool(), scope[index].toMap().value("selected").toBool());
         }

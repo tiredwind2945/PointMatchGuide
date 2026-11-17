@@ -720,6 +720,7 @@ ApplicationWindow {
                     if (!imports.hasProject) return "未打开工程"
                     if (imports.importing) return imports.awaitingConfirmation ? "等待导入确认" : "正在导入文件"
                     if (window.workflow.currentPage === 0) return imports.status || imports.importGuidance
+                    if (window.workflow.currentPage === 2) return imports.network.startupStatus
                     if (statusBar.simulationPage) return ""
                     return "就绪 · 已打开工程"
                 }

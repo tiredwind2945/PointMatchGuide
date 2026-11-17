@@ -368,6 +368,49 @@ private slots:
         QVERIFY(!network->servicesReady());
     }
 #ifdef Q_OS_LINUX
+    void runningServerBlocks104Reconfiguration()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kStationRemoteCheck));
+        ImportPageState imports;
+        bool drifted = false;
+        int staticRequests = 0;
+        QString helperError;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                QFile request(path);
+                const auto object = request.open(QIODevice::ReadOnly)
+                    ? QJsonDocument::fromJson(request.readAll()).object() : QJsonObject{};
+                if (object.contains("static104Batch")) {
+                    ++staticRequests; process->start("/bin/true", {}); return;
+                }
+                if (!PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, object.value("socket").toString(), &helperError)
+                    && helperError.isEmpty()) helperError = "Cannot transfer test listener";
+                process->start(QCoreApplication::applicationFilePath(),
+                    {"--fake-network-helper", helperError.isEmpty() ? "success" : "failure", path});
+            }, [&] {
+                auto cards = interfaces();
+                if (drifted) cards[0].ip = peerAddress(10);
+                return cards;
+            });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(network.ready() && !network.parametersFrozen());
+        configureCard(&network);
+        setChannel(&network, 0, true, "127.0.0.1");
+        network.setField("sync", false);
+        setReceiver(&network, 0, peerAddress(2));
+        if (network.receivers().size() > 1) setReceiver(&network, 1, peerAddress(3));
+        network.startServer(); QTRY_VERIFY(!network.busy());
+        QVERIFY2(!network.preview().isEmpty(), qPrintable(network.serverMessage()));
+        network.confirmNetwork(true);
+        QTRY_VERIFY(network.server() && network.server()->isRunning() && !network.busy());
+        QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
+        drifted = true;
+        network.connect104(); QTRY_VERIFY(!network.busy());
+        QVERIFY2(network.message().contains("通信正在运行"), qPrintable(network.message()));
+        QCOMPARE(staticRequests, 0);
+        QVERIFY(network.activeServer());
+        network.finishStopServices(); QTRY_VERIFY(!network.activeServer());
+    }
     void unifiedStartup_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<QString>("scenario");

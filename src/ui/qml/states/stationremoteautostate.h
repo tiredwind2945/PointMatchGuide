@@ -94,6 +94,7 @@ private:
     void updateRows(QVector<StationAutoRow> rows);
     void updateReadiness(QVector<StationAutoRow> &rows) const;
     void refreshReadiness();
+    void refreshLiveConnection();
     QString pendingStartError() const;
     void flushResults();
     void completeSave();
@@ -116,7 +117,7 @@ private:
     QVector<StationAutoYxResult> m_pending, m_writing;
     QHash<int,QString> m_dispatched;
     std::unique_ptr<QLockFile> m_lock;
-    QString m_message,m_detail,m_finishReason,m_startCancelReason;
+    QString m_message,m_detail,m_finishReason,m_startCancelReason,m_liveDirectory;
     quint64 m_generation=0,m_readGeneration=0;
     int m_interval=200;
     int m_pendingInterval=200,m_liveRunId=0,m_promptedRunId=0;
@@ -129,5 +130,7 @@ private:
     bool m_displayCleared=false;
     bool m_allPointsPassed=false;
     bool m_hasCurrentRun=false,m_hasExecutableMapping=false;
+    bool m_liveConnected=false;
+    QVector<int> m_liveChannels;
     int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;
 };

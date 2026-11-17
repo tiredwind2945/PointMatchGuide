@@ -7,7 +7,7 @@ class StationAutoModel final : public QAbstractTableModel
 {
     Q_OBJECT
 public:
-    enum Column { MasterNo, MasterName, RcdNo, RcdName, Child, Mapping, Automatic,
+    enum Column { MasterNo, MasterName, Local104Value, Local61850Value, RcdNo, RcdName, Child, Mapping, Automatic,
                   Backend, Result, Reason, Polarity, InputSequence, RcdReference,
                   ScdReference, Time, ColumnCount };
     explicit StationAutoModel(QObject *parent=nullptr):QAbstractTableModel(parent){}
@@ -19,6 +19,10 @@ public:
     void load(QVector<StationAutoRow> rows,bool clearResults=false);
     void updateRows(QVector<StationAutoRow> rows,bool clearResults=false);
     void checking(int masterId,const QString &stage);
+    void resetLiveValues(const QVector<int> &channels);
+    void clearLiveValues();
+    void receiveLiveValue(int channel, quint32 ioa, bool value);
+    void updateSimulatedValue(int masterId, bool value);
     const StationAutoRow &row(int index)const;
     int rowForPoint(int masterId)const{return m_indexes.value(masterId,-1);}
     QVariantMap statistics()const;
@@ -26,6 +30,11 @@ private:
     void count(const StationAutoRow &row,int delta);
     QVector<StationAutoRow> m_rows;
     QHash<int,int> m_indexes;
+    QHash<quint32,QVector<int>> m_idsByIoa;
+    QHash<int,QHash<int,bool>> m_live104Values;
+    QHash<int,bool> m_live61850Values;
+    QVector<int> m_liveChannels;
+    bool m_liveValuesReady=false;
     int m_passed=0,m_failed=0,m_received=0;
 };
 class StationAutoFilter final : public QSortFilterProxyModel

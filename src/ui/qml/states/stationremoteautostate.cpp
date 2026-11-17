@@ -47,7 +47,10 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
             const auto error=pendingStartError();
             if(!error.isEmpty()){m_startCancelled=true;m_startCancelReason=error;}
         }
-        refreshReadiness();emit changed();
+        refreshLiveConnection();refreshReadiness();emit changed();
+    });
+    connect(transport,&PointMatchTransport::soeSampleReceived,this,[this](const PointMatchSoeSample &sample){
+        if(sample.cause==3 && sample.quality==0)m_model.receiveLiveValue(sample.channel,sample.ioa,sample.value);
     });
     connect(backend,&BackendVerificationState::snapshotChanged,this,&StationRemoteAutoState::refreshRows);
     connect(backend,&BackendVerificationState::automaticResultsApplied,this,[this](const auto &events){
@@ -71,7 +74,7 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         m_snapshot=m_reader.result();m_message=m_snapshot.error;
         const auto prepared=StationAutoYx::prepare(m_snapshot.masterRows,nullptr,m_snapshot.selectedChildren);
         m_hasExecutableMapping=std::any_of(prepared.cbegin(),prepared.cend(),[](const auto &point){return point.error.isEmpty();});
-        refreshRows();emit changed();
+        refreshRows();refreshLiveConnection();emit changed();
     });
     connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         const auto communicationError=pendingStartError();
@@ -116,6 +119,7 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         emit changed();
     });
     connect(&m_engine,&StationAutoYx::sampleCaptured,m_backend,&BackendVerificationState::acceptAutomaticSample);
+    connect(&m_engine,&StationAutoYx::simulatedValueUpdated,&m_model,&StationAutoModel::updateSimulatedValue);
     connect(&m_engine,&StationAutoYx::resultReady,this,[this](const StationAutoYxResult &result){m_pending.append(result);flushResults();});
     connect(&m_engine,&StationAutoYx::finished,this,[this](bool completed,const QString &reason){
         m_finishPending=true;
@@ -132,12 +136,31 @@ int StationRemoteAutoState::visibleRowForPoint(int masterId)const
 void StationRemoteAutoState::reload()
 {
     if(busy())return;
+    const QString directory=m_imports->hasProject()?m_imports->projectDirectory():QString();
+    if(directory!=m_liveDirectory){
+        m_liveDirectory=directory;m_liveConnected=false;m_liveChannels.clear();m_model.clearLiveValues();
+    }
     ++m_generation;m_snapshot={};m_detail.clear();m_liveRunId=0;m_promptedRunId=0;m_logPromptPending=false;m_displayCleared=false;
     m_hasCurrentRun=false;m_hasExecutableMapping=false;
     if(m_loading)return;
     if(!m_imports->hasProject() || m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck)){refreshRows();emit changed();return;}
     m_loading=true;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
     m_reader.setFuture(QtConcurrent::run([path]{return StationRemoteCheckRepository::read(path);}));emit changed();
+}
+void StationRemoteAutoState::refreshLiveConnection()
+{
+    QVector<int> channels;bool connected=m_imports->hasProject()
+        && m_imports->projectModeId()==QLatin1String(ProjectMode::kStationRemoteCheck)
+        && m_transport->is61850ServerRunning() && m_transport->is104Connected();
+    for(const auto &value:m_transport->acceptanceChannels()){
+        const auto channel=value.toMap();channels.append(channel.value("channel").toInt());
+        connected &= channel.value("connected").toBool();
+    }
+    std::sort(channels.begin(),channels.end());connected &= !channels.isEmpty();
+    if(!connected){if(m_liveConnected){m_liveConnected=false;m_liveChannels.clear();m_model.clearLiveValues();}return;}
+    if(!m_liveConnected || channels!=m_liveChannels){
+        m_liveConnected=true;m_liveChannels=channels;m_model.resetLiveValues(channels);
+    }
 }
 bool StationRemoteAutoState::canStart()const
 {
@@ -265,10 +288,6 @@ QString StationRemoteAutoState::progressText()const
     QString text;
     if(progress.stage=="INIT")
         text=QStringLiteral("全点置分 · %1/%2 点").arg(progress.initialized).arg(progress.total);
-    else if(progress.stage=="BASELINE")
-        text=QStringLiteral("分位基线总召 · %1 点").arg(progress.total);
-    else if(progress.stage=="FINAL")
-        text=QStringLiteral("最终分位总召 · 合分已处理 %1/%2 点").arg(progress.processed).arg(progress.total);
     else
         text=QStringLiteral("逐点合分 · 已处理 %1/%2 点 · %3")
             .arg(progress.processed).arg(progress.total)
@@ -381,7 +400,7 @@ void StationRemoteAutoState::start(int interval)
     context.expectedIoas=ioas.values().toVector();std::sort(context.expectedIoas.begin(),context.expectedIoas.end());
     for(const auto &file:m_snapshot.files)files.append(QJsonObject::fromVariantMap(file.toMap()));
     context.basis={{"points",points},{"files",files},{"intervalMs",interval},{"timeoutMs",m_snapshot.parameters.timeoutMs},
-        {"interrogationTimeoutMs",StationAutoYx::DefaultInterrogationTimeoutMs},{"outputSequence","0-1-0"},{"sequenceVersion",2}};
+        {"outputSequence","0-1-0"},{"sequenceVersion",3}};
     context.basis["backendCheckKind"]=m_strictSoeEnabled?QStringLiteral("SOE"):QStringLiteral("LOG");
     if(m_strictSoeEnabled)context.basis["soeToleranceMs"]=m_soeToleranceMs;
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());

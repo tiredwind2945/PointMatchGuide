@@ -2,7 +2,6 @@
 #include "receivernetworkplan.h"
 #include "networkdhcpconfiguration.h"
 #include "networkstaticconfiguration.h"
-#include "managednetworkrecovery.h"
 #include "iec61850timesyncconfig.h"
 #include "platform/network/linux/linuxreceivernetworkexecutor.h"
 #include "platform/timesync/iec61850timesyncservice.h"
@@ -11,12 +10,6 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QDebug>
-#include <QLockFile>
-#ifdef Q_OS_LINUX
-#include <cerrno>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 #include <cstdio>
 
 int runReceiverNetworkHelper(const QString &requestPath)
@@ -74,38 +67,9 @@ int runReceiverNetworkHelper(const QString &requestPath)
             qWarning().noquote() << QStringLiteral("104 静态网络请求不合法。");
             return 1;
         }
-#ifdef Q_OS_LINUX
-        const QByteArray directory("/run/pointmatchguide-network");
-        if (::geteuid() != 0 || (::mkdir(directory.constData(), 0700) != 0 && errno != EEXIST)) {
-            qWarning().noquote() << QStringLiteral("无法创建管理员网络锁，未修改网络。");
-            return 1;
-        }
-        struct stat metadata{};
-        if (::lstat(directory.constData(), &metadata) != 0 || !S_ISDIR(metadata.st_mode)
-            || metadata.st_uid != 0 || (metadata.st_mode & 0077) != 0) {
-            qWarning().noquote() << QStringLiteral("网络归属目录权限不安全，未修改网络。");
-            return 1;
-        }
-        QLockFile lock(QString::fromUtf8(directory) + "/apply.lock");
-        lock.setStaleLockTime(0);
-        if (!lock.tryLock(0)) {
-            qWarning().noquote() << QStringLiteral("其他网络操作正在执行，未修改网络。");
-            return 1;
-        }
-#else
-        qWarning().noquote() << QStringLiteral("当前系统不支持此网络助手。");
-        return 1;
-#endif
-        const auto recoveryError = ManagedNetworkRecovery::validate104Card(settings.netcard);
-        if (!recoveryError.isEmpty()) {
-            qWarning().noquote() << recoveryError;
-            return 1;
-        }
-        const auto result = NetworkStaticConfiguration::apply(settings);
-        QString error = result.error;
-        if (result.success) error = NetworkStaticConfiguration::verify(settings, NetworkInterfaceQuery::find(settings.netcard));
-        if (!error.isEmpty()) qWarning().noquote() << QStringLiteral("104 网络配置未确认成功，系统配置可能已更改：") + error;
-        return result.success && error.isEmpty() ? 0 : 1;
+        const auto error = LinuxReceiverNetworkExecutor::applyStatic104({settings});
+        if (!error.isEmpty()) qWarning().noquote() << error;
+        return error.isEmpty() ? 0 : 1;
     }
     ReceiverNetworkPlan plan;
     Iec61850TimeSyncConfig timeSync;

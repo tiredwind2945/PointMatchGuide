@@ -385,7 +385,9 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     QJsonObject state;
     auto stateError = readManaged(&state);
     if (!stateError.isEmpty()) return stateError;
-    if (!restoreOnly && (plan.rebuildInterfaces || staticTargets)) {
+    const auto applyRebuild = [&]() -> QString {
+        stateError = readManaged(&state);
+        if (!stateError.isEmpty()) return stateError;
         QVector<NetworkInterfaceRebuild::Target> targets;
         auto error = staticTargets ? QString() : NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
         if (staticTargets) targets = *staticTargets;
@@ -405,7 +407,15 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
             return error;
         };
         return NetworkInterfaceRebuild::apply(targets, journal, rebuildBackend);
+    };
+    if (staticTargets) {
+        ManagedNetworkTransaction::Backend cleanupBackend;
+        cleanupBackend.read = readResource;
+        cleanupBackend.write = writeResource;
+        cleanupBackend.persist = writeManaged;
+        return LinuxReceiverNetworkExecutor::apply104AfterCleanup(state, cleanupBackend, applyRebuild);
     }
+    if (!restoreOnly && plan.rebuildInterfaces) return applyRebuild();
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
     backend.write = writeResource;
@@ -417,6 +427,15 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
     return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif
+}
+
+QString LinuxReceiverNetworkExecutor::apply104AfterCleanup(const QJsonObject &state,
+    const ManagedNetworkTransaction::Backend &backend, const std::function<QString()> &apply104)
+{
+    if (!apply104) return QStringLiteral("104 网络配置操作无效。");
+    const auto error = ManagedNetworkTransaction::apply({}, state, backend);
+    if (!error.isEmpty()) return QStringLiteral("自动清理旧网络配置失败，未应用 104 网络：\n") + error;
+    return apply104();
 }
 
 QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, bool restoreOnly,

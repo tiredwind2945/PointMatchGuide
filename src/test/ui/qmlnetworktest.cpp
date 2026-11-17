@@ -311,15 +311,21 @@ private slots:
         QTRY_COMPARE(finished.size(), 1);
         QVERIFY(!finished.at(0).at(0).toString().isEmpty());
         QVERIFY(dialog->property("visible").toBool());
-        QVERIFY(!dialog->property("error").toString().isEmpty());
+        auto *result = window->findChild<QObject *>("dlg_network_settings_result"); QVERIFY(result);
+        QTRY_VERIFY(result->property("visible").toBool());
+        QCOMPARE(result->property("title").toString(), QString("通道设置保存失败"));
+        QCOMPARE(result->property("message").toString(), finished.at(0).at(0).toString());
         QCOMPARE(port->property("text").toString(), QString("2504"));
         QCOMPARE(n->fields().value("port104").toInt(), original);
         lock.unlock();
+        QVERIFY(QMetaObject::invokeMethod(result, "accept"));
         QVERIFY(QMetaObject::invokeMethod(save, "clicked"));
         QTRY_COMPARE(finished.size(), 2);
         QVERIFY(finished.at(1).at(0).toString().isEmpty());
         QTRY_COMPARE(n->fields().value("port104").toInt(), 2504);
         QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(result->property("visible").toBool());
+        QCOMPARE(result->property("title").toString(), QString("通道设置已保存"));
     }
     void injectableNetworkState()
     {
@@ -3527,7 +3533,7 @@ private slots:
             invalidMessage = find(window->contentItem(), "lbl_network_invalid_configuration"); QVERIFY(invalidMessage);
             QCOMPARE(invalidMessage->property("text").toString(), n->message());
             QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
-            QCOMPARE(feedback->property("text").toString(), n->message()); QTRY_VERIFY(feedbackFits());
+            QVERIFY(!feedback->isVisible());
             auto *firstSettings = window->findChild<QObject *>("dlg_network_settings"); QVERIFY(firstSettings);
             if (firstSettings->property("visible").toBool()) {
                 auto *cancel = window->findChild<QObject *>("btn_network_settings_cancel"); QVERIFY(cancel);
@@ -3539,7 +3545,7 @@ private slots:
             QTRY_VERIFY(invalid->property("visible").toBool());
             QCOMPARE(invalidMessage->property("text").toString(), n->serverMessage());
             QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
-            QCOMPARE(feedback->property("text").toString(), n->serverMessage()); QTRY_VERIFY(feedbackFits());
+            QVERIFY(!feedback->isVisible());
             auto *settingsDialog = window->findChild<QObject *>("dlg_network_settings"); QVERIFY(settingsDialog);
             QTRY_VERIFY(settingsDialog->property("visible").toBool());
             QStringList selected;
@@ -3549,13 +3555,16 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(save, "clicked"));
             QTRY_VERIFY(!settingsDialog->property("visible").toBool()); QTRY_VERIFY(!n->busy());
             QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
+            auto *settingsResult = window->findChild<QObject *>("dlg_network_settings_result"); QVERIFY(settingsResult);
+            QTRY_VERIFY(settingsResult->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(settingsResult, "accept"));
         }
         n->setField("ip", "192.0.2.999"); clickStart();
         QVERIFY(n->message().contains("本机 IPv4 地址"));
         QTRY_VERIFY(invalid->property("visible").toBool());
         QCOMPARE(invalidMessage->property("text").toString(), n->message());
         QVERIFY(QMetaObject::invokeMethod(invalid, "accept")); QTRY_VERIFY(!invalid->property("visible").toBool());
-        QCOMPARE(feedback->property("text").toString(), n->message()); QTRY_VERIFY(feedbackFits());
+        QVERIFY(!feedback->isVisible());
         const auto focusName = n->channel104Supported() ? "le_network_device_104_0" : "le_network_shared_ip";
         auto *address = findVisible(window->contentItem(), focusName); QVERIFY(address); QTRY_VERIFY(address->hasActiveFocus());
         n->setField("ip", "192.0.2.10");
@@ -3573,6 +3582,11 @@ private slots:
             "BEGIN SELECT RAISE(ABORT,'%1'); END").arg(injectedError)));
         n->setField("ip", "192.0.2.12"); n->startServer(); QTRY_VERIFY(!n->busy());
         QVERIFY(n->serverMessage().contains(injectedError)); QVERIFY(n->preview().isEmpty());
+        auto *failure = window->findChild<QObject *>("dlg_network_operation_failure"); QVERIFY(failure);
+        QTRY_VERIFY(failure->property("visible").toBool());
+        QVERIFY(failure->property("message").toString().contains(injectedError));
+        QVERIFY(!feedback->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(failure, "accept"));
         QVERIFY(!n->activeServer()); QVERIFY(!n->active104()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), saved);
         QVERIFY(query.exec("DROP TRIGGER reject_server_feedback"));
         imports.prepareImport(1, QUrl::fromLocalFile(f.scd())); QVERIFY(n->parametersFrozen());

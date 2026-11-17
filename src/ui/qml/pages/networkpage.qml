@@ -13,6 +13,7 @@ ColumnLayout {
     required property QtObject colors
     required property var modes
     property real previewTopMargin: 16
+    property string networkFailureDetail: ""
     readonly property var currentMode: modes.find(mode => mode.key === network.projectMode) || ({})
     signal communicationLogActivated()
     signal communicationLogDeactivated()
@@ -421,8 +422,13 @@ ColumnLayout {
                 Layout.fillWidth: true; Layout.preferredWidth: 2
                 Layout.columnSpan: !page.wide && page.width >= 700 ? 2 : 1
                 spacing: 3
-                Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
-                Label { objectName: "lbl_network_startup_detail"; Layout.fillWidth: true; text: page.network.startupDetail; color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; visible: page.networkFailureDetail.length === 0; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
+                Label {
+                    objectName: "lbl_network_startup_detail"; Layout.fillWidth: true
+                    text: page.network.startupDetail
+                    visible: page.networkFailureDetail.length === 0 && !page.network.startupInProgress
+                    color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap
+                }
                 ToolbarAction {
                     objectName: "btn_network_edit_failed"
                     flat: true; text: "修改失败配置"; padding: 0
@@ -521,7 +527,8 @@ ColumnLayout {
                     RowLayout {
                         id: serverStatusGroup
                         objectName: "grp_network_61850_status"
-                        readonly property color statusColor: page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                        readonly property color statusColor: page.networkFailureDetail.length > 0 && !page.network.activeServer ? page.colors.muted
+                            : page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
                             : page.network.serverConnectionPhase === "failed" ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                             : page.network.serverStarting ? page.colors.accent : page.colors.muted
                         visible: page.network.serverSupported; spacing: 10
@@ -529,7 +536,7 @@ ColumnLayout {
                         RowLayout {
                             spacing: 6
                             Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: serverStatusGroup.statusColor; Accessible.ignored: true }
-                            Label { objectName: "lbl_network_server_status"; text: page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
+                            Label { objectName: "lbl_network_server_status"; text: page.networkFailureDetail.length > 0 && !page.network.activeServer ? "未启动" : page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
                         }
                         ToolbarAction {
                             id: sessionsButton; objectName: "btn_network_sessions"
@@ -1810,14 +1817,45 @@ ColumnLayout {
         onClosed: page.revealConfigurationError(serverSection)
         contentItem: Label { objectName: "lbl_network_invalid_configuration"; text: invalidConfiguration.message; color: page.colors.ink; wrapMode: Text.Wrap }
     }
+    Ui.ThemedDialog {
+        id: networkOperationFailure; objectName: "dlg_network_operation_failure"
+        property string message: ""
+        parent: Overlay.overlay; colors: page.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(560, parent.width - 32)
+        tone: "warning"; standardButtons: Dialog.Ok; closePolicy: Popup.CloseOnEscape
+        acceptObjectName: "btn_network_operation_failure_confirm"
+        contentItem: ScrollView {
+            implicitHeight: Math.min(failureText.implicitHeight, Math.max(100, networkOperationFailure.parent.height - 250))
+            contentWidth: availableWidth; clip: true
+            ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
+            Label {
+                id: failureText; objectName: "lbl_network_operation_failure"
+                width: parent.width; text: networkOperationFailure.message
+                textFormat: Text.PlainText; color: page.colors.ink; wrapMode: Text.WrapAnywhere
+            }
+        }
+    }
     Connections {
         target: page.network
         function onConfigurationInvalid(serverSection) {
             invalidConfiguration.serverSection = serverSection
             invalidConfiguration.message = serverSection ? page.network.serverMessage : page.network.clientMessage
+            page.networkFailureDetail = invalidConfiguration.message
             invalidConfiguration.open()
         }
+        function onNetworkOperationFailed(title, message) {
+            networkOperationFailure.title = title
+            networkOperationFailure.message = message.length > 0 ? message : "请检查网络配置后重试。"
+            page.networkFailureDetail = networkOperationFailure.message
+            networkOperationFailure.open()
+        }
         function onChanged() {
+            if (!page.network.ready && page.network.message.length === 0) {
+                page.networkFailureDetail = ""
+                networkOperationFailure.close()
+            } else if (page.network.busy || page.network.startupInProgress) {
+                page.networkFailureDetail = ""
+            }
             if (page.network.preview.length > 0 && !preview.opened) preview.open()
             else if (page.network.preview.length === 0 && preview.opened) preview.close()
         }

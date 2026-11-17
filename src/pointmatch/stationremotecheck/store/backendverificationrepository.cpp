@@ -45,7 +45,9 @@ bool saveAutomaticAcceptance(QSqlDatabase db,const BackendVerificationSnapshot &
     for(const auto &row:StationAutoSummary::rows(snapshot)) {
         const auto &point=row.mapping;
         if(point.rcdPointId<=0 || point.masterIoa<=0 || point.masterIoa>0xffffff || !row.mappingReason.isEmpty())continue;
-        bool full=true;for(const auto &stage:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"})
+        const QStringList required=snapshot.context.basis.value("sequenceVersion").toInt()>=3
+            ?QStringList{"INIT","ACTION","RESET"}:QStringList{"INIT","BASELINE","ACTION","RESET","FINAL"};
+        bool full=true;for(const auto &stage:required)
             full &= phases.value(point.masterPointId).value(stage)=="PASS";
         const bool passed=row.status=="PASS" && full;
         if(!passed && (row.localStatus=="UNTESTED" || row.localStatus=="SKIP" || row.localStatus=="SENDING"))continue;

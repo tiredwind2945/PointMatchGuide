@@ -237,11 +237,6 @@ ColumnLayout {
         }
     }
     Action { objectName: "btn_network_cleanup_devices"; Layout.alignment: Qt.AlignRight; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
-    Label {
-        objectName: "lbl_network_configuration_message"
-        visible: panel.network.message.length > 0
-        Layout.fillWidth: true; text: panel.network.message; color: panel.colors.muted; wrapMode: Text.Wrap
-    }
     ScrollView {
         id: scroll
         objectName: "scv_network_devices"
@@ -498,11 +493,10 @@ ColumnLayout {
         readonly property bool readOnly: !panel.canEdit || stale
         closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
         property int tab: 0
-        property string error: ""
         function openDraft() {
             draft = panel.network.configurationDraft()
             selected = (draft.selectedIeds || []).slice()
-            tab = panel.client ? 0 : 1; error = ""; stale = false; search.text = ""
+            tab = panel.client ? 0 : 1; stale = false; search.text = ""
             iedSearchDelay.stop(); panel.network.filterIeds("", panel.f.dual)
             open()
         }
@@ -524,15 +518,15 @@ ColumnLayout {
                     || !(Number(f.timeout) >= 100 && Number(f.timeout) <= 60000)
                     || (panel.master && (!/^[+-]?[0-9]+$/.test(String(f.receiveIoaOffset))
                         || !(Number(f.receiveIoaOffset) >= -16777215 && Number(f.receiveIoaOffset) <= 16777215))))) {
-                error = "请检查 104 端口、公共地址、超时和接收 IOA 偏移。"; return
+                settingsResult.showResult("无法保存通道设置", "请检查 104 端口、公共地址、超时和接收 IOA 偏移。", true); return
             }
             if (panel.server && !panel.f.directLink && (panel.network.addressInputError("mask", String(f.mask || ""))
                     || (panel.f.dual && panel.network.addressInputError("mask", String(f.maskB || ""))))) {
-                error = "请填写有效的 IED 地址子网掩码。"; return
+                settingsResult.showResult("无法保存通道设置", "请填写有效的 IED 地址子网掩码。", true); return
             }
             const result = Object.assign({}, draft, {selectedIeds: selected})
-            if (panel.network.applyConfigurationDraft(result)) { saving = true; error = "" }
-            else error = "无法保存设置，请检查配置或通信状态。"
+            if (panel.network.applyConfigurationDraft(result)) saving = true
+            else settingsResult.showResult("无法保存通道设置", "无法保存设置，请检查配置或通信状态。", true)
         }
         Connections {
             target: panel.network
@@ -540,8 +534,10 @@ ColumnLayout {
                 if (!settings.saving) return
                 settings.saving = false
                 settings.stale = projectChanged
-                if (message.length === 0) settings.close()
-                else settings.error = message
+                if (message.length === 0) {
+                    settings.close()
+                    settingsResult.showResult("通道设置已保存", "保存的设置将在建立通道时生效。", false)
+                } else settingsResult.showResult("通道设置保存失败", message, true)
             }
         }
         onClosed: { iedSearchDelay.stop(); panel.network.filterIeds("", panel.f.dual) }
@@ -728,13 +724,33 @@ ColumnLayout {
                     }
                 }
             }
-            Label { visible: settings.error.length > 0; text: settings.error; color: panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c"); Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 8; wrapMode: Text.Wrap }
             Rectangle { Layout.fillWidth: true; height: 1; color: panel.colors.edge }
             RowLayout {
                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 12; Layout.bottomMargin: 12
                 Label { text: settings.readOnly ? "通信运行期间可查看配置" : "保存后，在建立通道时生效"; color: panel.colors.muted; Layout.fillWidth: true }
                 Action { objectName: "btn_network_settings_cancel"; text: settings.readOnly ? "关闭" : "取消"; enabled: !settings.saving; onClicked: settings.close() }
                 Action { objectName: "btn_network_settings_save"; visible: !settings.readOnly || settings.saving; enabled: !settings.saving && !settings.stale; primary: true; text: settings.saving ? "保存中…" : "保存设置"; onClicked: settings.saveDraft() }
+            }
+        }
+    }
+    Ui.ThemedDialog {
+        id: settingsResult; objectName: "dlg_network_settings_result"
+        property string message: ""
+        function showResult(heading, detail, failed) {
+            title = heading; message = detail; tone = failed ? "warning" : "info"; open()
+        }
+        parent: Overlay.overlay; colors: panel.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(560, parent.width - 32)
+        tone: "warning"; standardButtons: Dialog.Ok; closePolicy: Popup.CloseOnEscape
+        acceptObjectName: "btn_network_settings_result_confirm"
+        contentItem: ScrollView {
+            implicitHeight: Math.min(settingsResultText.implicitHeight, Math.max(100, settingsResult.parent.height - 250))
+            contentWidth: availableWidth; clip: true
+            ScrollBar.vertical: Ui.ScrollBar { colors: panel.colors }
+            Label {
+                id: settingsResultText; objectName: "lbl_network_settings_result"
+                width: parent.width; text: settingsResult.message
+                textFormat: Text.PlainText; color: panel.colors.ink; wrapMode: Text.WrapAnywhere
             }
         }
     }

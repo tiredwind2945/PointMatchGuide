@@ -159,7 +159,9 @@ ReportData PointMatchReportBuilder::buildAutomatic(ReportData data,const Backend
         row.sent=point.sent;row.recv=point.received;row.status=point.status;row.reason=point.reason;
         row.backendStatus=point.backendStatus;row.testTime=point.time;
         row.acceptorName=snapshot.context.operatorName;row.channelResults=point.detail;
-        row.channelResults+=snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
+        row.channelResults+=snapshot.context.basis.value("sequenceVersion").toInt()>=3
+            ?QStringLiteral("\n初始化和逐点合分须通过；后台合分日志核对为必需步骤，不使用总召数据。")
+            :snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
             ?QStringLiteral("\n输出 0→1→0：全点初始化及基线、逐点合分、全点终态均需通过；后台合分日志核对为必需步骤。")
             :QStringLiteral("\n每点一次变位；后台日志核对为必需步骤。");
         ++data.total;++stat.total;
@@ -313,7 +315,9 @@ void PointMatchReportBuilder::appendBackendLogEvidence(ReportData &data,const Ba
             data.backendLog.reason=QStringLiteral("严格 SOE：逐通道核对源时标、毫秒时差、品质、事件顺序及合分阶段覆盖；总召不代替变位证据。");
             data.contextNotes.append(QStringLiteral("自动遥信任务 %1，严格 SOE 容差 ±%2 ms，核对状态 %3").arg(snapshot.context.sourceRunId).arg(snapshot.toleranceMs).arg(snapshot.state));return;
         }
-        data.backendLog.reason=snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
+        data.backendLog.reason=snapshot.context.basis.value("sequenceVersion").toInt()>=3
+            ?QStringLiteral("初始化及逐点合分更新，按通道核对实际变位与后台日志；不采集总召数据。")
+            :snapshot.context.basis.value("outputSequence").toString()=="0-1-0"
             ?QStringLiteral("输出 0→1→0，初始化变位与合分日志按通道、状态、顺序一对一核对；基线/终态总召不代替动作复归证据。")
             :QStringLiteral("按冻结主站点名及同一自动任务的逐通道实收遥信与后台日志核对；每点一次变位。");
         data.contextNotes.append(QStringLiteral("自动遥信任务 %1，后台核对状态 %2，日志：%3").arg(snapshot.context.sourceRunId,snapshot.state,snapshot.sourceFile));return;

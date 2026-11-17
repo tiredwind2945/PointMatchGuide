@@ -221,7 +221,7 @@ void BackendVerificationState::beginAutomaticCapture(const BackendVerificationSn
     m_automaticMasterIoas.clear();m_automaticDispatchTimes.clear();
     for(const auto &point:snapshot.context.mappings)m_automaticMasterIoas[point.masterPointId]=quint32(point.masterIoa);
     m_finishPending=false;m_automaticFinishReady=false;m_pendingEvents.clear();m_detail.clear();
-    m_message=QStringLiteral("正在采集全点分位基线及逐点合分回传，收尾后须导入后台日志。");publish();
+    m_message=QStringLiteral("正在采集逐点合分回传，收尾后须导入后台日志。");publish();
 }
 void BackendVerificationState::markAutomaticDispatch(int masterId)
 {

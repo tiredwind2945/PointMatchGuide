@@ -293,7 +293,7 @@ QVector<BackendVerifyResult> BackendVerifier::verifyAutomatic(const BackendVerif
             const auto &sample=snapshot.master[i];
             if(sample.channel!=channel || (cycle && sample.cause!=3))continue;
             // An unchanged initial zero has no required transition log. Its actual
-            // samples remain archived; the fresh GI confirms the baseline instead.
+            // samples remain archived without inventing an initial transition.
             if(cycle && sample.stage=="INIT" && !sample.value && sample.quality==0
                 && initializationChanges.contains(int(sample.ioa)) && !initializationChanges.value(int(sample.ioa)))continue;
             samples.append(sample);indices.append(i);

@@ -1,6 +1,7 @@
 #include "platform/network/common/managednetworktransaction.h"
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/linux/linuxnetworkresourcecodec.h"
+#include "platform/network/linux/linuxreceivernetworkexecutor.h"
 #include "platform/timesync/continuoussntprunner.h"
 #include <QtTest>
 #include <QMap>
@@ -89,6 +90,7 @@ private slots:
     void currentConflictsStillReject_data();
     void currentConflictsStillReject();
     void cleanupRequiresOwnership();
+    void cleanupBefore104();
     void settingsUseCurrentRecoveryBaseline();
     void borrowingPersistenceAndVerificationFailures();
     void borrowingChecksForConcurrentChanges();
@@ -220,6 +222,45 @@ void ReceiverNetworkTransactionTest::cleanupRequiresOwnership()
     network.values.remove("address:172.16.0.255");
     QVERIFY(network.apply({}).isEmpty()); // 本工具新增地址已经消失，无需删除。
     QCOMPARE(network.writes, writes);
+    QVERIFY(network.state.value("resources").toArray().isEmpty());
+}
+
+void ReceiverNetworkTransactionTest::cleanupBefore104()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"link:eth9", false}, {"sysctl:arp_ignore", 2}};
+    const auto original = network.values;
+    const QVector<ManagedNetworkResource> old{{"link", "eth0", true}, {"link", "eth9", true},
+                                               {"sysctl", "arp_ignore", 0}};
+    QVERIFY(network.apply(old).isEmpty());
+    bool applied = false;
+    auto backend = network.backend();
+    backend.verify = {};
+    bool cleanAtStart = false;
+    const auto start104 = [&]() -> QString {
+        applied = true;
+        cleanAtStart = network.values == original && network.state.value("resources").toArray().isEmpty();
+        return {};
+    };
+    QVERIFY(LinuxReceiverNetworkExecutor::apply104AfterCleanup(network.state, backend, start104).isEmpty());
+    QVERIFY(applied); QVERIFY(cleanAtStart);
+    QCOMPARE(network.values, original);
+    QVERIFY(network.state.value("resources").toArray().isEmpty());
+
+    QVERIFY(network.apply(old).isEmpty());
+    network.values["sysctl:arp_ignore"] = 1;
+    applied = false;
+    QVERIFY(!LinuxReceiverNetworkExecutor::apply104AfterCleanup(network.state, backend, start104).isEmpty());
+    QVERIFY(!applied);
+    network.values["sysctl:arp_ignore"] = 0;
+    network.failAt = network.writes + 1;
+    QVERIFY(!LinuxReceiverNetworkExecutor::apply104AfterCleanup(network.state, backend, start104).isEmpty());
+    QVERIFY(!applied);
+    network.failAt = -1;
+    const auto fail104 = [&]() -> QString { applied = true; return QStringLiteral("104 failure"); };
+    QCOMPARE(LinuxReceiverNetworkExecutor::apply104AfterCleanup(network.state, backend, fail104), QString("104 failure"));
+    QVERIFY(applied);
+    QCOMPARE(network.values, original);
     QVERIFY(network.state.value("resources").toArray().isEmpty());
 }
 

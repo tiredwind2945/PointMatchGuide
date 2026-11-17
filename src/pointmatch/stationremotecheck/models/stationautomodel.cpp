@@ -42,7 +42,7 @@ QString problemText(const StationAutoRow &row){
 }
 QVariant StationAutoModel::headerData(int column,Qt::Orientation orientation,int role)const
 {
-    static const QStringList headers={"主站点号","主站点名","RCD 点号","RCD 点名","合成点子信号","映射状态",
+    static const QStringList headers={"主站点号","主站点名","104 本地值","61850 本地值","RCD 点号","RCD 点名","合成点子信号","映射状态",
         "自动校核","后台日志核对","本轮结论","问题说明",
         "极性","模拟输入序列","RCD Reference","SCD 61850 Reference","最近执行时间"};
     return orientation==Qt::Horizontal && role==Qt::DisplayRole?headers.value(column):QVariant();
@@ -73,6 +73,13 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
     if(role!=Qt::DisplayRole)return {};
     switch(index.column()){
     case MasterNo:return m.masterPointNo;case MasterName:return m.masterPointName;
+    case Local104Value:{
+        if(!m_liveValuesReady)return QStringLiteral("—");
+        if(m_liveChannels.size()==1)return m_live104Values.value(m.masterPointId).value(m_liveChannels.first(),false)?QStringLiteral("1"):QStringLiteral("0");
+        QStringList values;for(int channel:m_liveChannels)values.append(QStringLiteral("%1:%2").arg(channel+1).arg(m_live104Values.value(m.masterPointId).value(channel,false)?1:0));
+        return values.join(QStringLiteral("  "));
+    }
+    case Local61850Value:return m_liveValuesReady?(m_live61850Values.value(m.masterPointId,false)?QStringLiteral("1"):QStringLiteral("0")):QStringLiteral("—");
     case RcdNo:return m.rcdPointId>0?QVariant(m.rcdPointNo):QVariant(QStringLiteral("—"));
     case RcdName:return m.rcdPointId>0?m.rcdPointName:QStringLiteral("未关联");
     case Child:return !r.childName.isEmpty()?r.childName
@@ -92,9 +99,41 @@ QVariant StationAutoModel::data(const QModelIndex &index,int role)const
 void StationAutoModel::load(QVector<StationAutoRow> rows,bool clearResults)
 {
     if(clearResults)for(auto &row:rows)clearResult(row);
-    beginResetModel();m_rows=std::move(rows);m_indexes.clear();m_passed=m_failed=m_received=0;
-    for(int i=0;i<m_rows.size();++i){m_indexes.insert(m_rows[i].mapping.masterPointId,i);count(m_rows[i],1);}
+    for(const auto &row:rows){
+        const int old=m_indexes.value(row.mapping.masterPointId,-1);
+        if(old>=0 && m_rows[old].mapping.scdReference!=row.mapping.scdReference)
+            m_live61850Values.remove(row.mapping.masterPointId);
+    }
+    beginResetModel();m_rows=std::move(rows);m_indexes.clear();m_idsByIoa.clear();m_passed=m_failed=m_received=0;
+    for(int i=0;i<m_rows.size();++i){m_indexes.insert(m_rows[i].mapping.masterPointId,i);if(m_rows[i].mapping.masterIoa>0)m_idsByIoa[quint32(m_rows[i].mapping.masterIoa)].append(m_rows[i].mapping.masterPointId);count(m_rows[i],1);}
     endResetModel();
+}
+void StationAutoModel::resetLiveValues(const QVector<int> &channels)
+{
+    m_liveChannels=channels;std::sort(m_liveChannels.begin(),m_liveChannels.end());
+    m_live104Values.clear();m_live61850Values.clear();m_liveValuesReady=true;
+    if(!m_rows.isEmpty())emit dataChanged(index(0,Local104Value),index(m_rows.size()-1,Local61850Value));
+}
+void StationAutoModel::clearLiveValues()
+{
+    if(!m_liveValuesReady)return;
+    m_liveValuesReady=false;m_liveChannels.clear();m_live104Values.clear();m_live61850Values.clear();
+    if(!m_rows.isEmpty())emit dataChanged(index(0,Local104Value),index(m_rows.size()-1,Local61850Value));
+}
+void StationAutoModel::receiveLiveValue(int channel,quint32 ioa,bool value)
+{
+    if(!m_liveValuesReady || !m_liveChannels.contains(channel))return;
+    for(int id:m_idsByIoa.value(ioa)){
+        if(m_live104Values[id].value(channel,false)==value)continue;
+        m_live104Values[id][channel]=value;const int row=m_indexes.value(id,-1);
+        if(row>=0)emit dataChanged(index(row,Local104Value),index(row,Local104Value));
+    }
+}
+void StationAutoModel::updateSimulatedValue(int masterId,bool value)
+{
+    if(!m_liveValuesReady || !m_indexes.contains(masterId) || m_live61850Values.value(masterId,false)==value)return;
+    m_live61850Values[masterId]=value;const int row=m_indexes.value(masterId);
+    emit dataChanged(index(row,Local61850Value),index(row,Local61850Value));
 }
 void StationAutoModel::count(const StationAutoRow &row,int delta)
 {
@@ -106,6 +145,7 @@ void StationAutoModel::updateRows(QVector<StationAutoRow> rows,bool clearResults
     QVector<int> changed;
     for(auto &row:rows){
         const int i=m_indexes.value(row.mapping.masterPointId,-1);if(i<0)continue;
+        if(m_rows[i].mapping.scdReference!=row.mapping.scdReference)m_live61850Values.remove(row.mapping.masterPointId);
         if(clearResults)clearResult(row);
         count(m_rows[i],-1);m_rows[i]=std::move(row);count(m_rows[i],1);changed.append(i);
     }

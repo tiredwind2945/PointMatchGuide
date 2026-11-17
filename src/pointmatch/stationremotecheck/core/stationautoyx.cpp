@@ -17,6 +17,10 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
         [this](quint64 request, PointMatchTransport::UpdateResult result) {
             if (!m_active || !request || request != m_request) return;
             m_request = 0;
+            if(result == PointMatchTransport::UpdateResult::Updated && m_current >= 0){
+                const bool output=m_phase==Phase::Action;
+                emit simulatedValueUpdated(m_points[m_current].mapping.masterPointId, output != m_points[m_current].input);
+            }
             if (m_stopping) {
                 record(m_current, stageName(), result == PointMatchTransport::UpdateResult::Updated ? "SKIP" : "FAIL",
                     m_stopReason + QStringLiteral("；在途更新已取得实际终态。"), m_seen.size(), m_startedAt);
@@ -26,27 +30,6 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
             if (!m_updateAccepted) settleWrite("FAIL", QStringLiteral("61850 更新未成功，本阶段不重发。"));
             else if (m_phase == Phase::Initializing || m_seen == m_channels)
                 settleWrite(m_error.isEmpty() ? "PASS" : "FAIL", m_error);
-        });
-    connect(transport, &PointMatchTransport::interrogationYxReceived, this,
-        [this](int channel, quint64 request, quint32 ioa, bool value, quint8 quality, const QDateTime &time) {
-            if (!m_active || m_stopping || !request || m_interrogations.value(channel) != request
-                || m_giDone.contains(channel) || !m_byIoa.contains(ioa)) return;
-            const int index = m_byIoa.value(ioa);
-            auto &values = m_giValues[channel];
-            values[index] = values.value(index, true) && !value && quality == 0;
-            PointMatchSoeSample sample;
-            sample.channel = channel; sample.ioa = ioa; sample.value = value; sample.quality = quality;
-            sample.sourceTime = time; sample.receivedTime = QDateTime::currentDateTimeUtc();
-            sample.cause = 20; sample.typeId = 1; sample.hasFullTimestamp = time.isValid();
-            emit sampleCaptured(sample, stageName());
-        });
-    connect(transport, &PointMatchTransport::interrogationFinished, this,
-        [this](int channel, quint64 request, bool success, const QString &) {
-            if (!m_active || m_stopping || !request || m_interrogations.value(channel) != request
-                || m_giDone.contains(channel)) return;
-            m_giDone.insert(channel);
-            if (success) m_giSuccessful.insert(channel);
-            if (m_giDone == m_channels) settleInterrogation();
         });
     connect(transport, &PointMatchTransport::channelStateChanged, this, [this] {
         if (!m_active) return;
@@ -112,12 +95,10 @@ QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRec
     return points;
 }
 
-bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout,
-                          int interrogationTimeout)
+bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout)
 {
     if (m_active || points.isEmpty() || points.size() > 10000 || channels.isEmpty()
-        || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000
-        || interrogationTimeout < 1 || interrogationTimeout > 600000) return false;
+        || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000) return false;
     QSet<int> ids; QHash<quint32, int> byIoa;
     for (int i = 0; i < points.size(); ++i) {
         const auto &point = points[i];
@@ -134,9 +115,9 @@ bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVect
     for (int channel : participating) if (channel < 0 || channel > 3) return false;
     m_points = points; m_channels = participating; m_byIoa = byIoa;
     if (!channelsReady()) return false;
-    m_interval = interval; m_timeout = timeout; m_interrogationTimeout = interrogationTimeout;
+    m_interval = interval; m_timeout = timeout;
     m_initialized.clear(); m_stages.clear(); m_stageTimes.clear(); m_seen.clear();
-    m_interrogations.clear(); m_request = 0; m_current = -1; m_nextInit = m_nextPoint = 0;
+    m_request = 0; m_current = -1; m_nextInit = m_nextPoint = 0;
     m_processed = 0;
     m_active = true; m_paused = m_stopping = m_finishing = m_pauseRequested = false;
     m_atBoundary = true; m_stopReason.clear(); m_phase = Phase::Initializing;
@@ -147,24 +128,20 @@ QString StationAutoYx::stageName() const
 {
     switch (m_phase) {
     case Phase::Initializing: return "INIT";
-    case Phase::Baseline: return "BASELINE";
     case Phase::Action: return "ACTION";
     case Phase::Reset: return "RESET";
-    case Phase::Final: return "FINAL";
     }
     return {};
 }
 QString StationAutoYx::phase() const
 {
     if (m_paused) return QStringLiteral("已暂停 · 分位边界，继续不重发已完成阶段");
-    if (finishing()) return QStringLiteral("正在结束本轮 · 完成本点合分及终态校核");
+    if (finishing()) return QStringLiteral("正在结束本轮 · 完成本点合分");
     if (pausing()) return QStringLiteral("正在暂停 · 完成本点合分后停止后续派发");
     switch (m_phase) {
     case Phase::Initializing: return QStringLiteral("正在将全部可执行遥信输出置分");
-    case Phase::Baseline: return QStringLiteral("正在总召确认全点分位基线");
     case Phase::Action: return QStringLiteral("逐点校核 · 置合并等待各通道反馈");
     case Phase::Reset: return QStringLiteral("逐点校核 · 置分并等待各通道反馈");
-    case Phase::Final: return QStringLiteral("正在总召校核全点最终分位");
     }
     return {};
 }
@@ -193,7 +170,7 @@ void StationAutoYx::schedule(int delayMs)
 }
 void StationAutoYx::advance()
 {
-    if (!m_active || m_paused || m_stopping || m_request || !m_interrogations.isEmpty()) return;
+    if (!m_active || m_paused || m_stopping || m_request) return;
     if (!channelsReady()) { interrupt(QStringLiteral("派发前参与通道或 61850 服务未就绪。")); return; }
     if (m_phase == Phase::Initializing) {
         if (m_finishing) { skipRemaining(); complete(true); return; }
@@ -204,17 +181,17 @@ void StationAutoYx::advance()
             if (m_initialized.isEmpty()) { interrupt(QStringLiteral("没有可执行的遥信点。")); return; }
             const int delay=m_stageElapsed.isValid()?int(qMax(qint64(0),qint64(m_interval)-m_stageElapsed.elapsed())):0;
             if(delay>0){schedule(delay);return;}
-            beginInterrogation(Phase::Baseline); return;
+            m_phase = Phase::Action; m_atBoundary = true; schedule(0); return;
         }
         write(m_nextInit, false); return;
     }
     if (m_phase == Phase::Reset) { write(m_nextPoint, false); return; }
     if (m_phase == Phase::Action) {
-        if (m_finishing) { skipRemaining(); beginInterrogation(Phase::Final); return; }
+        if (m_finishing) { skipRemaining(); complete(true); return; }
         while (m_nextPoint < m_points.size() && !m_initialized.contains(m_nextPoint)) {
             record(m_nextPoint, "CYCLE", "SKIP", m_points[m_nextPoint].error); ++m_nextPoint;
         }
-        if (m_nextPoint == m_points.size()) { beginInterrogation(Phase::Final); return; }
+        if (m_nextPoint == m_points.size()) { complete(true); return; }
         write(m_nextPoint, true);
     }
 }
@@ -288,50 +265,10 @@ void StationAutoYx::settleWrite(const QString &status, const QString &reason)
         ++m_nextPoint; m_phase = Phase::Action; m_atBoundary = true; schedule(delay);
     }
 }
-void StationAutoYx::beginInterrogation(Phase phase)
-{
-    m_phase = phase; m_current = -1; m_atBoundary = false;
-    m_giValues.clear(); m_giDone.clear(); m_giSuccessful.clear();
-    m_startedAt = QDateTime::currentDateTimeUtc(); m_deadlineTimer.start(m_interrogationTimeout);
-    for (int index : m_initialized) emit stageStarted(m_points[index].mapping.masterPointId, stageName());
-    for (int channel : m_channels) {
-        const auto request = m_transport->requestInterrogation(channel);
-        if (!request) { settleInterrogation(); return; }
-        m_interrogations[channel] = request;
-    }
-    emit changed();
-}
-void StationAutoYx::releaseInterrogations()
-{
-    const auto requests = m_interrogations; m_interrogations.clear();
-    for (auto it = requests.cbegin(); it != requests.cend(); ++it)
-        m_transport->releaseInterrogation(it.key(), it.value());
-}
-void StationAutoYx::settleInterrogation(bool timedOut)
-{
-    m_deadlineTimer.stop(); bool allPassed = true;
-    for (int index : m_initialized) {
-        int good = 0; QStringList issues;
-        for (int channel : m_channels) {
-            good += m_giSuccessful.contains(channel) && m_giValues.value(channel).value(index, false);
-            if (!m_giSuccessful.contains(channel)) issues.append(QStringLiteral("通道 %1 总召未成功结束").arg(channel+1));
-            else if (!m_giValues.value(channel).contains(index)) issues.append(QStringLiteral("通道 %1 总召缺点").arg(channel+1));
-            else if (!m_giValues.value(channel).value(index)) issues.append(QStringLiteral("通道 %1 分位状态或品质不符").arg(channel+1));
-        }
-        const bool passed = good == m_channels.size(); allPassed &= passed;
-        record(index, stageName(), passed ? "PASS" : timedOut ? "TIMEOUT" : "FAIL",
-            issues.join(QStringLiteral("；")), good, m_startedAt);
-    }
-    releaseInterrogations();
-    if (!allPassed) { interrupt(QStringLiteral("全点分位基线或最终态校核失败。")); return; }
-    if (m_phase == Phase::Final) { complete(true); return; }
-    m_phase = Phase::Action; m_atBoundary = true; schedule(0);
-}
 void StationAutoYx::checkDeadline()
 {
     if (!m_active || m_stopping) return;
     if (m_request) { interrupt(QStringLiteral("61850 更新回执超时，等待实际终态。")); return; }
-    if (!m_interrogations.isEmpty()) { settleInterrogation(true); return; }
     if (m_current >= 0) {
         QStringList missing, timestampIssues;
         for (int channel : m_channels) {
@@ -357,7 +294,7 @@ void StationAutoYx::skipRemaining()
 void StationAutoYx::complete(bool completed)
 {
     if (!m_active || m_request) return;
-    m_dispatchTimer.stop(); m_deadlineTimer.stop(); releaseInterrogations();
+    m_dispatchTimer.stop(); m_deadlineTimer.stop();
     if (!completed) skipRemaining();
     m_active = m_paused = m_pauseRequested = false;
     emit finished(completed, completed ? QStringLiteral("本轮输出 0→1→0 校核已收尾，请导入后台日志。")
@@ -368,7 +305,7 @@ void StationAutoYx::interrupt(const QString &reason)
 {
     if (!m_active || m_stopping) return;
     m_stopping = true; m_stopReason = reason;
-    m_dispatchTimer.stop(); m_deadlineTimer.stop(); releaseInterrogations();
+    m_dispatchTimer.stop(); m_deadlineTimer.stop();
     if (m_request) m_transport->cancelUpdate(m_request);
     else {
         if (m_current >= 0) record(m_current, stageName(), "SKIP", reason, m_seen.size(), m_startedAt);
@@ -380,7 +317,7 @@ void StationAutoYx::pause()
 {
     if (!m_active || m_stopping || m_finishing) return;
     m_pauseRequested = true;
-    if (m_atBoundary && !m_request && m_interrogations.isEmpty()) { m_dispatchTimer.stop(); m_paused = true; }
+    if (m_atBoundary && !m_request) { m_dispatchTimer.stop(); m_paused = true; }
     emit changed();
 }
 void StationAutoYx::resume()
@@ -398,7 +335,7 @@ void StationAutoYx::finishSending()
 {
     if (!m_active || m_stopping || m_finishing) return;
     m_finishing = true; m_pauseRequested = m_paused = false;
-    if (!m_request && m_interrogations.isEmpty() && m_current < 0
+    if (!m_request && m_current < 0
         && (m_phase==Phase::Initializing || !m_dispatchTimer.isActive())) {
         const int delay=m_phase==Phase::Initializing || !m_stageElapsed.isValid()?0
             :int(qMax(qint64(0),qint64(m_interval)-m_stageElapsed.elapsed()));

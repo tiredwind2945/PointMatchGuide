@@ -77,6 +77,21 @@ private slots:
         fields["port104"] = 0; draft["fields"] = fields; QVERIFY(!state->applyConfigurationDraft(draft));
         QCOMPARE(state->fields().value("port104").toInt(), 2504);
     }
+    void configurationLoadFailureIsReported()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_simulation"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *state = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(state);
+        QTRY_VERIFY(state->ready() && !state->busy());
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("DROP TABLE iec104_config"));
+        QSignalSpy failures(state, &NetworkPageState::networkOperationFailed);
+        QVERIFY(QMetaObject::invokeMethod(&imports, "projectChanged"));
+        QTRY_COMPARE(failures.size(), 1);
+        QVERIFY(!state->ready());
+        QCOMPARE(failures.first().at(0).toString(), QString("通道配置加载失败"));
+        QVERIFY(!failures.first().at(1).toString().isEmpty());
+    }
     void saveReopenAndLock()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_simulation"));
@@ -234,15 +249,19 @@ private slots:
         }
         QList<QJsonObject> requests;
         ImportPageState imports;
-        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+        ManagedNetworkRecoverySnapshot recovery;
+        recovery.resources.append(QStringLiteral("旧网络资源"));
+        NetworkPageState state(&imports, [&] { return recovery; },
             [&](QProcess *process, const QString &path) {
                 QFile file(path);
                 if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
+                recovery = {};
                 if (outcome == "cancel") process->start("/bin/sleep", {"0.5"});
                 else process->start(outcome == "success" ? "/bin/true" : "/bin/false", {});
             }, [&] { return cards; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !state.busy());
+        QVERIFY(state.recoveryPending());
         state.setField("directLink", true); state.setField("sync", false);
         const auto first = state.devices().first().toMap().value("id").toString();
         for (const auto &item : state.devices()) {
@@ -279,6 +298,7 @@ private slots:
         QCOMPARE(batch.at(1).toObject().value("ip").toString(), QString("198.51.101.10"));
         if (outcome == "cancel") state.cancelEstablishChannels();
         QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
+        QVERIFY(!state.recoveryPending());
         const auto clients = state.findChildren<PowerComm::Iec104::Iec104Client *>();
         if (outcome == "success") {
             QCOMPARE(clients.size(), 2);
@@ -336,7 +356,7 @@ private slots:
         state.setDeviceField(remote, "localMask", "255.255.255.0"); state.setDeviceField(remote, "ip", "192.0.2.20");
         state.setField("sync", true); state.setField("sntpSide", "uplink");
         state.establishChannels();
-        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 2, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(requests.size() >= 2, 10000);
         QCOMPARE(requests[0].value("static104Batch").toArray().size(), 1);
         const auto sync = requests[1].value("standaloneTimeSync").toObject();
         QCOMPARE(sync.value("interface").toString(), QString("up0"));

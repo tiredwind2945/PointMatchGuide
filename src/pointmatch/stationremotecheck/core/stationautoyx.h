@@ -31,19 +31,16 @@ struct StationAutoYxProgress {
     QString currentPointName;
 };
 
-// Output sequence: initialize every executable point to 0, verify the baseline,
-// then perform each point's 1 -> 0 cycle and verify the final all-zero state.
+// Initialize executable outputs to 0, then perform each point's 1 -> 0 cycle.
 class StationAutoYx final : public QObject
 {
     Q_OBJECT
 public:
-    static constexpr int DefaultInterrogationTimeoutMs = 30000;
     explicit StationAutoYx(PointMatchTransport *transport, QObject *parent = nullptr);
     // A null transport validates static routing without reading live model values.
     static QVector<StationAutoYxPoint> prepare(const QVector<PointMappingRecord> &, PointMatchTransport *,
                                               const QHash<int, int> &childMembers = {});
-    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs,
-               int interrogationTimeoutMs = DefaultInterrogationTimeoutMs);
+    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs);
     bool active() const { return m_active; }
     bool paused() const { return m_paused; }
     bool pausing() const { return m_pauseRequested && !m_paused && !m_finishing && m_active; }
@@ -58,12 +55,13 @@ public:
 signals:
     void stageStarted(int masterId, const QString &stage);
     void dispatched(int masterId, bool input, bool expected, const QString &stage);
+    void simulatedValueUpdated(int masterId, bool value);
     void sampleCaptured(const PointMatchSoeSample &sample, const QString &stage);
     void resultReady(const StationAutoYxResult &result);
     void finished(bool completed, const QString &reason);
     void changed();
 private:
-    enum class Phase { Initializing, Baseline, Action, Reset, Final };
+    enum class Phase { Initializing, Action, Reset };
     QString stageName() const;
     bool channelsReady() const;
     void advance();
@@ -71,9 +69,6 @@ private:
     void write(int index, bool output);
     void receive(const PointMatchSoeSample &sample);
     void settleWrite(const QString &status, const QString &reason = {});
-    void beginInterrogation(Phase phase);
-    void settleInterrogation(bool timedOut = false);
-    void releaseInterrogations();
     void checkDeadline();
     void record(int index, const QString &stage, const QString &status, const QString &reason,
                 int received = 0, const QDateTime &startedAt = {});
@@ -82,13 +77,11 @@ private:
     void interrupt(const QString &reason);
     PointMatchTransport *m_transport;
     QVector<StationAutoYxPoint> m_points;
-    QSet<int> m_channels, m_initialized, m_seen, m_giDone, m_giSuccessful;
+    QSet<int> m_channels, m_initialized, m_seen;
     QHash<quint32, int> m_byIoa;
     QHash<int, QString> m_stages;
     QHash<int, QDateTime> m_stageTimes;
     QHash<int, QDateTime> m_earlierSourceTimes;
-    QHash<int, quint64> m_interrogations;
-    QHash<int, QHash<int, bool>> m_giValues;
     QTimer m_dispatchTimer, m_deadlineTimer;
     QElapsedTimer m_stageElapsed;
     QDateTime m_startedAt;
@@ -98,7 +91,6 @@ private:
     int m_nextInit = 0, m_nextPoint = 0, m_current = -1;
     int m_processed = 0;
     int m_interval = 200, m_timeout = 5000;
-    int m_interrogationTimeout = DefaultInterrogationTimeoutMs;
     bool m_active = false, m_paused = false, m_stopping = false, m_finishing = false;
     bool m_pauseRequested = false, m_atBoundary = true, m_updateAccepted = false;
 };

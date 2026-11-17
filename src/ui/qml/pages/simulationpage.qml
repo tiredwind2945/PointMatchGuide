@@ -280,14 +280,14 @@ Column {
         width: page.width
         height: Math.max(320, viewport.availableHeight - taskCard.height - page.spacing)
         colors: page.colors; tableModel: page.automatic.table
-        widths: [100,260,100,220,260,140,220,200,150,350,110,130,300,300,190]
+        widths: [100,260,130,130,100,220,260,140,220,200,150,350,110,130,300,300,190]
         frozenColumnCount: 2
-        defaultHiddenColumns: ({9: true,10: true,11: true,12: true,13: true})
-        alwaysVisibleColumns: [14]
-        choiceColumn: 4
+        defaultHiddenColumns: ({11: true,12: true,13: true,14: true,15: true})
+        alwaysVisibleColumns: [16]
+        choiceColumn: 6
         choicePopupWidth: 600
         editable: page.automatic.canConfigure
-        statusColumn: 6
+        statusColumn: 8
         statusIcons: true
         availabilityIndicators: false
         highlightedKey: followCurrent.checked && page.followPointId > 0 ? String(page.followPointId) : ""

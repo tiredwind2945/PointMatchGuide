@@ -189,6 +189,8 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
             emit receiversChanged();
         }
         emit changed();
+        if (!m_ready && !m_message.isEmpty())
+            emit networkOperationFailed(QStringLiteral("通道配置加载失败"), m_message);
     });
     connect(&m_saver, &QFutureWatcher<QString>::finished, this, [this] {
         m_busy = false;
@@ -198,7 +200,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         if (!error.isEmpty()) {
             setMessage(m_saveServer, error);
             if (m_saveStartup) { cancelStartup(); m_startupFailed = true; m_startupStatus = QStringLiteral("配置保存失败"); m_startupDetail = error; }
-            emit serviceStartupAborted(); emit changed(); return;
+            emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("通道配置保存失败"), error);
+            return;
         }
         if (m_saveStartup && (!startupInProgress() || !canOperate() || parametersFrozen())) {
             cancelStartup();
@@ -245,13 +249,16 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(&m_clientNetwork, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr, const QString &text) {
         m_busy = false;
+        refreshRecovery();
         setMessage(false, text);
         if (m_cancelingStartup) { emit changed(); return; }
         if (!ok) {
             m_applied104 = {}; m_applied104Batch = {};
             cancelStartup(); m_startupFailed = true; m_startupStatus = QStringLiteral("104 网络配置失败");
             m_startupDetail = text;
-            emit serviceStartupAborted(); emit changed(); return;
+            emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("104 网络配置失败"), text);
+            return;
         }
         const auto &c = m_config.client;
         m_applied104 = NetworkStaticConfiguration::encode({c.netcard, c.ip, c.mask, c.gateway});
@@ -279,7 +286,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         if (!ok) {
             setMessage(false, text); cancelStartup(); m_startupFailed = true;
             m_startupStatus = QStringLiteral("SNTP 对时失败"); m_startupDetail = text;
-            emit serviceStartupAborted(); emit changed(); return;
+            emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), text);
+            return;
         }
         m_timeSyncActive = true;
         if (m_saveStartup && m_startupStage == StartupStage::Network104 && m_startServerAfterNetwork) {
@@ -308,6 +317,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         else { m_serverStarting = false; m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理"); }
         refreshRecovery();
         emit changed();
+        if (!ok) emit networkOperationFailed(m_restore ? QStringLiteral("网络清理失败") : QStringLiteral("61850 网络配置失败"), text);
     });
     refreshInterfaces();
 }
@@ -460,7 +470,10 @@ void NetworkPageState::start104ClientsOrTimeSync()
     const auto error = resolveTimeSync(&sync);
     if (!error.isEmpty()) {
         setMessage(false, error); cancelStartup(); m_startupFailed = true;
-        emit serviceStartupAborted(); emit changed(); return;
+        m_startupStatus = QStringLiteral("SNTP 对时失败"); m_startupDetail = error;
+        emit serviceStartupAborted(); emit changed();
+        emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), error);
+        return;
     }
     if (!serverSupported() && sync.enabled && !m_timeSyncActive) {
         m_busy = true;
@@ -492,7 +505,10 @@ void NetworkPageState::startServerOrIndependentTimeSync()
         const auto error = resolveTimeSync(&sync);
         if (!error.isEmpty()) {
             setMessage(false, error); cancelStartup(); m_startupFailed = true;
-            emit serviceStartupAborted(); emit changed(); return;
+            m_startupStatus = QStringLiteral("SNTP 对时失败"); m_startupDetail = error;
+            emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), error);
+            return;
         }
         m_busy = true;
         setMessage(false, QStringLiteral("正在启动 SNTP 对时…"));
@@ -557,19 +573,23 @@ void NetworkPageState::start104Network()
         }
         return;
     }
-    bool serverCardInUse = false;
-    if (activeServer()) for (const auto &network : settings) for (const auto &leg : m_plan.legs) {
-        if (leg.carrier == network.netcard) serverCardInUse = true;
-        for (const auto &peer : leg.peers) if (peer.interfaceName == network.netcard) serverCardInUse = true;
-    }
-    if (active104() || serverCardInUse) {
-        setMessage(false, QStringLiteral("所选网卡上的通信正在运行，请先断开通道，再应用 104 静态网络配置。"));
-        cancelStartup(); m_startupFailed = true; emit serviceStartupAborted(); emit changed(); return;
+    if (active104() || activeServer()) {
+        setMessage(false, QStringLiteral("通信正在运行，请先断开通道，再应用 104 静态网络配置。"));
+        cancelStartup(); m_startupFailed = true;
+        m_startupStatus = QStringLiteral("104 网络配置失败"); m_startupDetail = m_clientMessage;
+        emit serviceStartupAborted(); emit changed();
+        emit networkOperationFailed(QStringLiteral("104 网络配置失败"), m_clientMessage);
+        return;
     }
     m_busy = true;
     setMessage(false, QStringLiteral("正在应用 104 静态网络配置…"));
     if (!settings.isEmpty()) m_clientNetwork.startStatic104Batch(settings);
-    else { m_busy = false; setMessage(false, QStringLiteral("没有可用的 104 网络配置。")); cancelStartup(); emit serviceStartupAborted(); }
+    else {
+        m_busy = false; setMessage(false, QStringLiteral("没有可用的 104 网络配置。"));
+        cancelStartup(); m_startupFailed = true;
+        m_startupStatus = QStringLiteral("104 网络配置失败"); m_startupDetail = m_clientMessage;
+        emit serviceStartupAborted(); emit networkOperationFailed(QStringLiteral("104 网络配置失败"), m_clientMessage);
+    }
     emit changed();
 }
 NetworkPageState::~NetworkPageState()
