@@ -430,7 +430,7 @@ private slots:
                 QFile inspect(path);
                 const auto requestObject = inspect.open(QIODevice::ReadOnly)
                     ? QJsonDocument::fromJson(inspect.readAll()).object() : QJsonObject{};
-                if (requestObject.contains("static104Batch")) { process->start("/bin/true", {}); return; }
+                if (requestObject.contains("static104Batch") && !requestObject.value("combined").toBool()) { process->start("/bin/true", {}); return; }
                 ++helperCalls;
                 if (scenario != "helper-failure") {
                     QFile request(path);
@@ -545,7 +545,7 @@ private slots:
                 QFile inspect(path);
                 const auto requestObject = inspect.open(QIODevice::ReadOnly)
                     ? QJsonDocument::fromJson(inspect.readAll()).object() : QJsonObject{};
-                if (requestObject.contains("static104Batch")) { process->start("/bin/true", {}); return; }
+                if (requestObject.contains("static104Batch") && !requestObject.value("combined").toBool()) { process->start("/bin/true", {}); return; }
                 if (!helperFailure) {
                     QFile request(path);
                     if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
@@ -660,6 +660,15 @@ int main(int argc, char **argv)
 {
     if (argc >= 4 && QByteArray(argv[1]) == "--fake-network-helper") {
         QCoreApplication app(argc, argv);
+        QFile request(QString::fromLocal8Bit(argv[3]));
+        if (request.open(QIODevice::ReadOnly)) {
+            const auto object = QJsonDocument::fromJson(request.readAll()).object();
+            if (object.value("combined").toBool() && !object.value("static104Batch").toArray().isEmpty()) {
+                std::fputs("{\"event\":\"combinedStage\",\"stage\":\"104\"}\n", stdout); std::fflush(stdout);
+                char reply[32] = {};
+                if (!std::fgets(reply, sizeof(reply), stdin) || QByteArray(reply).trimmed() != "continue") return 1;
+            }
+        }
         if (QByteArray(argv[2]) == "failure") { std::fputs("simulated helper failure", stderr); return 1; }
         if (QByteArray(argv[2]) == "slow") QThread::msleep(400);
         std::fputs("{}", stdout); std::fflush(stdout); return 0;

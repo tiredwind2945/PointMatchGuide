@@ -299,6 +299,8 @@ private:
     bool m_editFailedConfiguration = false;
     bool m_saveStartup = false;
     bool m_startServerAfterNetwork = false;
+    bool m_combinedStartup = false, m_combined104Applied = false, m_combinedSyncPending = false;
+    bool m_combined104Only = false, m_combined104OnlyApplied = false;
     bool m_timeSyncActive = false;
     QJsonObject m_applied104;
     QJsonArray m_applied104Batch;

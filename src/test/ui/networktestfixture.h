@@ -29,7 +29,9 @@ inline ImportPageState::NetworkFactory factory(QList<QJsonObject> *requests = nu
                 const auto request = file.open(QIODevice::ReadOnly)
                     ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
                 if (requests) requests->append(request);
-                process->start(request.value("static104Batch").isArray() ? "/bin/true" : "/bin/false", {});
+                if (request.value("combined").toBool())
+                    process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply; exit 1"});
+                else process->start(request.value("static104Batch").isArray() ? "/bin/true" : "/bin/false", {});
             }, [client, server] { return QVector<NetworkInterfaceInfo>{client, server}; });
     };
 }

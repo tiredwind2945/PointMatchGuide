@@ -12,13 +12,79 @@
 #include <QDebug>
 #include <cstdio>
 
+namespace {
+bool advanceCombined(const QString &stage)
+{
+    const auto event = QJsonDocument(QJsonObject{{"event", "combinedStage"}, {"stage", stage}})
+                           .toJson(QJsonDocument::Compact) + '\n';
+    std::fwrite(event.constData(), 1, size_t(event.size()), stdout);
+    std::fflush(stdout);
+    char command[32] = {};
+    return std::fgets(command, sizeof(command), stdin) && QByteArray(command).trimmed() == "continue";
+}
+}
+
+QString ReceiverNetworkHelper::runCombinedPrelude(bool needs104, bool needsSync, const CombinedPrelude &operations)
+{
+    if ((needs104 && !operations.apply104) || (needsSync && !operations.synchronize) || !operations.advance)
+        return QStringLiteral("联合网络操作不可用。");
+    if (needs104) {
+        const auto error = operations.apply104();
+        if (!error.isEmpty()) return error;
+        if (!operations.advance(QStringLiteral("104"))) return QStringLiteral("网络操作已取消。");
+    }
+    if (needsSync) {
+        const auto error = operations.synchronize();
+        if (!error.isEmpty()) return error;
+        if (!operations.advance(QStringLiteral("timesync"))) return QStringLiteral("网络操作已取消。");
+    }
+    return {};
+}
+
 int runReceiverNetworkHelper(const QString &requestPath)
 {
     QFile request(requestPath);
     if (!request.open(QIODevice::ReadOnly) || request.size() > 1024 * 1024)
         return 1;
     const auto object = QJsonDocument::fromJson(request.readAll()).object();
-    if (object.contains("static104Batch")) {
+    if ((object.contains("combined") && !object.value("combined").isBool())
+        || (object.contains("combined104Only") && !object.value("combined104Only").isBool())
+        || (object.value("combined").toBool() && object.value("combined104Only").toBool())
+        || (object.value("combined104Only").toBool() && (object.contains("plan") || object.contains("socket")
+            || object.contains("restore") || object.contains("timeSync") || object.contains("independentTimeSync")))
+        || (object.value("combined").toBool() && object.contains("standaloneTimeSync"))) {
+        qWarning().noquote() << QStringLiteral("联合网络请求类型不合法。"); return 1;
+    }
+    if (object.value("combined104Only").toBool()) {
+        const auto rows = object.value("static104Batch");
+        Iec61850TimeSyncConfig sync;
+        if (!rows.isArray() || rows.toArray().isEmpty() || rows.toArray().size() > 4
+            || !object.value("standaloneTimeSync").isObject()
+            || !Iec61850TimeSyncConfigPolicy::decode(object.value("standaloneTimeSync").toObject(), &sync)
+            || !sync.enabled || !Iec61850TimeSyncConfigPolicy::validateInput(sync, true, {}).isEmpty()) {
+            qWarning().noquote() << QStringLiteral("104 网络与对时请求不合法。"); return 1;
+        }
+        QVector<NetworkStaticConfiguration::Settings> settings;
+        for (const auto &row : rows.toArray()) {
+            NetworkStaticConfiguration::Settings item;
+            if (!row.isObject() || !NetworkStaticConfiguration::decode(row.toObject(), &item)) {
+                qWarning().noquote() << QStringLiteral("104 批量网络请求不合法。"); return 1;
+            }
+            settings.append(item);
+        }
+        ManagedNetworkFeedback feedback;
+        const ReceiverNetworkHelper::CombinedPrelude operations{
+            [&] { return LinuxReceiverNetworkExecutor::applyStatic104(settings); },
+            [&] { return Iec61850TimeSyncService::synchronizeSystemClock(sync, {}, &feedback); },
+            advanceCombined};
+        const auto error = ReceiverNetworkHelper::runCombinedPrelude(true, true, operations);
+        if (!error.isEmpty()) { qWarning().noquote() << error; return 1; }
+        const auto ready = ContinuousSntpRunner::encodeEvent(QStringLiteral("ready"), feedback);
+        std::fwrite(ready.constData(), 1, size_t(ready.size()), stdout); std::fflush(stdout);
+        return ContinuousSntpRunner::run(sync, {});
+    }
+    const bool combined = object.value("combined").toBool();
+    if (object.contains("static104Batch") && !combined) {
         const auto rows = object.value("static104Batch");
         if (!rows.isArray() || rows.toArray().isEmpty() || rows.toArray().size() > 4) {
             qWarning().noquote() << QStringLiteral("104 批量网络请求不合法。");
@@ -73,6 +139,8 @@ int runReceiverNetworkHelper(const QString &requestPath)
     }
     ReceiverNetworkPlan plan;
     Iec61850TimeSyncConfig timeSync;
+    Iec61850TimeSyncConfig independentTimeSync;
+    QVector<NetworkStaticConfiguration::Settings> combined104;
     const bool restore = object.value("restore").toBool();
     const QString dhcpInterface = object.value("dhcpInterface").toString();
     if (!object.value("restore").isBool()
@@ -90,7 +158,42 @@ int runReceiverNetworkHelper(const QString &requestPath)
         qWarning() << "接收方网络请求不合法";
         return 1;
     }
+    if (combined) {
+        const auto rows = object.value("static104Batch");
+        if (restore || !rows.isArray() || rows.toArray().size() > 4
+            || !object.value("independentTimeSync").isObject()
+            || !Iec61850TimeSyncConfigPolicy::decode(object.value("independentTimeSync").toObject(), &independentTimeSync)
+            || !Iec61850TimeSyncConfigPolicy::validateInput(independentTimeSync, true, {}).isEmpty()
+            || (timeSync.enabled && independentTimeSync.enabled)
+            || (rows.toArray().isEmpty() && !independentTimeSync.enabled)
+            || (!object.value("socket").toString().isEmpty()
+                && (object.value("port").toInt() < 1 || object.value("port").toInt() >= 1024))) {
+            qWarning().noquote() << QStringLiteral("联合网络请求不合法。");
+            return 1;
+        }
+        for (const auto &row : rows.toArray()) {
+            NetworkStaticConfiguration::Settings item;
+            if (!row.isObject() || !NetworkStaticConfiguration::decode(row.toObject(), &item)) {
+                qWarning().noquote() << QStringLiteral("104 批量网络请求不合法。");
+                return 1;
+            }
+            combined104.append(item);
+        }
+    }
     ManagedNetworkFeedback feedback;
+    QJsonObject independentSyncFeedback;
+    if (combined) {
+        const ReceiverNetworkHelper::CombinedPrelude operations{
+            [&] { return LinuxReceiverNetworkExecutor::applyStatic104(combined104); },
+            [&] {
+                const auto error = Iec61850TimeSyncService::synchronizeSystemClock(independentTimeSync, {}, &feedback);
+                if (!error.isEmpty()) return error;
+                independentSyncFeedback = feedback.timeSync;
+                return QString();
+            }, advanceCombined};
+        const auto error = ReceiverNetworkHelper::runCombinedPrelude(!combined104.isEmpty(), independentTimeSync.enabled, operations);
+        if (!error.isEmpty()) { qWarning().noquote() << error; return 1; }
+    }
     const auto finishStartup = [&]() -> QString {
         auto error = Iec61850TimeSyncService::synchronizeSystemClock(timeSync, plan, &feedback);
         if (!error.isEmpty()) return QStringLiteral("对时失败，未启动 61850 服务：") + error;
@@ -105,6 +208,7 @@ int runReceiverNetworkHelper(const QString &requestPath)
     const bool rebuild = !restore && plan.rebuildInterfaces;
     QString error = LinuxReceiverNetworkExecutor::apply(plan, restore, &feedback,
         rebuild ? std::function<QString()>(finishStartup) : std::function<QString()>());
+    if (independentTimeSync.enabled) feedback.timeSync = independentSyncFeedback;
     if (error.isEmpty() && !dhcpInterface.isEmpty()) {
         error = feedback.warnings.isEmpty()
             ? NetworkDhcpConfiguration::apply(dhcpInterface).error
@@ -127,7 +231,7 @@ int runReceiverNetworkHelper(const QString &requestPath)
     }
     if (!error.isEmpty())
         qWarning().noquote() << error;
-    if (!error.isEmpty() || restore || !timeSync.enabled) {
+    if (!error.isEmpty() || restore || (!timeSync.enabled && !independentTimeSync.enabled)) {
         const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
         std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
         return error.isEmpty() ? 0 : 1;
@@ -138,5 +242,6 @@ int runReceiverNetworkHelper(const QString &requestPath)
         QStringLiteral("ready"), feedback);
     std::fwrite(ready.constData(), 1, size_t(ready.size()), stdout);
     std::fflush(stdout);
-    return ContinuousSntpRunner::run(timeSync, plan);
+    return independentTimeSync.enabled ? ContinuousSntpRunner::run(independentTimeSync, {})
+                                       : ContinuousSntpRunner::run(timeSync, plan);
 }

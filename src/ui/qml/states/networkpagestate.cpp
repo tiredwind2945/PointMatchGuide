@@ -158,6 +158,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     connect(this, &NetworkPageState::serviceStartupAborted, this, [this] {
         if (!active104() && !activeServer() && m_timeSyncActive) {
             m_timeSync.stopTimeSync();
+            m_clientNetwork.stopTimeSync();
             m_timeSyncActive = false;
         }
         if (!startupInProgress()) return;
@@ -247,19 +248,39 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
         emit changed();
         emit settingsSaveFinished(error, false);
     });
+    connect(&m_clientNetwork, &QmlNetworkOperation::combinedStageCompleted, this, [this](const QString &stage) {
+        if (!m_combined104Only) return;
+        if (stage == QLatin1String("104")) {
+            m_combined104OnlyApplied = true;
+            const auto &c = m_config.client;
+            m_applied104 = NetworkStaticConfiguration::encode({c.netcard, c.ip, c.mask, c.gateway});
+            m_applied104Batch = {};
+            for (const auto &settings : clientNetworkSettings()) m_applied104Batch.append(NetworkStaticConfiguration::encode(settings));
+        }
+        const bool proceed = !m_cancelingStartup && (!m_saveStartup || startupInProgress()) && canOperate() && !parametersFrozen();
+        m_clientNetwork.continueCombined(proceed);
+        if (!proceed && !m_cancelingStartup && startupInProgress()) cancelStartupOperation();
+    });
+    connect(&m_clientNetwork, &QmlNetworkOperation::timeSyncStatus, this, [this](const QString &text) { m_timeSyncStatus = text; emit changed(); });
+    connect(&m_clientNetwork, &QmlNetworkOperation::timeSyncStopped, this, [this] { m_timeSyncActive = false; emit changed(); });
     connect(&m_clientNetwork, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr, const QString &text) {
         m_busy = false;
+        const bool combinedOnly = m_combined104Only;
+        const bool applied = m_combined104OnlyApplied;
+        m_combined104Only = false;
         refreshRecovery();
         setMessage(false, text);
-        if (m_cancelingStartup) { emit changed(); return; }
+        if (m_cancelingStartup) { if (combinedOnly) m_clientNetwork.stopTimeSync(); emit changed(); return; }
         if (!ok) {
-            m_applied104 = {}; m_applied104Batch = {};
-            cancelStartup(); m_startupFailed = true; m_startupStatus = QStringLiteral("104 网络配置失败");
+            if (!combinedOnly || !applied) { m_applied104 = {}; m_applied104Batch = {}; }
+            const auto title = combinedOnly && applied ? QStringLiteral("SNTP 对时失败") : QStringLiteral("104 网络配置失败");
+            cancelStartup(); m_startupFailed = true; m_startupStatus = title;
             m_startupDetail = text;
             emit serviceStartupAborted(); emit changed();
-            emit networkOperationFailed(QStringLiteral("104 网络配置失败"), text);
+            emit networkOperationFailed(title, text);
             return;
         }
+        if (combinedOnly) m_timeSyncActive = true;
         const auto &c = m_config.client;
         m_applied104 = NetworkStaticConfiguration::encode({c.netcard, c.ip, c.mask, c.gateway});
         m_applied104Batch = {};
@@ -273,6 +294,21 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(&m_network, &QmlNetworkOperation::timeSyncStatus, this, [this](const QString &text) {
         m_timeSyncStatus = text; emit changed();
+    });
+    connect(&m_network, &QmlNetworkOperation::combinedStageCompleted, this, [this](const QString &stage) {
+        if (!m_combinedStartup) return;
+        if (stage == QLatin1String("104")) {
+            m_combined104Applied = true;
+            const auto &c = m_config.client;
+            m_applied104 = NetworkStaticConfiguration::encode({c.netcard, c.ip, c.mask, c.gateway});
+            m_applied104Batch = {};
+            for (const auto &settings : clientNetworkSettings()) m_applied104Batch.append(NetworkStaticConfiguration::encode(settings));
+        } else if (stage == QLatin1String("timesync")) m_combinedSyncPending = false;
+        const bool proceed = !m_cancelingStartup && startupInProgress() && canOperate() && !parametersFrozen();
+        if (proceed && !m_combinedSyncPending) m_startupStage = StartupStage::Server;
+        m_network.continueCombined(proceed);
+        if (!proceed && !m_cancelingStartup && startupInProgress()) cancelStartupOperation();
+        emit changed();
     });
     connect(&m_timeSync, &QmlNetworkOperation::timeSyncStatus, this, [this](const QString &text) {
         m_timeSyncStatus = text; emit changed();
@@ -301,6 +337,10 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
     });
     connect(&m_network, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr socket, const QString &text) {
         m_busy = false; setMessage(true, text);
+        const bool combined = m_combinedStartup;
+        const QString failureTitle = combined && !m_combined104Applied ? QStringLiteral("104 网络配置失败")
+            : combined && m_combinedSyncPending ? QStringLiteral("SNTP 对时失败") : QStringLiteral("61850 网络配置失败");
+        m_combinedStartup = false; m_combinedSyncPending = false;
         if (m_cancelingStartup) {
 #ifdef Q_OS_UNIX
             if (socket >= 0) ::close(int(socket));
@@ -309,15 +349,21 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
             m_network.stopTimeSync();
             refreshRecovery(); emit changed(); return;
         }
+        if (combined && !ok) {
+            if (!m_combined104Applied) { m_applied104 = {}; m_applied104Batch = {}; }
+            cancelStartup(); m_startupFailed = true;
+            m_startupStatus = failureTitle; m_startupDetail = text;
+            if (failureTitle != QLatin1String("61850 网络配置失败")) setMessage(false, text);
+        }
         m_serverStartupFailed = !ok && !m_restore;
         if (!ok && !m_restore)
             logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("网络准备失败，服务未启动"), text, QStringLiteral("error"), {}, QStringLiteral("本机网络准备"));
-        if (ok && !m_restore) launchServer(socket);
+        if (ok && !m_restore) { if (combined) m_startupStage = StartupStage::Server; launchServer(socket); }
         else if (!ok) { m_serverStarting = false; m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务"); emit serviceStartupAborted(); }
         else { m_serverStarting = false; m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理"); }
         refreshRecovery();
         emit changed();
-        if (!ok) emit networkOperationFailed(m_restore ? QStringLiteral("网络清理失败") : QStringLiteral("61850 网络配置失败"), text);
+        if (!ok) emit networkOperationFailed(m_restore ? QStringLiteral("网络清理失败") : failureTitle, text);
     });
     refreshInterfaces();
 }
@@ -500,6 +546,11 @@ bool NetworkPageState::requiresIndependentTimeSync() const
 
 void NetworkPageState::startServerOrIndependentTimeSync()
 {
+    if (m_saveStartup && m_startServerAfterNetwork && requiresIndependentTimeSync() && !m_timeSyncActive) {
+        m_startupStage = StartupStage::Server;
+        save(true, true, true);
+        return;
+    }
     if (requiresIndependentTimeSync() && !m_timeSyncActive) {
         Iec61850TimeSyncConfig sync;
         const auto error = resolveTimeSync(&sync);
@@ -583,7 +634,38 @@ void NetworkPageState::start104Network()
     }
     m_busy = true;
     setMessage(false, QStringLiteral("正在应用 104 静态网络配置…"));
-    if (!settings.isEmpty()) m_clientNetwork.startStatic104Batch(settings);
+    if (!settings.isEmpty() && m_saveStartup && m_startServerAfterNetwork) {
+        Iec61850TimeSyncConfig independentSync;
+        if (requiresIndependentTimeSync()) {
+            const auto error = resolveTimeSync(&independentSync);
+            if (!error.isEmpty()) {
+                m_busy = false; cancelStartup(); m_startupFailed = true;
+                setMessage(false, error); emit serviceStartupAborted(); emit changed();
+                emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), error);
+                return;
+            }
+        }
+        m_combinedStartup = true; m_combined104Applied = false; m_combinedSyncPending = independentSync.enabled;
+        m_restore = false; m_serverStartupFailed = false; m_serverStarting = true;
+        m_mmsRunDirectory = m_imports->projectDirectory();
+        logMmsEvent({}, QStringLiteral("service"), QStringLiteral("服务"), QStringLiteral("正在准备网络并启动服务"),
+                    mmsStartupDetail(m_config.server.mmsPort, mmsBindings(m_config, m_selectedIeds)),
+                    QStringLiteral("info"), {}, QStringLiteral("本机网络准备"));
+        m_network.startCombined(settings, m_plan, m_sync, independentSync, quint16(m_config.server.mmsPort));
+    }
+    else if (!settings.isEmpty() && !serverSupported() && !m_timeSyncActive
+             && Iec61850TimeSyncConfigPolicy::isEnabledMode(m_config.server.timeSync)) {
+        Iec61850TimeSyncConfig sync;
+        const auto error = resolveTimeSync(&sync);
+        if (!error.isEmpty()) {
+            m_busy = false; cancelStartup(); m_startupFailed = true;
+            setMessage(false, error); emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), error); return;
+        }
+        m_combined104Only = true; m_combined104OnlyApplied = false;
+        m_clientNetwork.startCombined104(settings, sync);
+    }
+    else if (!settings.isEmpty()) m_clientNetwork.startStatic104Batch(settings);
     else {
         m_busy = false; setMessage(false, QStringLiteral("没有可用的 104 网络配置。"));
         cancelStartup(); m_startupFailed = true;
@@ -600,6 +682,7 @@ NetworkPageState::~NetworkPageState()
     if (m_server) m_server->shutdownAndWait(10000);
     m_network.stopTimeSync();
     m_timeSync.stopTimeSync();
+    m_clientNetwork.stopTimeSync();
 }
 bool NetworkPageState::active104() const
 {
@@ -698,7 +781,7 @@ void NetworkPageState::establishChannels()
     m_startupStage = startClient || syncBeforeServer ? StartupStage::Network104 : StartupStage::Server;
     emit serviceStartupStarted();
     if (syncBeforeServer) { m_saveStartup = true; startServerOrIndependentTimeSync(); }
-    else save(!startClient, true, !startClient && startMms);
+    else save(!startClient, true, startMms);
 }
 void NetworkPageState::advanceStartup()
 {
@@ -754,10 +837,12 @@ void NetworkPageState::cancelStartupOperation()
     m_startupStatus = QStringLiteral("正在取消建立通道");
     m_startupDetail = QStringLiteral("等待已开始的操作收尾，未开始的阶段不会执行。");
     m_imports->accounts()->invalidate(this);
+    if (m_combinedStartup) m_network.continueCombined(false);
+    if (m_combined104Only) m_clientNetwork.continueCombined(false);
     emit serviceStartupAborted();
     for (auto *client : m_clients) if (client && client->state() == Client104::Connecting) client->disconnect();
     if (m_server && m_server->isRunning() && m_serverStarting) m_server->stopServer();
-    if (!active104() && !activeServer()) { m_timeSync.stopTimeSync(); m_timeSyncActive = false; }
+    if (!active104() && !activeServer()) { m_timeSync.stopTimeSync(); m_clientNetwork.stopTimeSync(); m_timeSyncActive = false; }
     emit changed();
 }
 void NetworkPageState::settleChannelOperation()
@@ -1723,7 +1808,7 @@ void NetworkPageState::disconnect104()
     if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kMasterStationSimulation)) { emit servicesStopRequested(); return; }
     m_imports->accounts()->invalidate(this); m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
-    m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed(); }
+    m_timeSync.stopTimeSync(); m_clientNetwork.stopTimeSync(); m_timeSyncActive = false; emit changed(); }
 void NetworkPageState::startServer() { save(true); }
 void NetworkPageState::confirmNetwork(bool accepted)
 {
@@ -1757,7 +1842,19 @@ void NetworkPageState::confirmNetwork(bool accepted)
     }
     m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
     emit changed();
-    m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
+    if (!m_restore && m_saveStartup && startupInProgress() && requiresIndependentTimeSync() && !m_timeSyncActive) {
+        Iec61850TimeSyncConfig independentSync;
+        const auto error = resolveTimeSync(&independentSync);
+        if (!error.isEmpty()) {
+            m_busy = false; m_serverStarting = false; cancelStartup(); m_startupFailed = true;
+            setMessage(false, error); emit serviceStartupAborted(); emit changed();
+            emit networkOperationFailed(QStringLiteral("SNTP 对时失败"), error); return;
+        }
+        m_combinedStartup = true; m_combined104Applied = true; m_combinedSyncPending = true;
+        m_network.startCombined({}, m_plan, m_sync, independentSync, quint16(m_config.server.mmsPort));
+    } else {
+        m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
+    }
 }
 void NetworkPageState::restoreNetwork()
 {
@@ -2010,7 +2107,7 @@ void NetworkPageState::stopServer()
     m_serverStartupFailed = false;
     m_serverStartupPending = false;
     if (m_server) m_server->stopServer();
-    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed();
+    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_clientNetwork.stopTimeSync(); m_timeSyncActive = false; emit changed();
 }
 
 void NetworkPageState::finishStopServices()
@@ -2030,7 +2127,7 @@ void NetworkPageState::finishStopServices()
     m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
-    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_timeSyncActive = false; emit changed();
+    m_network.stopTimeSync(); m_timeSync.stopTimeSync(); m_clientNetwork.stopTimeSync(); m_timeSyncActive = false; emit changed();
 }
 
 quint64 NetworkPageState::requestInterrogation(int channel)

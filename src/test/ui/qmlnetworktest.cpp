@@ -851,8 +851,7 @@ private slots:
             [&](QProcess *process, const QString &path) {
                 QFile file(path);
                 if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
-                process->start(QCoreApplication::applicationFilePath(),
-                    {"--fake-network-helper", requests.size() == 1 ? "success" : "failure", path});
+                process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply; exit 1"});
             }, [&] { return QVector<NetworkInterfaceInfo>{mms, uplink, backend}; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !imports.busy());
@@ -881,15 +880,17 @@ private slots:
         state.establishChannels();
         QVERIFY2(state.startupInProgress() || !requests.isEmpty(),
             qPrintable(state.message() + " | " + state.startupDetail()));
-        QTRY_VERIFY_WITH_TIMEOUT(requests.size() == 2 || (!state.busy() && !state.startupInProgress()), 10000);
-        QVERIFY2(requests.size() == 2, qPrintable(QString("requests=%1: %2 | %3")
+        QTRY_VERIFY_WITH_TIMEOUT(requests.size() == 1 || (!state.busy() && !state.startupInProgress()), 10000);
+        QVERIFY2(requests.size() == 1, qPrintable(QString("requests=%1: %2 | %3")
             .arg(requests.size()).arg(state.message(), state.startupDetail())));
         QTRY_VERIFY(!state.busy());
         const auto batch = requests[0].value("static104Batch").toArray();
         QCOMPARE(batch.size(), 1);
         QCOMPARE(batch[0].toObject().value("interface").toString(), QString("eth104"));
         QCOMPARE(batch[0].toObject().value("ip").toString(), QString("198.51.100.10"));
-        const auto sync = requests[1].value("standaloneTimeSync").toObject();
+        QVERIFY(requests[0].value("combined").toBool());
+        QVERIFY(requests[0].contains("plan"));
+        const auto sync = requests[0].value("independentTimeSync").toObject();
         QCOMPARE(sync.value("interface").toString(), QString("eth104"));
         QCOMPARE(sync.value("serverIp").toString(), side == "uplink" ? QString("198.51.100.1") : QString("198.51.100.2"));
         QVERIFY(!state.activeServer());

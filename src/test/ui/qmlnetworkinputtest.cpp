@@ -718,7 +718,9 @@ private slots:
             [&](QProcess *process, const QString &path) {
                 ++attempts; QFile file(path);
                 if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
-                process->start(helperSucceeds && attempts == 1 ? "/bin/true" : "/bin/false", {});
+                if (helperSucceeds)
+                    process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply; test \"$reply\" = continue || exit 2; exit 1"});
+                else process->start("/bin/false", {});
             }, [adapter, serverAdapter] { return QVector<NetworkInterfaceInfo>{adapter, serverAdapter}; });
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(network.ready());
         network.setField("sync", false); network.setField("netcard", serverAdapter.name);
@@ -729,8 +731,8 @@ private slots:
         if (devices.size() > 1) network.setDeviceField(devices.at(1).toMap().value("id").toString(), "ip", "192.0.2.22");
         network.setDeviceField(remoteId, "ip104", "192.0.2.50");
         network.establishChannels();
-        QVERIFY2(QTest::qWaitFor([&] { return attempts >= (helperSucceeds ? 2 : 1) && !network.busy(); }, 5000), qPrintable(network.message()));
-        QCOMPARE(attempts, helperSucceeds ? 2 : 1);
+        QVERIFY2(QTest::qWaitFor([&] { return attempts == 1 && !network.busy(); }, 5000), qPrintable(network.message()));
+        QCOMPARE(attempts, 1);
         const auto batch = requests.first().value("static104Batch").toArray();
         QCOMPARE(batch.size(), 1);
         const auto request104 = batch.first().toObject();
@@ -741,7 +743,8 @@ private slots:
         QVERIFY(!network.currentClient());
         if (helperSucceeds) {
             QVERIFY(network.preview().isEmpty());
-            QCOMPARE(requests.at(1).value("plan").toObject().value("version").toInt(), 4);
+            QVERIFY(requests.first().value("combined").toBool());
+            QCOMPARE(requests.first().value("plan").toObject().value("version").toInt(), 4);
             QVERIFY(network.startupFailed());
         } else {
             QVERIFY(network.preview().isEmpty());
@@ -1628,8 +1631,9 @@ private slots:
         network->setField("mask", "255.255.255.0"); network->setDeviceField(remoteId, "ip", "192.0.2.21");
         network->setDeviceField(masterId, "ip104", "127.0.0.1");
         auto *button = page.item("btn_network_establish"); QVERIFY(button); QVERIFY(page.click(button));
-        QTRY_COMPARE(page.networkRequests.size(), 2); QTRY_VERIFY(!network->busy());
-        QVERIFY(page.networkRequests[0].contains("static104Batch")); QVERIFY(page.networkRequests[1].contains("plan"));
+        QTRY_COMPARE(page.networkRequests.size(), 1); QTRY_VERIFY(!network->busy());
+        QVERIFY(page.networkRequests[0].value("combined").toBool());
+        QVERIFY(page.networkRequests[0].contains("static104Batch")); QVERIFY(page.networkRequests[0].contains("plan"));
         QVERIFY(network->preview().isEmpty()); QVERIFY(network->startupFailed()); QVERIFY(!network->activeServer());
         auto saved = ChannelConfigRepository::readUnified(page.fixture.directory.path()); QVERIFY(saved.error.isEmpty());
         Iec61850ReceiverConfig config; QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &config));

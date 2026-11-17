@@ -45,6 +45,9 @@ void QmlNetworkOperation::complete(bool ok, const QString &message, const Manage
     if (!m_busy) return;
     qintptr socket = -1;
     QString detail = message;
+    if (ok && m_combinedProtocol && (m_pending104 || m_pendingSync || m_protocolError)) {
+        ok = false; detail = QStringLiteral("网络权限助手未完成所需阶段。");
+    }
     if (m_receiver >= 0) {
         if (ok) {
             socket = PrivilegedSocketTransfer::receiveSocket(m_receiver, m_socketPath, &detail);
@@ -57,6 +60,7 @@ void QmlNetworkOperation::complete(bool ok, const QString &message, const Manage
     if (!feedback.confirmations.isEmpty()) detail += QStringLiteral("\n存在其他网卡上的非托管地址；未授权迁移，请检查系统网络配置。");
     if (!feedback.warnings.isEmpty()) detail += '\n' + feedback.warnings.join('\n');
     m_busy = false;
+    m_combinedProtocol = false;
     m_request.reset();
     emit finished(ok, socket, detail);
 }
@@ -112,6 +116,69 @@ void QmlNetworkOperation::startStatic104Batch(const QVector<NetworkStaticConfigu
     m_busy = true; m_output.clear(); m_error.clear();
     launchRequest({{"static104Batch", rows}}, false, true);
 }
+void QmlNetworkOperation::startCombined(const QVector<NetworkStaticConfiguration::Settings> &settings,
+                                        const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &sync,
+                                        const Iec61850TimeSyncConfig &independentSync, quint16 port)
+{
+    if (m_busy) return;
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    const auto error = settings.isEmpty() ? QString() : NetworkInterfaceRebuild::targetsForStatic104(settings, &targets);
+    const auto planError = ReceiverNetworkPlanPolicy::validate(plan);
+    const auto syncError = Iec61850TimeSyncConfigPolicy::validateInput(independentSync, true, {});
+    if (!error.isEmpty() || !planError.isEmpty() || !syncError.isEmpty() || (sync.enabled && independentSync.enabled)
+        || (settings.isEmpty() && !independentSync.enabled)) {
+        emit finished(false, -1, !error.isEmpty() ? error : !planError.isEmpty() ? planError
+            : !syncError.isEmpty() ? syncError : QStringLiteral("不能同时使用两组对时配置。"));
+        return;
+    }
+    stopTimeSync();
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        emit finished(false, -1, QStringLiteral("上次网络助手尚未退出，请稍后重试。")); return;
+    }
+    QJsonArray rows;
+    for (const auto &item : settings) rows.append(NetworkStaticConfiguration::encode(item));
+    m_stopping = false; m_busy = true; m_output.clear(); m_error.clear();
+    m_combinedProtocol = true; m_pending104 = !settings.isEmpty(); m_pendingSync = independentSync.enabled; m_protocolError = false;
+    QJsonObject request{{"static104Batch", rows}, {"combined", true}, {"restore", false},
+                        {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
+                        {"timeSync", Iec61850TimeSyncConfigPolicy::encode(sync)},
+                        {"independentTimeSync", Iec61850TimeSyncConfigPolicy::encode(independentSync)},
+                        {"rollbackOnPostApplyFailure", true}};
+    if (port < 1024) {
+        m_socketPath = QDir::tempPath() + "/pmg-qml-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QString socketError;
+        m_receiver = PrivilegedSocketTransfer::createReceiver(m_socketPath, &socketError);
+        if (m_receiver < 0) { complete(false, socketError); return; }
+        request.insert("socket", m_socketPath); request.insert("port", port);
+    }
+    launchRequest(request, false, false);
+}
+void QmlNetworkOperation::continueCombined(bool proceed)
+{
+    if (m_busy && m_process && m_process->state() == QProcess::Running)
+        m_process->write(proceed ? "continue\n" : "cancel\n");
+}
+void QmlNetworkOperation::startCombined104(const QVector<NetworkStaticConfiguration::Settings> &settings,
+                                           const Iec61850TimeSyncConfig &sync)
+{
+    if (m_busy) return;
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    const auto error = NetworkInterfaceRebuild::targetsForStatic104(settings, &targets);
+    const auto syncError = Iec61850TimeSyncConfigPolicy::validateInput(sync, true, {});
+    if (!error.isEmpty() || !sync.enabled || !syncError.isEmpty()) {
+        emit finished(false, -1, !error.isEmpty() ? error : !syncError.isEmpty() ? syncError : QStringLiteral("未启用 SNTP 对时。")); return;
+    }
+    stopTimeSync();
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        emit finished(false, -1, QStringLiteral("上次网络助手尚未退出，请稍后重试。")); return;
+    }
+    QJsonArray rows;
+    for (const auto &item : settings) rows.append(NetworkStaticConfiguration::encode(item));
+    m_stopping = false; m_busy = true; m_output.clear(); m_error.clear();
+    m_combinedProtocol = true; m_pending104 = true; m_pendingSync = true; m_protocolError = false;
+    launchRequest({{"static104Batch", rows}, {"combined104Only", true},
+                   {"standaloneTimeSync", Iec61850TimeSyncConfigPolicy::encode(sync)}}, false, true);
+}
 void QmlNetworkOperation::startTimeSync(const Iec61850TimeSyncConfig &sync)
 {
     if (m_busy) return;
@@ -143,6 +210,15 @@ void QmlNetworkOperation::launchRequest(const QJsonObject &request, bool restore
         m_output += m_process->readAllStandardOutput();
         while (m_output.contains('\n')) {
             const int end = m_output.indexOf('\n'); const auto line = m_output.left(end); m_output.remove(0, end + 1);
+            const auto object = QJsonDocument::fromJson(line).object();
+            if (m_busy && m_combinedProtocol && object.value("event").toString() == "combinedStage") {
+                const auto stage = object.value("stage").toString();
+                if (stage == "104" && m_pending104) m_pending104 = false;
+                else if (stage == "timesync" && !m_pending104 && m_pendingSync) m_pendingSync = false;
+                else { m_protocolError = true; continueCombined(false); continue; }
+                emit combinedStageCompleted(stage);
+                continue;
+            }
             QString event; ManagedNetworkFeedback feedback;
             if (!ContinuousSntpRunner::decodeEvent(line, &event, &feedback)) continue;
             if (event == "ready" && m_busy) { m_continuous = true; complete(true, QStringLiteral("网络已就绪"), feedback); }

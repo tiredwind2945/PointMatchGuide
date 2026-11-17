@@ -1,6 +1,7 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "test/ui/networktestfixture.h"
 #include "store/configuration/channelconfigstore.h"
+#include "platform/network/common/receivernetworkhelper.h"
 #include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -30,6 +31,84 @@ class NetworkDeviceStateTest : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void combinedPreludeStopsAtFailuresAndCancellation()
+    {
+        for (const auto &outcome : {QString("success"), QString("104-failure"), QString("sync-failure"),
+                                    QString("cancel-104"), QString("cancel-sync")}) {
+            QStringList calls;
+            const ReceiverNetworkHelper::CombinedPrelude operations{
+                [&] { calls << "104"; return outcome == "104-failure" ? QString("104 failed") : QString(); },
+                [&] { calls << "sync"; return outcome == "sync-failure" ? QString("sync failed") : QString(); },
+                [&](const QString &stage) { calls << "advance-" + stage; return outcome != "cancel-" + (stage == "timesync" ? QString("sync") : stage); }};
+            const auto error = ReceiverNetworkHelper::runCombinedPrelude(true, true, operations);
+            if (outcome == "success") {
+                QVERIFY(error.isEmpty()); QCOMPARE(calls, QStringList({"104", "advance-104", "sync", "advance-timesync"}));
+            } else {
+                QVERIFY(!error.isEmpty());
+                if (outcome == "104-failure") QCOMPARE(calls, QStringList({"104"}));
+                if (outcome == "cancel-104") QCOMPARE(calls, QStringList({"104", "advance-104"}));
+                if (outcome == "sync-failure") QCOMPARE(calls, QStringList({"104", "advance-104", "sync"}));
+                if (outcome == "cancel-sync") QCOMPARE(calls, QStringList({"104", "advance-104", "sync", "advance-timesync"}));
+            }
+        }
+    }
+    void pure104NetworkAndTimeSyncUseOneHelper()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_simulation"));
+        const auto local = NetworkTestFixture::localAddress(); QVERIFY(!local.isEmpty());
+        NetworkInterfaceInfo card; card.name = "up0"; card.ip = local; card.netmask = "255.255.255.255"; card.valid = true;
+        QTcpServer peer; QVERIFY(peer.listen(QHostAddress::AnyIPv4, 0));
+        QList<QJsonObject> requests;
+        ImportPageState imports;
+        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                QFile file(path); if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
+                process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read a; test \"$a\" = continue || exit 1; printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"timesync\"}'; read a; test \"$a\" = continue || exit 1; printf '%s\\n' '{\"event\":\"ready\",\"feedback\":{\"timeSync\":{\"success\":true}}}'; read a"});
+            }, [card] { return QVector<NetworkInterfaceInfo>{card}; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(state.ready());
+        state.setField("clientCard", card.name); state.setField("port104", peer.serverPort());
+        state.setDeviceField(state.devices().first().toMap().value("id").toString(), "ip104", "127.0.0.1");
+        state.setField("sync", true); state.setField("sntpSide", "other");
+        state.setField("sntpIp", "192.0.2.2"); state.setField("sntpCard", card.name);
+        state.establishChannels();
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 10000);
+        QVERIFY(requests.first().value("combined104Only").toBool());
+        QVERIFY(requests.first().value("standaloneTimeSync").toObject().value("enabled").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(peer.hasPendingConnections(), 10000);
+        QVERIFY(state.timeSyncStatus().contains("对时成功"));
+    }
+    void combinedHelperRejectsMissingOrOutOfOrderStages_data()
+    {
+        QTest::addColumn<QString>("script");
+        QTest::newRow("missing") << QString("exit 0");
+        QTest::newRow("out-of-order") << QString("printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"timesync\"}'; read reply; exit 0");
+    }
+    void combinedHelperRejectsMissingOrOutOfOrderStages()
+    {
+        QFETCH(QString, script);
+        QmlNetworkOperation operation(nullptr, [&](QProcess *process, const QString &) { process->start("/bin/sh", {"-c", script}); });
+        QSignalSpy finished(&operation, &QmlNetworkOperation::finished);
+        operation.startCombined104({{"test0", "192.0.2.10", "255.255.255.0", {}}}, {true, "192.0.2.2", "test0"});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QVERIFY(!finished.first().at(0).toBool());
+        QVERIFY(finished.first().at(2).toString().contains("未完成"));
+    }
+    void helperRejectsInvalidCombinedRequestsBeforeNetworkChanges()
+    {
+        const QJsonObject sync{{"version", 1}, {"enabled", true}, {"serverIp", "192.0.2.2"}, {"interface", "test0"}};
+        const QJsonArray invalidRows{QJsonObject{{"interface", "test0"}, {"ip", "bad"}, {"mask", "255.255.255.0"}, {"gateway", ""}}};
+        const QList<QJsonObject> requests{
+            {{"combined104Only", true}, {"static104Batch", QJsonArray{}}, {"standaloneTimeSync", sync}},
+            {{"combined104Only", true}, {"static104Batch", invalidRows}, {"standaloneTimeSync", sync}},
+            {{"combined", true}, {"restore", false}, {"static104Batch", invalidRows}, {"plan", QJsonObject{}},
+             {"timeSync", QJsonObject{}}, {"independentTimeSync", sync}}};
+        for (const auto &request : requests) {
+            QTemporaryFile file; QVERIFY(file.open());
+            const auto data = QJsonDocument(request).toJson(QJsonDocument::Compact);
+            QCOMPARE(file.write(data), qint64(data.size())); QVERIFY(file.flush());
+            QVERIFY(runReceiverNetworkHelper(file.fileName()) != 0);
+        }
+    }
     void modeDefaults_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<QStringList>("roles");
@@ -329,11 +408,11 @@ private slots:
             [&](QProcess *process, const QString &path) {
                 QFile file(path);
                 if (file.open(QIODevice::ReadOnly)) requests.append(QJsonDocument::fromJson(file.readAll()).object());
-                if (requests.size() == 1) process->start("/bin/true", {});
-                else if (requests.size() == 2 && cancel) process->start("/bin/sleep", {"0.5"});
-                else if (requests.size() == 2) process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"ready\",\"feedback\":{\"timeSync\":{\"success\":true}}}'; read line"});
-                else process->start("/bin/false", {});
+                process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply; test \"$reply\" = continue || exit 1; sleep 0.5; printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"timesync\"}'; read reply; exit 1"});
             }, [&] { return QVector<NetworkInterfaceInfo>{up, down, backend}; });
+        QStringList stages;
+        for (auto *operation : state.findChildren<QmlNetworkOperation *>())
+            connect(operation, &QmlNetworkOperation::combinedStageCompleted, &state, [&](const QString &stage) { stages << stage; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !state.busy());
         state.setField("directLink", true);
@@ -356,17 +435,20 @@ private slots:
         state.setDeviceField(remote, "localMask", "255.255.255.0"); state.setDeviceField(remote, "ip", "192.0.2.20");
         state.setField("sync", true); state.setField("sntpSide", "uplink");
         state.establishChannels();
-        QTRY_VERIFY_WITH_TIMEOUT(requests.size() >= 2, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(stages.contains("104"), 10000);
         QCOMPARE(requests[0].value("static104Batch").toArray().size(), 1);
-        const auto sync = requests[1].value("standaloneTimeSync").toObject();
+        QVERIFY(requests[0].value("combined").toBool());
+        QVERIFY(requests[0].contains("plan"));
+        const auto sync = requests[0].value("independentTimeSync").toObject();
         QCOMPARE(sync.value("interface").toString(), QString("up0"));
         QCOMPARE(sync.value("serverIp").toString(), QString("198.51.100.20"));
         if (cancel) {
             state.cancelEstablishChannels(); QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
-            QCOMPARE(requests.size(), 2);
+            QCOMPARE(requests.size(), 1);
         } else {
-            QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 3, 10000);
-            QVERIFY(requests[2].contains("plan")); QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(stages.contains("timesync"), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!state.busy(), 10000);
         }
         QVERIFY(!state.activeServer()); QVERIFY(state.findChildren<PowerComm::Iec104::Iec104Client *>().isEmpty());
     }
