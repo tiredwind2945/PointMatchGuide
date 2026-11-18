@@ -25,6 +25,8 @@ public:
     bool is61850ServerRunning() const override;
     int clientCount() const override;
     bool hasRequiredReportReceivers() const override;
+    QVariantList stationReceiverSnapshot() const override;
+    QString stationReceiverIssue(const QVariantList &) const override;
     bool is61850PointReady(const QString &, int) const override;
     bool is61850PointChannelReady(const QString &, int) const override;
     bool readYXValue(const QString &, bool &) const override;

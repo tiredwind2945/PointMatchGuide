@@ -53,6 +53,10 @@ public:
     virtual int clientCount() const = 0;
     /// 是否至少存在一个已连接的 61850 Client（转发就绪的最小条件）。
     virtual bool hasRequiredReportReceivers() const = 0;
+    /// 站内任务冻结启用的接收设备及其当前会话，其他模式继续使用通用就绪条件。
+    virtual QVariantList stationReceiverSnapshot() const { return {}; }
+    virtual QString stationReceiverIssue(const QVariantList &) const
+    { return hasRequiredReportReceivers() ? QString() : QStringLiteral("61850 接收方未接入"); }
     /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
     virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;
     /// 当前点所属 IED 的通信链路是否就绪；默认沿用全局接收方状态。

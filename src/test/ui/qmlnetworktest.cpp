@@ -2496,6 +2496,39 @@ private slots:
         QCOMPARE(stepText(n.mmsTriage("IED1", "A", currentDiagnosticSession, "disconnect")), disconnectEvidence);
         mmsLogs->resetFilters();
         QCOMPARE(n.sessions().size(), 1); // A request and indication do not themselves remove the session.
+        // The station task must identify each configured receiver, not merely count MMS clients.
+        QVERIFY(adapter.stationReceiverIssue(adapter.stationReceiverSnapshot()).contains("监控后台"));
+        auto backendSession = first; backendSession.associationId = 91; backendSession.remoteIp = "203.0.113.30";
+        auto remoteSession = first; remoteSession.associationId = 92; remoteSession.remoteIp = "203.0.113.31";
+        QVERIFY(associationEvent("associationConnected", backendSession));
+        QVERIFY(adapter.stationReceiverIssue(adapter.stationReceiverSnapshot()).contains("远动机"));
+        QVERIFY(associationEvent("associationConnected", remoteSession));
+        const auto frozenReceivers = adapter.stationReceiverSnapshot();
+        QVERIFY(adapter.stationReceiverIssue(frozenReceivers).isEmpty());
+        QVariantList withoutBackend;
+        for (const auto &receiver : frozenReceivers)
+            if (receiver.toMap().value("role") != "backend") withoutBackend.append(receiver);
+        QVERIFY(adapter.stationReceiverIssue(withoutBackend).contains("未启用监控后台"));
+        auto unrelated = first; unrelated.associationId = 94; unrelated.remoteIp = "198.51.100.9";
+        QVERIFY(associationEvent("associationConnected", unrelated));
+        QVERIFY(associationEvent("associationDisconnected", unrelated));
+        QVERIFY(adapter.stationReceiverIssue(frozenReceivers).isEmpty());
+        auto additional = first; additional.associationId = 95; additional.iedName = "IED2";
+        QVERIFY(associationEvent("associationConnected", additional));
+        const auto multipleSessions = adapter.stationReceiverSnapshot();
+        QVERIFY(adapter.stationReceiverIssue(multipleSessions).isEmpty());
+        QVERIFY(associationEvent("associationDisconnected", additional));
+        QVERIFY(adapter.stationReceiverIssue(multipleSessions).contains("远动机"));
+        QVERIFY(adapter.stationReceiverIssue(frozenReceivers).isEmpty());
+        QVERIFY(associationEvent("associationDisconnected", backendSession));
+        QVERIFY(adapter.hasRequiredReportReceivers());
+        QVERIFY(adapter.stationReceiverIssue(frozenReceivers).contains("监控后台"));
+        backendSession.associationId = 93;
+        QVERIFY(associationEvent("associationConnected", backendSession));
+        QVERIFY(!adapter.stationReceiverIssue(frozenReceivers).isEmpty());
+        QVERIFY(adapter.stationReceiverIssue(adapter.stationReceiverSnapshot()).isEmpty());
+        QVERIFY(associationEvent("associationDisconnected", backendSession));
+        QVERIFY(associationEvent("associationDisconnected", remoteSession));
         const auto channels = n.channels(); const auto fields = n.fields();
         const auto removedId = deviceForIndex(&n, "channelIndex", 0); QVERIFY(!removedId.isEmpty());
         n.removeDevice(removedId); QCOMPARE(n.channelCount(), 2); QCOMPARE(n.channels(), channels); QCOMPARE(n.fields(), fields);

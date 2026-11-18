@@ -114,6 +114,7 @@ private:
     QFutureWatcher<QString> m_childSaver;
     QVector<StationAutoYxPoint> m_prepared;
     QVector<int> m_startChannels;
+    QVariantList m_startReceivers;
     QVector<StationAutoYxResult> m_pending, m_writing;
     QHash<int,QString> m_dispatched;
     std::unique_ptr<QLockFile> m_lock;

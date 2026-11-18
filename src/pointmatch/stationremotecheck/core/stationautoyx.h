@@ -40,7 +40,8 @@ public:
     // A null transport validates static routing without reading live model values.
     static QVector<StationAutoYxPoint> prepare(const QVector<PointMappingRecord> &, PointMatchTransport *,
                                               const QHash<int, int> &childMembers = {});
-    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs);
+    bool start(const QVector<StationAutoYxPoint> &, const QVector<int> &channels, int intervalMs, int timeoutMs,
+               const QVariantList &receivers = {});
     bool active() const { return m_active; }
     bool paused() const { return m_paused; }
     bool pausing() const { return m_pauseRequested && !m_paused && !m_finishing && m_active; }
@@ -63,7 +64,7 @@ signals:
 private:
     enum class Phase { Initializing, Action, Reset };
     QString stageName() const;
-    bool channelsReady() const;
+    QString communicationIssue() const;
     void advance();
     void schedule(int delayMs);
     void write(int index, bool output);
@@ -78,6 +79,7 @@ private:
     PointMatchTransport *m_transport;
     QVector<StationAutoYxPoint> m_points;
     QSet<int> m_channels, m_initialized, m_seen;
+    QVariantList m_receivers;
     QHash<quint32, int> m_byIoa;
     QHash<int, QString> m_stages;
     QHash<int, QDateTime> m_stageTimes;

@@ -85,7 +85,7 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
             m_message=m_startCancelled?m_startCancelReason:communicationError;
             m_backend->finishAutomaticCapture(false,m_message);emit changed();return;
         }
-        if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs)){
+        if(!m_engine.start(m_prepared,snapshot.context.channels,m_interval,m_snapshot.parameters.timeoutMs,m_startReceivers)){
             m_backend->finishAutomaticCapture(false,QStringLiteral("自动发送参数或点集无效。"));
         }
         emit changed();
@@ -213,7 +213,10 @@ QString StationRemoteAutoState::startHint()const
     else if(connected!=channels.size() || !m_transport->is104Connected())
         missing.append(connected>0?QStringLiteral("网关机 104 通道未全部连接"):QStringLiteral("网关机 104 通道未连接"));
     if(!m_transport->is61850ServerRunning())missing.append(QStringLiteral("61850 服务未启动"));
-    else if(!m_transport->hasRequiredReportReceivers())missing.append(QStringLiteral("61850 接收方未接入"));
+    else {
+        const auto issue=m_transport->stationReceiverIssue(m_transport->stationReceiverSnapshot());
+        if(!issue.isEmpty())missing.append(issue);
+    }
     if(!missing.isEmpty())return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
     if(!m_hasExecutableMapping)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
     return {};
@@ -360,9 +363,12 @@ QString StationRemoteAutoState::pendingStartError() const
         const auto channel=value.toMap();
         if(channel.value("connected").toBool())connected.insert(channel.value("channel").toInt());
     }
-    if(!m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()
-        || !std::all_of(m_startChannels.cbegin(),m_startChannels.cend(),[&](int channel){return connected.contains(channel);}))
-        return QStringLiteral("任务创建期间通信未就绪，本轮中断，尚未发送。请检查通道后重新开始。");
+    if(!m_transport->is61850ServerRunning())
+        return QStringLiteral("任务创建期间 61850 服务停止，本轮中断，尚未发送。请检查后重新开始。");
+    for(int channel:m_startChannels)if(!connected.contains(channel))
+        return QStringLiteral("任务创建期间 104 通道 %1 断开，本轮中断，尚未发送。请检查后重新开始。").arg(channel+1);
+    const auto issue=m_transport->stationReceiverIssue(m_startReceivers);
+    if(!issue.isEmpty())return QStringLiteral("任务创建期间%1，本轮中断，尚未发送。请检查后重新开始。").arg(issue);
     for(const auto &point:m_prepared)if(point.error.isEmpty()
         && !m_transport->is61850PointReady(point.mapping.scdReference,PointType::YX))
         return QStringLiteral("任务创建期间目标 IED 或遥信引用未就绪，本轮中断，尚未发送。请检查后重新开始。");
@@ -405,7 +411,9 @@ void StationRemoteAutoState::start(int interval)
     if(m_strictSoeEnabled)context.basis["soeToleranceMs"]=m_soeToleranceMs;
     context.basis["channels"]=QJsonArray::fromVariantList(m_transport->acceptanceChannels());
     context.basis["commonAddress"]=m_transport->commonAddress();
+    m_startReceivers=m_transport->stationReceiverSnapshot();
     context.basis["receivers"]=QJsonArray::fromVariantList(qobject_cast<NetworkPageState*>(m_imports->network())->receivers());
+    context.basis["stationReceiverSessions"]=QJsonArray::fromVariantList(m_startReceivers);
     m_startChannels=context.channels;m_startCancelReason.clear();
     m_interval=interval;m_preparing=true;m_startCancelled=false;m_logPromptPending=false;m_displayCleared=false;m_pending.clear();m_writing.clear();m_dispatched.clear();m_message.clear();
     refreshRows();

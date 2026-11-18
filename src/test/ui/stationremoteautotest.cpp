@@ -38,6 +38,8 @@ class AutoTransport final : public PointMatchTransport {
 public:
     bool online=true,feedback=true,ack=true,gi=true,giSuccess=true;
     bool connected104=true,server=true,receiver=true;
+    bool useStationReceivers=false;
+    QSet<QString> stationSessions{QStringLiteral("remote"),QStringLiteral("backend")};
     QSet<int> disconnectedChannels;
     QSet<QString> inverted;
     QSet<QString> blockedOutputs;
@@ -74,6 +76,18 @@ public:
     bool is61850ServerRunning()const override{return online && server;}
     int clientCount()const override{return 2;}
     bool hasRequiredReportReceivers()const override{return online && receiver;}
+    QVariantList stationReceiverSnapshot()const override{
+        if(!useStationReceivers)return {};
+        QVariantList result;for(const auto &name:{QStringLiteral("remote"),QStringLiteral("backend")})
+            result.append(QVariantMap{{"name",name},{"connected",stationSessions.contains(name)}});
+        return result;
+    }
+    QString stationReceiverIssue(const QVariantList &snapshot)const override{
+        if(!useStationReceivers)return PointMatchTransport::stationReceiverIssue(snapshot);
+        for(const auto &entry:snapshot){const auto item=entry.toMap();const auto name=item.value("name").toString();
+            if(!item.value("connected").toBool() || !stationSessions.contains(name))return name+QStringLiteral(" MMS 未接入");}
+        return {};
+    }
     bool is61850PointReady(const QString &ref,int)const override{return online && (!requireRegisteredReferences || registeredReferences.contains(ref));}
     bool readYXValue(const QString &ref,bool &value)const override{value=values.value(ref);return is61850PointReady(ref,1);}
     bool simulateYX(const QString &,bool,quint8,const QDateTime &)override{return false;}
@@ -700,6 +714,38 @@ private slots:
         transport.receiver=true;QVERIFY(engine.start(points,{0,1},10,100));
         transport.disconnectedChannels.insert(1); // The first dispatch also checks state without a notification.
         QTRY_COMPARE(finished.size(),1);QVERIFY(!finished[0][0].toBool());QCOMPARE(transport.updates,0);
+    }
+    void stationReceiverLossStopsAndRestartBeginsAtInitialization_data(){
+        QTest::addColumn<QString>("lost");
+        QTest::newRow("remote") << QStringLiteral("remote");
+        QTest::newRow("backend") << QStringLiteral("backend");
+        QTest::newRow("secondary-104") << QStringLiteral("104");
+    }
+    void stationReceiverLossStopsAndRestartBeginsAtInitialization(){
+        QFETCH(QString,lost);
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
+        transport.useStationReceivers=true;transport.participating={0,1};
+        if(lost=="104")transport.disconnectedChannels.insert(1);else transport.stationSessions.remove(lost);
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());
+        QTRY_VERIFY(automatic->ready());QVERIFY(!automatic->canStart());QVERIFY(automatic->startHint().contains(lost));
+        automatic->start(10);QCOMPARE(transport.updates,0);
+        transport.disconnectedChannels.clear();transport.stationSessions.insert(lost);emit transport.channelStateChanged();QTRY_VERIFY(automatic->canStart());
+        transport.ack=false;automatic->start(1000);QTRY_COMPARE(transport.updates,1);
+        const int firstRun=backend->snapshot().runId;
+        if(lost=="104")transport.disconnectedChannels.insert(1);else transport.stationSessions.remove(lost);
+        emit transport.channelStateChanged();
+        transport.disconnectedChannels.clear();transport.stationSessions.insert(lost);emit transport.channelStateChanged();
+        QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());
+        QCOMPARE(transport.updates,1);QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));
+        QVERIFY(backend->snapshot().finishReason.contains(lost));QVERIFY(!automatic->completed());
+        const auto saved=BackendVerificationRepository::read(fixture.directory.path(),firstRun);
+        QVERIFY(saved.error.isEmpty());QVERIFY(saved.finishReason.contains(lost));
+        transport.ack=true;QTRY_VERIFY(automatic->canStart());automatic->start(10);
+        QTRY_VERIFY(backend->snapshot().runId>firstRun);QTRY_VERIFY(backend->canImport());
+        QCOMPARE(transport.updates,7);QCOMPARE(transport.sentValues[1],false);
     }
     void cycleBackendRequiresBothEdgesInOrder(){
         BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";
@@ -1599,10 +1645,13 @@ private slots:
         QTest::newRow("target-ied-disconnected")<<3<<false<<true;
         QTest::newRow("104-loss-without-notification")<<0<<false<<false;
         QTest::newRow("target-loss-without-notification")<<3<<false<<false;
+        QTest::newRow("backend-disconnect-then-reconnect")<<4<<true<<true;
+        QTest::newRow("remote-mms-disconnect-then-reconnect")<<5<<true<<true;
     }
     void communicationLossDuringTaskCreationNeverDispatches(){
         QFETCH(int,failure);QFETCH(bool,reconnect);QFETCH(bool,notify);
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.participating={0,1};
+        transport.useStationReceivers=failure>=4;
         bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
         transport.requireRegisteredReferences=true;
         for(const auto &ref:transport.addresses.keys())transport.registeredReferences.insert(ref);
@@ -1613,9 +1662,10 @@ private slots:
         if(failure==0)transport.disconnectedChannels.insert(1);
         else if(failure==1)transport.server=false;
         else if(failure==2)transport.receiver=false;
-        else transport.registeredReferences.clear();
+        else if(failure==3)transport.registeredReferences.clear();
+        else transport.stationSessions.remove(failure==4?QStringLiteral("backend"):QStringLiteral("remote"));
         if(notify)emit transport.channelStateChanged();
-        if(reconnect){transport.disconnectedChannels.clear();emit transport.channelStateChanged();}
+        if(reconnect){transport.disconnectedChannels.clear();transport.stationSessions={QStringLiteral("remote"),QStringLiteral("backend")};emit transport.channelStateChanged();}
         QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,0);
         const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
         QVERIFY2(saved.error.isEmpty(),qPrintable(saved.error));QCOMPARE(saved.state,QString("INTERRUPTED"));

@@ -33,20 +33,22 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
         });
     connect(transport, &PointMatchTransport::channelStateChanged, this, [this] {
         if (!m_active) return;
-        if (!channelsReady())
-            interrupt(QStringLiteral("参与通道或 61850 服务断开。"));
+        const auto issue = communicationIssue();
+        if (!issue.isEmpty()) interrupt(issue + QStringLiteral("，本轮中断。"));
     });
 }
 
-bool StationAutoYx::channelsReady() const
+QString StationAutoYx::communicationIssue() const
 {
-    if (!m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()) return false;
+    if (!m_transport->is61850ServerRunning()) return QStringLiteral("61850 服务已停止");
     QSet<int> online;
     for (const auto &value : m_transport->acceptanceChannels()) {
         const auto channel = value.toMap();
         if (channel.value("connected").toBool()) online.insert(channel.value("channel").toInt());
     }
-    return std::all_of(m_channels.cbegin(), m_channels.cend(), [&](int c) { return online.contains(c); });
+    for (int channel : m_channels)
+        if (!online.contains(channel)) return QStringLiteral("104 通道 %1 已断开").arg(channel + 1);
+    return m_transport->stationReceiverIssue(m_receivers);
 }
 
 QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRecord> &rows, PointMatchTransport *transport,
@@ -95,7 +97,8 @@ QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRec
     return points;
 }
 
-bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout)
+bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout,
+                          const QVariantList &receivers)
 {
     if (m_active || points.isEmpty() || points.size() > 10000 || channels.isEmpty()
         || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000) return false;
@@ -113,8 +116,8 @@ bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVect
     const QSet<int> participating(channels.cbegin(), channels.cend());
     if (participating.size() != channels.size()) return false;
     for (int channel : participating) if (channel < 0 || channel > 3) return false;
-    m_points = points; m_channels = participating; m_byIoa = byIoa;
-    if (!channelsReady()) return false;
+    m_points = points; m_channels = participating; m_byIoa = byIoa; m_receivers = receivers;
+    if (!communicationIssue().isEmpty()) return false;
     m_interval = interval; m_timeout = timeout;
     m_initialized.clear(); m_stages.clear(); m_stageTimes.clear(); m_seen.clear();
     m_request = 0; m_current = -1; m_nextInit = m_nextPoint = 0;
@@ -171,7 +174,8 @@ void StationAutoYx::schedule(int delayMs)
 void StationAutoYx::advance()
 {
     if (!m_active || m_paused || m_stopping || m_request) return;
-    if (!channelsReady()) { interrupt(QStringLiteral("派发前参与通道或 61850 服务未就绪。")); return; }
+    const auto issue = communicationIssue();
+    if (!issue.isEmpty()) { interrupt(issue + QStringLiteral("，本轮中断。")); return; }
     if (m_phase == Phase::Initializing) {
         if (m_finishing) { skipRemaining(); complete(true); return; }
         while (m_nextInit < m_points.size() && !m_points[m_nextInit].error.isEmpty()) {

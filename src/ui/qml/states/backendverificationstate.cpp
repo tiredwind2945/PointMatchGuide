@@ -276,6 +276,7 @@ void BackendVerificationState::completeCaptureWrite(const BackendCaptureWriteRes
     m_snapshot.master+=m_captureRequest.events;
     if(m_captureRequest.finish){
         m_snapshot.finishedAt=result.finishedAt;
+        m_snapshot.finishReason=m_captureRequest.reason;
         m_finishPending=false;m_snapshot.state=m_captureRequest.completed?QStringLiteral("CAPTURED"):QStringLiteral("INTERRUPTED");
         m_message=m_snapshot.master.isEmpty()&&!strictSoe()&&m_snapshot.context.sourceKind!="STATION_AUTO_YX"?QStringLiteral("本轮未收到任务遥信，未创建后台验证轮次。")
             :m_captureRequest.completed?QStringLiteral("采集证据已保存，请导入本轮后台日志核对。")

@@ -199,7 +199,8 @@ set_tests_properties(stationbackendlogworkflow stationbackendlogparameters stati
 add_test(NAME stationremotecommunication COMMAND pmg_stationremoteauto_test
     sourceClockMismatchIsNotReportedAsMissingFeedback freshFeedbackCanFollowEarlierMatchingTimestamp
     interrogationCannotSatisfyActionFeedback
-    disconnectedTransportCannotStartOrDispatch communicationLossDuringTaskCreationNeverDispatches)
+    disconnectedTransportCannotStartOrDispatch communicationLossDuringTaskCreationNeverDispatches
+    stationReceiverLossStopsAndRestartBeginsAtInitialization)
 set_tests_properties(stationremotecommunication PROPERTIES TIMEOUT 60 LABELS "pointmatch;communication;ui;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
