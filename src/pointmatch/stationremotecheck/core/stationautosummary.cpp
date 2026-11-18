@@ -93,6 +93,8 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
                 passedStages+=status=="PASS";
                 const int rank=status=="UNKNOWN"?5:status=="FAIL"?4:status=="TIMEOUT"?3:status=="SKIP"?2:0;
                 if(rank>severity){severity=rank;failure=status;row.automaticSummary=failureText(stage,status);}
+                if(status=="FAIL" || (status=="TIMEOUT" && row.displayFailureSummary.isEmpty()))
+                    row.displayFailureSummary=failureText(stage,status);
                 phaseDetails.append(QStringLiteral("%1 · %2 · %3 · %4 · %5 → %6")
                     .arg(stageLabel(stage)+QStringLiteral(" / ")+stage,status,result.value("received").toString(),result.value("reason").toString(),
                          result.value("startedAt").toString(),result.value("finishedAt").toString()));
@@ -106,6 +108,16 @@ QVector<StationAutoRow> StationAutoSummary::rows(const BackendVerificationSnapsh
             else if(saved.contains("CYCLE")){
                 row.localStatus="SKIP";row.reason=saved.value("CYCLE").value("reason").toString();
             }else row.localStatus=saved.isEmpty()?"UNTESTED":snapshot.state=="RUNNING"?"SENDING":"SKIP";
+            // A frozen preparation error proves this point was never dispatched;
+            // preserve it across connection changes and project reloads.
+            bool attempted=false;
+            for(auto it=saved.cbegin();it!=saved.cend();++it){
+                const auto status=it.value().value("status").toString();
+                if(!status.isEmpty() && status!="SKIP")attempted=true;
+            }
+            if(!attempted)row.frozenBlockReason=plan.value("error").toString();
+            if(!attempted && !saved.isEmpty() && row.frozenBlockReason.isEmpty())row.frozenBlockReason=row.mappingReason;
+            row.interruptedBeforeDispatch=snapshot.state=="INTERRUPTED" && saved.isEmpty() && !plan.isEmpty();
             if(row.reason.isEmpty())row.reason=plan.value("error").toString();
             if(row.reason.isEmpty() && !complete && snapshot.state!="RUNNING")row.reason=QStringLiteral("本点所需校核阶段未完整完成。");
             row.received=QStringLiteral("%1/%2 阶段").arg(passedStages).arg(required.size());

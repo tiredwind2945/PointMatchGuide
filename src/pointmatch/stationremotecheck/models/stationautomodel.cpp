@@ -4,6 +4,7 @@ namespace {
 void clearResult(StationAutoRow &row){
     row.localStatus=row.status="UNTESTED";row.sent.clear();row.received.clear();row.backendStatus.clear();
     row.backendSummary.clear();row.automaticSummary.clear();row.time.clear();row.reason=row.mappingReason;
+    row.frozenBlockReason.clear();row.displayFailureSummary.clear();row.interruptedBeforeDispatch=false;
     row.detail=QStringLiteral("主站点号：%1\n主站点名：%2\n104 IOA：%3\n61850 Reference：%4\n本点结果显示已清空，已保存记录和报告保留。")
         .arg(row.mapping.masterPointNo).arg(row.mapping.masterPointName).arg(row.mapping.masterIoa).arg(row.mapping.scdReference);
 }
@@ -14,9 +15,13 @@ QString statusText(const QString &status){
     if(status=="SENDING")return QStringLiteral("执行中");return QStringLiteral("待执行");
 }
 QString automaticStatus(const StationAutoRow &row){
+    if((row.localStatus=="UNTESTED" || row.localStatus=="SKIP") && !row.frozenBlockReason.isEmpty())return QStringLiteral("BLOCKED");
+    if(row.localStatus=="UNTESTED" && row.interruptedBeforeDispatch)return QStringLiteral("AUTO_INCOMPLETE");
     if(row.localStatus=="UNTESTED")return row.mappingReason.isEmpty() && row.readinessReason.isEmpty()
         ?QStringLiteral("UNTESTED"):QStringLiteral("BLOCKED");
     if(row.localStatus=="PASS" || row.localStatus=="SENDING")return row.localStatus;
+    if(row.localStatus=="SKIP")return QStringLiteral("AUTO_INCOMPLETE");
+    if(row.localStatus=="UNKNOWN")return row.displayFailureSummary.isEmpty()?QStringLiteral("AUTO_UNKNOWN"):QStringLiteral("FAIL");
     return QStringLiteral("FAIL");
 }
 QString automaticText(const StationAutoRow &row){
@@ -25,16 +30,21 @@ QString automaticText(const StationAutoRow &row){
     if(status=="UNTESTED")return QStringLiteral("待校核");
     if(status=="PASS")return QStringLiteral("通过");
     if(status=="SENDING")return row.automaticSummary.isEmpty()?QStringLiteral("校核中"):row.automaticSummary;
-    return QStringLiteral("异常");
+    if(status=="AUTO_INCOMPLETE")return QStringLiteral("未完成");
+    if(status=="AUTO_UNKNOWN")return QStringLiteral("结果未知");
+    return QStringLiteral("校核异常");
 }
 QString problemText(const StationAutoRow &row){
     auto reason=row.reason;
-    if(row.localStatus=="UNTESTED"){
-        const auto condition=row.mappingReason.isEmpty()?row.readinessReason:row.mappingReason;
+    if(automaticStatus(row)=="BLOCKED"){
+        const auto condition=!row.frozenBlockReason.isEmpty()?row.frozenBlockReason
+            :row.mappingReason.isEmpty()?row.readinessReason:row.mappingReason;
         if(!condition.isEmpty() && !reason.contains(condition))
             reason=condition+(reason.isEmpty()?QString():QStringLiteral("；")+reason);
-    }else if(automaticStatus(row)=="FAIL"){
-        const auto summary=row.automaticSummary.isEmpty()?statusText(row.localStatus):row.automaticSummary;
+    }else if(automaticStatus(row)=="FAIL" || automaticStatus(row)=="AUTO_INCOMPLETE" || automaticStatus(row)=="AUTO_UNKNOWN"){
+        const auto summary=!row.displayFailureSummary.isEmpty()?row.displayFailureSummary
+            :row.automaticSummary.isEmpty() && row.interruptedBeforeDispatch?QStringLiteral("未完成")
+            :row.automaticSummary.isEmpty()?statusText(row.localStatus):row.automaticSummary;
         if(!reason.contains(summary))reason=summary+(reason.isEmpty()?QString():QStringLiteral("：")+reason);
     }
     return reason;
@@ -179,7 +189,9 @@ bool StationAutoFilter::filterAcceptsRow(int row,const QModelIndex &)const
 {
     const auto *model=qobject_cast<const StationAutoModel*>(sourceModel());if(!model)return false;
     const auto &r=model->row(row);
-    if(m_problems && r.mappingReason.isEmpty() && (r.status=="PASS" || r.status=="UNTESTED" || r.status=="PENDING" || r.status=="SENDING"))return false;
+    if(m_problems && r.mappingReason.isEmpty() && r.frozenBlockReason.isEmpty() && !r.interruptedBeforeDispatch
+        && !(r.localStatus=="UNTESTED" && !r.readinessReason.isEmpty())
+        && (r.status=="PASS" || r.status=="UNTESTED" || r.status=="PENDING" || r.status=="SENDING"))return false;
     return m_search.isEmpty() || (r.mapping.masterPointName+' '+r.mapping.rcdPointName+' '
         +r.mapping.rcdReference+' '+r.mapping.scdReference+' '+r.childName).contains(m_search,Qt::CaseInsensitive);
 }

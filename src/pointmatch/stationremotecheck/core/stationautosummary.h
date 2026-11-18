@@ -12,7 +12,8 @@ struct StationAutoRow {
     QVariantList choices;
     int choice = -1, childMemberId = 0;
     bool choiceEnabled = false;
-    QString readinessReason;
+    QString readinessReason, frozenBlockReason, displayFailureSummary;
+    bool interruptedBeforeDispatch = false;
 };
 namespace StationAutoSummary {
 QVector<StationAutoRow> rows(const BackendVerificationSnapshot &snapshot);

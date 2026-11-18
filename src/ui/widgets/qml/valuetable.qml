@@ -59,6 +59,7 @@ ColumnLayout {
     function statusTone(status) {
         if (statusIcons && status === "BLOCKED") return "disabled"
         if (statusIcons && status === "SENDING") return "progress"
+        if (statusIcons && ["AUTO_INCOMPLETE", "AUTO_UNKNOWN"].includes(status)) return "warning"
         if (["UPDATED", "COMPLETED", "ACCEPTED", "PASS"].includes(status)) return "success"
         if (["PAUSED", "CANCELLED", "PARTIAL", "UNKNOWN", "UNAVAILABLE"].includes(status)) return "warning"
         if (["UNMAPPED", "AMBIGUOUS", "INVALID_VALUE", "SEND_FAILED", "TIMEOUT", "INTERRUPTED", "FAILED", "FAIL", "SKIP"].includes(status))
@@ -67,7 +68,8 @@ ColumnLayout {
     }
     function statusIconSource(status) {
         const icons = {BLOCKED: "circlex", UNTESTED: "circledashed", SENDING: "loadercircle",
-                       PASS: "circlecheck", FAIL: "trianglealert"}
+                       PASS: "circlecheck", FAIL: "trianglealert", AUTO_INCOMPLETE: "circleminus",
+                       AUTO_UNKNOWN: "circlequestion"}
         return icons[status] ? "qrc:/qml/assets/mode/icons/" + icons[status] + ".svg" : ""
     }
     function isColumnHidden(column) {

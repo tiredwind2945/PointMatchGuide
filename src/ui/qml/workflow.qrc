@@ -24,6 +24,8 @@
 <file alias="assets/mode/icons/network.svg">../../resources/mode/icons/network.svg</file>
 <file alias="assets/mode/icons/listordered.svg">../../resources/mode/icons/listordered.svg</file>
 <file alias="assets/mode/icons/circlex.svg">../../resources/mode/icons/circlex.svg</file>
+<file alias="assets/mode/icons/circleminus.svg">../../resources/mode/icons/circleminus.svg</file>
+<file alias="assets/mode/icons/circlequestion.svg">../../resources/mode/icons/circlequestion.svg</file>
 <file alias="assets/mode/icons/circledashed.svg">../../resources/mode/icons/circledashed.svg</file>
 <file alias="assets/mode/icons/loadercircle.svg">../../resources/mode/icons/loadercircle.svg</file>
 <file alias="assets/mode/icons/circlecheck.svg">../../resources/mode/icons/circlecheck.svg</file>

@@ -387,12 +387,12 @@ private slots:
         QCOMPARE(availability(0),QString("WAITING"));QCOMPARE(availability(1),QString("BLOCKED"));
         QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("不可校核"));
         QVERIFY(model.data(model.index(0,StationAutoModel::Reason)).toString().contains("目标 IED 未接入"));
-        QCOMPARE(model.data(model.index(1,StationAutoModel::Automatic)).toString(),QString("异常"));
+        QCOMPARE(model.data(model.index(1,StationAutoModel::Automatic)).toString(),QString("校核异常"));
         QVERIFY(model.data(model.index(1,StationAutoModel::Reason)).toString().contains("合位失败"));
         QCOMPARE(model.data(model.index(1,StationAutoModel::Result)).toString(),QString("失败"));
         model.load(rows,true);QCOMPARE(availability(1),QString("BLOCKED"));
         QCOMPARE(model.data(model.index(1,StationAutoModel::Result)).toString(),QString("—"));
-        StationAutoFilter filter;filter.setSourceModel(&model);filter.filter("",true);QCOMPARE(filter.rowCount(),1);
+        StationAutoFilter filter;filter.setSourceModel(&model);filter.filter("",true);QCOMPARE(filter.rowCount(),2);
         snapshot.context.mappings[1]=point(2);model.load(StationAutoSummary::rows(snapshot));
         QCOMPARE(availability(1),QString("READY"));QCOMPARE(filter.rowCount(),0);
         snapshot.context.mappings[1].masterIoa=1;model.load(StationAutoSummary::rows(snapshot));
@@ -865,9 +865,9 @@ private slots:
         StationAutoModel model;model.load(rows);
         QCOMPARE(model.headerData(StationAutoModel::RcdNo,Qt::Horizontal).toString(),QString("RCD 点号"));
         QCOMPARE(model.headerData(StationAutoModel::Automatic,Qt::Horizontal).toString(),QString("自动校核"));
-        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("异常"));
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("校核异常"));
         model.checking(1,"FINAL");
-        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("异常"));
+        QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),QString("校核异常"));
         QVERIFY(model.data(model.index(0,StationAutoModel::Reason)).toString().contains("合位失败"));
         QVERIFY(rows[0].reason.contains("合位异常"));snapshot.lifecycle.removeAt(2);rows=StationAutoSummary::rows(snapshot);QVERIFY(rows[0].status!="PASS");
     }
@@ -896,16 +896,16 @@ private slots:
         const QStringList passed{"PASS","PASS","PASS","PASS","PASS"};
         QTest::newRow("not-started")<<QStringList{}<<QString("待校核")<<QString("UNTESTED");
         QTest::newRow("all-passed-awaiting-backend")<<passed<<QString("通过")<<QString("PASS");
-        QTest::newRow("final-missing")<<QStringList{"PASS","PASS","PASS","PASS"}<<QString("异常")<<QString("SKIP");
+        QTest::newRow("final-missing")<<QStringList{"PASS","PASS","PASS","PASS"}<<QString("未完成")<<QString("SKIP");
         const QStringList stages{"initial","baseline","action","reset","final"};
         for(int i=0;i<stages.size();++i){auto statuses=passed;statuses[i]="FAIL";
-            QTest::newRow(stages[i].toLatin1().constData())<<statuses<<QString("异常")<<QString("FAIL");}
+            QTest::newRow(stages[i].toLatin1().constData())<<statuses<<QString("校核异常")<<QString("FAIL");}
         auto statuses=passed;statuses[3]="TIMEOUT";
-        QTest::newRow("reset-timeout")<<statuses<<QString("异常")<<QString("TIMEOUT");
+        QTest::newRow("reset-timeout")<<statuses<<QString("校核异常")<<QString("TIMEOUT");
         statuses=passed;statuses[2]="UNKNOWN";
-        QTest::newRow("action-unknown")<<statuses<<QString("异常")<<QString("UNKNOWN");
+        QTest::newRow("action-unknown")<<statuses<<QString("结果未知")<<QString("UNKNOWN");
         statuses=passed;statuses[4]="SKIP";
-        QTest::newRow("final-skipped")<<statuses<<QString("异常")<<QString("SKIP");
+        QTest::newRow("final-skipped")<<statuses<<QString("未完成")<<QString("SKIP");
     }
     void automaticColumnSummarizesAllStages(){
         QFETCH(QStringList,statuses);QFETCH(QString,expected);QFETCH(QString,localStatus);
@@ -918,8 +918,9 @@ private slots:
         StationAutoModel model;model.load(rows);
         QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic)).toString(),expected);
         QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic),Qt::UserRole+2).toString(),
-            localStatus=="PASS" || localStatus=="UNTESTED"?localStatus:QString("FAIL"));
-        if(expected=="异常"){
+            localStatus=="PASS" || localStatus=="UNTESTED"?localStatus
+                :localStatus=="SKIP"?QString("AUTO_INCOMPLETE"):localStatus=="UNKNOWN"?QString("AUTO_UNKNOWN"):QString("FAIL"));
+        if(expected=="校核异常" || expected=="未完成" || expected=="结果未知"){
             const auto reason=model.data(model.index(0,StationAutoModel::Reason)).toString();
             QVERIFY(!reason.isEmpty());
             if(!rows[0].automaticSummary.isEmpty())QVERIFY(reason.contains(rows[0].automaticSummary));
@@ -937,6 +938,64 @@ private slots:
             QCOMPARE(model.data(model.index(0,StationAutoModel::Automatic),Qt::UserRole+2).toString(),QString("SENDING"));
             QCOMPARE(model.data(model.index(0,StationAutoModel::Result)).toString(),QString("执行中"));}
         QCOMPARE(changed.size(),stages.size());model.checking(99,"INIT");QCOMPARE(changed.size(),stages.size());
+    }
+    void automaticDisplayPreservesFrozenReasonsAndExecutionEvidence(){
+        BackendVerificationSnapshot snapshot;snapshot.state="INTERRUPTED";snapshot.context.sourceKind="STATION_AUTO_YX";
+        snapshot.context.basis={{"outputSequence","0-1-0"},{"sequenceVersion",3}};
+        QJsonArray plans;
+        for(int id=1;id<=7;++id){auto mapping=point(id);if(id==1)mapping.scdPointId=0;
+            snapshot.context.mappings.append(mapping);
+            plans.append(QJsonObject{{"masterId",id},{"error",id==1?QString("缺少映射"):id==2?QString("目标 IED 未接入"):QString()}});}
+        snapshot.context.basis["points"]=plans;
+        const auto append=[&](int id,const QString &stage,const QString &status){
+            StationAutoYxResult result{id,status,{},{},QString("本阶段原因"),stage};
+            BackendLifecycleEvent event;event.action="AUTO_RESULT";event.reason=StationAutoRepository::resultJson(result);
+            snapshot.lifecycle.append(event);
+        };
+        append(1,"INIT","SKIP");append(2,"INIT","SKIP");
+        append(3,"INIT","PASS");append(3,"ACTION","FAIL");append(3,"RESET","PASS");
+        append(4,"INIT","PASS");append(4,"CYCLE","SKIP");append(5,"INIT","UNKNOWN");
+        append(7,"INIT","PASS");append(7,"ACTION","FAIL");append(7,"RESET","UNKNOWN");
+        auto rows=StationAutoSummary::rows(snapshot);QCOMPARE(rows.size(),7);
+        QCOMPARE(rows[6].localStatus,QString("UNKNOWN")); // Persisted aggregation remains unchanged.
+        rows[1].readinessReason.clear();rows[2].readinessReason="目标 IED 已断开";
+        StationAutoModel model;model.load(rows);StationAutoFilter filter;filter.setSourceModel(&model);filter.filter("",true);
+        const QStringList expected{"不可校核","不可校核","校核异常","未完成","结果未知","未完成","校核异常"};
+        const QStringList statuses{"BLOCKED","BLOCKED","FAIL","AUTO_INCOMPLETE","AUTO_UNKNOWN","AUTO_INCOMPLETE","FAIL"};
+        for(int row=0;row<expected.size();++row){const auto index=model.index(row,StationAutoModel::Automatic);
+            QCOMPARE(model.data(index).toString(),expected[row]);QCOMPARE(model.data(index,Qt::UserRole+2).toString(),statuses[row]);}
+        QCOMPARE(filter.rowCount(),7);
+        QVERIFY(model.data(model.index(1,StationAutoModel::Reason)).toString().contains("目标 IED 未接入"));
+        QVERIFY(model.data(model.index(5,StationAutoModel::Reason)).toString().contains("未完成"));
+        QVERIFY(!model.data(model.index(5,StationAutoModel::Reason)).toString().contains("待执行"));
+        QVERIFY(model.data(model.index(6,StationAutoModel::Reason)).toString().contains("合位失败"));
+        QVERIFY(rows[6].detail.contains("RESET · UNKNOWN"));
+        StationAutoProjection projection;projection.reset(snapshot);StationAutoModel restored;restored.load(projection.rows());
+        for(int row=0;row<expected.size();++row)
+            QCOMPARE(restored.data(restored.index(row,StationAutoModel::Automatic)).toString(),expected[row]);
+        model.load(rows,true);QCOMPARE(model.data(model.index(1,StationAutoModel::Automatic)).toString(),QString("待校核"));
+        QCOMPARE(model.data(model.index(5,StationAutoModel::Automatic)).toString(),QString("待校核"));
+    }
+    void offlinePointStaysBlockedForCompletedRun(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));const auto basis=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,basis);transport.requireRegisteredReferences=true;
+        for(const auto &ref:transport.addresses.keys())transport.registeredReferences.insert(ref);
+        PointMappingRecord offline;for(const auto &mapping:basis.masterRows)if(mapping.scdPointId>0){offline=mapping;break;}
+        QVERIFY(offline.scdPointId>0);transport.registeredReferences.remove(offline.scdReference);
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *simulation=qobject_cast<SimulationPageState*>(imports.simulation());auto *automatic=simulation->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(simulation->backend());QTRY_VERIFY(automatic->canStart());
+        automatic->filter(offline.masterPointName,false);QCOMPARE(automatic->table()->rowCount(),1);
+        const auto text=[&]{return automatic->table()->data(automatic->table()->index(0,StationAutoModel::Automatic)).toString();};
+        QCOMPARE(text(),QString("不可校核"));automatic->start(10);QTRY_VERIFY(backend->canImport());
+        QCOMPARE(text(),QString("不可校核"));QCOMPARE(transport.updates,3);
+        transport.registeredReferences.insert(offline.scdReference);emit transport.channelStateChanged();
+        QCOMPARE(text(),QString("不可校核"));
+        const auto saved=BackendVerificationRepository::read(fixture.directory.path(),backend->snapshot().runId);
+        QVERIFY(saved.error.isEmpty());StationAutoModel restored;restored.load(StationAutoSummary::rows(saved));
+        const int row=restored.rowForPoint(offline.masterPointId);QVERIFY(row>=0);
+        QCOMPARE(restored.data(restored.index(row,StationAutoModel::Automatic)).toString(),QString("不可校核"));
+        QVERIFY(restored.data(restored.index(row,StationAutoModel::Reason)).toString().contains("目标 IED"));
     }
     void incrementalProjectionPreservesEvidenceAndMappingErrors(){
         BackendVerificationSnapshot snapshot;snapshot.state="RUNNING";snapshot.context.sourceKind="STATION_AUTO_YX";
@@ -1623,6 +1682,9 @@ private slots:
         automatic->start(10);QVERIFY(automatic->busy());automatic->stop();
         QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(!backend->executing());QCOMPARE(transport.updates,0);
         QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QVERIFY(!automatic->completed());
+        QStringList states;for(int row=0;row<automatic->table()->rowCount();++row)
+            states.append(automatic->table()->data(automatic->table()->index(row,StationAutoModel::Automatic)).toString());
+        QCOMPARE(states.count("未完成"),2);QCOMPARE(states.count("不可校核"),1);
     }
     void stopAllServicesSettlesAutomaticTask(){
         ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.ack=false;
@@ -2140,6 +2202,17 @@ QtObject {
         QCOMPARE(table->property("visibleColumnCount").toInt(),12);
         QCOMPARE(table->property("statusColumn").toInt(),int(StationAutoModel::Automatic));
         QVERIFY(table->property("statusIcons").toBool());
+        const auto presentation=[table](const char *method,const QString &status){
+            QVariant value;
+            return QMetaObject::invokeMethod(table,method,Q_RETURN_ARG(QVariant,value),Q_ARG(QVariant,QVariant(status)))
+                ?value.toString():QString();
+        };
+        QCOMPARE(presentation("statusTone","AUTO_INCOMPLETE"),QString("warning"));
+        QCOMPARE(presentation("statusTone","AUTO_UNKNOWN"),QString("warning"));
+        QVERIFY(presentation("statusIconSource","AUTO_INCOMPLETE").endsWith("circleminus.svg"));
+        QVERIFY(presentation("statusIconSource","AUTO_UNKNOWN").endsWith("circlequestion.svg"));
+        QVERIFY(QFile::exists(":/qml/assets/mode/icons/circleminus.svg"));
+        QVERIFY(QFile::exists(":/qml/assets/mode/icons/circlequestion.svg"));
         QVERIFY(!table->property("availabilityIndicators").toBool());
         QCOMPARE(table->property("availabilityMarkerColumn").toInt(),-1);
         QTRY_VERIFY(cell(scrollable,StationAutoModel::Automatic,2));
