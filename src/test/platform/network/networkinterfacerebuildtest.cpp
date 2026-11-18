@@ -262,9 +262,11 @@ void NetworkInterfaceRebuildTest::planTargets()
     QCOMPARE(result[0].configuration.value("addresses").toArray(), QJsonArray({"192.0.2.100", "192.0.2.101", "198.51.100.100", "198.51.100.101"}));
     QCOMPARE(result[0].configuration.value("peers").toArray(), QJsonArray({"192.0.2.1", "198.51.100.1"}));
     dual.legs[1].gateway = "198.51.100.254";
+    dual.legs[1].routeViaGateway = true;
     QVERIFY(NetworkInterfaceRebuild::targetsForPlan(dual, &result).isEmpty());
     QCOMPARE(result[0].configuration.value("gateway").toString(), QString("198.51.100.254"));
     QCOMPARE(result[0].configuration.value("gatewayIp").toString(), QString("198.51.100.100"));
+    QCOMPARE(result[0].configuration.value("peerGateways").toObject().value("198.51.100.1").toString(), QString("198.51.100.254"));
     ReceiverNetworkPlan decoded;
     QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(dual), &decoded));
     QCOMPARE(decoded.legs[1].gateway, dual.legs[1].gateway);

@@ -132,6 +132,29 @@ class QmlNetworkTest : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
+    void switchReturnRouteSelection()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='station_remote_check'"));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->busy());
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
+        auto *control = find(window->contentItem(), "chk_network_route_gateway_a"); QVERIFY(control && control->isVisible());
+        QVERIFY(control->setProperty("checked", true));
+        QVERIFY(QMetaObject::invokeMethod(control, "clicked"));
+        QVERIFY(n->fields().value("routeViaGatewayA").toBool());
+        n->setField("routeViaGatewayA", false);
+        QTRY_VERIFY(!control->property("checked").toBool());
+        n->setField("directLink", true);
+        QTRY_VERIFY(!control->isVisible());
+        QVERIFY(warnings.isEmpty());
+    }
     void devicePageModes_data()
     {
         QTest::addColumn<QString>("mode"); QTest::addColumn<QStringList>("roles");
@@ -702,8 +725,8 @@ private slots:
         state.startServer(); QTRY_VERIFY(!state.busy());
         QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
         QVERIFY(state.preview().contains("承载网卡 eth1"));
-        QVERIFY(state.preview().contains("192.0.2.21/32 → eth1"));
-        QVERIFY(state.preview().contains("192.0.2.22/32 → eth2"));
+        QVERIFY(state.preview().contains("192.0.2.21/32 → 直达 eth1"));
+        QVERIFY(state.preview().contains("192.0.2.22/32 → 直达 eth2"));
         QVERIFY(state.preview().contains("SNTP：使用 eth2 向 192.0.2.90"));
         auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
         QCOMPARE(saved.server.netcard, QString("switch0")); QCOMPARE(saved.server.localIp, QString("192.0.2.30"));

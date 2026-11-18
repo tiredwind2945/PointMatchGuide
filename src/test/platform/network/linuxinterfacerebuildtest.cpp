@@ -17,6 +17,7 @@ struct Fake {
     bool formatListsWithSpaces = false;
     bool simulateChangedAutomaticRoute = false;
     bool extraRoute = false;
+    bool wrongGatewayRoute = false;
     QString extraRouteDestination = "203.0.113.0/24";
     bool routesRestored = false, addressesRestored = false;
     QByteArray globalAddresses = R"([{"ifname":"eth0","addr_info":[]},{"ifname":"eth9","addr_info":[]}])";
@@ -58,6 +59,8 @@ struct Fake {
             if (args.contains("route") && args.contains("flush")) extraRoute = false;
             if (args.contains("route") && args.contains("show")) {
                 if (multiPath) return {true, R"([{"nexthops":[{}]}])", {}};
+                if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.routes").contains("192.0.2.1/32 192.0.2.254"))
+                    return {true, R"([{"dst":"default","gateway":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.1","gateway":"192.0.2.254","protocol":"static"}])", {}};
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.addresses") == "192.0.2.100/24")
                     return {true, R"([{"dst":"default","gateway":"192.0.2.1","protocol":"static"}])", {}};
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.gateway") == "192.0.2.254")
@@ -81,7 +84,11 @@ struct Fake {
                     return {true, R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24}]}])", {}};
             if (args.contains("address") && args.contains("show"))
                 return {true, profile.value("ipv4.method") == "auto" ? QByteArray(R"([{"addr_info":[]}])") : QByteArray(R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24},{"family":"inet","local":"192.0.2.101","prefixlen":32}]}])"), {}};
-            if (args.contains("route") && args.contains("get")) return {true, R"([{"dev":"eth0"}])", {}};
+            if (args.contains("route") && args.contains("get")) {
+                if (profile.value("ipv4.routes").contains("192.0.2.1/32 192.0.2.254") && !wrongGatewayRoute)
+                    return {true, R"([{"dev":"eth0","gateway":"192.0.2.254"}])", {}};
+                return {true, R"([{"dev":"eth0"}])", {}};
+            }
             return {true, {}, {}};
         };
     }
@@ -112,7 +119,30 @@ private slots:
     void preservesLegacyStateFor104();
     void static104GatewayAndRollback();
     void switchGatewayAndRollback();
+    void routedPeerAndRollback();
 };
+void LinuxInterfaceRebuildTest::routedPeerAndRollback()
+{
+    auto desired = target();
+    desired.configuration.insert("gateway", "192.0.2.254");
+    desired.configuration.insert("gatewayIp", "192.0.2.100");
+    desired.configuration.insert("gatewayMask", "255.255.255.0");
+    desired.configuration.insert("peerGateways", QJsonObject{{"192.0.2.1", "192.0.2.254"}});
+    Fake fake;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject journal;
+    backend.persist = [&journal](const auto &state) { journal = state; return QString(); };
+    auto result = NetworkInterfaceRebuild::apply({desired}, journal, backend);
+    QVERIFY2(result.isEmpty(), qPrintable(result));
+    QCOMPARE(fake.profile.value("ipv4.routes"), QString("192.0.2.1/32 192.0.2.254,192.0.2.254/32"));
+    Fake failing;
+    failing.wrongGatewayRoute = true;
+    auto failingBackend = LinuxInterfaceRebuild::backend(failing.runner());
+    failingBackend.persist = [&journal](const auto &state) { journal = state; return QString(); };
+    result = NetworkInterfaceRebuild::apply({desired}, journal, failingBackend);
+    QVERIFY2(result.contains("已恢复原网络配置"), qPrintable(result));
+    QVERIFY(journal.isEmpty());
+}
 void LinuxInterfaceRebuildTest::switchGatewayAndRollback()
 {
     auto desired = target();

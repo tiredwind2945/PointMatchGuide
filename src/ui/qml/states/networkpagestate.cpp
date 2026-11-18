@@ -1256,6 +1256,7 @@ QVariantMap NetworkPageState::fields() const
     return {{"clientCard", c.netcard}, {"clientIp", c.ip}, {"clientMask", c.mask}, {"clientGateway", c.gateway}, {"port104", c.remotePort}, {"asdu", c.asdu}, {"commonAddressSize", c.commonAddressSize}, {"timeout", c.timeout}, {"format", c.scoFormat}, {"activeChannel", c.activeChannel}, {"receiveIoaOffset", c.receiveIoaOffset},
         {"netcard", s.netcard}, {"netcardB", s.netcardB}, {"dual", s.dualNetworkEnabled}, {"directLink", m_receivers.directLink}, {"directLinkSupported", directLinkSupported()}, {"side", s.netType},
         {"ip", s.localIp}, {"mask", s.localMask}, {"gateway", s.localGateway}, {"ipB", s.localIpB}, {"maskB", s.localMaskB}, {"gatewayB", s.localGatewayB},
+        {"routeViaGatewayA", m_receivers.routeViaGatewayA}, {"routeViaGatewayB", m_receivers.routeViaGatewayB},
         {"port", s.mmsPort}, {"sync", Iec61850TimeSyncConfigPolicy::isEnabledMode(s.timeSync)},
         {"sntpIp", s.sntpServer}, {"sntpCard", s.sntpInterface}, {"sntpSide", m_sntpSide}, {"selectedCount", m_selectedIeds.size()}};
 }
@@ -1366,6 +1367,8 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
         if (value.toBool() && m_receivers.directLink) return;
         s.dualNetworkEnabled = value.toBool();
     }
+    else if (key == "routeViaGatewayA") m_receivers.routeViaGatewayA = value.toBool();
+    else if (key == "routeViaGatewayB") m_receivers.routeViaGatewayB = value.toBool();
     else if (key == "directLink") {
         if (value.toBool() && (s.dualNetworkEnabled || !directLinkSupported())) return;
         if (m_receivers.directLink == value.toBool()) {

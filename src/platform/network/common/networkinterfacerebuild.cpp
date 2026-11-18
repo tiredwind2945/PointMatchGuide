@@ -68,6 +68,10 @@ QString NetworkInterfaceRebuild::targetsForPlan(const ReceiverNetworkPlan &plan,
                     if (!values.contains(value)) values.append(value);
                 target.configuration.insert(key, values);
             }
+            auto peerGateways = target.configuration.value("peerGateways").toObject();
+            const auto additions = configuration.value("peerGateways").toObject();
+            for (auto it = additions.begin(); it != additions.end(); ++it) peerGateways.insert(it.key(), it.value());
+            target.configuration.insert("peerGateways", peerGateways);
             if (target.configuration.value("gateway").toString().isEmpty()
                 && !configuration.value("gateway").toString().isEmpty()) {
                 for (const auto &key : {QStringLiteral("gateway"), QStringLiteral("gatewayIp"), QStringLiteral("gatewayMask")})
@@ -90,11 +94,16 @@ QString NetworkInterfaceRebuild::targetsForPlan(const ReceiverNetworkPlan &plan,
             }
         } else {
             QJsonArray peers;
-            for (const auto &peer : leg.peers) peers.append(peer.ip);
+            QJsonObject peerGateways;
+            for (const auto &peer : leg.peers) {
+                peers.append(peer.ip);
+                if (leg.routeViaGateway) peerGateways.insert(peer.ip, leg.gateway);
+            }
             merge(leg.carrier, {{"ip", leg.addresses.first()}, {"mask", leg.mask},
                 {"addresses", QJsonArray::fromStringList(leg.addresses)},
                 {"sources", QJsonArray::fromStringList(leg.addresses)}, {"peers", peers}, {"direct", false},
-                {"gateway", leg.gateway}, {"gatewayIp", leg.addresses.first()}, {"gatewayMask", leg.mask}});
+                {"gateway", leg.gateway}, {"gatewayIp", leg.addresses.first()}, {"gatewayMask", leg.mask},
+                {"peerGateways", peerGateways}});
         }
     }
     *targets = result;

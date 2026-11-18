@@ -22,6 +22,8 @@ struct Iec61850ReceiverConfig {
     QString switchInterface; ///< A 网承载网卡派生快照，不是独立的网卡选择。
     QString switchInterfaceB; ///< B 网承载网卡派生快照。
     QVector<Iec61850ReceiverEntry> receivers;
+    bool routeViaGatewayA = false;
+    bool routeViaGatewayB = false;
 };
 
 namespace Iec61850ReceiverConfigPolicy {

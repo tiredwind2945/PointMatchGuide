@@ -44,7 +44,41 @@ private slots:
     void singleNetworkDirectPlan();
     void timeSyncValidationAndCodec();
     void directTimeSyncUsesSelectedCard();
+    void switchRoutingAndMultisubnetIeds();
 };
+
+void Iec61850ReceiverConfigTest::switchRoutingAndMultisubnetIeds()
+{
+    auto config = exampleConfig();
+    config.receivers.resize(1);
+    config.receivers[0].ip = "198.51.100.20";
+    const QVector<Iec61850IedAddressRow> ieds{{"IED", "203.0.113.10", {}, true}};
+    Iec61850NetworkSettings network{"eth0", "192.0.2.100", "255.255.255.0", "192.0.2.254"};
+    ReceiverNetworkPlan plan, decoded;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(config, network, {}, false, false, ieds, &plan, true).isEmpty());
+    QVERIFY(!plan.legs.first().routeViaGateway);
+    config.routeViaGatewayA = true;
+    Iec61850ReceiverConfig restored;
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(Iec61850ReceiverConfigPolicy::encode(config), &restored));
+    QVERIFY(restored.routeViaGatewayA);
+    QVERIFY(ReceiverNetworkPlanPolicy::build(restored, network, {}, false, false, ieds, &plan, true).isEmpty());
+    QVERIFY(plan.legs.first().routeViaGateway);
+    QVERIFY(ReceiverNetworkPlanPolicy::preview(plan).contains("网关 192.0.2.254"));
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+    QVERIFY(decoded.legs.first().routeViaGateway);
+    network.gateway.clear();
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(restored, network, {}, false, false, ieds, &plan, true).isEmpty());
+    network.gateway = "192.0.3.1";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(restored, network, {}, false, false, ieds, &plan, true).isEmpty());
+    network.gateway = "192.0.2.254";
+    restored.receivers[0].ip = network.gateway;
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(restored, network, {}, false, false, ieds, &plan, true).isEmpty());
+    restored.directLink = true;
+    restored.receivers[0].directInterface = "eth0";
+    restored.receivers[0].localIp = "192.0.2.100";
+    restored.receivers[0].localMask = "255.255.255.0";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(restored, network, {}, false, false, ieds, &plan, true).isEmpty());
+}
 
 void Iec61850ReceiverConfigTest::directTimeSyncUsesSelectedCard()
 {

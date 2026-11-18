@@ -67,6 +67,8 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
                 return QStringLiteral("同一网卡的 A/B 默认网关不能不同。");
             gatewayByCard.insert(networkLeg.carrier, networkLeg.gateway);
         }
+        if (networkLeg.routeViaGateway && (plan.directLink || !plan.rebuildInterfaces || networkLeg.gateway.isEmpty()))
+            return QStringLiteral("%1 网选择经网关回程时必须填写有效网关。").arg(networkLeg.name);
         if (plan.directLink && plan.rebuildInterfaces
             && cardKey(networkLeg.peers.first().interfaceName) != cardKey(networkLeg.carrier))
             return QStringLiteral("直连模式必须由第一个启用接收方的网卡承载 IED 服务地址。");
@@ -80,14 +82,14 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
                         ip, networkLeg.name + QStringLiteral(" 网服务 IP"), true).isEmpty())
                 return QStringLiteral("%1 网服务地址必须是完整、有效的单播 IPv4：%2")
                     .arg(networkLeg.name, ip);
-            const QString error = Iec61850NetworkValidation::validate(
-                {networkLeg.carrier, ip, networkLeg.mask, {}});
+            const QString error = (ip == networkLeg.addresses.first() || plan.directLink)
+                ? Iec61850NetworkValidation::validate({networkLeg.carrier, ip, networkLeg.mask, {}}) : QString();
             if (!error.isEmpty() || addresses.contains(ip) || peers.contains(ip))
                 return QStringLiteral("%1 网服务地址 %2：%3")
                     .arg(networkLeg.name, ip, error.isEmpty() ? QStringLiteral("地址重复") : error);
-            if (!Iec61850NetworkValidation::isSameSubnet(
+            if (plan.directLink && !Iec61850NetworkValidation::isSameSubnet(
                     ip, networkLeg.addresses.first(), networkLeg.mask))
-                return QStringLiteral("%1 网要求本机、所选 IED 和接收方处于同一网段。")
+                return QStringLiteral("%1 网直连 IED 服务 IP 与承载网卡本机 IP 必须同网段。")
                     .arg(networkLeg.name);
             addresses.insert(ip);
         }
@@ -103,8 +105,9 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
                 || addresses.contains(peer.ip))
                 return QStringLiteral("%1 网接收方 IP 重复、与服务地址冲突，或网卡名称不合法。")
                     .arg(networkLeg.name);
-            // 交换机上的接收方可位于不同网段；受控事务为每个源 IP 建立
-            // 同卡 /32 on-link 回程路由。直连模式仍保留原有同网段约束。
+            if (networkLeg.routeViaGateway && peer.ip == networkLeg.gateway)
+                return QStringLiteral("%1 网接收方 IP 不能与回程网关相同，请选择直达。").arg(networkLeg.name);
+            // 交换机接收方按选定方式使用直达或经网关的精确回程路由。
             if (plan.directLink && plan.rebuildInterfaces) {
                 if (peer.localIp != peer.localIp.trimmed() || peer.localMask != peer.localMask.trimmed())
                     return QStringLiteral("直连网卡本机地址或掩码包含多余空格。");
@@ -200,6 +203,8 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
     result.name = name;
     result.carrier = network.netcard.trimmed();
     result.mask = network.mask.trimmed();
+    result.routeViaGateway = name == QStringLiteral("B") ? receivers.routeViaGatewayB : receivers.routeViaGatewayA;
+    if (plan->directLink) result.routeViaGateway = false;
     if (plan->rebuildInterfaces && !plan->directLink) result.gateway = network.gateway.trimmed();
     const QString networkError = Iec61850NetworkValidation::validate(
         {result.carrier, network.ip.trimmed(), result.mask, {}});
@@ -343,7 +348,7 @@ QJsonObject ReceiverNetworkPlanPolicy::encode(const ReceiverNetworkPlan &plan)
             peers.append(QJsonObject{{"ip", peer.ip}, {"interface", peer.interfaceName},
                 {"localIp", peer.localIp}, {"localMask", peer.localMask}, {"localGateway", peer.localGateway}});
         legs.append(QJsonObject{{"name", networkLeg.name}, {"carrier", networkLeg.carrier},
-            {"mask", networkLeg.mask}, {"gateway", networkLeg.gateway},
+            {"mask", networkLeg.mask}, {"gateway", networkLeg.gateway}, {"routeViaGateway", networkLeg.routeViaGateway},
             {"addresses", QJsonArray::fromStringList(networkLeg.addresses)}, {"peers", peers}});
     }
     return {{"version", plan.rebuildInterfaces ? 4 : plan.serviceOnly ? 3 : 2}, {"direct", plan.directLink},
@@ -396,9 +401,11 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
             || !object.value("peers").isArray())
             return false;
         if (object.contains("gateway") && !object.value("gateway").isString()) return false;
+        if (object.contains("routeViaGateway") && !object.value("routeViaGateway").isBool()) return false;
         ReceiverNetworkLeg networkLeg{object.value("name").toString(),
             object.value("carrier").toString(), object.value("mask").toString()};
         networkLeg.gateway = object.value("gateway").toString();
+        networkLeg.routeViaGateway = object.value("routeViaGateway").toBool();
         for (const auto &ip : object.value("addresses").toArray()) {
             if (!ip.isString())
                 return false;
@@ -438,7 +445,9 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
             .arg(networkLeg.name, networkLeg.carrier)
             .arg(networkLeg.addresses.size()));
         for (const auto &peer : networkLeg.peers)
-            lines.append(QStringLiteral("  %1/32 → %2").arg(peer.ip, peer.interfaceName));
+            lines.append(networkLeg.routeViaGateway
+                ? QStringLiteral("  %1/32 → 网关 %2 → %3").arg(peer.ip, networkLeg.gateway, peer.interfaceName)
+                : QStringLiteral("  %1/32 → 直达 %2").arg(peer.ip, peer.interfaceName));
     }
     if (plan.rebuildInterfaces) {
         lines.append(QStringLiteral("网络设置：所选网卡的原有 IPv4 地址和路由将被替换，设置填写的本机 IP、所选 IED IP 和接收方路由。"));

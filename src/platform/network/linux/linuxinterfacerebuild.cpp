@@ -84,6 +84,15 @@ QString targetError(const Target &target)
     error = Iec61850NetworkValidation::validate({target.interfaceName, ip, mask, {}});
     if (!error.isEmpty()) return error;
     const auto addresses = config.value("addresses").toArray(), peers = config.value("peers").toArray();
+    if (config.contains("peerGateways") && !config.value("peerGateways").isObject())
+        return QStringLiteral("接收方路由配置损坏。");
+    const auto peerGateways = config.value("peerGateways").toObject();
+    for (auto it = peerGateways.begin(); it != peerGateways.end(); ++it) {
+        if (!peers.contains(it.key()) || !it.value().isString() || it.value().toString().isEmpty()
+            || it.value().toString() == it.key() || it.value().toString() != config.value("gateway").toString()
+            || config.value("direct").toBool())
+            return QStringLiteral("接收方网关路由无效。");
+    }
     if (addresses.isEmpty() || addresses.size() > 4096 || (!static104 && peers.isEmpty()) || peers.size() > 32
         || (static104 && (addresses.size() != 1 || !peers.isEmpty() || config.value("direct").toBool()))
         || addresses.first() != ip) return QStringLiteral("网卡目标地址数量无效。");
@@ -310,7 +319,11 @@ QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
     const auto ips = config.value("addresses").toArray();
     for (qsizetype i = 0; i < ips.size(); ++i)
         addresses << ips.at(i).toString() + '/' + QString::number(i == 0 ? prefix : 32);
-    for (const auto &peer : config.value("peers").toArray()) routes << peer.toString() + "/32";
+    const auto peerGateways = config.value("peerGateways").toObject();
+    for (const auto &peer : config.value("peers").toArray()) {
+        const auto gateway = peerGateways.value(peer.toString()).toString();
+        routes << peer.toString() + "/32" + (gateway.isEmpty() ? QString() : " " + gateway);
+    }
     if (config.value("kind") == "static104") {
         auto profile = snapshot.value("profile").toObject();
         profile.insert("ipv4.method", "manual");
@@ -398,7 +411,10 @@ QString clearForRestore(const Runner &run, const Target &target, const QJsonObje
         if (destination.endsWith("/32")) destination.chop(3);
         const bool staticDefault = destination == "default" && row.value("gateway") == target.configuration.value("gateway")
             && !target.configuration.value("gateway").toString().isEmpty();
-        if (!staticDefault && (row.contains("gateway") || row.contains("nexthops")
+        const auto plannedGateway = target.configuration.value("peerGateways").toObject().value(destination).toString();
+        const bool plannedGatewayRoute = peers.contains(destination) && !plannedGateway.isEmpty()
+            && row.value("gateway").toString() == plannedGateway && !row.contains("nexthops");
+        if (!staticDefault && !plannedGatewayRoute && (row.contains("gateway") || row.contains("nexthops")
             || (row.value("protocol") != "kernel" && !peers.contains(destination)))
            )
             return QStringLiteral("网卡出现外部路由，停止恢复。");
@@ -522,6 +538,7 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
         return foundGateway ? QString() : QStringLiteral("104 网关路由尚未应用。");
     }
     QSet<QString> wantedRoutes;
+    const auto peerGateways = config.value("peerGateways").toObject();
     for (const auto &peer : config.value("peers").toArray()) wantedRoutes.insert(peer.toString());
     const auto gateway = config.value("gateway").toString();
     if (!gateway.isEmpty()) wantedRoutes.insert(gateway);
@@ -534,11 +551,15 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
         if (route.value("dst") == "default" && !gateway.isEmpty() && route.value("gateway") == gateway) {
             foundDefault = true; continue;
         }
-        if (route.contains("gateway")) return QStringLiteral("网卡仍有不属于目标配置的路由。");
-        if (route.value("protocol") == "kernel") continue;
+        if (route.value("protocol") == "kernel") {
+            if (route.contains("gateway")) return QStringLiteral("网卡仍有不属于目标配置的路由。");
+            continue;
+        }
         auto destination = route.value("dst").toString();
         if (destination.endsWith("/32")) destination.chop(3);
-        if (!wantedRoutes.contains(destination)) return QStringLiteral("网卡仍有不属于目标配置的路由。");
+        if (!wantedRoutes.contains(destination)
+            || route.value("gateway").toString() != peerGateways.value(destination).toString())
+            return QStringLiteral("网卡仍有不属于目标配置的路由。");
         foundRoutes.insert(destination);
     }
     if (foundRoutes != wantedRoutes || !foundDefault) return QStringLiteral("接收方或默认网关路由尚未完整应用。");
@@ -558,7 +579,7 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
         if (!error.isEmpty()) return error;
         const auto route = QJsonDocument::fromJson(output).array();
         if (route.size() != 1 || route.first().toObject().value("dev") != target.interfaceName
-            || route.first().toObject().contains("gateway"))
+            || route.first().toObject().value("gateway").toString() != peerGateways.value(peer.toString()).toString())
             return QStringLiteral("接收方 %1 的回程路由不符合目标网卡。").arg(peer.toString());
     }
     return {};

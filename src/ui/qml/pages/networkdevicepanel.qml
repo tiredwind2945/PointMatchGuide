@@ -318,13 +318,15 @@ ColumnLayout {
                             LabeledInput { visible: panel.server && panel.f.dual; title: "本机 IP B"; inputName: "le_network_shared_ip_b"; fieldKey: "ipB"; value: panel.f.ipB || ""; kind: "ip" }
                         }
                         Label { visible: panel.server && panel.f.dual; text: "61850 A、B 网地址共用一条物理链路，不具备链路冗余。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        Ui.CheckBox { objectName: "chk_network_route_gateway_a"; colors: panel.colors; visible: panel.server; enabled: panel.canEdit; text: panel.f.dual ? "A 网接收方经网关回程" : "接收方经网关回程"; checked: !!(!panel.f.dual && panel.f.side === "B" ? panel.f.routeViaGatewayB : panel.f.routeViaGatewayA); onClicked: { if (checked) networkSection.expanded = true; panel.network.setField(!panel.f.dual && panel.f.side === "B" ? "routeViaGatewayB" : "routeViaGatewayA", checked) } }
+                        Ui.CheckBox { objectName: "chk_network_route_gateway_b"; colors: panel.colors; visible: panel.server && panel.f.dual; enabled: panel.canEdit; text: "B 网接收方经网关回程"; checked: !!panel.f.routeViaGatewayB; onClicked: { if (checked) networkSection.expanded = true; panel.network.setField("routeViaGatewayB", checked) } }
                         Action { objectName: "btn_network_shared_advanced"; text: "子网掩码与默认网关  " + (networkSection.expanded ? "⌃" : "⌄"); flat: true; onClicked: networkSection.expanded = !networkSection.expanded }
                         GridLayout {
                             visible: networkSection.expanded; Layout.fillWidth: true; columns: width >= 600 ? 2 : 1; columnSpacing: 16; rowSpacing: 10
                             LabeledInput { title: panel.server && panel.f.dual ? "A 网子网掩码" : "子网掩码"; inputName: panel.server ? "le_network_shared_mask" : "le_network_uplink_mask"; fieldKey: panel.server ? "mask" : "clientMask"; value: panel.server ? (panel.f.mask || "") : (panel.f.clientMask || ""); kind: "mask" }
-                            LabeledInput { title: panel.server && panel.f.dual ? "A 网网关（选填）" : "默认网关（选填）"; inputName: panel.server ? "le_network_shared_gateway" : "le_network_uplink_gateway"; fieldKey: panel.server ? "gateway" : "clientGateway"; value: panel.server ? (panel.f.gateway || "") : (panel.f.clientGateway || ""); kind: "clientGateway" }
+                            LabeledInput { title: panel.server && panel.f.routeViaGatewayA ? (panel.f.dual ? "A 网网关（必填）" : "默认网关（必填）") : (panel.server && panel.f.dual ? "A 网网关（选填）" : "默认网关（选填）"); inputName: panel.server ? "le_network_shared_gateway" : "le_network_uplink_gateway"; fieldKey: panel.server ? "gateway" : "clientGateway"; value: panel.server ? (panel.f.gateway || "") : (panel.f.clientGateway || ""); kind: "clientGateway" }
                             LabeledInput { visible: panel.server && panel.f.dual; title: "B 网子网掩码"; inputName: "le_network_shared_mask_b"; fieldKey: "maskB"; value: panel.f.maskB || ""; kind: "mask" }
-                            LabeledInput { visible: panel.server && panel.f.dual; title: "B 网网关（选填）"; fieldKey: "gatewayB"; value: panel.f.gatewayB || ""; kind: "clientGateway" }
+                            LabeledInput { visible: panel.server && panel.f.dual; title: panel.f.routeViaGatewayB ? "B 网网关（必填）" : "B 网网关（选填）"; fieldKey: "gatewayB"; value: panel.f.gatewayB || ""; kind: "clientGateway" }
                         }
                     }
                 }

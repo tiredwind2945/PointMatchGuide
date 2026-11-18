@@ -111,7 +111,8 @@ QString Iec61850ReceiverConfigPolicy::encode(const Iec61850ReceiverConfig &confi
     QJsonObject object{
         {"version", 2}, {"mode", config.directLink ? "direct" : "switch"},
         {"switchInterfaceA", config.switchInterface.trimmed()},
-        {"switchInterfaceB", config.switchInterfaceB.trimmed()}, {"receivers", rows}
+        {"switchInterfaceB", config.switchInterfaceB.trimmed()}, {"receivers", rows},
+        {"routeViaGatewayA", config.routeViaGatewayA}, {"routeViaGatewayB", config.routeViaGatewayB}
     };
     if (config.directLinkVisited)
         object.insert(QStringLiteral("directLinkVisited"), true);
@@ -132,6 +133,10 @@ bool Iec61850ReceiverConfigPolicy::decode(const QString &json, Iec61850ReceiverC
     if (object.contains("directLinkVisited") && !object.value("directLinkVisited").isBool())
         return false;
     Iec61850ReceiverConfig result;
+    if ((object.contains("routeViaGatewayA") && !object.value("routeViaGatewayA").isBool())
+        || (object.contains("routeViaGatewayB") && !object.value("routeViaGatewayB").isBool())) return false;
+    result.routeViaGatewayA = object.value("routeViaGatewayA").toBool();
+    result.routeViaGatewayB = object.value("routeViaGatewayB").toBool();
     result.directLink = mode == "direct";
     result.directLinkVisited = object.value("directLinkVisited").toBool();
     if (version == 1) {
