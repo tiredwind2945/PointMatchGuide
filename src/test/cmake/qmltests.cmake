@@ -203,6 +203,12 @@ add_test(NAME stationremotecommunication COMMAND pmg_stationremoteauto_test
     stationReceiverLossStopsAndRestartBeginsAtInitialization delayedInterruptedUpdateIsRecordedAndBlocksUnsafeRestart)
 set_tests_properties(stationremotecommunication PROPERTIES TIMEOUT 60 LABELS "pointmatch;communication;ui;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_test(NAME stationreceiverhint COMMAND pmg_stationremoteauto_test startTooltipTracksEachStationMmsReceiver)
+set_tests_properties(stationreceiverhint PROPERTIES TIMEOUT 30 LABELS "pointmatch;communication;ui;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+add_test(NAME stationtargethint COMMAND pmg_stationremoteauto_test startRequiresAtLeastOneReadableTarget)
+set_tests_properties(stationtargethint PROPERTIES TIMEOUT 30 LABELS "pointmatch;communication;ui;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
 target_link_libraries(pmg_stationremotecheckengine_test PRIVATE Qt6::Test)
 add_test(NAME stationremotecheckengine COMMAND pmg_stationremotecheckengine_test)
@@ -325,6 +331,11 @@ set_tests_properties(qmlpointmatchmodes qmlpointmatchmodesmapping qmlpointmatchm
     PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlpointmatchstarthints COMMAND pmg_qmlpointmatchmodes_test modeStartHintsFollowRequiredProtocols)
+if(POINTMATCH_ENABLE_TEST_SECURITY)
+    add_test(NAME qmlstartauthorization COMMAND pmg_qmlpointmatchmodes_test startAuthorizationLocksModeButtons)
+    set_tests_properties(qmlstartauthorization PROPERTIES TIMEOUT 90 LABELS "security;ui;pointmatch;qt6"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+endif()
 add_test(NAME qmlsequencenetworkalias COMMAND pmg_qmlpointmatchmodes_test sequenceNetworkAliasUsesAControl)
 add_test(NAME qmlinterruptedmodes COMMAND pmg_qmlpointmatchmodes_test
     interruptedModesPreserveUnknownUntilLateReceipt sequenceReceiverDisconnectEndsIdleBatch

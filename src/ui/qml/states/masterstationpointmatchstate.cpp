@@ -373,6 +373,7 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (m_loading) return QStringLiteral("正在加载点表…");
     if (!supported() || !m_ready) return QStringLiteral("请先打开有效的主厂站自动对点工程。");
     if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (m_imports->accounts()->locked()) return QStringLiteral("正在处理账号授权，请等待完成。");
     if (m_engine.hasUnsettledUpdate()) return QStringLiteral("上轮 61850 更新结果尚未返回，请等待协议收尾并核对现场状态。");
     if (qobject_cast<NetworkPageState*>(m_imports->network())->stoppingServices())
         return QStringLiteral("正在停止通信服务，请等待结束后重新建立通道。");

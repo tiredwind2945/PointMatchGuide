@@ -1,5 +1,6 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/states/importpagestate.h"
+#include "ui/qml/states/accountstate.h"
 #include "ui/qml/states/masterstationpointmatchstate.h"
 #include "ui/qml/states/sequencemanualstate.h"
 #include "ui/qml/states/preacceptancestate.h"
@@ -261,6 +262,43 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Basic");
     }
+#if POINTMATCH_ENABLE_TEST_SECURITY
+    void startAuthorizationLocksModeButtons_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("master") << QString("master_station_point_match");
+        QTest::newRow("sequence") << QString("sequence_forwarding");
+    }
+    void startAuthorizationLocksModeButtons()
+    {
+        QFETCH(QString,mode);
+        const auto oldName=QCoreApplication::applicationName();
+        auto restore=qScopeGuard([&]{QCoreApplication::setApplicationName(oldName);});
+        QCoreApplication::setApplicationName("QmlStartAuthorization-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ProjectFixture fixture;QVERIFY(configure(fixture,mode));ModeTransport transport;
+        ImportPageState imports(nullptr,&transport,&transport);auto *accounts=imports.accounts();
+        accounts->initialize();QTRY_VERIFY_WITH_TIMEOUT(accounts->initialized() && !accounts->busy(),15000);
+        accounts->login("admin","admin123");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        accounts->changePassword("admin123","Operator12345");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),20000);QVERIFY(accounts->ready());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *master=qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto *sequence=qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        QVERIFY(master);QVERIFY(sequence);
+        const bool isMaster=mode=="master_station_point_match";
+        auto canStart=[&]{return isMaster?master->canStart():sequence->canStart();};
+        auto hint=[&]{return isMaster?master->startHint():sequence->startHint();};
+        auto start=[&]{if(isMaster)master->start();else sequence->start();};
+        QTRY_VERIFY(canStart());start();QVERIFY(accounts->pending());QVERIFY(!canStart());QVERIFY(hint().contains("账号授权"));
+        accounts->confirmOperation("incorrect");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QVERIFY(accounts->pending());QVERIFY(!canStart());QVERIFY(hint().contains("账号授权"));
+        accounts->cancelOperation();QTRY_VERIFY(!accounts->busy());QVERIFY(!accounts->pending());QTRY_VERIFY(canStart());
+        start();QVERIFY(accounts->pending());QVERIFY(!canStart());
+        accounts->confirmOperation("Operator12345");
+        QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy() && !accounts->pending(),15000);
+        if(isMaster){QTRY_VERIFY(master->running());master->stop();QTRY_VERIFY(!master->busy());}
+        else {QTRY_VERIFY(sequence->active());sequence->finish();sequence->finish(true);QTRY_VERIFY(!sequence->busy());}
+    }
+#endif
     void availabilitySurvivesReadinessChanges_data()
     {
         QTest::addColumn<QString>("mode");

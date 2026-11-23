@@ -191,8 +191,9 @@ QVariantList QmlPointMatchTransport::stationReceiverSnapshot() const
         }
         const int receiverIndex = device.value("receiverIndex").toInt();
         const auto receivers = m_network->receivers();
-        const auto name = receiverIndex >= 0 && receiverIndex < receivers.size()
-            ? receivers[receiverIndex].toMap().value("name").toString() : role;
+        auto name = receiverIndex >= 0 && receiverIndex < receivers.size()
+            ? receivers[receiverIndex].toMap().value("name").toString() : QString();
+        if (name.isEmpty()) name = role == "backend" ? QStringLiteral("监控后台") : QStringLiteral("远动机");
         result.append(QVariantMap{{"id", device.value("id")}, {"name", name}, {"role", role},
                                   {"ip", ip}, {"ipB", ipB}, {"sessions", sessions}});
     }
@@ -202,29 +203,39 @@ QVariantList QmlPointMatchTransport::stationReceiverSnapshot() const
 QString QmlPointMatchTransport::stationReceiverIssue(const QVariantList &snapshot) const
 {
     bool remote = false, backend = false;
+    QStringList issues;
     for (const auto &value : snapshot) {
         const auto device = value.toMap();
         const auto role = device.value("role").toString();
         remote |= role == "remote"; backend |= role == "backend";
         const auto name = device.value("name").toString();
         const auto sessions = device.value("sessions").toList();
-        if (sessions.isEmpty()) return QStringLiteral("%1 的 61850 MMS 未接入").arg(name);
+        if (sessions.isEmpty()) {
+            issues.append(QStringLiteral("%1 的 61850 MMS 未接入").arg(name));
+            continue;
+        }
         for (const auto &entry : sessions) {
             const auto expected = entry.toMap();
             const auto id = expected.value("id").toString().toULongLong();
-            if (!m_sessions.contains(id)) return QStringLiteral("%1 的 61850 MMS 连接已断开").arg(name);
+            if (!m_sessions.contains(id)) {
+                issues.append(QStringLiteral("%1 的 61850 MMS 连接已断开").arg(name));
+                break;
+            }
             const auto actual = m_sessions.value(id);
             if (actual.remoteIp != expected.value("remoteIp").toString()
                 || actual.localIp != expected.value("localIp").toString()
                 || actual.iedName != expected.value("ied").toString()
                 || actual.networkLeg != expected.value("leg").toString()
                 || actual.accessPoint != expected.value("accessPoint").toString())
-                return QStringLiteral("%1 的 61850 MMS 连接已变化").arg(name);
+            {
+                issues.append(QStringLiteral("%1 的 61850 MMS 连接已变化").arg(name));
+                break;
+            }
         }
     }
-    if (!remote) return QStringLiteral("未启用远动机 61850 接收设备");
-    if (!backend) return QStringLiteral("未启用监控后台 61850 接收设备");
-    return {};
+    if (!remote) issues.append(QStringLiteral("未启用远动机 61850 接收设备"));
+    if (!backend) issues.append(QStringLiteral("未启用监控后台 61850 接收设备"));
+    return issues.join(QStringLiteral("；"));
 }
 bool QmlPointMatchTransport::is61850PointChannelReady(const QString &ref, int) const
 {

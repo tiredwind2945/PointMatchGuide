@@ -73,8 +73,9 @@ StationRemoteAutoState::StationRemoteAutoState(ImportPageState *imports,BackendV
         m_loading=false;if(m_readGeneration!=m_generation){reload();return;}
         m_snapshot=m_reader.result();m_message=m_snapshot.error;
         const auto prepared=StationAutoYx::prepare(m_snapshot.masterRows,nullptr,m_snapshot.selectedChildren);
-        m_hasExecutableMapping=std::any_of(prepared.cbegin(),prepared.cend(),[](const auto &point){return point.error.isEmpty();});
-        refreshRows();refreshLiveConnection();emit changed();
+        m_executableTargets.clear();
+        for(const auto &point:prepared)if(point.error.isEmpty())m_executableTargets.append(point.mapping);
+        refreshRows();refreshLiveConnection();refreshReadiness();emit changed();
     });
     connect(&m_starter,&QFutureWatcher<BackendVerificationSnapshot>::finished,this,[this]{
         const auto communicationError=pendingStartError();
@@ -161,7 +162,7 @@ void StationRemoteAutoState::reload()
         m_liveDirectory=directory;m_liveConnected=false;m_liveChannels.clear();m_model.clearLiveValues();
     }
     ++m_generation;m_snapshot={};m_detail.clear();m_liveRunId=0;m_promptedRunId=0;m_logPromptPending=false;m_displayCleared=false;
-    m_hasCurrentRun=false;m_hasExecutableMapping=false;
+    m_hasCurrentRun=false;m_hasReadableTarget=false;m_executableTargets.clear();
     if(m_loading)return;
     if(!m_imports->hasProject() || m_imports->projectModeId()!=QLatin1String(ProjectMode::kStationRemoteCheck)){refreshRows();emit changed();return;}
     m_loading=true;m_readGeneration=m_generation;const auto path=m_imports->projectDirectory();
@@ -246,7 +247,8 @@ QString StationRemoteAutoState::startHint()const
         if(!issue.isEmpty())missing.append(issue);
     }
     if(!missing.isEmpty())return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
-    if(!m_hasExecutableMapping)return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
+    if(m_executableTargets.isEmpty())return QStringLiteral("主站遥信尚无可执行的唯一映射，请修复主站—RCD—SCD 关联。");
+    if(!m_hasReadableTarget)return QStringLiteral("没有可自动变位的遥信：目标 IED 未接入或无法读取当前遥信值。");
     return {};
 }
 bool StationRemoteAutoState::completed()const
@@ -379,6 +381,12 @@ void StationRemoteAutoState::refreshReadiness()
 {
     QVector<StationAutoRow> changed;
     const bool online=m_transport->is61850ServerRunning() && m_transport->hasRequiredReportReceivers();
+    m_hasReadableTarget=false;
+    if(online)for(const auto &target:m_executableTargets){
+        bool value=false;
+        if(m_transport->is61850PointReady(target.scdReference,PointType::YX)
+            && m_transport->readYXValue(target.scdReference,value)){m_hasReadableTarget=true;break;}
+    }
     for(int i=0;i<m_model.rowCount();++i){
         const auto &row=m_model.row(i);
         const auto reason=online && row.mappingReason.isEmpty()

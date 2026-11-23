@@ -116,6 +116,7 @@ private:
     QFutureWatcher<QString> m_settingsSaver;
     QFutureWatcher<QString> m_childSaver;
     QVector<StationAutoYxPoint> m_prepared;
+    QVector<PointMappingRecord> m_executableTargets;
     QHash<int,int> m_preparedIndex;
     QVector<int> m_startChannels;
     QVariantList m_startReceivers;
@@ -134,7 +135,7 @@ private:
     bool m_settingsSaving=false,m_childSaving=false,m_logPromptPending=false;
     bool m_displayCleared=false;
     bool m_allPointsPassed=false;
-    bool m_hasCurrentRun=false,m_hasExecutableMapping=false;
+    bool m_hasCurrentRun=false,m_hasReadableTarget=false;
     bool m_liveConnected=false;
     QVector<int> m_liveChannels;
     int m_clearedRunId=-1,m_clearedHistoryRevisionId=0,m_clearedCheckRevisionId=0;

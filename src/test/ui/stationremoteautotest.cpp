@@ -48,6 +48,7 @@ public:
     QSet<QString> blockedOutputs;
     bool requireRegisteredReferences=false;
     QSet<QString> registeredReferences;
+    QSet<QString> unreadableReferences;
     QVector<int> participating{0};
     int giCount=0,omitGiIoa=0,giDelayMs=0,sourceSkewMs=0;
     bool sourceTimestamp=true;
@@ -87,12 +88,14 @@ public:
     }
     QString stationReceiverIssue(const QVariantList &snapshot)const override{
         if(!useStationReceivers)return PointMatchTransport::stationReceiverIssue(snapshot);
+        QStringList issues;
         for(const auto &entry:snapshot){const auto item=entry.toMap();const auto name=item.value("name").toString();
-            if(!item.value("connected").toBool() || !stationSessions.contains(name))return name+QStringLiteral(" MMS 未接入");}
-        return {};
+            if(!item.value("connected").toBool() || !stationSessions.contains(name))
+                issues.append((name=="remote"?QStringLiteral("remote 远动机"):QStringLiteral("backend 监控后台"))+QStringLiteral(" MMS 未接入"));}
+        return issues.join(QStringLiteral("；"));
     }
     bool is61850PointReady(const QString &ref,int)const override{return online && (!requireRegisteredReferences || registeredReferences.contains(ref));}
-    bool readYXValue(const QString &ref,bool &value)const override{value=values.value(ref);return is61850PointReady(ref,1);}
+    bool readYXValue(const QString &ref,bool &value)const override{value=values.value(ref);return is61850PointReady(ref,1) && !unreadableReferences.contains(ref);}
     bool simulateYX(const QString &,bool,quint8,const QDateTime &)override{return false;}
     bool simulateYC(const QString &,double,quint8,const QDateTime &)override{return false;}
     bool sendRemoteControl(int,bool)override{return false;}
@@ -303,6 +306,62 @@ private slots:
             QVERIFY(!automatic->busy());QCOMPARE(automatic->message(),hint);
         }
         QCOMPARE(transport.updates,0);
+    }
+    void startTooltipTracksEachStationMmsReceiver(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;transport.useStationReceivers=true;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        QTRY_VERIFY(automatic->canStart());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1440,900);QTest::qWait(100);
+        auto *start=find(window->contentItem(),"btn_simulation_start");QVERIFY(start);QTRY_VERIFY(start->isVisible() && start->width()>0);
+        auto *tip=window->findChild<QObject*>("tip_btn_simulation_start");QVERIFY(tip);
+        transport.stationSessions.remove("backend");emit transport.channelStateChanged();
+        QTRY_VERIFY(!start->isEnabled());
+        QTest::mouseMove(window,start->mapToScene(QPointF(start->width()/2,start->height()/2)).toPoint());
+        QTRY_VERIFY(tip->property("visible").toBool());
+        auto text=tip->property("text").toString();QCOMPARE(text,automatic->startHint());
+        QVERIFY(text.contains("监控后台"));QVERIFY(!text.contains("远动机"));
+        transport.stationSessions={"backend"};emit transport.channelStateChanged();
+        QTRY_VERIFY(tip->property("text").toString().contains("远动机"));
+        QVERIFY(!tip->property("text").toString().contains("监控后台"));
+        transport.stationSessions.clear();emit transport.channelStateChanged();
+        QTRY_VERIFY(tip->property("text").toString().contains("监控后台"));
+        QVERIFY(tip->property("text").toString().contains("远动机"));
+        transport.connected104=false;emit transport.channelStateChanged();
+        QTRY_VERIFY(tip->property("text").toString().contains("104 通道未连接"));
+        QVERIFY(tip->property("text").toString().contains("监控后台"));
+        QVERIFY(tip->property("text").toString().contains("远动机"));
+        transport.connected104=true;transport.stationSessions={"remote","backend"};emit transport.channelStateChanged();
+        QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(tip->property("text").toString().isEmpty());
+        transport.requireRegisteredReferences=true;emit transport.channelStateChanged();
+        QTRY_VERIFY(!start->isEnabled());QTRY_VERIFY(tip->property("text").toString().contains("目标 IED"));
+        transport.requireRegisteredReferences=false;emit transport.channelStateChanged();
+        QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(tip->property("text").toString().isEmpty());
+        QCOMPARE(transport.updates,0);
+    }
+    void startRequiresAtLeastOneReadableTarget(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));const auto snapshot=StationRemoteCheckRepository::read(fixture.directory.path());
+        AutoTransport transport;bind(transport,snapshot);transport.requireRegisteredReferences=true;
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        QTRY_VERIFY(automatic->ready());QVERIFY(!automatic->canStart());
+        QVERIFY(automatic->startHint().contains("目标 IED"));
+        automatic->start(10);QCOMPARE(transport.updates,0);QVERIFY(!automatic->busy());
+        const auto prepared=StationAutoYx::prepare(snapshot.masterRows,nullptr,snapshot.selectedChildren);
+        QString ref;for(const auto &point:prepared)if(point.error.isEmpty()){ref=point.mapping.scdReference;break;}
+        QVERIFY(!ref.isEmpty());transport.registeredReferences.insert(ref);emit transport.channelStateChanged();
+        QVERIFY(automatic->canStart());
+        transport.unreadableReferences.insert(ref);emit transport.channelStateChanged();
+        QVERIFY(!automatic->canStart());QVERIFY(automatic->startHint().contains("无法读取"));
+        transport.connected104=false;emit transport.channelStateChanged();
+        QVERIFY(automatic->startHint().contains("104 通道未连接"));
+        transport.connected104=true;transport.unreadableReferences.clear();emit transport.channelStateChanged();
+        QVERIFY(automatic->canStart());QCOMPARE(transport.updates,0);
     }
     void tableColumnsKeepExecutionTimeAndOmitIoa(){
         StationAutoRow row;row.mapping=point(1);row.time="2026-10-19 15:20:30";

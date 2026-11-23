@@ -237,7 +237,7 @@ bool SequenceManualState::canStart() const
         || qobject_cast<NetworkPageState*>(m_imports->network())->busy()
         || qobject_cast<NetworkPageState*>(m_imports->network())->stoppingServices()
         || !qobject_cast<NetworkPageState*>(m_imports->network())->preview().isEmpty()
-        || !m_imports->accounts()->canOperate() || !m_transport->is61850ServerRunning()
+        || !m_imports->accounts()->canOperate() || m_imports->accounts()->locked() || !m_transport->is61850ServerRunning()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
         return false;
     for (const auto& r : m_model.rows())
@@ -261,6 +261,7 @@ QString SequenceManualState::startHint() const
     if (m_loading) return QStringLiteral("正在加载点表…");
     if (!m_ready) return QStringLiteral("请先导入点表并检查关联。");
     if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (m_imports->accounts()->locked()) return QStringLiteral("正在处理账号授权，请等待完成。");
     if (m_engine.hasUnsettledUpdate()) return QStringLiteral("上轮 61850 更新结果尚未返回，请等待协议收尾并核对现场状态。");
     if (busy() || m_imports->busy() || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
         return QStringLiteral("请先结束当前任务并完成记录保存。");

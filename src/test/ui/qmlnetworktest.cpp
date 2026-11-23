@@ -2505,6 +2505,21 @@ private slots:
         QVERIFY(associationEvent("associationConnected", remoteSession));
         const auto frozenReceivers = adapter.stationReceiverSnapshot();
         QVERIFY(adapter.stationReceiverIssue(frozenReceivers).isEmpty());
+        QVariantList noSessions, noRemoteSessions, noBackendSessions;
+        for (const auto &value : frozenReceivers) {
+            auto receiver = value.toMap();
+            const auto role = receiver.value("role").toString();
+            auto disconnected = receiver; disconnected.insert("sessions", QVariantList{});
+            noSessions.append(disconnected);
+            noRemoteSessions.append(role == "remote" ? disconnected : receiver);
+            noBackendSessions.append(role == "backend" ? disconnected : receiver);
+        }
+        const auto bothMissing = adapter.stationReceiverIssue(noSessions);
+        QVERIFY(bothMissing.contains("远动机")); QVERIFY(bothMissing.contains("监控后台"));
+        const auto remoteMissing = adapter.stationReceiverIssue(noRemoteSessions);
+        QVERIFY(remoteMissing.contains("远动机")); QVERIFY(!remoteMissing.contains("监控后台"));
+        const auto backendMissing = adapter.stationReceiverIssue(noBackendSessions);
+        QVERIFY(backendMissing.contains("监控后台")); QVERIFY(!backendMissing.contains("远动机"));
         QVariantList withoutBackend;
         for (const auto &receiver : frozenReceivers)
             if (receiver.toMap().value("role") != "backend") withoutBackend.append(receiver);
