@@ -44,6 +44,7 @@ public:
     {
     }
     bool server = true, connected = true, receiver = true, current = false, accept = true, autoReply = true;
+    bool disconnectGateTarget = false;
     int writes = 0;
     int address = 1;
     double measurement = 0;
@@ -51,8 +52,11 @@ public:
     QVariant pendingValue;
     QStringList requestedReferences;
     QSet<QString> unavailableReferences;
+    QSet<QString> unavailableChannels;
+    QSet<QString> disconnectedIeds;
     bool overrideChannels = false;
     QVariantList channelOverrides;
+    QVariantList sessions;
     bool is104Connected() const override { return connected; }
     QVariantList acceptanceChannels() const override
     { return overrideChannels ? channelOverrides : PointMatchTransport::acceptanceChannels(); }
@@ -60,7 +64,14 @@ public:
     bool is61850ServerRunning() const override { return server; }
     int clientCount() const override { return receiver ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receiver; }
+    QVariantList mmsSessionSnapshot() const override { return sessions; }
     bool is61850PointReady(const QString&, int) const override { return server && receiver; }
+    bool is61850PointChannelReady(const QString& ref, int) const override
+    {
+        if (!receiver || unavailableChannels.contains(ref)) return false;
+        for (const auto &ied : disconnectedIeds) if (ref.startsWith(ied)) return false;
+        return true;
+    }
     bool readYXValue(const QString&, bool& v) const override
     {
         v = current;
@@ -110,6 +121,11 @@ public:
                 current = pendingValue.toBool();
             else
                 measurement = pendingValue.toDouble();
+        }
+        if (disconnectGateTarget && requestedReferences.last().startsWith("Gate.LD0.")) {
+            if (pendingValue.toBool()) disconnectedIeds.insert("IED1");
+            else disconnectedIeds.remove("IED1");
+            emit channelStateChanged();
         }
         emit updateFinished(id, accept ? UpdateResult::Updated : UpdateResult::Rejected);
     }
@@ -1000,7 +1016,7 @@ private slots:
         QSqlQuery q(f.db);
         QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netErr' WHERE point_type=1"));
         QVERIFY(q.exec("UPDATE point_mapping SET scd_point_id=NULL WHERE rcd_point_id IN (SELECT id FROM rcd_point WHERE point_type=1)"));
-        ModeTransport transport;
+        ModeTransport transport; transport.disconnectGateTarget = true;
         ImportPageState imports(nullptr, nullptr, &transport);
         auto *state = qobject_cast<SequenceManualState *>(imports.sequenceManual());
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
@@ -1011,6 +1027,7 @@ private slots:
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 1);
         QTRY_VERIFY(!state->sending());
+        QVERIFY(state->active());
         QCOMPARE(transport.requestedReferences.last(), QString("Gate.LD0.IED1.netErr"));
         state->send(0, 1);
         QTRY_COMPARE(transport.writes, 2);
@@ -1018,6 +1035,122 @@ private slots:
         state->finish();
         if (!state->confirmation().isEmpty()) state->finish(true);
         QTRY_VERIFY(!state->busy());
+    }
+    void interruptedModesPreserveUnknownUntilLateReceipt_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("master-104") << QString("master_station_point_match");
+        QTest::newRow("sequence-61850") << QString("sequence_forwarding");
+    }
+    void interruptedModesPreserveUnknownUntilLateReceipt()
+    {
+        QFETCH(QString, mode);
+        ProjectFixture f; QVERIFY(configure(f, mode)); ModeTransport transport; transport.autoReply = false;
+        ImportPageState imports(nullptr, &transport, &transport);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *master = qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+        auto *sequence = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        if (mode == "master_station_point_match") {
+            QTRY_VERIFY(master->canStart()); master->start(); QTRY_VERIFY(master->running());
+            emit transport.yxReceived(500, true, 0, {}); QTRY_COMPARE(transport.writes, 1);
+            transport.connected = false; emit transport.channelStateChanged();
+            QTRY_VERIFY(!master->running());
+            QTRY_COMPARE(f.scalar("SELECT state FROM master_station_point_match_run").toString(), QString("INTERRUPTED"));
+            QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("UNKNOWN"));
+            QVERIFY(master->busy()); QVERIFY(!master->canStart()); QVERIFY(master->startHint().contains("尚未返回"));
+        } else {
+            QTRY_VERIFY(sequence->canStart()); sequence->start(); QTRY_VERIFY(sequence->active() && !sequence->sending());
+            sequence->send(0, 1); QTRY_COMPARE(transport.writes, 1);
+            transport.receiver = false; emit transport.channelStateChanged();
+            QTRY_VERIFY(!sequence->active());
+            QTRY_COMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
+            QCOMPARE(f.scalar("SELECT status FROM sequence_forwarding_result WHERE status='UNKNOWN'").toString(), QString("UNKNOWN"));
+            QVERIFY(sequence->busy()); QVERIFY(!sequence->canStart()); QVERIFY(sequence->startHint().contains("尚未返回"));
+        }
+        QLockFile lock(f.directory.filePath(".qmlimport.lock")); lock.setStaleLockTime(0); QVERIFY(!lock.tryLock(0));
+        transport.connected = transport.receiver = true; emit transport.channelStateChanged();
+        transport.reply(transport.pending);
+        if (mode == "master_station_point_match") {
+            QTRY_VERIFY(!master->busy()); QTRY_VERIFY(master->canStart());
+            QCOMPARE(f.scalar("SELECT status FROM master_station_point_match_result").toString(), QString("UNKNOWN"));
+        } else {
+            QTRY_VERIFY(!sequence->busy()); QTRY_VERIFY(sequence->canStart());
+            QCOMPARE(f.scalar("SELECT status FROM sequence_forwarding_result WHERE status='UNKNOWN'").toString(), QString("UNKNOWN"));
+        }
+        QVERIFY(lock.tryLock(0)); lock.unlock();
+    }
+    void sequenceReceiverDisconnectEndsIdleBatch()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "sequence_forwarding")); ModeTransport transport;
+        ImportPageState imports(nullptr, nullptr, &transport); auto *state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        state->start(); QTRY_VERIFY(state->active() && !state->sending());
+        transport.receiver = false; emit transport.channelStateChanged();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
+        QVERIFY(state->message().contains("断开")); QCOMPARE(transport.writes, 0);
+        transport.receiver = true; emit transport.channelStateChanged(); QTRY_VERIFY(state->canStart());
+    }
+    void sequenceTracksNewlyConnectedAndIndividualIed()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "sequence_forwarding")); ModeTransport transport; transport.receiver = false;
+        ImportPageState imports(nullptr, nullptr, &transport); auto *state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        state->start(); QTRY_VERIFY(state->active() && !state->sending());
+        emit transport.channelStateChanged(); QVERIFY(state->active());
+        transport.receiver = true; emit transport.channelStateChanged(); QVERIFY(state->active());
+        state->filter(PointType::YC, "", false);
+        const auto reference = state->table()->data(state->table()->index(0, 11)).toString(); QVERIFY(!reference.isEmpty());
+        transport.unavailableChannels.insert(reference); emit transport.channelStateChanged();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
+        QVERIFY(state->message().contains("IED")); QCOMPARE(transport.writes, 0);
+    }
+    void sequenceGateDoesNotMaskOtherIedDisconnect()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "sequence_forwarding")); QSqlQuery q(f.db);
+        QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netErr' WHERE point_type=1"));
+        QVERIFY(q.exec("UPDATE point_mapping SET scd_point_id=NULL WHERE rcd_point_id IN (SELECT id FROM rcd_point WHERE point_type=1)"));
+        ModeTransport transport; transport.autoReply = false;
+        ImportPageState imports(nullptr, nullptr, &transport); auto *state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        state->start(); QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1); QTRY_COMPARE(transport.writes, 1);
+        transport.disconnectedIeds.insert("IED2"); emit transport.channelStateChanged();
+        transport.reply(transport.pending); QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
+        QCOMPARE(transport.writes, 1);
+    }
+    void sequenceOneOfTwoIedSessionsDisconnects()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "sequence_forwarding")); ModeTransport transport;
+        transport.sessions = {QVariantMap{{"id", "a"}, {"ied", "IED1"}, {"leg", "A"}},
+                              QVariantMap{{"id", "b"}, {"ied", "IED1"}, {"leg", "B"}}};
+        ImportPageState imports(nullptr, nullptr, &transport); auto *state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        state->start(); QTRY_VERIFY(state->active() && !state->sending());
+        transport.sessions.removeFirst(); emit transport.channelStateChanged();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
+        QVERIFY(state->message().contains("会话")); QCOMPARE(transport.writes, 0);
+    }
+    void sequenceGateExemptsOnlyItsNetworkLeg()
+    {
+        ProjectFixture f; QVERIFY(configure(f, "sequence_forwarding")); QSqlQuery q(f.db);
+        QVERIFY(q.exec("UPDATE rcd_point SET reference='Gate.LD0.IED1.netErr' WHERE point_type=1"));
+        QVERIFY(q.exec("UPDATE point_mapping SET scd_point_id=NULL WHERE rcd_point_id IN (SELECT id FROM rcd_point WHERE point_type=1)"));
+        ModeTransport transport; transport.autoReply = false;
+        transport.sessions = {QVariantMap{{"id", "a"}, {"ied", "IED1"}, {"leg", "A"}},
+                              QVariantMap{{"id", "b"}, {"ied", "IED1"}, {"leg", "B"}}};
+        ImportPageState imports(nullptr, nullptr, &transport); auto *state = qobject_cast<SequenceManualState*>(imports.sequenceManual());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(state->canStart());
+        state->start(); QTRY_VERIFY(state->active() && !state->sending());
+        state->send(0, 1); QTRY_COMPARE(transport.writes, 1);
+        transport.reply(transport.pending); QTRY_VERIFY(!state->sending());
+        transport.sessions.removeFirst(); emit transport.channelStateChanged(); QVERIFY(state->active());
+        transport.sessions.clear(); emit transport.channelStateChanged();
+        QTRY_VERIFY(!state->busy());
+        QCOMPARE(f.scalar("SELECT state FROM sequence_forwarding_run").toString(), QString("INTERRUPTED"));
     }
     void manualMixedBatchValuesAndHistory()
     {
@@ -3824,10 +3957,14 @@ QtObject {
             "id: presentation\n"
             "signal changed()\n"
             "signal configurationInvalid(bool serverSection)\n"
+            "signal networkOperationFailed(string title, string message)\n"
+            "signal settingsSaveFinished(string error, bool projectChanged)\n"
             "property Connections networkNotifications: Connections {\n"
             "    target: testNetwork\n"
             "    function onChanged() { presentation.changed() }\n"
             "    function onConfigurationInvalid(serverSection) { presentation.configurationInvalid(serverSection) }\n"
+            "    function onNetworkOperationFailed(title, message) { presentation.networkOperationFailed(title, message) }\n"
+            "    function onSettingsSaveFinished(error, projectChanged) { presentation.settingsSaveFinished(error, projectChanged) }\n"
             "}\n";
         const auto* meta = network->metaObject();
         for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) {

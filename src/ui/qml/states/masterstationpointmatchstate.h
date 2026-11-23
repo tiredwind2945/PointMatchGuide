@@ -39,8 +39,8 @@ public:
     ~MasterStationPointMatchState() override;
     QAbstractItemModel* table() { return &m_filter; }
     bool ready() const { return m_ready; }
-    bool busy() const { return m_loading || m_writing || m_bindingWriting || m_runId > 0 || running(); }
-    bool executing() const { return m_writing || m_resumeRequested > 0 || m_runId > 0 || running(); }
+    bool busy() const { return m_loading || m_writing || m_bindingWriting || m_runId > 0 || running() || m_engine.hasUnsettledUpdate(); }
+    bool executing() const { return m_writing || m_resumeRequested > 0 || m_runId > 0 || running() || m_engine.hasUnsettledUpdate(); }
     bool running() const { return m_engine.isRunning(); }
     bool paused() const { return m_engine.isPaused(); }
     bool stopping() const { return m_stopping || m_engine.isStopping(); }

@@ -76,6 +76,12 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     connect(this, &ImportPageState::projectChanged, this, &ImportPageState::workflowNavigationChanged);
     connect(m_validation, &ValidationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
     connect(m_simulation, &SimulationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_simulation, &SimulationPageState::changed, this, [this] {
+        const bool busy = m_simulation->busy();
+        if (busy == m_lastSimulationBusy) return;
+        m_lastSimulationBusy = busy;
+        emit busyChanged();
+    });
     connect(m_masterPointMatch, &MasterStationPointMatchState::changed, this, &ImportPageState::workflowNavigationChanged);
     connect(m_sequenceManual, &SequenceManualState::changed, this, &ImportPageState::workflowNavigationChanged);
     connect(m_preAcceptance, &PreAcceptanceState::changed, this, &ImportPageState::workflowNavigationChanged);

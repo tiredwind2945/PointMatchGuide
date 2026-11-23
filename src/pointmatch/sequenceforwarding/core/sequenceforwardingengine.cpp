@@ -41,6 +41,16 @@ SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transpor
     m_intervalTimer.setSingleShot(true);
     connect(&m_intervalTimer, &QTimer::timeout, this, &SequenceForwardingEngine::startNext);
     m_attemptTimer.setSingleShot(true);
+    m_interruptTimer.setSingleShot(true);
+    m_interruptTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_interruptTimer, &QTimer::timeout, this, [this] {
+        if (!m_running || !m_stopping || !m_pendingRequest) return;
+        m_unsettledRequest = m_pendingRequest;
+        m_pendingRequest = 0;
+        finishCurrent(QStringLiteral("UNKNOWN"), m_successfulValues.join(QStringLiteral("→")),
+                      QStringLiteral("中断后在途更新未取得终态，结果未知，请核对现场状态"));
+        finishRun(SequenceForwardingFinishReason::UserStopped);
+    });
     connect(&m_attemptTimer, &QTimer::timeout, this,
             &SequenceForwardingEngine::executeCurrentAttempt);
     if (m_transport) {
@@ -138,7 +148,7 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
 bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &items,
                                         const SequenceForwardingConfig &config) const
 {
-    if (m_running || m_stopping || m_finishing || config.sendIntervalMs < 0
+    if (m_running || m_stopping || m_finishing || m_unsettledRequest || config.sendIntervalMs < 0
         || config.retryCount < 0 || !isValidSingleTypeTask(items)) {
         return false;
     }
@@ -213,8 +223,10 @@ void SequenceForwardingEngine::stop()
     m_intervalTimer.stop();
     m_attemptTimer.stop();
     emit stateChanged(QStringLiteral("正在停止"));
-    if (m_pendingRequest)
+    if (m_pendingRequest) {
+        m_interruptTimer.start(2000);
         m_transport->cancelUpdate(m_pendingRequest);
+    }
     if (!m_pendingRequest && !m_completing && !m_dispatching)
         settleStoppedPoint();
 }
@@ -395,18 +407,30 @@ void SequenceForwardingEngine::executeCurrentAttempt()
     case WritePhase::None:
         return;
     }
+    m_dispatching = true;
     m_pendingRequest = m_transport->requestUpdate(item.scdReference, item.pointType,
                                                   value, m_attemptStartedAt);
+    m_dispatching = false;
     if (!m_pendingRequest)
         completeAttempt(PointMatchTransport::UpdateResult::Rejected);
+    else if (m_stopping) {
+        m_interruptTimer.start(2000);
+        m_transport->cancelUpdate(m_pendingRequest);
+    }
 }
 
 void SequenceForwardingEngine::onUpdateFinished(quint64 requestId,
                                                 PointMatchTransport::UpdateResult result)
 {
+    if (requestId && requestId == m_unsettledRequest) {
+        m_unsettledRequest = 0;
+        emit unsettledUpdateFinished(requestId, result);
+        return;
+    }
     // 编号匹配同时隔离旧任务、已取消请求和其他通信使用者的回执。
     if (!m_running || !m_pendingRequest || requestId != m_pendingRequest)
         return;
+    m_interruptTimer.stop();
     m_pendingRequest = 0;
     completeAttempt(result);
 }

@@ -200,7 +200,7 @@ add_test(NAME stationremotecommunication COMMAND pmg_stationremoteauto_test
     sourceClockMismatchIsNotReportedAsMissingFeedback freshFeedbackCanFollowEarlierMatchingTimestamp
     interrogationCannotSatisfyActionFeedback
     disconnectedTransportCannotStartOrDispatch communicationLossDuringTaskCreationNeverDispatches
-    stationReceiverLossStopsAndRestartBeginsAtInitialization)
+    stationReceiverLossStopsAndRestartBeginsAtInitialization delayedInterruptedUpdateIsRecordedAndBlocksUnsafeRestart)
 set_tests_properties(stationremotecommunication PROPERTIES TIMEOUT 60 LABELS "pointmatch;communication;ui;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 pmg_add_qml_workflow(pmg_stationremotecheckengine_test)
@@ -326,6 +326,12 @@ set_tests_properties(qmlpointmatchmodes qmlpointmatchmodesmapping qmlpointmatchm
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlpointmatchstarthints COMMAND pmg_qmlpointmatchmodes_test modeStartHintsFollowRequiredProtocols)
 add_test(NAME qmlsequencenetworkalias COMMAND pmg_qmlpointmatchmodes_test sequenceNetworkAliasUsesAControl)
+add_test(NAME qmlinterruptedmodes COMMAND pmg_qmlpointmatchmodes_test
+    interruptedModesPreserveUnknownUntilLateReceipt sequenceReceiverDisconnectEndsIdleBatch
+    sequenceTracksNewlyConnectedAndIndividualIed sequenceGateDoesNotMaskOtherIedDisconnect
+    sequenceOneOfTwoIedSessionsDisconnects sequenceGateExemptsOnlyItsNetworkLeg)
+set_tests_properties(qmlinterruptedmodes PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlsequencenetworkalias PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlpointmatchstarthints PROPERTIES TIMEOUT 60 LABELS "ui;pointmatch;qml;qt6"

@@ -6,6 +6,7 @@
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "projectdata/matching/gatewaynetworkpolicy.h"
+#include "logging/logcategories.h"
 #include <QtConcurrentRun>
 #include <QDir>
 #include <cmath>
@@ -141,15 +142,21 @@ SequenceManualState::SequenceManualState(ImportPageState* imports, PointMatchTra
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
         [this]
         {
-            if ((active() || (m_writing && m_request.kind == SequenceManualWrite::Begin))
-                && !m_transport->is61850ServerRunning())
-                interrupt("INTERRUPTED");
+            checkBatchConnections();
             if (!m_readinessTimer.isActive())
                 m_readinessTimer.start();
             emit changed();
         });
     connect(&m_engine, &SequenceForwardingEngine::pointBlocked, this,
         [this](int, int, const auto&, auto) { m_engine.stop(); });
+    connect(&m_engine, &SequenceForwardingEngine::unsettledUpdateFinished, this,
+        [this](quint64 request, PointMatchTransport::UpdateResult result) {
+            qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote()
+                << "sequence.late_update" << "request_id=" << request << "result=" << int(result);
+            if (!active() && !m_writing) m_lock.reset();
+            m_message = QStringLiteral("在途更新终态已返回，原未知记录保留；核对现场后可重新开始。");
+            emit changed();
+        });
     connect(&m_engine, &SequenceForwardingEngine::attemptRecorded, this,
         [this](auto a)
         {
@@ -161,6 +168,12 @@ SequenceManualState::SequenceManualState(ImportPageState* imports, PointMatchTra
     connect(&m_engine, &SequenceForwardingEngine::pointFinished, this,
         [this](const auto& r)
         {
+            if (r.status == "UNKNOWN") {
+                if (m_endState.isEmpty()) m_endState = "INTERRUPTED";
+                qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote()
+                    << "sequence.point" << "run_id=" << m_runId << "rcd_id=" << r.item.rcdPointId
+                    << "status=" << r.status << "reason=" << r.reason;
+            }
             m_currentResult = record(r.item, m_runId, m_queue.value(r.item.rcdPointId));
             m_currentResult.status = r.status;
             m_currentResult.sentValue = r.sentValue;
@@ -222,6 +235,7 @@ bool SequenceManualState::canStart() const
 {
     if (!supported() || !m_ready || busy() || m_imports->busy()
         || qobject_cast<NetworkPageState*>(m_imports->network())->busy()
+        || qobject_cast<NetworkPageState*>(m_imports->network())->stoppingServices()
         || !qobject_cast<NetworkPageState*>(m_imports->network())->preview().isEmpty()
         || !m_imports->accounts()->canOperate() || !m_transport->is61850ServerRunning()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
@@ -247,9 +261,11 @@ QString SequenceManualState::startHint() const
     if (m_loading) return QStringLiteral("正在加载点表…");
     if (!m_ready) return QStringLiteral("请先导入点表并检查关联。");
     if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (m_engine.hasUnsettledUpdate()) return QStringLiteral("上轮 61850 更新结果尚未返回，请等待协议收尾并核对现场状态。");
     if (busy() || m_imports->busy() || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
         return QStringLiteral("请先结束当前任务并完成记录保存。");
     const auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
+    if (network->stoppingServices()) return QStringLiteral("正在停止通信服务，请等待结束后重新建立通道。");
     if (network->busy() || !network->preview().isEmpty()) return QStringLiteral("请先完成当前通道操作或网络方案确认。");
     if (!m_transport->is61850ServerRunning())
         return QStringLiteral("通信未就绪：61850 服务未启动。请在“通道建立”页面启动服务。");
@@ -697,14 +713,18 @@ void SequenceManualState::completeWrite()
                 }
             m_runId = 0;
             m_endState.clear();
-            m_lock.reset();
+            if (!m_engine.hasUnsettledUpdate()) m_lock.reset();
             m_confirmation.clear();
             for (auto it = m_rowsByRcd.cbegin(); it != m_rowsByRcd.cend(); ++it)
                 updateRow(it.key());
-            m_message = request.finishState == "PERSISTENCE_FAILED"
+            m_message = m_engine.hasUnsettledUpdate()
+                ? QStringLiteral("手动批次已中断，在途更新结果未知；请核对现场并等待协议收尾。")
+                : request.finishState == "PERSISTENCE_FAILED"
                 ? QStringLiteral(
                       "记录保存失败，批次已停止；未可靠保存的在途结果标记为未知，请核对实际模型状态。")
-                : request.finishState == "INTERRUPTED" ? QStringLiteral("手动批次已中断，记录已保存。")
+                : request.finishState == "INTERRUPTED" ? (m_interruptReason.isEmpty()
+                    ? QStringLiteral("手动批次已中断，记录已保存。")
+                    : m_interruptReason + QStringLiteral(" 记录已保存。"))
                                                        : QStringLiteral("手动批次已结束，记录已保存。");
             emit resultsSaved();
             break;
@@ -717,7 +737,7 @@ void SequenceManualState::completeWrite()
     if ((request.kind == SequenceManualWrite::Select || request.kind == SequenceManualWrite::Config)
         && !active())
         m_lock.reset();
-    if (m_stopServices && !busy())
+    if (m_stopServices && (!busy() || (m_engine.hasUnsettledUpdate() && !active() && !m_writing)))
     {
         m_stopServices = false;
         qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
@@ -785,6 +805,24 @@ void SequenceManualState::start()
     }
     m_confirmation.clear();
     m_endState.clear();
+    m_interruptReason.clear();
+    m_connectionItems = r.items;
+    m_observedIeds.clear();
+    m_observedSessions.clear();
+    m_observedReceiver = m_transport->hasRequiredReportReceivers();
+    for (const auto &point : m_connectionItems)
+        if (!point.isGatewayNetworkAction() && !point.iedName.isEmpty()
+            && m_transport->is61850PointChannelReady(point.scdReference, point.pointType))
+            m_observedIeds.insert(point.iedName, {point.scdReference, point.pointType});
+    QSet<QString> participatingIeds;
+    for (const auto &point : m_connectionItems)
+        if (!point.iedName.isEmpty()) participatingIeds.insert(point.iedName);
+    for (const auto &value : m_transport->mmsSessionSnapshot()) {
+        const auto session = value.toMap();
+        const auto id = session.value("id").toString(), ied = session.value("ied").toString();
+        if (!id.isEmpty() && participatingIeds.contains(ied))
+            m_observedSessions.insert(id, {ied, session.value("leg").toString()});
+    }
     write(r);
 }
 void SequenceManualState::send(int row, int column)
@@ -982,11 +1020,78 @@ void SequenceManualState::interrupt(const QString& state)
     else if (active() && !m_writing)
         closeRun(state);
 }
+bool SequenceManualState::expectedIedDisconnection(const QString& ied, const QString& leg) const
+{
+    for (const auto &point : m_connectionItems) {
+        const auto target = gatewayNetworkTarget(point.rcdReference);
+        if (!target.isValid() || target.iedName != ied || (!leg.isEmpty() && target.networkLeg != leg)) continue;
+        bool disabled = false;
+        if (m_transport->readYXValue(point.scdReference, disabled) && disabled) return true;
+        if (m_engine.isUpdateInFlight() && m_currentItem.rcdPointId == point.rcdPointId
+            && m_currentItem.testValue.toBool()) return true;
+    }
+    return false;
+}
+void SequenceManualState::checkBatchConnections()
+{
+    if ((!active() && !(m_writing && m_request.kind == SequenceManualWrite::Begin)) || !m_endState.isEmpty())
+        return;
+    bool plannedLoss = false;
+    if (!m_transport->is61850ServerRunning()) {
+        m_message = m_interruptReason = QStringLiteral("61850 服务已停止，本批次中断。");
+        qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote() << "sequence.interrupted" << "run_id=" << m_runId << m_interruptReason;
+        interrupt("INTERRUPTED");
+        return;
+    }
+    for (auto it = m_observedIeds.begin(); it != m_observedIeds.end();) {
+        if (m_transport->is61850PointChannelReady(it.value().first, it.value().second)) { ++it; continue; }
+        if (expectedIedDisconnection(it.key())) { plannedLoss = true; it = m_observedIeds.erase(it); continue; }
+        m_message = m_interruptReason = QStringLiteral("参与批次的 IED %1 已断开，本批次中断。").arg(it.key());
+        qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote() << "sequence.interrupted" << "run_id=" << m_runId << m_interruptReason;
+        interrupt("INTERRUPTED");
+        return;
+    }
+    QSet<QString> participatingIeds;
+    for (const auto &point : m_connectionItems)
+        if (!point.iedName.isEmpty()) participatingIeds.insert(point.iedName);
+    QHash<QString, QPair<QString, QString>> onlineSessions;
+    for (const auto &value : m_transport->mmsSessionSnapshot()) {
+        const auto session = value.toMap();
+        const auto id = session.value("id").toString(), ied = session.value("ied").toString();
+        if (!id.isEmpty() && participatingIeds.contains(ied))
+            onlineSessions.insert(id, {ied, session.value("leg").toString()});
+    }
+    for (auto it = m_observedSessions.begin(); it != m_observedSessions.end();) {
+        if (onlineSessions.value(it.key()) == it.value()) { ++it; continue; }
+        if (expectedIedDisconnection(it.value().first, it.value().second)) {
+            plannedLoss = true; it = m_observedSessions.erase(it); continue;
+        }
+        m_message = m_interruptReason = QStringLiteral("IED %1 的 %2 网接入会话已断开，本批次中断。")
+            .arg(it.value().first, it.value().second.isEmpty() ? QStringLiteral("未知") : it.value().second);
+        qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote() << "sequence.interrupted" << "run_id=" << m_runId << m_interruptReason;
+        interrupt("INTERRUPTED");
+        return;
+    }
+    for (auto it = onlineSessions.cbegin(); it != onlineSessions.cend(); ++it)
+        m_observedSessions.insert(it.key(), it.value());
+    const bool receiver = m_transport->hasRequiredReportReceivers();
+    if (m_observedReceiver && !receiver && !plannedLoss) {
+        m_message = m_interruptReason = QStringLiteral("61850 接收方已断开，本批次中断。");
+        qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote() << "sequence.interrupted" << "run_id=" << m_runId << m_interruptReason;
+        interrupt("INTERRUPTED");
+        return;
+    }
+    m_observedReceiver = receiver;
+    for (const auto &point : m_connectionItems)
+        if (!point.isGatewayNetworkAction() && !point.iedName.isEmpty()
+            && m_transport->is61850PointChannelReady(point.scdReference, point.pointType))
+            m_observedIeds.insert(point.iedName, {point.scdReference, point.pointType});
+}
 void SequenceManualState::stopServices()
 {
     m_stopServices = true;
     interrupt("INTERRUPTED");
-    if (!executing())
+    if (!executing() || (m_engine.hasUnsettledUpdate() && !active() && !m_writing))
     {
         m_stopServices = false;
         m_endState.clear();

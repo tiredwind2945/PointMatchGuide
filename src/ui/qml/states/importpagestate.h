@@ -174,6 +174,7 @@ private:
     QUrl m_importFolder;
     QString m_pendingCreatedProject;
     bool m_busy = false;
+    bool m_lastSimulationBusy = false;
     bool m_importing = false;
     bool m_awaitingConfirmation = false;
     int m_activeImportType = 0;

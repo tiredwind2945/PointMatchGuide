@@ -19,6 +19,7 @@ class StationRemoteAutoState final : public QObject
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
     Q_PROPERTY(bool pausing READ pausing NOTIFY changed)
     Q_PROPERTY(bool finishing READ finishing NOTIFY changed)
+    Q_PROPERTY(bool interrupting READ interrupting NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY changed)
     Q_PROPERTY(bool completed READ completed NOTIFY changed)
@@ -43,11 +44,13 @@ public:
     ~StationRemoteAutoState()override;
     QAbstractItemModel *table(){return &m_filter;}
     bool ready()const{return !m_loading && m_snapshot.error.isEmpty() && !m_snapshot.masterRows.isEmpty();}
-    bool busy()const{return m_preparing || running() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving || m_childSaving;}
+    bool busy()const{return m_preparing || running() || m_engine.hasUnsettledUpdate() || m_saving || m_saveFailed || m_finishPending || m_settingsSaving || m_childSaving;}
     bool running()const{return m_engine.active();}
     bool paused()const{return m_engine.paused();}
     bool pausing()const{return m_engine.pausing();}
     bool finishing()const{return m_engine.finishing();}
+    bool interrupting()const{return m_engine.interrupting();}
+    bool canStopServicesWhileUnsettled()const;
     bool canStart()const;
     bool saveFailed()const{return m_saveFailed;}
     bool completed()const;
@@ -113,6 +116,7 @@ private:
     QFutureWatcher<QString> m_settingsSaver;
     QFutureWatcher<QString> m_childSaver;
     QVector<StationAutoYxPoint> m_prepared;
+    QHash<int,int> m_preparedIndex;
     QVector<int> m_startChannels;
     QVariantList m_startReceivers;
     QVector<StationAutoYxResult> m_pending, m_writing;

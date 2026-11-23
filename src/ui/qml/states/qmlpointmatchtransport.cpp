@@ -161,6 +161,14 @@ int QmlPointMatchTransport::commonAddress() const { return m_network->fields().v
 bool QmlPointMatchTransport::is61850ServerRunning() const { auto *s = m_network->server(); return s && s->isRunning(); }
 int QmlPointMatchTransport::clientCount() const { return m_sessions.size(); }
 bool QmlPointMatchTransport::hasRequiredReportReceivers() const { return is61850ServerRunning() && !m_sessions.isEmpty(); }
+QVariantList QmlPointMatchTransport::mmsSessionSnapshot() const
+{
+    QVariantList result;
+    for (const auto &session : m_sessions)
+        result.append(QVariantMap{{"id", QString::number(session.associationId)},
+                                  {"ied", session.iedName}, {"leg", session.networkLeg}});
+    return result;
+}
 QVariantList QmlPointMatchTransport::stationReceiverSnapshot() const
 {
     QVariantList result;

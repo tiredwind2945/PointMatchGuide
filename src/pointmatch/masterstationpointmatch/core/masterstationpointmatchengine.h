@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QQueue>
 #include <QSet>
+#include <QTimer>
 #include <QVariant>
 #include <QVector>
 
@@ -62,12 +63,13 @@ public:
     bool retryResult(const MasterStationPointMatchResult &result, QString *error = nullptr);
     void pause();
     void resume();
-    /// Stop accepting samples; an accepted atomic update keeps the run active until its receipt.
+    /// Stop accepting samples; an unsettled atomic update is recorded as unknown after the grace period.
     void stop(FinishReason reason = FinishReason::UserStopped);
 
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
     bool isStopping() const { return m_stopping; }
+    bool hasUnsettledUpdate() const { return m_unsettledRequest != 0; }
     int validMappingCount() const { return m_validMappingCount; }
 
 signals:
@@ -75,8 +77,9 @@ signals:
     /// A uniquely identified table point was accepted; forwarding may still be pending.
     void pointReceived(int masterPointId);
     void pointProcessed(const MasterStationPointMatchResult &result);
-    /// All accepted samples have terminal results before this signal is emitted.
+    /// All accepted samples have results; an outstanding update may remain unknown until its receipt.
     void finished(MasterStationPointMatchEngine::FinishReason reason);
+    void unsettledUpdateFinished(quint64 requestId, PointMatchTransport::UpdateResult outcome);
 
 private:
     struct PendingPoint
@@ -103,6 +106,7 @@ private:
     bool inTaskScope(int masterPointId) const;
     bool hasConfirmedDisabledCommunication(const QSet<int> *masterPointIds) const;
     bool communicationInterruptionExpected(const QString &iedName) const;
+    bool sessionInterruptionExpected(const QString &iedName, const QString &leg) const;
     void checkChannels();
     void expectCommunicationRecovery(const QString &iedName);
     QVector<MasterStationRoute> findRoutes(quint32 ioa, int pointType) const;
@@ -124,6 +128,8 @@ private:
     QQueue<PendingPoint> m_pendingPoints;
     PendingPoint m_currentPoint;
     quint64 m_pendingRequest = 0;
+    quint64 m_unsettledRequest = 0;
+    QTimer m_interruptTimer;
     quint64 m_runGeneration = 0;
     int m_validMappingCount = 0;
     int m_ioaOffset = 0;
@@ -133,6 +139,7 @@ private:
     QHash<int, quint64> m_latestAcceptedSequence;
     QSet<QString> m_disabledCommunication;
     QHash<QString, QPair<QString, int>> m_observedIedReferences;
+    QHash<QString, QPair<QString, QString>> m_observedSessions;
     QHash<QString, quint64> m_recoveringIeds;
     quint64 m_recoverySequence = 0;
     int m_communicationRecoveryTimeoutMs = 30000;

@@ -46,6 +46,8 @@ public:
     bool paused() const { return m_paused; }
     bool pausing() const { return m_pauseRequested && !m_paused && !m_finishing && m_active; }
     bool finishing() const { return m_active && m_finishing && !m_stopping; }
+    bool interrupting() const { return m_active && m_stopping; }
+    bool hasUnsettledUpdate() const { return m_unsettledRequest != 0; }
     QString phase() const;
     StationAutoYxProgress progress() const;
     void pause();
@@ -57,6 +59,7 @@ signals:
     void stageStarted(int masterId, const QString &stage);
     void dispatched(int masterId, bool input, bool expected, const QString &stage);
     void simulatedValueUpdated(int masterId, bool value);
+    void unsettledUpdateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
     void sampleCaptured(const PointMatchSoeSample &sample, const QString &stage);
     void resultReady(const StationAutoYxResult &result);
     void finished(bool completed, const QString &reason);
@@ -84,13 +87,15 @@ private:
     QHash<int, QString> m_stages;
     QHash<int, QDateTime> m_stageTimes;
     QHash<int, QDateTime> m_earlierSourceTimes;
-    QTimer m_dispatchTimer, m_deadlineTimer;
+    QTimer m_dispatchTimer, m_deadlineTimer, m_interruptTimer;
     QElapsedTimer m_stageElapsed;
     QDateTime m_startedAt;
     QString m_error, m_stopReason;
     Phase m_phase = Phase::Initializing;
-    quint64 m_request = 0;
+    quint64 m_request = 0, m_unsettledRequest = 0;
     int m_nextInit = 0, m_nextPoint = 0, m_current = -1;
+    int m_unsettledMasterId = 0;
+    bool m_unsettledInput = false;
     int m_processed = 0;
     int m_interval = 200, m_timeout = 5000;
     bool m_active = false, m_paused = false, m_stopping = false, m_finishing = false;

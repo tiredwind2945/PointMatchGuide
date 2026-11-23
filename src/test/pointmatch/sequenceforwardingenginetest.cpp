@@ -157,6 +157,28 @@ int runEngineTests()
 {
     bool ok = true;
     {
+        FakeTransport transport;
+        transport.completionDelayMs = 3000;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.transferMode = SequenceForwardingTransferMode::Manual;
+        auto point = item(1, 1, PointType::YX, QStringLiteral("YX1"));
+        point.testValue = true;
+        QVector<SequenceForwardingResult> results;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&results](const auto &result) { results.append(result); });
+        ok &= require(engine.start({point}, config), "迟到终态测试应启动");
+        QTimer::singleShot(50, &engine, [&engine] { engine.stop(); });
+        ok &= require(waitForFinish(engine, 2600) && engine.hasUnsettledUpdate()
+                      && results.size() == 1 && results.first().status == "UNKNOWN",
+                      "未返回的在途更新必须结束并保留未知结果");
+        ok &= require(!engine.start({point}, config), "真实终态返回前不得启动新轮");
+        QEventLoop late; QTimer::singleShot(1100, &late, &QEventLoop::quit); late.exec();
+        ok &= require(!engine.hasUnsettledUpdate() && results.size() == 1
+                      && engine.canStart({point}, config), "迟到终态仅解除保护，不改写未知记录");
+    }
+    {
         FakeTransport transport; // 构造时通道已经就绪。
         SequenceForwardingEngine engine(&transport);
         QVector<bool> readiness;

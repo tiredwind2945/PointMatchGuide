@@ -5,6 +5,7 @@
 #include "reportpagestate.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h"
+#include "logging/logcategories.h"
 #include <QtConcurrentRun>
 #include <QDir>
 #include <QEventLoop>
@@ -25,6 +26,8 @@ QString statusText(const QString& status)
         return QStringLiteral("任务范围外");
     if (status == "CANCELLED")
         return QStringLiteral("取消未转发");
+    if (status == "UNKNOWN")
+        return QStringLiteral("结果未知");
     return status;
 }
 QString qualityText(int pointType, quint8 quality)
@@ -236,8 +239,10 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_runId = 0;
                 m_stopping = false;
                 m_persistenceFailed = false;
-                m_lock.reset();
-                m_message = m_request.finishState == "PERSISTENCE_FAILED"
+                if (!m_engine.hasUnsettledUpdate()) m_lock.reset();
+                m_message = m_engine.hasUnsettledUpdate()
+                    ? QStringLiteral("本轮已中断，在途更新结果未知；请核对现场并等待协议收尾。")
+                    : m_request.finishState == "PERSISTENCE_FAILED"
                     ? QStringLiteral("记录已重试保存，批次因持久化故障停止。")
                     : m_104Interrupted
                         ? (m_transport->is104Connected() ? QStringLiteral("104 已恢复，上一轮任务已中断；请与主站确认后重新开始。")
@@ -256,7 +261,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 }
                 flush();
             }
-            if (m_stopServices && !busy())
+            if (m_stopServices && (!busy() || (m_engine.hasUnsettledUpdate() && !m_runId && !m_writing)))
             {
                 m_stopServices = false;
                 qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
@@ -268,6 +273,10 @@ MasterStationPointMatchState::MasterStationPointMatchState(
     connect(&m_engine, &MasterStationPointMatchEngine::pointProcessed, this,
         [this](const auto& r)
         {
+            if (r.status == "UNKNOWN")
+                qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote()
+                    << "master.auto_point" << "run_id=" << m_runId << "ioa=" << r.ioa
+                    << "status=" << r.status << "reason=" << r.reason;
             apply(r);
             countResult(r);
             if (m_taskPointIds.contains(r.masterPointId) && r.status != "OUT_OF_SCOPE")
@@ -290,6 +299,14 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_message = state;
             emit changed();
         });
+    connect(&m_engine, &MasterStationPointMatchEngine::unsettledUpdateFinished, this,
+        [this](quint64 request, PointMatchTransport::UpdateResult result) {
+            qCWarning(PointMatchGuide::Logging::pointMatchCategory).noquote()
+                << "master.auto_late_update" << "request_id=" << request << "result=" << int(result);
+            if (!m_runId && !m_writing) m_lock.reset();
+            m_message = QStringLiteral("在途更新终态已返回，原未知记录保留；核对现场后可重新开始。");
+            emit changed();
+        });
     connect(&m_engine, &MasterStationPointMatchEngine::finished, this,
         [this](MasterStationPointMatchEngine::FinishReason reason)
         {
@@ -297,7 +314,7 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 m_104Interrupted = true;
             m_stopping = true;
             if (m_finishState != "PERSISTENCE_FAILED")
-                m_finishState = reason == MasterStationPointMatchEngine::FinishReason::UserStopped
+                m_finishState = reason == MasterStationPointMatchEngine::FinishReason::UserStopped && !m_engine.hasUnsettledUpdate()
                     ? taskFinishState() : "INTERRUPTED";
             flush();
             emit changed();
@@ -356,6 +373,9 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (m_loading) return QStringLiteral("正在加载点表…");
     if (!supported() || !m_ready) return QStringLiteral("请先打开有效的主厂站自动对点工程。");
     if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
+    if (m_engine.hasUnsettledUpdate()) return QStringLiteral("上轮 61850 更新结果尚未返回，请等待协议收尾并核对现场状态。");
+    if (qobject_cast<NetworkPageState*>(m_imports->network())->stoppingServices())
+        return QStringLiteral("正在停止通信服务，请等待结束后重新建立通道。");
     if (busy() || m_imports->busy()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
         return QStringLiteral("请先结束当前任务并完成记录保存。");
@@ -677,7 +697,7 @@ void MasterStationPointMatchState::pause()
 void MasterStationPointMatchState::stop()
 {
     m_imports->accounts()->invalidate(this);
-    if (!executing())
+    if (!executing() || (m_engine.hasUnsettledUpdate() && !m_runId && !m_writing))
         return;
     m_persistenceFailed = false;
     m_stopping = true;
@@ -694,9 +714,10 @@ void MasterStationPointMatchState::stopServices()
     if (m_finishState != "PERSISTENCE_FAILED")
         m_finishState = "INTERRUPTED";
     stop();
-    if (!executing())
+    if (!executing() || (m_engine.hasUnsettledUpdate() && !m_runId && !m_writing))
     {
         m_stopServices = false;
+        m_finishState.clear();
         qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
     }
 }

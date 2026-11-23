@@ -37,12 +37,14 @@ public:
     quint64 nextId = 1;
     QSet<QString> disconnectedIeds;
     QHash<QString, bool> gatewayValues;
+    QVariantList sessions;
 
     bool is104Connected() const override { return connected104; }
     int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return running61850; }
     int clientCount() const override { return receivers ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receivers; }
+    QVariantList mmsSessionSnapshot() const override { return sessions; }
     bool is61850PointReady(const QString &, int) const override { return readiness == PointMatchReadiness::Ready; }
     bool is61850PointChannelReady(const QString &reference, int) const override
     {
@@ -920,6 +922,49 @@ bool stoppingAndTimeouts()
 bool channelInterruptionAndReentrantStop()
 {
     bool ok = true;
+    {
+        Fixture f;
+        f.transport.sessions = {QVariantMap{{"id", "a"}, {"ied", "IED1"}, {"leg", "A"}},
+                                QVariantMap{{"id", "b"}, {"ied", "IED1"}, {"leg", "B"}}};
+        ok &= require(f.start({mapping(1, 7)}), "双网会话测试启动失败");
+        f.transport.sessions.removeFirst(); emit f.transport.channelStateChanged();
+        ok &= require(!f.engine.isRunning() && f.finished.size() == 1
+                      && f.finished[0] == FinishReason::ChannelInterrupted,
+                      "同一 IED 的一个 MMS 会话断开仍须中断");
+    }
+    {
+        Fixture f;
+        f.transport.sessions = {QVariantMap{{"id", "a"}, {"ied", "IED1"}, {"leg", "A"}},
+                                QVariantMap{{"id", "b"}, {"ied", "IED1"}, {"leg", "B"}}};
+        f.engine.setRoutes({communicationRoute(1, 7)});
+        ok &= require(f.engine.start(), "通信控制双网测试启动失败");
+        f.transport.autoReply = false; f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return !f.transport.requests.isEmpty(); }), "断网请求未提交");
+        f.transport.sessions.removeFirst(); emit f.transport.channelStateChanged();
+        ok &= require(f.engine.isRunning() && !f.engine.isStopping(), "计划断开的 A 网不能中断任务");
+        f.transport.sessions.clear(); emit f.transport.channelStateChanged();
+        ok &= require(f.engine.isStopping(), "计划断网不得掩盖 B 网意外断开");
+        f.transport.complete(1, Outcome::Cancelled);
+    }
+    {
+        Fixture f; f.transport.autoReply = false;
+        ok &= require(f.start({mapping(1, 7)}), "迟到终态测试启动失败");
+        f.transport.receiveYX(7, true);
+        ok &= require(waitFor([&] { return f.transport.requests.size() == 1; }), "请求未提交");
+        f.transport.pending[1].started = true;
+        f.transport.connected104 = false; emit f.transport.channelStateChanged();
+        QEventLoop wait; QTimer::singleShot(2400, &wait, &QEventLoop::quit); wait.exec();
+        ok &= require(!f.engine.isRunning() && f.engine.hasUnsettledUpdate()
+                      && f.results.size() == 1 && f.results[0].status == "UNKNOWN"
+                      && f.finished.size() == 1 && f.finished[0] == FinishReason::ChannelInterrupted,
+                      "未返回的在途请求必须结束本轮并保留未知结果");
+        f.transport.connected104 = true;
+        ok &= require(!f.engine.start(), "真实终态返回前不得启动新轮");
+        f.transport.complete(1, Outcome::Updated);
+        ok &= require(!f.engine.hasUnsettledUpdate() && f.results.size() == 1
+                      && f.engine.start(), "迟到终态仅解除保护，不改写未知记录");
+        f.engine.stop();
+    }
     for (int channel = 0; channel < 3; ++channel) {
         Fixture f; f.transport.autoReply = false;
         ok &= require(f.start({mapping(1, 7)}), "启动失败");

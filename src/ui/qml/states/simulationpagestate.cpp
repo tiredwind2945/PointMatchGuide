@@ -39,6 +39,8 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
         else stop();
     });
     connect(m_backend,&BackendVerificationState::changed,this,[this]{
+        if(m_stopServicesWanted && m_automatic && m_automatic->canStopServicesWhileUnsettled())
+            QTimer::singleShot(0,this,[this]{if(m_stopServicesWanted)stopServices();});
         if(!running() && !m_backend->executing()){
             m_lock.reset();
             if(m_stopServicesWanted)stopServices();
@@ -290,7 +292,7 @@ void SimulationPageState::resume() {if(!m_imports->accounts()->check())return;if
 void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(m_automatic)m_automatic->stop();if(m_sequence && m_sequence->active())m_sequence->stop();else if(m_strategy && m_strategy->active())m_strategy->stop();else if(m_engine && m_engine->isRunning())m_engine->stop();}
 void SimulationPageState::stopServices() {
     m_stopServicesWanted=true; stop();
-    if(busy()) return;
+    if(busy() && (!m_automatic || !m_automatic->canStopServicesWhileUnsettled())) return;
     m_stopServicesWanted=false;
     qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
 }

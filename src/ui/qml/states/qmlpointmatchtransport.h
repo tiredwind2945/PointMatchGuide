@@ -25,6 +25,7 @@ public:
     bool is61850ServerRunning() const override;
     int clientCount() const override;
     bool hasRequiredReportReceivers() const override;
+    QVariantList mmsSessionSnapshot() const override;
     QVariantList stationReceiverSnapshot() const override;
     QString stationReceiverIssue(const QVariantList &) const override;
     bool is61850PointReady(const QString &, int) const override;

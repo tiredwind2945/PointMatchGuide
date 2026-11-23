@@ -31,6 +31,18 @@ MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport
       m_communicationRecoveryTimeoutMs(qMax(1, communicationRecoveryTimeoutMs))
 {
     Q_ASSERT(m_transport);
+    m_interruptTimer.setSingleShot(true);
+    m_interruptTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_interruptTimer, &QTimer::timeout, this, [this] {
+        if (!m_running || !m_stopping || !m_pendingRequest) return;
+        m_unsettledRequest = m_pendingRequest;
+        m_pendingRequest = 0;
+        m_currentPoint.result.status = QStringLiteral("UNKNOWN");
+        m_currentPoint.result.reason = QStringLiteral("中断后在途更新未取得终态，结果未知，请核对现场状态");
+        publish(m_currentPoint.result);
+        m_currentPoint.communicationControl = false;
+        settleStoppedPoints();
+    });
     connect(m_transport, &PointMatchTransport::yxReceived, this,
             [this](quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp) {
         processYX(ioa, value, quality, timestamp, QDateTime::currentDateTime());
@@ -182,7 +194,7 @@ bool MasterStationPointMatchEngine::start(QString *error, quint64 lastSequence)
         if (error) *error = message;
         return false;
     };
-    if (m_running || m_finishing)
+    if (m_running || m_finishing || m_unsettledRequest)
         return fail(QStringLiteral("当前运行尚未结束"));
     if (m_validMappingCount <= 0)
         return fail(QStringLiteral("当前工程没有可执行的主站点路由"));
@@ -203,6 +215,7 @@ bool MasterStationPointMatchEngine::start(QString *error, quint64 lastSequence)
     m_disabledCommunication.clear();
     m_recoveringIeds.clear();
     m_observedIedReferences.clear();
+    m_observedSessions.clear();
     for (const auto &routes : m_mappingIndex) {
         for (const auto &route : routes) {
             if (!inTaskScope(route.mapping.masterPointId))
@@ -220,6 +233,12 @@ bool MasterStationPointMatchEngine::start(QString *error, quint64 lastSequence)
     }
     if (!m_transport->hasRequiredReportReceivers() && !canStartWithoutReceivers())
         return fail(QStringLiteral("远动机/网关机未接入 61850 服务（尚无已连接的 Client）"));
+    for (const auto &value : m_transport->mmsSessionSnapshot()) {
+        const auto session = value.toMap();
+        const auto id = session.value("id").toString(), ied = session.value("ied").toString();
+        if (!id.isEmpty() && m_observedIedReferences.contains(ied))
+            m_observedSessions.insert(id, {ied, session.value("leg").toString()});
+    }
 
     ++m_runGeneration;
     m_sequence = lastSequence;
@@ -341,8 +360,10 @@ void MasterStationPointMatchEngine::stop(FinishReason reason)
     }
     emit stateChanged(QStringLiteral("正在停止，等待在途更新与记录收口"));
     // Cancellation may only take effect before an atomic model update starts.
-    if (m_pendingRequest)
+    if (m_pendingRequest) {
+        m_interruptTimer.start(2000);
         m_transport->cancelUpdate(m_pendingRequest);
+    }
     settleStoppedPoints();
 }
 
@@ -524,8 +545,10 @@ void MasterStationPointMatchEngine::dispatchNext()
             if (m_pendingRequest) {
                 if (m_currentPoint.communicationControl && m_currentPoint.value.toBool())
                     m_recoveringIeds.remove(gatewayNetworkTarget(m_currentPoint.result.reference).iedName);
-                if (m_stopping)
+                if (m_stopping) {
+                    m_interruptTimer.start(2000);
                     m_transport->cancelUpdate(m_pendingRequest);
+                }
                 return;
             }
             m_currentPoint.result.status = QStringLiteral("SEND_FAILED");
@@ -545,8 +568,14 @@ void MasterStationPointMatchEngine::dispatchNext()
 void MasterStationPointMatchEngine::onUpdateFinished(
     quint64 requestId, PointMatchTransport::UpdateResult outcome)
 {
+    if (requestId && requestId == m_unsettledRequest) {
+        m_unsettledRequest = 0;
+        emit unsettledUpdateFinished(requestId, outcome);
+        return;
+    }
     if (!m_running || !requestId || requestId != m_pendingRequest)
         return;
+    m_interruptTimer.stop();
     m_completing = true;
     m_pendingRequest = 0;
     auto &result = m_currentPoint.result;
@@ -636,6 +665,19 @@ bool MasterStationPointMatchEngine::communicationInterruptionExpected(const QStr
         && gatewayNetworkTarget(m_currentPoint.result.reference).iedName == iedName;
 }
 
+bool MasterStationPointMatchEngine::sessionInterruptionExpected(const QString &iedName, const QString &leg) const
+{
+    if (m_recoveringIeds.contains(iedName)) return true;
+    for (const auto &reference : m_disabledCommunication) {
+        const auto target = gatewayNetworkTarget(reference);
+        if (target.iedName == iedName && (leg.isEmpty() || target.networkLeg == leg)) return true;
+    }
+    const auto target = gatewayNetworkTarget(m_currentPoint.result.reference);
+    return m_currentPoint.communicationControl && m_currentPoint.value.toBool()
+        && (m_pendingRequest || m_dispatching || m_completing) && target.iedName == iedName
+        && (leg.isEmpty() || target.networkLeg == leg);
+}
+
 void MasterStationPointMatchEngine::checkChannels()
 {
     if (!m_running || m_stopping)
@@ -657,6 +699,23 @@ void MasterStationPointMatchEngine::checkChannels()
             }
         }
     }
+    QHash<QString, QPair<QString, QString>> onlineSessions;
+    for (const auto &value : m_transport->mmsSessionSnapshot()) {
+        const auto session = value.toMap();
+        const auto id = session.value("id").toString(), ied = session.value("ied").toString();
+        if (!id.isEmpty() && m_observedIedReferences.contains(ied))
+            onlineSessions.insert(id, {ied, session.value("leg").toString()});
+    }
+    for (auto it = m_observedSessions.begin(); it != m_observedSessions.end();) {
+        if (onlineSessions.value(it.key()) == it.value()) { ++it; continue; }
+        if (sessionInterruptionExpected(it.value().first, it.value().second)) {
+            it = m_observedSessions.erase(it); continue;
+        }
+        stop(FinishReason::ChannelInterrupted);
+        return;
+    }
+    for (auto it = onlineSessions.cbegin(); it != onlineSessions.cend(); ++it)
+        m_observedSessions.insert(it.key(), it.value());
     for (auto it = m_observedIedReferences.cbegin(); it != m_observedIedReferences.cend(); ++it) {
         if (!m_transport->is61850PointChannelReady(it.value().first, it.value().second)
             && !communicationInterruptionExpected(it.key())) {

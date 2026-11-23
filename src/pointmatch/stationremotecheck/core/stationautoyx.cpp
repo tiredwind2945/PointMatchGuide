@@ -10,12 +10,30 @@ StationAutoYx::StationAutoYx(PointMatchTransport *transport, QObject *parent)
     m_dispatchTimer.setTimerType(Qt::PreciseTimer);
     m_deadlineTimer.setSingleShot(true);
     m_deadlineTimer.setTimerType(Qt::PreciseTimer);
+    m_interruptTimer.setSingleShot(true);
+    m_interruptTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_dispatchTimer, &QTimer::timeout, this, &StationAutoYx::advance);
     connect(&m_deadlineTimer, &QTimer::timeout, this, &StationAutoYx::checkDeadline);
+    connect(&m_interruptTimer, &QTimer::timeout, this, [this] {
+        if (!m_active || !m_stopping || !m_request) return;
+        m_unsettledRequest = m_request; m_request = 0;
+        if(m_current>=0){m_unsettledMasterId=m_points[m_current].mapping.masterPointId;
+            m_unsettledInput=(m_phase==Phase::Action)!=m_points[m_current].input;}
+        record(m_current, stageName(), "UNKNOWN", m_stopReason
+            + QStringLiteral("；在途更新未取得终态，实际结果未知，请核对现场状态。"), m_seen.size(), m_startedAt);
+        m_current = -1; complete(false);
+    });
     connect(transport, &PointMatchTransport::soeSampleReceived, this, &StationAutoYx::receive);
     connect(transport, &PointMatchTransport::updateFinished, this,
         [this](quint64 request, PointMatchTransport::UpdateResult result) {
+            if (request && request == m_unsettledRequest) {
+                m_unsettledRequest = 0;
+                if(result==PointMatchTransport::UpdateResult::Updated && m_unsettledMasterId>0)
+                    emit simulatedValueUpdated(m_unsettledMasterId,m_unsettledInput);
+                m_unsettledMasterId=0;emit unsettledUpdateFinished(request,result);emit changed();return;
+            }
             if (!m_active || !request || request != m_request) return;
+            m_interruptTimer.stop();
             m_request = 0;
             if(result == PointMatchTransport::UpdateResult::Updated && m_current >= 0){
                 const bool output=m_phase==Phase::Action;
@@ -100,7 +118,7 @@ QVector<StationAutoYxPoint> StationAutoYx::prepare(const QVector<PointMappingRec
 bool StationAutoYx::start(const QVector<StationAutoYxPoint> &points, const QVector<int> &channels, int interval, int timeout,
                           const QVariantList &receivers)
 {
-    if (m_active || points.isEmpty() || points.size() > 10000 || channels.isEmpty()
+    if (m_active || m_unsettledRequest || points.isEmpty() || points.size() > 10000 || channels.isEmpty()
         || interval < 10 || interval > 300000 || timeout < 1 || timeout > 600000) return false;
     QSet<int> ids; QHash<quint32, int> byIoa;
     for (int i = 0; i < points.size(); ++i) {
@@ -138,6 +156,7 @@ QString StationAutoYx::stageName() const
 }
 QString StationAutoYx::phase() const
 {
+    if (interrupting()) return QStringLiteral("任务中断 · 正在等待在途更新收尾");
     if (m_paused) return QStringLiteral("已暂停 · 分位边界，继续不重发已完成阶段");
     if (finishing()) return QStringLiteral("正在结束本轮 · 完成本点合分");
     if (pausing()) return QStringLiteral("正在暂停 · 完成本点合分后停止后续派发");
@@ -298,7 +317,7 @@ void StationAutoYx::skipRemaining()
 void StationAutoYx::complete(bool completed)
 {
     if (!m_active || m_request) return;
-    m_dispatchTimer.stop(); m_deadlineTimer.stop();
+    m_dispatchTimer.stop(); m_deadlineTimer.stop(); m_interruptTimer.stop();
     if (!completed) skipRemaining();
     m_active = m_paused = m_pauseRequested = false;
     emit finished(completed, completed ? QStringLiteral("本轮输出 0→1→0 校核已收尾，请导入后台日志。")
@@ -310,7 +329,11 @@ void StationAutoYx::interrupt(const QString &reason)
     if (!m_active || m_stopping) return;
     m_stopping = true; m_stopReason = reason;
     m_dispatchTimer.stop(); m_deadlineTimer.stop();
-    if (m_request) m_transport->cancelUpdate(m_request);
+    if (m_request) {
+        // Cancellation cannot stop an update already executing in the protocol worker.
+        m_interruptTimer.start(2000);
+        m_transport->cancelUpdate(m_request);
+    }
     else {
         if (m_current >= 0) record(m_current, stageName(), "SKIP", reason, m_seen.size(), m_startedAt);
         m_current = -1; complete(false);

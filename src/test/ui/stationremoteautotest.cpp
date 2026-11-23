@@ -18,6 +18,8 @@
 #include "store/configuration/channelconfigstore.h"
 #include "store/metadata/reacceptancestore.h"
 #include "store/metadata/projectdatabase.h"
+#include "logging/logconfiguration.h"
+#include <powercomm/logging/LogManager.h>
 #include <QStandardPaths>
 #include <QQuickStyle>
 #include <QQmlApplicationEngine>
@@ -32,11 +34,12 @@
 #include <QStyleHints>
 #include <QTimeZone>
 #include <QSettings>
+#include <QLockFile>
 #include <limits>
 
 class AutoTransport final : public PointMatchTransport {
 public:
-    bool online=true,feedback=true,ack=true,gi=true,giSuccess=true;
+    bool online=true,feedback=true,ack=true,gi=true,giSuccess=true,cancelAck=true;
     bool connected104=true,server=true,receiver=true;
     bool useStationReceivers=false;
     QSet<QString> stationSessions{QStringLiteral("remote"),QStringLiteral("backend")};
@@ -108,7 +111,7 @@ public:
         });
         return id;
     }
-    void cancelUpdate(quint64 id)override{QTimer::singleShot(0,this,[this,id]{emit updateFinished(id,UpdateResult::Cancelled);});}
+    void cancelUpdate(quint64 id)override{if(cancelAck)QTimer::singleShot(0,this,[this,id]{emit updateFinished(id,UpdateResult::Cancelled);});}
 };
 class StationRemoteAutoTest final : public QObject {
     Q_OBJECT
@@ -746,6 +749,57 @@ private slots:
         transport.ack=true;QTRY_VERIFY(automatic->canStart());automatic->start(10);
         QTRY_VERIFY(backend->snapshot().runId>firstRun);QTRY_VERIFY(backend->canImport());
         QCOMPARE(transport.updates,7);QCOMPARE(transport.sentValues[1],false);
+    }
+    void delayedInterruptedUpdateIsRecordedAndBlocksUnsafeRestart(){
+        ProjectFixture fixture;QVERIFY(configure(fixture));AutoTransport transport;
+        bind(transport,StationRemoteCheckRepository::read(fixture.directory.path()));
+        QTemporaryDir logs;QVERIFY(logs.isValid());auto config=pointMatchLogConfiguration();config.baseDirectory=logs.path();
+        PowerComm::Logging::LogManager logger(config);QVERIFY(logger.install());logger.setContextDirectory(fixture.directory.path());
+        ImportPageState imports(nullptr,nullptr,nullptr,nullptr,&transport);imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *automatic=qobject_cast<SimulationPageState*>(imports.simulation())->automaticState();
+        auto *backend=qobject_cast<BackendVerificationState*>(qobject_cast<SimulationPageState*>(imports.simulation())->backend());
+        QTRY_VERIFY(automatic->canStart());transport.feedback=false;automatic->start(10);QTRY_VERIFY(backend->canImport());
+        QCOMPARE(transport.updates,6);const int previousRun=backend->snapshot().runId;
+        WorkflowState workflow;workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
+        QQmlApplicationEngine engine;engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        auto *stopButton=find(window->contentItem(),"btn_simulation_stop");
+        auto *startButton=find(window->contentItem(),"btn_simulation_start");QVERIFY(stopButton && startButton);
+        transport.feedback=true;transport.ack=false;transport.cancelAck=false;automatic->start(10);
+        QTRY_COMPARE(transport.updates,7);const auto pending=transport.requests.last();
+        const int interruptedRun=backend->snapshot().runId;QVERIFY(interruptedRun>previousRun);
+        transport.receiver=false;emit transport.channelStateChanged();
+        QVERIFY(automatic->interrupting());QVERIFY(automatic->progressText().contains("中断"));
+        QTRY_COMPARE(stopButton->property("text").toString(),QString("中断中"));QVERIFY(!stopButton->isEnabled());
+        auto *network=qobject_cast<NetworkPageState*>(imports.network());QVERIFY(network->canStopServices());
+        network->stopAllServices();QVERIFY(network->stoppingServices());
+        transport.receiver=true;emit transport.channelStateChanged();
+        QTRY_VERIFY(!automatic->running());QTRY_VERIFY(!backend->executing());
+        QTRY_VERIFY(!network->stoppingServices());
+        QCOMPARE(backend->snapshot().state,QString("INTERRUPTED"));QCOMPARE(transport.updates,7);
+        QVERIFY(automatic->busy());QVERIFY(imports.pointMatchBusy());QVERIFY(network->parametersFrozen());QVERIFY(!automatic->canStart());
+        QVERIFY(!stopButton->isEnabled());QVERIFY(!startButton->isEnabled());
+        QLockFile competingLock(QDir(fixture.directory.path()).filePath(".qmlimport.lock"));competingLock.setStaleLockTime(0);
+        QVERIFY(!competingLock.tryLock(0));
+        QVERIFY(automatic->startHint().contains("尚未返回"));QVERIFY(automatic->message().contains("结果未知"));
+        auto saved=BackendVerificationRepository::read(fixture.directory.path(),interruptedRun);QVERIFY(saved.error.isEmpty());
+        bool unknown=false;for(const auto &row:StationAutoSummary::rows(saved))unknown|=row.localStatus=="UNKNOWN";QVERIFY(unknown);
+        QSignalSpy busyChanged(&imports,&ImportPageState::busyChanged),networkChanged(network,&NetworkPageState::changed);
+        emit transport.updateFinished(pending,PointMatchTransport::UpdateResult::Updated);
+        QTRY_VERIFY(!automatic->busy());QTRY_VERIFY(automatic->canStart());
+        QVERIFY(!imports.pointMatchBusy());QVERIFY(!network->parametersFrozen());QVERIFY(!busyChanged.isEmpty());QVERIFY(!networkChanged.isEmpty());
+        QTRY_VERIFY(startButton->isEnabled());
+        QVERIFY(competingLock.tryLock(0));competingLock.unlock();
+        saved=BackendVerificationRepository::read(fixture.directory.path(),interruptedRun);unknown=false;
+        for(const auto &row:StationAutoSummary::rows(saved))unknown|=row.localStatus=="UNKNOWN";QVERIFY(unknown);
+        transport.ack=true;automatic->start(10);QTRY_VERIFY(backend->canImport());QCOMPARE(transport.updates,13);
+        logger.uninstall();
+        QFile log(fixture.directory.path()+"/logs/system/"+QDate::currentDate().toString("yyyyMMdd")+".log");
+        QVERIFY2(log.open(QIODevice::ReadOnly),qPrintable(log.errorString()));const auto content=log.readAll();
+        QVERIFY(content.contains("station.auto_interrupted"));QVERIFY(content.contains("station.auto_point"));
+        QVERIFY(content.contains("station.auto_late_update"));
+        QVERIFY(content.contains("TIMEOUT"));QVERIFY(content.contains("UNKNOWN"));QVERIFY(content.contains("stage="));
     }
     void cycleBackendRequiresBothEdgesInOrder(){
         BackendVerificationSnapshot snapshot;snapshot.context.sourceKind="STATION_AUTO_YX";

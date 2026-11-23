@@ -40,6 +40,8 @@ public:
 
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
+    bool hasUnsettledUpdate() const { return m_unsettledRequest != 0; }
+    bool isUpdateInFlight() const { return m_pendingRequest || m_dispatching; }
     bool isServerRunning() const;
     bool isLinkReady() const;
     /// 返回目标点的结构化实时就绪原因，供 UI 显示准确的不可执行说明。
@@ -81,6 +83,7 @@ signals:
     void attemptRecorded(const SequenceForwardingAttemptRecord &attempt);
     void finished(int total, int completed, int succeeded, int failed,
                   SequenceForwardingFinishReason reason);
+    void unsettledUpdateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
 
 private slots:
     void startNext();
@@ -117,6 +120,7 @@ private:
     int m_failed = 0;
     QTimer m_intervalTimer;
     QTimer m_attemptTimer;
+    QTimer m_interruptTimer;
     enum class WritePhase { None, YxOff, YxOn, YxManual, YcTarget };
     WritePhase m_writePhase = WritePhase::None;
     int m_phaseAttemptCount = 0;
@@ -125,6 +129,7 @@ private:
     double m_ycTargetValue = 0.0;
     QString m_currentSentValue;
     quint64 m_pendingRequest = 0;
+    quint64 m_unsettledRequest = 0;
     bool m_dispatching = false;
     bool m_completing = false;
     bool m_pointDispatched = false;

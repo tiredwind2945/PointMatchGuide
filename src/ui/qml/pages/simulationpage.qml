@@ -186,14 +186,14 @@ Column {
                     }
                     Action {
                         objectName: "btn_simulation_pause"
-                        text: page.automatic.paused ? "▷ 继续" : page.automatic.pausing ? "暂停中" : "Ⅱ 暂停"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.pausing
+                        text: page.automatic.paused ? "▷ 继续" : page.automatic.pausing ? "暂停中" : "Ⅱ 暂停"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.pausing && !page.automatic.interrupting
                         toolTipText: page.automatic.paused ? "继续后续阶段，不重发已完成阶段。" : "完成当前点合分后暂停，不开始下一点。"
                         Accessible.description: toolTipText
                         onClicked: page.automatic.paused ? page.automatic.resume() : page.automatic.pause()
                     }
                     Action {
                         objectName: "btn_simulation_stop"
-                        text: "□ 结束"; enabled: page.automatic.running && !page.automatic.finishing
+                        text: page.automatic.interrupting ? "中断中" : "□ 结束"; enabled: page.automatic.running && !page.automatic.finishing && !page.automatic.interrupting
                         toolTipText: "完成当前点合分后停止后续点，等待终态校核及证据保存后继续核对后台日志。"
                         Accessible.description: toolTipText
                         onClicked: page.automatic.finishSending()
