@@ -20,6 +20,14 @@ add_executable(pmg_qmlshell_test ${PMG_SOURCE_ROOT}/test/ui/qmlshelltest.cpp)
 pmg_add_qml_workflow(pmg_qmlshell_test)
 target_link_libraries(pmg_qmlshell_test PRIVATE Qt6::Test)
 add_test(NAME qmlshell COMMAND pmg_qmlshell_test)
+add_test(NAME qmlwindowcontrols COMMAND pmg_qmlshell_test windowControls)
+set_tests_properties(qmlwindowcontrols PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+if(WIN32)
+    add_test(NAME qmlwindownativecontrols COMMAND pmg_qmlshell_test windowControls)
+    set_tests_properties(qmlwindownativecontrols PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6;windows"
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+endif()
 add_test(NAME qmlworkflowstatus COMMAND pmg_qmlshell_test communicationStatusFollowsPage)
 set_tests_properties(qmlworkflowstatus PROPERTIES TIMEOUT 30 LABELS "ui;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
@@ -45,6 +53,9 @@ add_executable(pmg_documentationnavigation_test
 pmg_add_qml_workflow(pmg_documentationnavigation_test)
 target_link_libraries(pmg_documentationnavigation_test PRIVATE Qt6::Test)
 add_test(NAME documentationnavigation COMMAND pmg_documentationnavigation_test)
+add_test(NAME qmldocumentwindowcontrols COMMAND pmg_documentationnavigation_test helpWithoutProject)
+set_tests_properties(qmldocumentwindowcontrols PROPERTIES TIMEOUT 60 LABELS "ui;help;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(documentationnavigation PROPERTIES TIMEOUT 90 LABELS "ui;help;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
@@ -241,6 +252,9 @@ add_executable(pmg_qmlfilecontent_test ${PMG_SOURCE_ROOT}/test/ui/qmlfilecontent
 pmg_add_qml_workflow(pmg_qmlfilecontent_test)
 target_link_libraries(pmg_qmlfilecontent_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlfilecontent COMMAND pmg_qmlfilecontent_test)
+add_test(NAME qmlfilecontentwindowcontrols COMMAND pmg_qmlfilecontent_test qmlTitleBarClosesEachFileType)
+set_tests_properties(qmlfilecontentwindowcontrols PROPERTIES TIMEOUT 60 LABELS "ui;import;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 set_tests_properties(qmlfilecontent PROPERTIES TIMEOUT 120 LABELS "ui;import;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
@@ -400,6 +414,10 @@ add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmleng
 pmg_add_qml_workflow(pmg_qmlengineeringworkflow_test)
 target_link_libraries(pmg_qmlengineeringworkflow_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlengineeringworkflow COMMAND pmg_qmlengineeringworkflow_test)
+add_test(NAME qmlauxwindowcontrols COMMAND pmg_qmlengineeringworkflow_test
+    mappingWindowControlsAndLifetime fileComparisonWindowControlsAndLifetime)
+set_tests_properties(qmlauxwindowcontrols PROPERTIES TIMEOUT 60 LABELS "ui;projectdata;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1;QT_QUICK_CONTROLS_STYLE=Basic")
 add_test(NAME qmlacceptancereport COMMAND pmg_qmlengineeringworkflow_test acceptanceReportStandardFieldsAndScopes)
 add_test(NAME qmlacceptancereportui COMMAND pmg_qmlengineeringworkflow_test qmlManualCompletionAndValidationExport)
 add_test(NAME qmlpreacceptancesoe COMMAND pmg_qmlengineeringworkflow_test

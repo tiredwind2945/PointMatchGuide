@@ -35,7 +35,7 @@ ApplicationWindow {
     visible: false
     transientParent: ownerWindow
     modality: Qt.NonModal
-    readonly property bool customChrome: Qt.platform.os === "linux"
+    readonly property bool customChrome: Qt.platform.os === "windows" || Qt.platform.os === "linux"
     readonly property int shadowMargin: customChrome && visibility !== Window.Maximized
                                          && visibility !== Window.FullScreen ? 16 : 0
     flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint

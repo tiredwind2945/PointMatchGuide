@@ -37,6 +37,15 @@
 #include <QRegularExpression>
 #include <QtTest>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
 
 class MenuChoiceTableModel final : public QAbstractTableModel
 {
@@ -1848,7 +1857,7 @@ private slots:
         QCOMPARE(label->property("text").toString(), window->title());
         QCOMPARE(warnings.size(), 0);
     }
-    void linuxWindowControls()
+    void windowControls()
     {
         WorkflowState state;
         ImportPageState imports;
@@ -1860,6 +1869,8 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
+        QVERIFY(window->property("customChrome").toBool());
+        QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
         const auto find = [](auto &&self, QQuickItem *item, const QString &name) -> QQuickItem * {
             if (item->objectName() == name) return item;
             for (auto *child : item->childItems()) if (auto *found = self(self, child, name)) return found;
@@ -1876,10 +1887,47 @@ private slots:
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                               item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
         };
-        click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        const auto maximized = [window] {
+            return window->visibility() == QWindow::Maximized
+                || (QGuiApplication::platformName() == QStringLiteral("windows")
+                    && window->visibility() == QWindow::FullScreen);
+        };
+        click(maximize); QTRY_VERIFY(maximized());
+        QTRY_COMPARE(maximize->property("text").toString(), QStringLiteral("还原"));
         click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QTRY_COMPARE(maximize->property("text").toString(), QStringLiteral("最大化"));
+#ifdef Q_OS_WIN
+        // Qt can report a maximized frameless window as FullScreen on Windows.
+        window->showFullScreen();
+        QTRY_COMPARE(window->visibility(), QWindow::FullScreen);
+        QTRY_COMPARE(maximize->property("text").toString(), QStringLiteral("还原"));
+        click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            const auto nativeClick = [window](QQuickItem *item) {
+                const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+                const QPointF logical = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+                const QPoint client = (logical * window->devicePixelRatio()).toPoint();
+                POINT screen{client.x(), client.y()};
+                if (!ClientToScreen(hwnd, &screen)) return false;
+                if (SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(screen.x, screen.y)) != HTCLIENT)
+                    return false;
+                const LPARAM position = MAKELPARAM(client.x(), client.y());
+                SendMessageW(hwnd, WM_MOUSEMOVE, 0, position);
+                SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, position);
+                SendMessageW(hwnd, WM_LBUTTONUP, 0, position);
+                return true;
+            };
+            QVERIFY(nativeClick(maximize));
+            QTRY_VERIFY(maximized());
+            QTRY_COMPARE(maximize->property("text").toString(), QStringLiteral("还原"));
+            QTest::qWait(50);
+            QVERIFY(nativeClick(maximize));
+            QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        }
+#endif
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, drag->mapToScene(QPointF(80, 23)).toPoint());
-        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        QTRY_VERIFY(maximized());
         click(maximize); QTRY_COMPARE(window->visibility(), QWindow::Windowed);
         click(minimize); QTRY_COMPARE(window->visibility(), QWindow::Minimized);
         window->showNormal(); QTRY_COMPARE(window->visibility(), QWindow::Windowed);

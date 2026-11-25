@@ -9,7 +9,10 @@ Item {
     property int cornerRadius: 12
     property int titleBarRadius: 0
     property bool closeEnabled: true
+    // On Windows a frameless window maximized on a screen without a taskbar can
+    // be reported as FullScreen. Its title-bar button must still restore it.
     readonly property bool maximized: window.visibility === Window.Maximized
+                                      || (Qt.platform.os === "windows" && window.visibility === Window.FullScreen)
     function toggleMaximized() {
         if (maximized) window.showNormal()
         else window.showMaximized()
