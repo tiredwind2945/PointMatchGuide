@@ -112,7 +112,8 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
   MMSLite/P61850 均由该核心封装和管理。
 - [PowerCommFoundation](../powercommframework/foundation)：通过 `PowerComm::Logging` 提供公共日志运行时，不保存日志写盘器副本；产品不启用 QrTransfer、EquipmentIcons、Crypto、License 或 Updater。
 - Qt6Core5Compat：保留工程文本解码兼容能力，使用 Qt 6 库。
-- Linux
+- Linux：现场运行平台
+- Windows：演示构建，尚需目标环境验证
 
 主站 XLS/XLSX 点表导入兼容点号、转发号、序号、顺序号以及受约束的顺序/编号表头，
 偏移确认窗口会展示解析器实际选择的工作表、点号列、信号列和被跳过的数据行。
@@ -137,6 +138,21 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 - 唯一入口使用 Qt 6.8+，需要 Quick、QuickControls2、QuickDialogs2、Core5Compat、Svg、Sql、Concurrent、GuiPrivate/CorePrivate 和 QSQLITE 插件。
 - 同级 `powercommframework/core` 及其第三方子模块；自定义位置使用 `PMG_QML_POWERCOMM_SOURCE_DIR`。
 - PowerCommCore 的 QXlsx/libxls 依赖须完整；QXlsx 可用 `POWERCOMM_QXLSX_SOURCE_DIR` 指定。
+
+### Windows 演示版
+
+Windows 复用完整界面与离线业务，窗口标题标明演示版；网络配置、临时网络清理、系统对时、真实通信及 SFTP 不可用，不会伪装为已连接。CPU/内存性能指标显示为不可用。资料导入和报告页仍沿用原有工程与数据准入规则，展示历史报告需要自行准备可用于演示的脱敏工程及结果。
+
+以下为 Windows PowerShell 示例，需安装 Visual Studio 2022 C++ 工具链、对应 MSVC x64 的 Qt 6.8+（含私有开发头文件）、完整 PowerCommFramework 及其第三方依赖。根据实际路径调整；工具链及 Qt 的 ABI 必须一致。Windows 适配和发布包尚待目标机验证。
+
+```powershell
+$qtRoot = 'C:/Qt/6.10.0/msvc2022_64'
+cmake -S src -B .build/windows-demo -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_PREFIX_PATH="$qtRoot" -DBUILD_TESTING=OFF
+cmake --build .build/windows-demo --config Release --target pointmatchguide --parallel
+```
+
+默认多配置生成器的程序位于 `install/bin/Release/pointmatchguide.exe`。可将 Release 产物复制到独立目录，在该目录对程序运行同一 Qt SDK 的 `windeployqt --release --qmldir <仓库>/src <程序路径>`，部署 Qt DLL、QML 和平台/SQLite 等插件；同时检查 PowerComm 和其他非 Qt 运行库是否随包提供。发布前须在没有开发环境的 Windows 机器验证启动、导入、页面浏览和插件依赖；以上命令不代表已完成发布验收。
 
 ### 默认 Qt 6/QML 构建
 

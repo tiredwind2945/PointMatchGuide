@@ -752,6 +752,13 @@ void NetworkPageState::cancelStartup()
 }
 void NetworkPageState::establishChannels()
 {
+#ifdef PMG_WINDOWS_DEMO
+    m_startupFailed = true;
+    m_startupStatus = QStringLiteral("Windows 演示版无法建立通道");
+    m_startupDetail = QStringLiteral("演示版不支持网络配置、系统对时和真实通信。");
+    emit serviceStartupAborted(); emit changed();
+    return;
+#endif
     if (!canOperate() || !m_ready || parametersFrozen() || busy() || startupInProgress() || m_cancelingStartup || m_stoppingServices
         || clientsConnecting() || !m_preview.isEmpty() || (!channel104Supported() && !serverSupported())) return;
     if (servicesReady()) { emit serviceStartupStarted(); emit changed(); return; }
@@ -1802,7 +1809,13 @@ void NetworkPageState::save(bool serverSection, bool startupAuthorized, bool ser
     m_saver.setFuture(QtConcurrent::run([copy, includeServer] { return ChannelConfigRepository::saveUnified(copy.directory, copy.client, copy.server, includeServer); }));
     emit changed();
 }
-void NetworkPageState::connect104() { save(false); }
+void NetworkPageState::connect104() {
+#ifdef PMG_WINDOWS_DEMO
+    setMessage(false, QStringLiteral("Windows 演示版不支持网络配置和真实通信。")); emit changed();
+#else
+    save(false);
+#endif
+}
 void NetworkPageState::disconnect104()
 {
     if (projectMode() == QLatin1String(ProjectMode::kStationRemoteCheck)) { stopAllServices(); return; }
@@ -1812,7 +1825,13 @@ void NetworkPageState::disconnect104()
     m_imports->accounts()->invalidate(this); m_communication.manualDisconnect();
     for (auto *client : m_clients) if (client) client->disconnect();
     m_timeSync.stopTimeSync(); m_clientNetwork.stopTimeSync(); m_timeSyncActive = false; emit changed(); }
-void NetworkPageState::startServer() { save(true); }
+void NetworkPageState::startServer() {
+#ifdef PMG_WINDOWS_DEMO
+    setMessage(true, QStringLiteral("Windows 演示版不支持网络配置和真实通信。")); emit changed();
+#else
+    save(true);
+#endif
+}
 void NetworkPageState::confirmNetwork(bool accepted)
 {
     if (accepted && !m_imports->accounts()->check()) return;
@@ -1861,6 +1880,10 @@ void NetworkPageState::confirmNetwork(bool accepted)
 }
 void NetworkPageState::restoreNetwork()
 {
+#ifdef PMG_WINDOWS_DEMO
+    setMessage(true, QStringLiteral("Windows 演示版不支持网络清理。")); emit changed();
+    return;
+#endif
     if ((!serverSupported() && !channel104Supported()) || parametersFrozen() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
     refreshRecovery();
     if (!recoveryPending()) { setMessage(true, QStringLiteral("没有待清理的临时网络配置。")); emit changed(); return; }

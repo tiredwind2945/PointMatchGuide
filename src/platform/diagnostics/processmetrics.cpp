@@ -3,9 +3,12 @@
 #include <QFile>
 #include <QList>
 
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#endif
 
 namespace {
+#ifdef Q_OS_LINUX
 
 bool readProcessCpuNanoseconds(quint64 *value)
 {
@@ -45,11 +48,13 @@ qint64 readResidentBytes()
     return ok && pageSize > 0 ? qint64(residentPages * quint64(pageSize)) : qint64(-1);
 }
 
+#endif
 } // namespace
 
 ProcessMetrics ProcessMetricsSampler::sample()
 {
     ProcessMetrics result;
+#ifdef Q_OS_LINUX
     result.residentBytes = readResidentBytes();
 
     quint64 cpuNanoseconds = 0;
@@ -69,5 +74,6 @@ ProcessMetrics ProcessMetricsSampler::sample()
         m_lastCpuNanoseconds = cpuNanoseconds;
         m_hasCpuBaseline = true;
     }
+#endif
     return result;
 }

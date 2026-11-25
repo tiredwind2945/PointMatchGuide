@@ -469,3 +469,21 @@ foreach(test IN ITEMS iec104triage iec61850triage communicationlogsnapshot commu
     set_tests_properties(${test} PROPERTIES TIMEOUT 90 LABELS "ui;communication;qt6"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 endforeach()
+
+# Compile and exercise the Windows demo network boundary on every test host.
+add_executable(pmg_windowsdemo_test
+    ${PMG_SOURCE_ROOT}/test/platform/network/windowsdemotest.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/common/qmlnetworkoperation.h
+    ${PMG_SOURCE_ROOT}/platform/network/windows/windowsnetworkoperation.cpp
+    ${PMG_SOURCE_ROOT}/platform/network/windows/windowsnetworkinterfacequery.cpp
+    ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
+    ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h)
+target_compile_definitions(pmg_windowsdemo_test PRIVATE PMG_WINDOWS_DEMO=1)
+target_include_directories(pmg_windowsdemo_test PRIVATE ${PMG_SOURCE_ROOT})
+target_link_libraries(pmg_windowsdemo_test PRIVATE Qt6::Core Qt6::Network Qt6::Concurrent Qt6::Test)
+if(MSVC)
+    target_compile_options(pmg_windowsdemo_test PRIVATE /utf-8)
+endif()
+set_target_properties(pmg_windowsdemo_test PROPERTIES AUTOMOC ON)
+add_test(NAME windowsdemo COMMAND pmg_windowsdemo_test)
+set_tests_properties(windowsdemo PROPERTIES TIMEOUT 30 LABELS "platform;network;qt6")

@@ -3,7 +3,9 @@
 #include <QFileInfo>
 #include <qglobal.h>
 
+#ifdef Q_OS_UNIX
 #include <unistd.h>
+#endif
 
 namespace PrivilegedProcessLauncher {
 
@@ -41,7 +43,11 @@ QString tailOfText(const QString &text, int maxChars)
 
 bool hasElevatedPrivileges()
 {
+#ifdef Q_OS_UNIX
     return ::geteuid() == 0;
+#else
+    return false;
+#endif
 }
 
 } // namespace PrivilegedProcessLauncher

@@ -14,6 +14,7 @@ ColumnLayout {
     required property var modes
     property real previewTopMargin: 16
     property string networkFailureDetail: ""
+    Label { objectName: "lbl_windows_demo_network"; visible: Qt.platform.os === "windows"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; text: "Windows 演示版：网络配置、系统对时和真实通信不可用。" }
     readonly property var currentMode: modes.find(mode => mode.key === network.projectMode) || ({})
     signal communicationLogActivated()
     signal communicationLogDeactivated()

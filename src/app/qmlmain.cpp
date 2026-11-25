@@ -17,8 +17,13 @@
 int main(int argc, char *argv[])
 {
     if (argc >= 3 && qstrcmp(argv[1], "--apply-receiver-network") == 0) {
+#ifdef PMG_WINDOWS_DEMO
+        std::fprintf(stderr, "Network helper is unavailable in the Windows demo build.\n");
+        return 1;
+#else
         QCoreApplication helper(argc, argv);
         return runReceiverNetworkHelper(helper.arguments().at(2));
+#endif
     }
     QGuiApplication app(argc, argv);
     app.setWindowIcon(QIcon(QStringLiteral(":/qml/assets/appicon.svg")));

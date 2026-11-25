@@ -6,9 +6,11 @@
 #include <QSet>
 #include <QSaveFile>
 #include <QRegularExpression>
+#ifdef Q_OS_LINUX
 #include <sys/stat.h>
 #include <cerrno>
 #include <unistd.h>
+#endif
 
 namespace {
 constexpr qint64 maxBytes = 16 * 1024 * 1024;
@@ -75,6 +77,10 @@ ManagedNetworkRecoverySnapshot rebuildState(const QJsonObject &object)
 }
 ManagedNetworkRecoverySnapshot readRebuild(bool privileged)
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(privileged);
+    return {};
+#else
     const QString path = privileged ? QStringLiteral("/var/lib/pointmatchguide-network/rebuild.json")
                                     : QStringLiteral("/var/lib/pointmatchguide-network-summary.json");
     struct stat metadata{};
@@ -91,6 +97,7 @@ ManagedNetworkRecoverySnapshot readRebuild(bool privileged)
     if (!privileged) return decode(file.readAll(), true);
     const auto doc = QJsonDocument::fromJson(file.readAll());
     return doc.isObject() ? rebuildState(doc.object()) : unknown(QStringLiteral("整卡网络恢复记录损坏。"));
+#endif
 }
 }
 
@@ -172,6 +179,10 @@ QString ManagedNetworkRecovery::validate104CardState(const QJsonObject &state, c
 
 QString ManagedNetworkRecovery::validate104Card(const QString &card)
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(card);
+    return QStringLiteral("当前平台不支持网络配置。");
+#else
     if (readRebuild(true).needsRecovery()) return QStringLiteral("存在待恢复的整卡网络记录，未应用 104 网络。");
     const QString path = QStringLiteral("/run/pointmatchguide-network/state.json");
     struct stat metadata{};
@@ -184,10 +195,15 @@ QString ManagedNetworkRecovery::validate104Card(const QString &card)
     const auto document = QJsonDocument::fromJson(file.readAll());
     if (!document.isObject()) return QStringLiteral("旧网络记录损坏。");
     return validate104CardState(document.object(), card);
+
+#endif
 }
 
 ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::read()
 {
+#ifndef Q_OS_LINUX
+    return {};
+#else
     const auto managed = []() -> ManagedNetworkRecoverySnapshot {
     QFile file(QStringLiteral("/run/pointmatchguide-network-summary.json"));
     bool summary = file.exists();
@@ -212,10 +228,15 @@ ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::read()
     }();
     return merge(managed, readRebuild(false));
     return {};
+
+#endif
 }
 
 ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readManagedAuthoritative()
 {
+#ifndef Q_OS_LINUX
+    return {};
+#else
     const QString path = QStringLiteral("/run/pointmatchguide-network/state.json");
     struct stat metadata{};
     if (::lstat(QFile::encodeName(path).constData(), &metadata) != 0)
@@ -227,6 +248,8 @@ ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readManagedAuthoritative(
         return unknown(QStringLiteral("网络恢复记录无法读取。"));
     return decode(file.readAll(), false);
     return {};
+
+#endif
 }
 
 ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readAuthoritative()
@@ -242,6 +265,10 @@ ManagedNetworkRecoverySnapshot ManagedNetworkRecovery::readRebuildAuthoritative(
 
 QString ManagedNetworkRecovery::publishRebuild(const QJsonObject &state)
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(state);
+    return QStringLiteral("当前平台不支持网络配置。");
+#else
     if (::geteuid() != 0) return QStringLiteral("网络摘要发布需要管理员权限。");
     const auto snapshot = rebuildState(state);
     if (!snapshot.known) return snapshot.error;
@@ -255,10 +282,16 @@ QString ManagedNetworkRecovery::publishRebuild(const QJsonObject &state)
     return {};
     Q_UNUSED(state);
     return QStringLiteral("当前平台不支持整卡网络恢复摘要。");
+
+#endif
 }
 
 QString ManagedNetworkRecovery::publish(const QJsonObject &state)
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(state);
+    return QStringLiteral("当前平台不支持网络配置。");
+#else
     const auto snapshot = fromState(state);
     if (!snapshot.known) return snapshot.error;
     const QByteArray data = QJsonDocument(QJsonObject{{"version", 1}, {"resources", QJsonArray::fromStringList(snapshot.resources)}}).toJson(QJsonDocument::Compact);
@@ -268,4 +301,6 @@ QString ManagedNetworkRecovery::publish(const QJsonObject &state)
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
     if (file.write(data) != data.size() || !file.commit()) return file.errorString();
     return {};
+
+#endif
 }

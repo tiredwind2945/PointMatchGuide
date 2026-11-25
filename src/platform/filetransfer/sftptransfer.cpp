@@ -85,6 +85,12 @@ QStringList SftpTransfer::arguments(const SftpRequest& r)
 }
 bool SftpTransfer::start(const SftpRequest& request)
 {
+#ifdef PMG_WINDOWS_DEMO
+    Q_UNUSED(request);
+    m_message=QStringLiteral("Windows 演示版不支持 SFTP 文件传输。");
+    emit changed();
+    return false;
+#endif
     if(m_busy)return false;
     m_message=validate(request);if(!m_message.isEmpty()){emit changed();return false;}
     const auto executable=QStandardPaths::findExecutable("sftp");if(executable.isEmpty()){m_message=QStringLiteral("未找到系统 OpenSSH sftp，请安装客户端并配置 known_hosts 和密钥/SSH Agent。");emit changed();return false;}

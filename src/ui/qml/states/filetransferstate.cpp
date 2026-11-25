@@ -20,6 +20,9 @@ FileTransferState::FileTransferState(ImportPageState* imports):QObject(imports),
 }
 QString FileTransferState::unavailableReason() const
 {
+#ifdef PMG_WINDOWS_DEMO
+    return QStringLiteral("Windows 演示版不支持 SFTP 文件传输。");
+#endif
     if(busy())return QStringLiteral("文件传输正在进行，请等待完成或取消当前传输。");
     const auto accounts=m_imports->accounts();
     if(!accounts->ready())return QStringLiteral("请先完成登录和初始密码修改。");

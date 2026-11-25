@@ -21,7 +21,8 @@ ApplicationWindow {
     minimumWidth: defaultWindowWidth
     minimumHeight: defaultWindowHeight
     visible: true
-    title: imports.hasProject ? "自动对点向导 — " + imports.projectName + " 【" + imports.projectMode + "】" : "自动对点向导"
+    title: (Qt.platform.os === "windows" ? "自动对点向导 · Windows 演示版" : "自动对点向导")
+           + (imports.hasProject ? " — " + imports.projectName + " 【" + imports.projectMode + "】" : "")
     readonly property bool customChrome: Qt.platform.os === "linux"
     flags: Qt.Window | (customChrome ? Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
                                      | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint

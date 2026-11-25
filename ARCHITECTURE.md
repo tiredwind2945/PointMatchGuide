@@ -115,9 +115,9 @@ pointmatchguide/
 │   │   ├── masterstationsimulation/
 │   │   ├── masterstationpointmatch/
 │   │   └── sequenceforwarding/
-│   ├── platform/             Linux 网络、提权与时间同步
+│   ├── platform/             平台网络、提权与时间同步
 │   │   ├── diagnostics/      进程 CPU/RSS 等只读诊断采样
-│   │   ├── network/          common 规则及 Linux 执行器
+│   │   ├── network/          common 规则、Linux 执行器及 Windows 演示适配
 │   │   ├── privilege/        提权启动与受控通信基础设施
 │   │   └── timesync/         对时 Runner 与 Service
 │   ├── projectdata/          工程数据导入、校验、匹配与映射
@@ -265,6 +265,7 @@ Linux 请求执行体 `receivernetworkhelper` 由唯一 App 入口分派；SNTP 
 - `src/platform/diagnostics`：跨平台进程 CPU、驻留内存等只读诊断采样；不解释业务状态。
 - `src/platform/network/common`：跨平台网络值对象、查询契约、配置请求、校验、方案和受控事务。
 - `src/platform/network/linux`：Linux 网卡查询、静态配置、网络资源和接收方网络执行器。
+- `src/platform/network/windows`：演示版只读网卡查询和明确拒绝网络操作的实现；不启动通信或系统对时。
 - `src/platform/privilege`：管理员权限检测、提权启动参数及 Unix 提权进程间的受控句柄传递。
 - `src/platform/timesync`：IEC 61850 对时服务和持续 SNTP Runner。
 
@@ -602,9 +603,13 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 `qmlmain.cpp` 写入 Qt 应用元数据；发布脚本从同一构建缓存读取版本用于包名。
 统一版本文件与完整构建来源追溯尚未接入，现有版本入口见根 README。
 
-## 11. Linux 平台与部署
+## 11. 平台与部署
 
-应用在 Linux 运行。网络配置使用 NetworkManager、iproute2 和 sysctl；绑定 MMS 102 特权端口需要提升权限。
+Linux 为现场运行平台。网络配置使用 NetworkManager、iproute2 和 sysctl；绑定 MMS 102 特权端口需要提升权限。
+
+Windows 构建为演示用途，复用完整 QML 页面、Store 与离线业务；工程资料和报告仍受原有页面准入规则约束。网络操作使用拒绝执行的 Windows 平台实现；通道启动入口同时拒绝真实通信，系统对时和 SFTP 不可用，窗口标题标明演示版。只读网卡查询采用 Qt，CPU 和常驻内存指标报告为不可用。Windows 不启动 Linux 网络权限助手或修改系统网络；不模拟通信成功。日志归档在 Windows 使用打开文件的卷序列号和文件 ID 检测轮转。Windows 演示构建及发布仍需在目标环境验证。
+
+以下部署约定适用于 Linux。
 
 主窗口默认尺寸为 1440 × 900，最小尺寸与默认尺寸一致；用户可放大窗口。
 
