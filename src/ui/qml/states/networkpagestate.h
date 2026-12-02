@@ -215,6 +215,7 @@ private:
     void appendReceiver();
     bool loadDevices();
     void projectDevices(bool notify = true);
+    void projectSwitchInterface();
     void updateDeviceField(const QString &id, const QString &key, const QVariant &value, bool notify);
     void serializeDevices();
     QString receiverNetworkForSave() const;
@@ -230,6 +231,7 @@ private:
     void start104ClientsOrTimeSync();
     void startServerOrIndependentTimeSync();
     bool requiresIndependentTimeSync() const;
+    QString availableTimeSyncSide(const QString &side) const;
     QString resolveTimeSync(Iec61850TimeSyncConfig *config) const;
     void cancelStartup();
     void cancelStartupOperation();

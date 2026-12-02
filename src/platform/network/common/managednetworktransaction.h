@@ -28,6 +28,8 @@ public:
         std::function<QString(const QJsonObject &)> persist;
         std::function<QString()> verify;
         QJsonArray approvedMoves; // 用户确认过的精确 before/after；执行前必须重新匹配。
+        // 临时配置写前检查跨卡迁移的内核副作用，第二个参数为当前已提交的资源归属。
+        std::function<QString(const QJsonArray &, const QJsonArray &)> validateAddressMoves;
     };
     // state 为 root 管理的当前机器状态。空 desired 表示恢复本工具的全部改动。
     // 当前目标独立应用；旧资源清理失败只警告。显式恢复与本次目标冲突仍严格处理。

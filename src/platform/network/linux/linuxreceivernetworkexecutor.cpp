@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QProcess>
@@ -180,6 +181,74 @@ QString writeResource(const QString &kind, const QString &key, const QJsonValue 
     }
     return target.isNull() ? QString() : run("ip", {"-4", "address", "add", key + '/' + QString::number(desired.value("prefixlen").toInt()),
         "dev", desired.value("dev").toString(), "noprefixroute"});
+}
+
+QString validateAddressMoves(const QJsonArray &changes, const QJsonArray &owned)
+{
+    // 只在跨卡迁移时查询内核。按实际写入顺序计算旧卡何时失去最后一个 IPv4。
+    QHash<QString, QString> sourceCard;
+    for (const auto &value : changes) {
+        const auto change = value.toObject();
+        const auto from = change.value("before").toObject().value("dev").toString();
+        const auto to = change.value("after").toObject().value("dev").toString();
+        if (change.value("kind") == "address" && !from.isEmpty() && !to.isEmpty() && from != to)
+            sourceCard.insert(change.value("key").toString(), from);
+    }
+    if (sourceCard.isEmpty()) return {};
+    QJsonArray interfaces;
+    auto error = query({"-j", "-4", "address", "show"}, &interfaces);
+    if (!error.isEmpty()) return error;
+    QHash<QString, qsizetype> count;
+    for (const auto &value : interfaces) {
+        const auto row = value.toObject();
+        count.insert(row.value("ifname").toString(), row.value("addr_info").toArray().size());
+    }
+    QSet<QString> drained;
+    for (const auto &value : changes) {
+        const auto change = value.toObject();
+        if (change.value("kind") != "address") continue;
+        const auto from = change.value("before").toObject().value("dev").toString();
+        const auto to = change.value("after").toObject().value("dev").toString();
+        if (from == to) continue;
+        if (!from.isEmpty() && --count[from] == 0) drained.insert(from);
+        if (!to.isEmpty()) ++count[to];
+    }
+    QHash<QString, QJsonValue> ownedRoutes;
+    for (const auto &value : owned) {
+        const auto entry = value.toObject();
+        if (entry.value("kind") == "route") ownedRoutes.insert(entry.value("key").toString(), entry.value("applied"));
+    }
+    // 使用各表的完整结果，按 dev 筛选的 ip 命令会隐藏多路径的下一跳。
+    QJsonArray routes;
+    error = query({"-N", "-j", "-4", "route", "show", "table", "all"}, &routes);
+    if (!error.isEmpty()) return error;
+    for (const auto &value : routes) {
+        const auto route = value.toObject();
+        // 即使旧卡仍有其他地址，删除路由显式选用的源地址也会使该路由消失。
+        QString card = sourceCard.value(route.value("prefsrc").toString());
+        const auto routeCard = route.value("dev").toString();
+        if (card.isEmpty() && drained.contains(routeCard)) card = routeCard;
+        if (card.isEmpty()) {
+            for (const auto &entry : route.value("nexthops").toArray()) {
+                const auto hopCard = entry.toObject().value("dev").toString();
+                if (drained.contains(hopCard)) { card = hopCard; break; }
+            }
+        }
+        if (card.isEmpty()) continue;
+        const auto dst = route.value("dst").toString();
+        const auto ip = dst.endsWith("/32") ? dst.chopped(3) : dst;
+        const auto table = route.value("table").toVariant().toString();
+        const auto protocol = route.value("protocol").toVariant().toString();
+        const auto type = route.value("type").toVariant().toString();
+        if (table == "255" && protocol == "2" && type == "2" && route.value("dev") == card
+            && route.value("prefsrc") == ip && sourceCard.value(ip) == card)
+            continue; // 由内核为正在搬迁的本地 IPv4 生成的 host 路由。
+        if ((table.isEmpty() || table == "254") && ownedRoutes.contains(ip)
+            && LinuxNetworkResourceCodec::routeSnapshot({route}, ip) == ownedRoutes.value(ip))
+            continue;
+        return QStringLiteral("从网卡 %1 迁移 IPv4 将影响非受管路由 %2。").arg(card, dst);
+    }
+    return {};
 }
 
 QVector<ManagedNetworkResource> resources(const ReceiverNetworkPlan &plan)
@@ -420,6 +489,7 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     backend.read = readResource;
     backend.write = writeResource;
     backend.approvedMoves = plan.approvedMoves;
+    backend.validateAddressMoves = validateAddressMoves;
     backend.persist = writeManaged;
     if (!restoreOnly)
         backend.verify = [plan]() { return verify(plan); };

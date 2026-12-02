@@ -178,6 +178,14 @@ int main(int argc, char **argv)
               QStringLiteral("10.1.2.3"), QStringLiteral("10.1.3.3"),
               QStringLiteral("255.255.255.0")),
           "different subnet is rejected");
+    check(Iec61850NetworkValidation::isSubnetBroadcast("192.0.2.11", "192.0.2.9", "255.255.255.252"),
+          "broadcast of the selected /30 is rejected");
+    check(!Iec61850NetworkValidation::isSubnetBroadcast("192.0.3.255", "192.0.2.9", "255.255.255.0"),
+          "the local prefix does not classify addresses in another subnet");
+    check(!Iec61850NetworkValidation::isSubnetBroadcast("192.0.2.9", "192.0.2.8", "255.255.255.254"),
+          "both endpoints of a /31 can be used");
+    check(!Iec61850NetworkValidation::isSubnetBroadcast("192.0.2.9", "192.0.2.9", "255.255.255.255"),
+          "a /32 host route has no directed broadcast");
 
     return failures == 0 ? 0 : 1;
 }

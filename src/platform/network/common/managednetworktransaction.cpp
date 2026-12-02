@@ -63,6 +63,32 @@ bool canConfirmAddressMove(const ManagedNetworkResource &resource, const QJsonVa
     return current == canonical;
 }
 
+QString moveSourceCard(const QJsonObject &change)
+{
+    const QString source = change.value("before").toObject().value("dev").toString();
+    const QString destination = change.value("after").toObject().value("dev").toString();
+    return !destination.isEmpty() && destination != source ? source : QString();
+}
+
+void appendDesiredChange(QJsonArray &changes, const QJsonObject &change)
+{
+    // Linux 删除旧网卡最后一个 IPv4 时会撤掉该卡路由。先迁移同卡的接收方路由，
+    // 将实际顺序写入 pending，这样中断或失败时可先还原地址、再还原路由。
+    if (change.value("kind") == "route") {
+        const QString source = moveSourceCard(change);
+        if (!source.isEmpty()) {
+            for (qsizetype i = 0; i < changes.size(); ++i) {
+                const auto previous = changes.at(i).toObject();
+                if (previous.value("kind") == "address" && moveSourceCard(previous) == source) {
+                    changes.insert(i, change);
+                    return;
+                }
+            }
+        }
+    }
+    changes.append(change);
+}
+
 // 先确认所有资源都处于事务预期状态，再按逆序恢复。遇到外部修改不猜测、不覆盖。
 QString undo(const QJsonArray &changes, const ManagedNetworkTransaction::Backend &backend)
 {
@@ -226,7 +252,7 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
             auto change = spec;
             change.insert("before", current);
             change.insert("after", target);
-            changes.append(change);
+            appendDesiredChange(changes, change);
         }
         if (owned || current != target) {
             auto entry = spec;
@@ -237,9 +263,13 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
     }
     if (!feedback->confirmations.isEmpty())
         return QStringLiteral("以下辅助地址需要确认迁移；尚未应用本次配置。");
+    const auto oldResources = state.value("resources").toArray();
+    if (backend.validateAddressMoves && !desired.isEmpty()) {
+        const auto error = backend.validateAddressMoves(changes, oldResources);
+        if (!error.isEmpty()) return error;
+    }
     // 新链路、地址和路由先就位，再逆序清理废弃资源；旧网卡必须最后恢复。
     // 否则先 down 旧网卡会使仍待迁移的路由产生 linkdown 标记，破坏校验及回滚。
-    const auto oldResources = state.value("resources").toArray();
     for (int i = 0; i < oldResources.size(); ++i) {
         // 记录保留原依赖顺序，稍后的可选清理才逆序；显式恢复此处直接逆序执行。
         auto entry = oldResources.at(desired.isEmpty() ? oldResources.size() - 1 - i : i).toObject();
@@ -277,6 +307,9 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
         error = backend.read(change.value("kind").toString(), change.value("key").toString(), &current);
         if (error.isEmpty() && current != change.value("before"))
             error = QStringLiteral("应用前资源发生变化：") + id(change);
+        if (error.isEmpty() && !desired.isEmpty() && backend.validateAddressMoves
+            && change.value("kind") == "address" && !moveSourceCard(change).isEmpty())
+            error = backend.validateAddressMoves({change}, oldResources);
         if (error.isEmpty())
             error = backend.write(change.value("kind").toString(), change.value("key").toString(), change.value("after"));
         if (!error.isEmpty())

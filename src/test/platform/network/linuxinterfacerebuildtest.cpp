@@ -1,4 +1,5 @@
 #include "platform/network/linux/linuxinterfacerebuild.h"
+#include "platform/network/common/receivernetworkplan.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
@@ -21,6 +22,7 @@ struct Fake {
     QString extraRouteDestination = "203.0.113.0/24";
     bool routesRestored = false, addressesRestored = false;
     QByteArray globalAddresses = R"([{"ifname":"eth0","addr_info":[]},{"ifname":"eth9","addr_info":[]}])";
+    QByteArray manualAddressView, manualRouteView;
     QMap<QString, int> sysctls{{"net.ipv4.conf.all.arp_ignore", 0}, {"net.ipv4.conf.eth0.arp_ignore", 1},
         {"net.ipv4.conf.eth0.arp_announce", 0}, {"net.ipv4.conf.eth0.arp_filter", 0}};
     LinuxInterfaceRebuild::Runner runner()
@@ -59,6 +61,8 @@ struct Fake {
             if (args.contains("route") && args.contains("flush")) extraRoute = false;
             if (args.contains("route") && args.contains("show")) {
                 if (multiPath) return {true, R"([{"nexthops":[{}]}])", {}};
+                if (profile.value("ipv4.method") == "manual" && !manualRouteView.isEmpty())
+                    return {true, manualRouteView, {}};
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.routes").contains("192.0.2.1/32 192.0.2.254"))
                     return {true, R"([{"dst":"default","gateway":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.254","protocol":"static"},{"dst":"192.0.2.1","gateway":"192.0.2.254","protocol":"static"}])", {}};
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.addresses") == "192.0.2.100/24")
@@ -79,6 +83,8 @@ struct Fake {
             if (args.contains("address") && args.contains("restore")) { addressesRestored = input == QByteArray("addresses\0", 10); return {addressesRestored, {}, {}}; }
             if (args.contains("route") && args.contains("restore")) { routesRestored = input == QByteArray("routes\0", 7); return {routesRestored, {}, {}}; }
             if (args.contains("address") && args.contains("show") && !args.contains("dev")) return {true, globalAddresses, {}};
+            if (args.contains("address") && args.contains("show") && profile.value("ipv4.method") == "manual"
+                && !manualAddressView.isEmpty()) return {true, manualAddressView, {}};
             if (args.contains("address") && args.contains("show"))
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.addresses") == "192.0.2.100/24")
                     return {true, R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24}]}])", {}};
@@ -100,6 +106,18 @@ NetworkInterfaceRebuild::Target target()
         {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
         {"peers", QJsonArray{"192.0.2.1"}}, {"direct", false}}};
 }
+ReceiverNetworkPlan sharedPlan(int receivers)
+{
+    ReceiverNetworkPlan plan;
+    plan.rebuildInterfaces = true;
+    plan.legs = {{"A", "eth0", "255.255.255.0", {"192.0.2.100", "192.0.2.101"}, {}},
+                 {"B", "eth0", "255.255.255.128", {"198.51.100.100", "198.51.100.101"}, {}}};
+    for (int i = 1; i <= receivers; ++i) {
+        plan.legs[0].peers.append({QStringLiteral("192.0.2.%1").arg(i), "eth0"});
+        plan.legs[1].peers.append({QStringLiteral("198.51.100.%1").arg(i), "eth0"});
+    }
+    return plan;
+}
 }
 class LinuxInterfaceRebuildTest : public QObject {
     Q_OBJECT
@@ -120,7 +138,59 @@ private slots:
     void static104GatewayAndRollback();
     void switchGatewayAndRollback();
     void routedPeerAndRollback();
+    void sharedNetworkPrefixes_data();
+    void sharedNetworkPrefixes();
+    void sharedNetworkPeerLimit();
 };
+void LinuxInterfaceRebuildTest::sharedNetworkPrefixes_data()
+{
+    QTest::addColumn<int>("bPrefix");
+    QTest::addColumn<int>("iedPrefix");
+    QTest::newRow("configured-prefixes") << 25 << 32;
+    QTest::newRow("incorrect-B-local-prefix") << 32 << 32;
+    QTest::newRow("incorrect-IED-alias-prefix") << 25 << 25;
+}
+void LinuxInterfaceRebuildTest::sharedNetworkPrefixes()
+{
+    QFETCH(int, bPrefix);
+    QFETCH(int, iedPrefix);
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    QVERIFY(NetworkInterfaceRebuild::targetsForPlan(sharedPlan(1), &targets).isEmpty());
+    QCOMPARE(targets.size(), 1);
+    Fake fake;
+    fake.manualAddressView = QByteArray(R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":24},{"family":"inet","local":"192.0.2.101","prefixlen":32},{"family":"inet","local":"198.51.100.100","prefixlen":%1},{"family":"inet","local":"198.51.100.101","prefixlen":%2}]}])")
+                                 .replace("%1", QByteArray::number(bPrefix)).replace("%2", QByteArray::number(iedPrefix));
+    fake.manualRouteView = R"([{"dst":"192.0.2.1","protocol":"static"},{"dst":"198.51.100.1","protocol":"static"}])";
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject journal;
+    backend.persist = [&journal](const auto &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+    if (bPrefix == 25 && iedPrefix == 32) {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(fake.profile.value("ipv4.addresses"), QString("192.0.2.100/24,192.0.2.101/32,198.51.100.100/25,198.51.100.101/32"));
+    } else {
+        QVERIFY2(error.contains("掩码回读与目标不一致"), qPrintable(error));
+        QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+        QVERIFY(fake.routesRestored && fake.addressesRestored);
+    }
+    QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::sharedNetworkPeerLimit()
+{
+    for (const int count : {16, 17, 32}) {
+        QVector<NetworkInterfaceRebuild::Target> targets;
+        QVERIFY(NetworkInterfaceRebuild::targetsForPlan(sharedPlan(count), &targets).isEmpty());
+        QCOMPARE(targets.size(), 1);
+        QCOMPARE(targets.first().configuration.value("peers").toArray().size(), count * 2);
+        Fake fake;
+        const auto error = LinuxInterfaceRebuild::validateAddressOwnership(targets, fake.runner());
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+    }
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    QVERIFY(!NetworkInterfaceRebuild::targetsForPlan(sharedPlan(33), &targets).isEmpty());
+    QVERIFY(targets.isEmpty());
+}
 void LinuxInterfaceRebuildTest::routedPeerAndRollback()
 {
     auto desired = target();

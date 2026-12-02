@@ -1,7 +1,9 @@
+#include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/linux/linuxinterfacerebuild.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QMap>
 #include <QProcess>
 #include <QtTest>
@@ -96,6 +98,43 @@ private slots:
         const auto success = NetworkInterfaceRebuild::apply({network.target()}, journal, backend);
         QVERIFY2(success.isEmpty(), qPrintable(success));
         QVERIFY(journal.isEmpty());
+    }
+    void sharedCardPreservesBothLocalPrefixes()
+    {
+        NamespaceNetwork network;
+        auto error = network.setUp();
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+
+        ReceiverNetworkPlan plan;
+        plan.rebuildInterfaces = true;
+        plan.legs = {{"A", network.card, "255.255.255.0", {"192.0.2.100", "192.0.2.101"},
+                      {{"192.0.2.1", network.card}}},
+                     {"B", network.card, "255.255.255.128", {"198.51.100.100", "198.51.100.101"},
+                      {{"198.51.100.1", network.card}}}};
+        QVector<NetworkInterfaceRebuild::Target> targets;
+        error = NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(targets.size(), 1);
+        auto backend = LinuxInterfaceRebuild::backend(network.runner());
+        QJsonObject journal;
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(journal.isEmpty());
+
+        const auto addresses = network.ip({"-j", "-4", "address", "show", "dev", network.card});
+        QVERIFY2(addresses.ok, qPrintable(addresses.error));
+        const auto devices = QJsonDocument::fromJson(addresses.output).array();
+        QCOMPARE(devices.size(), 1);
+        const auto rows = devices.first().toObject().value("addr_info").toArray();
+        QMap<QString, int> prefixes;
+        for (const auto &entry : rows) {
+            const auto row = entry.toObject();
+            prefixes.insert(row.value("local").toString(), row.value("prefixlen").toInt(-1));
+        }
+        const QMap<QString, int> expected{{"192.0.2.100", 24}, {"192.0.2.101", 32},
+                                          {"198.51.100.100", 25}, {"198.51.100.101", 32}};
+        QCOMPARE(prefixes, expected);
     }
     void independentDirectCards()
     {

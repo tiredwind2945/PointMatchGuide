@@ -1,4 +1,5 @@
 #include "test/projectdata/qmlimportfixture.h"
+#include "test/ui/networktestfixture.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/masterstationpointmatchstate.h"
 #include "ui/qml/states/networkpagestate.h"
@@ -240,19 +241,24 @@ private slots:
         ProjectFixture fixture; QVERIFY(configure(fixture));
         QSqlQuery query(fixture.db);
         QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)"));
-        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        TaskTransport transport;
+        ImportPageState imports(nullptr, &transport, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         auto *task = state(imports);
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
         QTRY_VERIFY(task->canStart()); QTRY_VERIFY(network->ready());
         if (serverSection) {
-            network->setField("netcard", "eth0"); network->setField("ip", "192.0.2.10");
-            network->setField("mask", "255.255.255.0");
-            network->setReceiver(0, "ip", "192.0.2.21");
-            if (network->receivers().size() > 1) network->setReceiver(1, "ip", "203.0.113.30");
+            network->setField("netcard", "test61850");
+            for (const auto &entry : network->devices()) {
+                const auto row = entry.toMap();
+                if (row.value("role") == "remote")
+                    network->setDeviceField(row.value("id").toString(), "ip", "192.0.2.21");
+            }
             network->startServer();
         } else {
-            network->setChannel(0, true, "127.0.0.1"); network->setField("port104", 25004);
+            network->setField("netcard", "test104");
+            network->setDeviceField(network->devices().first().toMap().value("id").toString(), "ip104", "127.0.0.1");
+            network->setField("port104", 25004);
             network->connect104();
         }
         QVERIFY2(network->busy(), qPrintable(network->message()));
@@ -275,14 +281,16 @@ private slots:
     void savedReceiveOffsetIsUsedByTask()
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));
-        TaskTransport transport; ImportPageState imports(nullptr, &transport);
+        TaskTransport transport;
+        ImportPageState imports(nullptr, &transport, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         auto *task = state(imports);
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
         QTRY_VERIFY(task->canStart()); QTRY_VERIFY(network->ready());
 
         QSignalSpy saved(network, &NetworkPageState::configurationSaved);
-        network->setChannel(0, true, "127.0.0.1");
+        network->setField("netcard", "test104");
+        network->setDeviceField(network->devices().first().toMap().value("id").toString(), "ip104", "127.0.0.1");
         network->setField("receiveIoaOffset", 1);
         network->connect104();
         QTRY_COMPARE(saved.size(), 1);

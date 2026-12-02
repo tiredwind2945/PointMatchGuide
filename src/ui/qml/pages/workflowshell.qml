@@ -74,7 +74,7 @@ ApplicationWindow {
     onShutdownBlockedChanged: closeAfterPointMatch()
     onStationExitSaveFailedChanged: closeAfterPointMatch()
     onClosing: function(close) {
-        if (pointMatchRunning) {
+        if (pointMatchRunning || stationExitSaveFailed) {
             close.accepted = false
             if (!exitAfterPointMatch && !exitPointMatch.visible) exitPointMatch.open()
         } else if (shutdownBlocked) {
@@ -870,17 +870,18 @@ ApplicationWindow {
     Ui.PromptDialog {
         id: exitPointMatch
         objectName: "dlg_exit_point_match"
+        readonly property bool waitingForSave: window.stationExitSaveFailed && !window.pointMatchRunning
         parent: window.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(500, parent.width - 48)
         colors: window
-        title: "对点正在进行"
-        subtitle: "是否结束本次对点并退出程序？"
+        title: waitingForSave ? "对点记录尚未保存" : "对点正在进行"
+        subtitle: waitingForSave ? "是否处理保存问题后退出程序？" : "是否结束本次对点并退出程序？"
         iconText: "!"
         tone: "warning"
-        detail: "将停止新的对点操作，等待在途操作及结果保存完成后关闭程序。"
-        rejectText: "继续对点"
-        acceptText: "结束并退出"
+        detail: waitingForSave ? "" : "将停止新的对点操作，等待在途操作及结果保存完成后关闭程序。"
+        rejectText: waitingForSave ? "返回程序" : "继续对点"
+        acceptText: waitingForSave ? "继续退出" : "结束并退出"
         rejectObjectName: "btn_continue_point_match"
         acceptObjectName: "btn_end_point_match_exit"
         closePolicy: Popup.CloseOnEscape

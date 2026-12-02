@@ -251,6 +251,8 @@ private slots:
             PointMatchSoeSample sample;sample.channel=0;sample.ioa=transport.addresses.value(transport.sentReferences.first());
             sample.cause=3;sample.typeId=1;sample.receivedTime=QDateTime::currentDateTimeUtc();
             emit transport.soeSampleReceived(sample);QTRY_VERIFY(backend->persistenceFailed());
+            QTRY_VERIFY(!simulation->running());
+            QVERIFY(simulation->busy());
         }
         if(failure=="result-during-exit"){
             QTRY_COMPARE(transport.updates,1);

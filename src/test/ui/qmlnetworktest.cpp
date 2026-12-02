@@ -300,6 +300,47 @@ private slots:
         QQuickItem *address = nullptr;
         QTRY_VERIFY((address = findVisible(window->contentItem(), "le_network_device_sntp_ip")));
         QTRY_COMPARE(address->property("text").toString(), QString("192.0.2.22"));
+        n->setDeviceField(id, "ipB", "198.51.100.22");
+        n->setField("dual", true);
+        n->setField("sntpSide", "downlinkB");
+        auto *source = findVisible(window->contentItem(), "cmb_network_sntp_source");
+        QVERIFY(source);
+        QTRY_COMPARE(source->property("currentValue").toString(), QString("downlinkB"));
+        QTRY_COMPARE(address->property("text").toString(), QString("198.51.100.22"));
+        n->setField("dual", false);
+        QTRY_COMPARE(source->property("currentValue").toString(), QString("downlink"));
+        QTRY_COMPARE(address->property("text").toString(), QString("192.0.2.22"));
+        fillServer(n);
+        n->startServer();
+        QTRY_VERIFY(!n->busy());
+        QVERIFY2(n->preview().contains("192.0.2.22"), qPrintable(n->message()));
+        QVERIFY(n->preview().contains("SNTP：使用 eth0 向 192.0.2.22"));
+        n->confirmNetwork(false);
+    }
+
+    void savedSingleNetworkWithSntpOnB()
+    {
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        const QString mode = QStringLiteral("sequence_forwarding");
+        QSqlQuery query(fixture.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
+        auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
+        auto deviceConfig = QJsonDocument::fromJson(savedDeviceConfig(mode).toUtf8()).object();
+        deviceConfig.insert("sntpSide", "downlinkB");
+        saved.client.deviceConfigJson = QString::fromUtf8(QJsonDocument(deviceConfig).toJson(QJsonDocument::Compact));
+        saved.server.dualNetworkEnabled = false;
+        saved.server.localMask = QStringLiteral("255.255.255.0");
+        QVERIFY(ChannelConfigRepository::saveUnified(fixture.directory.path(), saved.client, saved.server, true).isEmpty());
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        auto *n = network(imports); QTRY_VERIFY(n->ready() && !n->parametersFrozen() && !n->busy());
+        QCOMPARE(n->fields().value("sntpSide").toString(), QString("downlink"));
+        QSignalSpy persisted(n, &NetworkPageState::configurationSaved);
+        QVERIFY(n->applyConfigurationDraft(n->configurationDraft()));
+        QTRY_COMPARE(persisted.size(), 1);
+        const auto updated = ChannelConfigRepository::readUnified(fixture.directory.path());
+        QVERIFY(updated.error.isEmpty());
+        QCOMPARE(QJsonDocument::fromJson(updated.client.deviceConfigJson.toUtf8()).object()
+                     .value("sntpSide").toString(), QString("downlink"));
     }
     void devicePageSettingsDraft()
     {
@@ -601,7 +642,7 @@ private slots:
         QCOMPARE(state.fields().value("ip").toString(), expectedIp);
         const QString expectedMask = versioned ? QString("255.255.0.0") : QString("255.255.255.0");
         QCOMPARE(state.fields().value("mask").toString(), expectedMask);
-        QVERIFY(state.fields().value("netcardB").toString().isEmpty());
+        QCOMPARE(state.fields().value("netcardB").toString(), expectedCard);
         QVERIFY(state.fields().value("sntpCard").toString().isEmpty());
 
         // Refresh must preserve both the loaded selection and manually edited addresses.
@@ -823,8 +864,7 @@ private slots:
             [&](QProcess *process, const QString &path) {
                 ++launches; QFile file(path);
                 if (file.open(QIODevice::ReadOnly)) request = QJsonDocument::fromJson(file.readAll()).object();
-                if (launches == 1) process->start("/bin/true", {});
-                else process->start(QCoreApplication::applicationFilePath(), {"--fake-network-helper", "failure", path});
+                process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply && test \"$reply\" = continue || exit 2; exit 1"});
             }, [&] { return QVector<NetworkInterfaceInfo>{card, client}; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !imports.busy());
@@ -846,7 +886,13 @@ private slots:
         QVERIFY(state.preview().isEmpty()); QVERIFY(!state.busy());
         QVERIFY(setDeviceReceiver(&state, 0, "localIp", card.ip)); state.establishChannels();
         QCOMPARE(started.size(), 1);
-        QTRY_COMPARE(launches, 2); QTRY_VERIFY(!state.busy());
+        QTRY_VERIFY(!state.busy());
+        QCOMPARE(launches, 1);
+        QVERIFY(request.value("combined").toBool());
+        const auto batch = request.value("static104Batch").toArray();
+        QCOMPARE(batch.size(), 1);
+        QCOMPARE(batch.first().toObject().value("interface").toString(), client.name);
+        QCOMPARE(state.startupStatus(), QString("61850 网络配置失败"));
         QVERIFY(state.preview().isEmpty());
         ReceiverNetworkPlan plan;
         QVERIFY(ReceiverNetworkPlanPolicy::decode(request.value("plan").toObject(), &plan));
@@ -2759,13 +2805,120 @@ private slots:
         Iec61850ReceiverConfig receivers; QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &receivers));
         QCOMPARE(receivers.receivers[1].ip, QString("203.0.113.30")); QVERIFY(!receivers.directLink);
         n->setField("dual", true); n->startServer(); QVERIFY(n->preview().isEmpty());
-        n->setField("netcardB", "eth1"); n->setField("ipB", "198.51.100.10"); n->setField("maskB", "255.255.255.0");
+        n->setField("ipB", "198.51.100.10"); n->setField("maskB", "255.255.255.0");
         QVERIFY(setDeviceReceiver(n, 0, "ipB", "198.51.100.21"));
         QVERIFY(setDeviceReceiver(n, 1, "ipB", "198.51.100.30"));
         n->startServer(); QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
         n->confirmNetwork(false);
         saved = ChannelConfigRepository::read(f.directory.path()); QVERIFY(saved.server.dualNetworkEnabled);
-        QCOMPARE(saved.server.netcardB, QString("eth1"));
+        QCOMPARE(saved.server.netcardB, QString("eth0"));
+    }
+    void savedDualSwitchUsesVisibleInterface_data()
+    {
+        QTest::addColumn<QString>("sharedCard");
+        QTest::newRow("old-independent-B") << QString("test61850");
+        QTest::newRow("missing-visible-card") << QString();
+    }
+    void savedDualSwitchUsesVisibleInterface()
+    {
+        QFETCH(QString, sharedCard);
+        ProjectFixture f; QVERIFY(configure(f));
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
+        QList<QJsonObject> requests;
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory(&requests));
+        const auto project = QUrl::fromLocalFile(f.directory.path());
+        imports.openProject(project);
+        auto *n = network(imports); QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        n->setField("netcard", "test61850"); n->setField("dual", true);
+        n->setField("ipB", "198.51.100.10"); n->setField("maskB", "255.255.255.128");
+        n->setField("gatewayB", "198.51.100.1");
+        QVERIFY(setDeviceReceiver(n, 0, "ip", "192.0.2.21"));
+        QVERIFY(setDeviceReceiver(n, 0, "ipB", "198.51.100.21"));
+        QVERIFY(setDeviceReceiver(n, 1, "ip", "192.0.2.22"));
+        QVERIFY(setDeviceReceiver(n, 1, "ipB", "198.51.100.22"));
+        n->setField("sync", true); n->setField("sntpSide", "downlinkB");
+        QSignalSpy saved(n, &NetworkPageState::configurationSaved);
+        QVERIFY(n->applyConfigurationDraft(n->configurationDraft())); QTRY_COMPARE(saved.size(), 1);
+        imports.closeProject(); QTRY_VERIFY(!n->ready());
+
+        auto legacy = ChannelConfigRepository::readUnified(f.directory.path());
+        QVERIFY(legacy.error.isEmpty());
+        legacy.server.netcard = sharedCard;
+        legacy.server.netcardB = "test104";
+        auto json = QJsonDocument::fromJson(legacy.server.receiverNetworkJson.toUtf8()).object();
+        json.insert("switchInterfaceA", sharedCard); json.insert("switchInterfaceB", "test104");
+        legacy.server.receiverNetworkJson = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+        QVERIFY(ChannelConfigRepository::saveUnified(f.directory.path(), legacy.client, legacy.server, true).isEmpty());
+        const auto beforeOpen = f.rows("SELECT * FROM protocol_61850_config");
+
+        imports.openProject(project); QTRY_VERIFY(n->ready() && !n->parametersFrozen());
+        n->setField("netcardB", "test104"); // obsolete control cannot redirect the B leg
+        QCOMPARE(n->fields().value("netcard").toString(), sharedCard);
+        QCOMPARE(n->fields().value("netcardB").toString(), sharedCard);
+        QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), beforeOpen);
+        if (sharedCard.isEmpty()) {
+            QSignalSpy invalid(n, &NetworkPageState::configurationInvalid);
+            n->establishChannels(); QCOMPARE(invalid.size(), 1);
+            QVERIFY(requests.isEmpty()); QCOMPARE(f.rows("SELECT * FROM protocol_61850_config"), beforeOpen);
+            return;
+        }
+        QVERIFY(n->applyConfigurationDraft(n->configurationDraft())); QTRY_COMPARE(saved.size(), 2);
+        const auto updated = ChannelConfigRepository::readUnified(f.directory.path());
+        QVERIFY(updated.error.isEmpty()); QCOMPARE(updated.server.netcardB, sharedCard);
+        Iec61850ReceiverConfig receivers;
+        QVERIFY(Iec61850ReceiverConfigPolicy::decode(updated.server.receiverNetworkJson, &receivers));
+        QCOMPARE(receivers.switchInterface, sharedCard); QCOMPARE(receivers.switchInterfaceB, sharedCard);
+
+        n->establishChannels(); QTRY_COMPARE(requests.size(), 1); QTRY_VERIFY(!n->busy());
+        ReceiverNetworkPlan plan;
+        QVERIFY(ReceiverNetworkPlanPolicy::decode(requests.first().value("plan").toObject(), &plan));
+        QCOMPARE(plan.legs.size(), 2);
+        for (const auto &leg : plan.legs) {
+            QCOMPARE(leg.carrier, sharedCard);
+            for (const auto &peer : leg.peers) QCOMPARE(peer.interfaceName, sharedCard);
+        }
+        const auto &b = plan.legs.at(1);
+        QCOMPARE(b.name, QString("B")); QCOMPARE(b.addresses.first(), QString("198.51.100.10"));
+        QCOMPARE(b.mask, QString("255.255.255.128")); QCOMPARE(b.gateway, QString("198.51.100.1"));
+        const auto sync = requests.first().value("timeSync").toObject();
+        QVERIFY(sync.value("enabled").toBool());
+        QCOMPARE(sync.value("interface").toString(), sharedCard);
+        QCOMPARE(sync.value("serverIp").toString(), QString("198.51.100.21"));
+    }
+    void invalid104Destination_data()
+    {
+        QTest::addColumn<QString>("ip");
+        QTest::addColumn<bool>("direct");
+        QTest::newRow("multicast") << QString("224.0.0.1") << false;
+        QTest::newRow("limited-broadcast") << QString("255.255.255.255") << false;
+        QTest::newRow("subnet-broadcast") << QString("192.0.2.255") << false;
+        QTest::newRow("direct-subnet-broadcast") << QString("192.0.2.255") << true;
+    }
+    void invalid104Destination()
+    {
+        QFETCH(QString, ip); QFETCH(bool, direct);
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        ImportPageState imports;
+        NetworkInterfaceInfo card; card.name = "uplink"; card.ip = "192.0.2.10"; card.netmask = "255.255.255.0";
+        int launches = 0;
+        NetworkPageState state(&imports, {}, [&](QProcess *process, const QString &) {
+            ++launches; process->start("/bin/false", {});
+        }, [card]{ return QVector<NetworkInterfaceInfo>{card}; });
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); QTRY_VERIFY(state.ready());
+        if (direct) {
+            state.setField("directLink", true);
+            state.setDeviceField(deviceForIndex(&state, "channelIndex", 0), "clientCard", card.name);
+        } else {
+            state.setField("netcard", card.name);
+        }
+        QVERIFY(setDeviceChannel(&state, 0, true, ip));
+        QSignalSpy invalid(&state, &NetworkPageState::configurationInvalid);
+        state.establishChannels();
+        QCOMPARE(invalid.size(), 1);
+        QCOMPARE(invalid.first().first().toBool(), false);
+        QVERIFY(!state.busy());
+        QCOMPARE(launches, 0);
+        QCOMPARE(fixture.scalar("SELECT COUNT(*) FROM iec104_config").toInt(), 0);
     }
     void invalid104_data()
     {

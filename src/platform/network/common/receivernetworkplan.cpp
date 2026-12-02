@@ -240,9 +240,14 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
         if (!receiver.enabled)
             continue;
         const QString ip = name == QStringLiteral("B") ? receiver.ipB : receiver.ip;
-        result.peers.append({ip.trimmed(), receivers.directLink
-            ? receiver.directInterface.trimmed() : result.carrier,
-            receiver.localIp.trimmed(), receiver.localMask.trimmed(), receiver.localGateway.trimmed()});
+        ReceiverNetworkPeer peer{ip.trimmed(), result.carrier};
+        if (receivers.directLink) {
+            peer.interfaceName = receiver.directInterface.trimmed();
+            peer.localIp = receiver.localIp.trimmed();
+            peer.localMask = receiver.localMask.trimmed();
+            peer.localGateway = receiver.localGateway.trimmed();
+        }
+        result.peers.append(peer);
     }
     plan->legs.append(result);
     return {};

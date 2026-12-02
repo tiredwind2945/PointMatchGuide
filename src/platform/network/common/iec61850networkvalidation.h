@@ -21,9 +21,11 @@ public:
                                        bool required = true);
     /// 连续且非零的四段十进制子网掩码，允许 /32。
     static QString validateSubnetMask(const QString &mask, const QString &label);
-    /// Client 源地址使用完整十进制 IPv4；空值是否允许由调用方的路由模式决定。
+    /// 完整十进制单播 IPv4。104 本地联调可显式允许回环。
     static QString validateClientAddress(const QString &ip, const QString &label,
-                                         bool required = false);
+                                         bool required = false, bool allowLoopback = false);
+    static bool isSubnetBroadcast(const QString &ip, const QString &localIp,
+                                  const QString &mask);
     /// 校验两个接收方地址及重复地址，供页面保存和路由应用共用。
     static QString validateClientReceivers(const QString &remoteIp, const QString &backendIp,
                                            bool required = false);

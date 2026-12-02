@@ -478,6 +478,15 @@ void NetworkPageState::connect104Clients()
     setMessage(false, QStringLiteral("配置已保存，正在连接启用的通道。"));
 
 }
+QString NetworkPageState::availableTimeSyncSide(const QString &side) const
+{
+    if (side == QLatin1String("uplink") && channel104Supported() && !ProjectMode::uiPolicy(projectMode()).masterStationPointMatch)
+        return side;
+    if (serverSupported() && (side == QLatin1String("downlink") || side == QLatin1String("downlinkB")))
+        return m_config.server.dualNetworkEnabled ? side : QStringLiteral("downlink");
+    return QStringLiteral("other");
+}
+
 QString NetworkPageState::resolveTimeSync(Iec61850TimeSyncConfig *config) const
 {
     if (!config) return QStringLiteral("对时配置不可用。");
@@ -1321,6 +1330,22 @@ void NetworkPageState::refreshIedRows()
 }
 void NetworkPageState::setField(const QString &key, const QVariant &value)
 { updateField(key, value, true); }
+void NetworkPageState::projectSwitchInterface()
+{
+    if (!serverSupported() || m_receivers.directLink) return;
+    auto &server = m_config.server;
+    // Only the carrier is shared between A and B. Keep the saved B address, mask and gateway.
+    server.netcardB = server.netcard;
+    m_receivers.switchInterface = server.netcard;
+    m_receivers.switchInterfaceB = server.netcard;
+    if (channel104Supported()) {
+        auto &client = m_config.client;
+        client.netcard = server.netcard;
+        client.ip = server.localIp;
+        client.mask = server.localMask;
+        client.gateway = server.localGateway;
+    }
+}
 void NetworkPageState::setFieldDraft(const QString &key, const QString &value)
 {
     if (key != QLatin1String("ip") && key != QLatin1String("ipB")
@@ -1357,6 +1382,10 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     else if (key == "format") c.scoFormat = number;
     else if (key == "activeChannel") { if (number < 0 || number >= max104Channels()) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
     else if (key == "clientCard") {
+        if (serverSupported() && !m_receivers.directLink) {
+            updateField(QStringLiteral("netcard"), value, notify);
+            return;
+        }
         c.netcard = text;
         for (const auto &entry : m_interfaces) {
             const auto row = entry.toMap();
@@ -1368,11 +1397,12 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
         }
     }
     else if (key == "clientIp") { c.ip = text; if (serverSupported() && !m_receivers.directLink) s.localIp = text; }
-    else if (key == "clientMask") c.mask = text;
+    else if (key == "clientMask") { c.mask = text; if (serverSupported() && !m_receivers.directLink) s.localMask = text; }
     else if (key == "clientGateway") { c.gateway = text; if (serverSupported() && !m_receivers.directLink) s.localGateway = text; }
     else if (key == "dual") {
         if (value.toBool() && m_receivers.directLink) return;
         s.dualNetworkEnabled = value.toBool();
+        m_sntpSide = availableTimeSyncSide(m_sntpSide);
     }
     else if (key == "routeViaGatewayA") m_receivers.routeViaGatewayA = value.toBool();
     else if (key == "routeViaGatewayB") m_receivers.routeViaGatewayB = value.toBool();
@@ -1389,18 +1419,19 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
         if (notify) emit fieldsChanged();
         return;
     }
-    else if (key == "netcard" || key == "netcardB") {
-        if (key == "netcard") {
-            s.netcard = text;
-            if (!m_receivers.directLink) {
-                s.netcardB = text;
-                if (channel104Supported()) c.netcard = text;
-            }
-        } else s.netcardB = text;
-        for (const auto &entry : m_interfaces) { const auto row = entry.toMap(); if (row.value("name") != value) continue;
-            if (key == "netcard") { s.localIp = row.value("ip").toString(); s.localMask = row.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : row.value("mask").toString(); if (channel104Supported() && !m_receivers.directLink) { c.ip = s.localIp; c.mask = s.localMask; c.gateway = row.value("gateway").toString(); } }
-            else { s.localIpB = row.value("ip").toString(); s.localMaskB = row.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : row.value("mask").toString(); }
+    else if (key == "netcard") {
+        s.netcard = text;
+        for (const auto &entry : m_interfaces) {
+            const auto row = entry.toMap();
+            if (row.value("name").toString() != text) continue;
+            s.localIp = row.value("ip").toString();
+            s.localMask = row.value("mask").toString();
+            if (s.localMask.isEmpty()) s.localMask = QStringLiteral("255.255.255.0");
+            if (channel104Supported() && !m_receivers.directLink)
+                s.localGateway = row.value("gateway").toString();
+            break;
         }
+        projectSwitchInterface();
     } else if (key == "ip") { s.localIp = text; if (channel104Supported() && !m_receivers.directLink) c.ip = text; }
     else if (key == "ipB") s.localIpB = text;
     else if (key == "mask") { s.localMask = text; if (channel104Supported() && !m_receivers.directLink) c.mask = text; }
@@ -1415,7 +1446,7 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
     else if (key == "sntpCard") s.sntpInterface = text;
     else if (key == "sntpSide") {
         if (!QStringList{"other", "uplink", "downlink", "downlinkB"}.contains(text)) return;
-        m_sntpSide = text;
+        m_sntpSide = availableTimeSyncSide(text);
     }
     else return;
     if (notify) emit changed();
@@ -1605,6 +1636,8 @@ QString NetworkPageState::validate104() const
             return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(
                 projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
                     ? QStringLiteral("主站对点模块") : QStringLiteral("通信网关机 / 远动机"));
+        if (!m_receivers.directLink && Iec61850NetworkValidation::isSubnetBroadcast(channel.remoteIp, c.ip, c.mask))
+            return QStringLiteral("104 对端 IP 不能使用本机网段的广播地址。");
         if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }
@@ -1614,7 +1647,10 @@ QString NetworkPageState::validate104() const
             if (row.value("channelIndex").toInt() < 0 || !row.value("enabled").toBool()) continue;
             const auto remote = row.value("ip104").toString();
             const auto local = row.value("clientIp").toString();
-            if (remote == local || !Iec61850NetworkValidation::isSameSubnet(remote, local, row.value("clientMask").toString()))
+            const auto mask = row.value("clientMask").toString();
+            if (Iec61850NetworkValidation::isSubnetBroadcast(remote, local, mask))
+                return QStringLiteral("104 对端 IP 不能使用本机网段的广播地址。");
+            if (remote == local || !Iec61850NetworkValidation::isSameSubnet(remote, local, mask))
                 return QStringLiteral("104 远端 IP 与本机 IP 必须不同且属于同一网段。");
         }
     }

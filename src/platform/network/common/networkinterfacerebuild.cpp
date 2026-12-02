@@ -62,6 +62,10 @@ QString NetworkInterfaceRebuild::targetsForPlan(const ReceiverNetworkPlan &plan,
     const auto merge = [&result](const QString &card, const QJsonObject &configuration) {
         for (auto &target : result) {
             if (target.interfaceName != card) continue;
+            if (configuration.value("ip") != target.configuration.value("ip")) {
+                target.configuration.insert("secondaryLocalIp", configuration.value("ip"));
+                target.configuration.insert("secondaryLocalMask", configuration.value("mask"));
+            }
             for (const auto &key : {QStringLiteral("addresses"), QStringLiteral("sources"), QStringLiteral("peers")}) {
                 auto values = target.configuration.value(key).toArray();
                 for (const auto &value : configuration.value(key).toArray())

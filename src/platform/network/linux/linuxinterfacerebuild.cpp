@@ -84,6 +84,15 @@ QString targetError(const Target &target)
     error = Iec61850NetworkValidation::validate({target.interfaceName, ip, mask, {}});
     if (!error.isEmpty()) return error;
     const auto addresses = config.value("addresses").toArray(), peers = config.value("peers").toArray();
+    const bool sharedDualNetwork = config.contains("secondaryLocalIp") || config.contains("secondaryLocalMask");
+    if (sharedDualNetwork) {
+        const auto secondaryIp = config.value("secondaryLocalIp").toString();
+        const auto secondaryMask = config.value("secondaryLocalMask").toString();
+        if (static104 || config.value("direct").toBool() || !addresses.contains(secondaryIp) || secondaryIp == ip
+            || !Iec61850NetworkValidation::validate({target.interfaceName, secondaryIp, secondaryMask, {}}).isEmpty())
+            return QStringLiteral("共享网卡的第二个本机地址或掩码无效。");
+    }
+    const int legCount = sharedDualNetwork ? 2 : 1;
     if (config.contains("peerGateways") && !config.value("peerGateways").isObject())
         return QStringLiteral("接收方路由配置损坏。");
     const auto peerGateways = config.value("peerGateways").toObject();
@@ -93,7 +102,7 @@ QString targetError(const Target &target)
             || config.value("direct").toBool())
             return QStringLiteral("接收方网关路由无效。");
     }
-    if (addresses.isEmpty() || addresses.size() > 4096 || (!static104 && peers.isEmpty()) || peers.size() > 32
+    if (addresses.isEmpty() || addresses.size() > 4096 * legCount || (!static104 && peers.isEmpty()) || peers.size() > 32 * legCount
         || (static104 && (addresses.size() != 1 || !peers.isEmpty() || config.value("direct").toBool()))
         || addresses.first() != ip) return QStringLiteral("网卡目标地址数量无效。");
     if (!static104 && config.contains("gateway")) {
@@ -124,7 +133,7 @@ QString targetError(const Target &target)
         ips.insert(text);
     }
     const auto sources = config.value("sources").toArray();
-    if (sources.isEmpty() || sources.size() > 4096) return QStringLiteral("服务源 IP 数量不合法。");
+    if (sources.isEmpty() || sources.size() > 4096 * legCount) return QStringLiteral("服务源 IP 数量不合法。");
     QSet<QString> seenSources;
     for (const auto &value : sources) {
         const auto text = value.toString();
@@ -309,16 +318,27 @@ QString unchangedSnapshot(const Runner &run, const Target &target, const QJsonOb
         return QStringLiteral("网卡原路由已变化，未覆盖。");
     return {};
 }
+QStringList targetAddressCidrs(const QJsonObject &config)
+{
+    const auto prefix = [](const QJsonValue &mask) {
+        return qCountLeadingZeroBits(~QHostAddress(mask.toString()).toIPv4Address());
+    };
+    QHash<QString, int> localPrefixes{{config.value("ip").toString(), int(prefix(config.value("mask")))}};
+    // 旧恢复记录只为首地址配置掩码，其余地址均为 /32。
+    if (config.contains("secondaryLocalIp"))
+        localPrefixes.insert(config.value("secondaryLocalIp").toString(), prefix(config.value("secondaryLocalMask")));
+    QStringList addresses;
+    for (const auto &value : config.value("addresses").toArray()) {
+        const auto ip = value.toString();
+        addresses.append(ip + '/' + QString::number(localPrefixes.value(ip, 32)));
+    }
+    return addresses;
+}
 QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
 {
     const auto config = target.configuration;
-    const quint32 mask = QHostAddress(config.value("mask").toString()).toIPv4Address();
-    int prefix = 0;
-    for (quint32 bit = 0x80000000u; bit && (mask & bit); bit >>= 1) ++prefix;
-    QStringList addresses, routes;
-    const auto ips = config.value("addresses").toArray();
-    for (qsizetype i = 0; i < ips.size(); ++i)
-        addresses << ips.at(i).toString() + '/' + QString::number(i == 0 ? prefix : 32);
+    const auto addresses = targetAddressCidrs(config);
+    QStringList routes;
     const auto peerGateways = config.value("peerGateways").toObject();
     for (const auto &peer : config.value("peers").toArray()) {
         const auto gateway = peerGateways.value(peer.toString()).toString();
@@ -496,24 +516,18 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
     const auto document = QJsonDocument::fromJson(output);
     const auto rows = document.array();
     if (!document.isArray() || rows.size() != 1) return QStringLiteral("无法回读网卡 IPv4 地址。");
-    QSet<QString> actual;
-    int actualPrefix = -1;
+    QStringList actual;
     const auto config = target.configuration;
-    const auto first = config.value("ip").toString();
     for (const auto &value : rows.first().toObject().value("addr_info").toArray()) {
         const auto row = value.toObject();
         if (row.value("family") != "inet") continue;
         const auto ip = row.value("local").toString();
-        if (ip.isEmpty() || actual.contains(ip)) return QStringLiteral("网卡地址回读无效或重复。");
-        actual.insert(ip);
-        if (ip == first) actualPrefix = row.value("prefixlen").toInt(-1);
+        actual.append(ip + '/' + QString::number(row.value("prefixlen").toInt(-1)));
     }
-    QSet<QString> desired;
-    for (const auto &value : config.value("addresses").toArray()) desired.insert(value.toString());
-    const quint32 mask = QHostAddress(config.value("mask").toString()).toIPv4Address();
-    int prefix = 0;
-    for (quint32 bit = 0x80000000u; bit && (mask & bit); bit >>= 1) ++prefix;
-    if (actual != desired || actualPrefix != prefix)
+    auto desired = targetAddressCidrs(config);
+    actual.sort();
+    desired.sort();
+    if (actual != desired)
         return QStringLiteral("网卡 IPv4 地址或掩码回读与目标不一致。");
     error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
     if (!error.isEmpty()) return error;

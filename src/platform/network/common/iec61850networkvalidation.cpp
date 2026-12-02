@@ -60,7 +60,7 @@ QString Iec61850NetworkValidation::validateSubnetMask(
 }
 
 QString Iec61850NetworkValidation::validateClientAddress(
-    const QString &ip, const QString &label, bool required)
+    const QString &ip, const QString &label, bool required, bool allowLoopback)
 {
     const QString text = ip.trimmed();
     if (text.isEmpty())
@@ -70,9 +70,19 @@ QString Iec61850NetworkValidation::validateClientAddress(
         return error;
     const quint32 value = QHostAddress(text).toIPv4Address();
     const quint32 firstOctet = value >> 24;
-    if (firstOctet == 0 || firstOctet == 127 || firstOctet >= 224)
-        return label + QStringLiteral("不能使用未指定、回环、组播、广播或保留地址。");
+    if (!allowLoopback && firstOctet == 127)
+        return label + QStringLiteral("不能使用回环地址。");
+    if (firstOctet == 0 || firstOctet >= 224)
+        return label + QStringLiteral("不能使用未指定、组播、广播或保留地址。");
     return {};
+}
+
+bool Iec61850NetworkValidation::isSubnetBroadcast(const QString &ip, const QString &localIp,
+                                                   const QString &maskText)
+{
+    quint32 address, local, mask;
+    return ipv4Value(ip, &address) && ipv4Value(localIp, &local) && validContiguousMask(maskText, &mask)
+        && ~mask > 1U && address == (local | ~mask);
 }
 
 QString Iec61850NetworkValidation::validateClientReceivers(

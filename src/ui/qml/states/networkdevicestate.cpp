@@ -9,6 +9,18 @@
 #include <QUuid>
 #include <QtConcurrentRun>
 
+namespace {
+bool canBeCurrentDevice(const QVariantMap &device, const QString &role)
+{
+    return device.value("enabled").toBool() && device.value("role").toString() == role;
+}
+
+QString currentDeviceRole(const QString &mode)
+{
+    return ProjectMode::uiPolicy(mode).masterStationPointMatch ? QStringLiteral("master") : QStringLiteral("remote");
+}
+}
+
 QVariantList NetworkPageState::receivers() const
 {
     QVariantList rows;
@@ -46,7 +58,7 @@ bool NetworkPageState::loadDevices()
     if (config.value("version").toInt() == 1) {
         for (const auto &item : config.value("devices").toArray()) m_devices.append(item.toObject().toVariantMap());
         m_currentDeviceId = config.value("currentDeviceId").toString();
-        m_sntpSide = config.value("sntpSide").toString(QStringLiteral("other"));
+        m_sntpSide = availableTimeSyncSide(config.value("sntpSide").toString());
     }
     const auto makeDevice = [](const QString &role) {
         return QVariantMap{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
@@ -80,21 +92,6 @@ bool NetworkPageState::loadDevices()
         setLoadMessage(QStringLiteral("设备通道配置与当前工程模式不匹配。"));
         return false;
     }
-    const auto rows = devices();
-    bool currentExists = false;
-    for (const auto &entry : rows) {
-        const auto row = entry.toMap();
-        if (row.value("id").toString() == m_currentDeviceId && row.value("enabled").toBool()) currentExists = true;
-    }
-    if (!currentExists) {
-        m_currentDeviceId.clear();
-        for (const auto &entry : rows) {
-            const auto row = entry.toMap();
-            if (row.value("enabled").toBool() && (row.value("channelIndex").toInt() >= 0 || row.value("role") == "remote")) {
-                m_currentDeviceId = row.value("id").toString(); break;
-            }
-        }
-    }
     projectDevices();
     emit devicesChanged();
     return true;
@@ -102,10 +99,21 @@ bool NetworkPageState::loadDevices()
 
 void NetworkPageState::projectDevices(bool notify)
 {
+    const auto role = currentDeviceRole(projectMode());
+    QString selectedId;
+    for (const auto &entry : m_devices) {
+        const auto device = entry.toMap();
+        if (!canBeCurrentDevice(device, role)) continue;
+        const auto id = device.value("id").toString();
+        if (selectedId.isEmpty()) selectedId = id;
+        if (id == m_currentDeviceId) { selectedId = id; break; }
+    }
+    m_currentDeviceId = selectedId;
     auto &client = m_config.client;
     client.channels = QVector<Iec104ChannelConfig>(4);
     m_receivers.receivers.clear();
     m_channelCount = 0;
+    projectSwitchInterface();
     bool directClientConfigured = false;
     int remoteNumber = 0, backendNumber = 0;
     for (const auto &entry : devices()) {
@@ -213,15 +221,6 @@ void NetworkPageState::removeDevice(const QString &id)
             && !policy.sequenceForwarding) return;
         if (policy.sequenceForwarding && m_devices.size() <= 1) return;
         m_devices.removeAt(i);
-        if (m_currentDeviceId == id) {
-            m_currentDeviceId.clear();
-            for (const auto &candidate : m_devices) {
-                const auto next = candidate.toMap();
-                if (next.value("enabled").toBool() && (next.value("role") == "remote" || next.value("role") == "master")) {
-                    m_currentDeviceId = next.value("id").toString(); break;
-                }
-            }
-        }
         m_channelErrors.fill({}); m_lastTx.fill({}); m_lastRx.fill({});
         projectDevices(); emit devicesChanged(); emit changed(); return;
     }
@@ -229,11 +228,11 @@ void NetworkPageState::removeDevice(const QString &id)
 
 void NetworkPageState::setCurrentDevice(const QString &id)
 {
-    if (!deviceEditable()) return;
-    for (const auto &entry : devices()) {
+    if (!deviceEditable() || m_currentDeviceId == id) return;
+    const auto role = currentDeviceRole(projectMode());
+    for (const auto &entry : m_devices) {
         const auto row = entry.toMap();
-        if (row.value("id").toString() == id && row.value("enabled").toBool()
-            && (row.value("channelIndex").toInt() >= 0 || row.value("role") == "remote")) {
+        if (row.value("id").toString() == id && canBeCurrentDevice(row, role)) {
             m_currentDeviceId = id; projectDevices(); emit devicesChanged(); emit changed(); return;
         }
     }
@@ -278,15 +277,6 @@ void NetworkPageState::updateDeviceField(const QString &id, const QString &key, 
             }
         }
         m_devices[i] = row;
-        if (key == "enabled" && !value.toBool() && m_currentDeviceId == id) {
-            m_currentDeviceId.clear();
-            for (const auto &entry : m_devices) {
-                const auto candidate = entry.toMap();
-                if (candidate.value("enabled").toBool() && candidate.value("role") == row.value("role")) {
-                    m_currentDeviceId = candidate.value("id").toString(); break;
-                }
-            }
-        }
         projectDevices(notify);
         if (notify) { emit devicesChanged(); emit changed(); }
         return;
@@ -302,15 +292,17 @@ bool NetworkPageState::applyConfigurationDraft(const QVariantMap &draft)
 {
     if (!deviceEditable()) return false;
     const auto proposed = draft.value("fields").toMap();
-    bool portOk, addressOk, sizeOk, timeoutOk, offsetOk;
+    bool portOk, addressOk, sizeOk, timeoutOk, offsetOk, formatOk;
     const int port = proposed.value("port104", m_config.client.remotePort).toString().toInt(&portOk);
     const int address = proposed.value("asdu", m_config.client.asdu).toString().toInt(&addressOk);
     const int size = proposed.value("commonAddressSize", m_config.client.commonAddressSize).toString().toInt(&sizeOk);
     const int timeout = proposed.value("timeout", m_config.client.timeout).toString().toInt(&timeoutOk);
     const int offset = proposed.value("receiveIoaOffset", m_config.client.receiveIoaOffset).toString().toInt(&offsetOk);
-    if (channel104Supported() && (!portOk || !addressOk || !sizeOk || !timeoutOk || !offsetOk
+    const int format = proposed.value("format", m_config.client.scoFormat).toString().toInt(&formatOk);
+    if (channel104Supported() && (!portOk || !addressOk || !sizeOk || !timeoutOk || !offsetOk || !formatOk
         || port < 1 || port > 65535 || address < 1 || address > (size == 1 ? 254 : 65535)
-        || (size != 1 && size != 2) || timeout < 100 || timeout > 60000 || offset < -0xffffff || offset > 0xffffff)) return false;
+        || (size != 1 && size != 2) || timeout < 100 || timeout > 60000 || offset < -0xffffff || offset > 0xffffff
+        || format < 0 || format > 2)) return false;
     QStringList selected;
     if (draft.contains("selectedIeds") && serverSupported()) {
         selected = draft.value("selectedIeds").toStringList();
@@ -391,7 +383,5 @@ QString NetworkPageState::addressInputError(const QString &kind, const QString &
         : kind == QLatin1String("sntpIp") ? QStringLiteral("对时 IP")
         : kind == QLatin1String("receiver") ? QStringLiteral("接收设备 IP") : QString();
     if (label.isEmpty()) return {};
-    const auto error = Iec61850NetworkValidation::validateIpv4Address(text, label);
-    if (!error.isEmpty() || kind == QLatin1String("104")) return error;
-    return Iec61850NetworkValidation::validateClientAddress(text, label);
+    return Iec61850NetworkValidation::validateClientAddress(text, label, true, kind == QLatin1String("104"));
 }

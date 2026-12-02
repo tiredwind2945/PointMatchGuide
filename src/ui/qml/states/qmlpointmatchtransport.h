@@ -40,6 +40,7 @@ private slots:
 private:
     MmsReferenceIndex m_references;
     void bindServer();
+    bool isConfiguredMasterReceiver(const PowerComm::Iec61850::AssociationInfo &session) const;
     NetworkPageState *m_network;
     QHash<QString, PointMappingRecord> m_points;
     QHash<quint64,QPair<QString,QVariant>> m_pending;

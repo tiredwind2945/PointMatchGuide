@@ -1,4 +1,5 @@
 #include "test/projectdata/qmlimportfixture.h"
+#include "test/ui/networktestfixture.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/networkpagestate.h"
 #include "ui/qml/states/masterstationmonitor.h"
@@ -53,6 +54,18 @@ public:
 class QmlMasterCommandTest final : public QObject
 {
     Q_OBJECT
+    static void configureLoopbackPeer(NetworkPageState *network, const CommandPeer &peer)
+    {
+        NetworkTestFixture::selectSeparateCards(network);
+        const auto devices = network->devices();
+        QCOMPARE(devices.size(), 1);
+        const auto remote = devices.first().toMap();
+        QCOMPARE(remote.value("role").toString(), QStringLiteral("remote"));
+        const auto id = remote.value("id").toString();
+        QVERIFY(!id.isEmpty());
+        network->setDeviceField(id, "ip104", peer.server.serverAddress().toString());
+        network->setField("port104", peer.server.serverPort());
+    }
     static QQuickItem *find(QQuickItem *root, const QString &name)
     {
         if (root->objectName() == name) return root;
@@ -86,7 +99,8 @@ private slots:
         ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
         PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
-        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto* network = qobject_cast<NetworkPageState*>(imports.network()); QTRY_VERIFY(network->ready());
         auto* monitor = qobject_cast<MasterStationMonitor*>(imports.masterMonitor()); QVERIFY(monitor);
         QTRY_VERIFY(!imports.busy() && !monitor->loading());
@@ -110,8 +124,7 @@ private slots:
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 1).toString(), QString("遥测"));
 
         CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
-        network->setField("port104", peer.server.serverPort());
-        for (int channel = 0; channel < 4; ++channel) network->setChannel(channel, channel == 0, "127.0.0.1");
+        configureLoopbackPeer(network, peer);
         QTRY_VERIFY(!monitor->loading()); QTRY_COMPARE(monitor->count(), 4);
         network->connect104(); QTRY_VERIFY(monitor->connected());
         network->currentYx(7, true, 0, {});
@@ -152,14 +165,14 @@ private slots:
         ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
         PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
-        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
         auto *monitor = qobject_cast<MasterStationMonitor *>(imports.masterMonitor());
         auto *diagnostics = qobject_cast<MasterStationDiagnostics *>(monitor->diagnostics()); QVERIFY(diagnostics);
         monitor->operate("clock"); QVERIFY(monitor->message().contains("连接"));
         CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
-        network->setField("port104", peer.server.serverPort());
-        for (int i=0; i<4; ++i) network->setChannel(i, i==0, "127.0.0.1");
+        configureLoopbackPeer(network, peer);
         QTRY_VERIFY(!imports.busy() && !monitor->loading());
         QTRY_COMPARE(monitor->count(), 1);
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole + 8).toString(), QString("signal"));
@@ -223,14 +236,15 @@ private slots:
         ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
         PreAcceptanceStore acceptance; acceptance.setDatabase(f.db); QVERIFY(acceptance.createTables());
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
-        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
         auto *monitor = qobject_cast<MasterStationMonitor *>(imports.masterMonitor());
         auto *state = qobject_cast<MasterStationCommandState *>(monitor->commands()); QVERIFY(state);
         state->execute(); QVERIFY(!state->busy()); QVERIFY(state->message().contains("连接"));
         CommandPeer peer; QVERIFY(peer.server.listen(QHostAddress::LocalHost, 0));
-        network->setField("port104", peer.server.serverPort()); network->setField("timeout", 1000);
-        for (int i=0; i<4; ++i) network->setChannel(i, i==0, "127.0.0.1");
+        configureLoopbackPeer(network, peer);
+        network->setField("timeout", 1000);
         network->connect104(); QTRY_VERIFY(state->connected());
         WorkflowState workflow; QTRY_VERIFY(imports.workflowNavigation().at(3).toMap().value("available").toBool()); workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;

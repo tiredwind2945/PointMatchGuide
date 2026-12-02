@@ -128,6 +128,12 @@ void QmlPointMatchTransport::bindServer()
         emit updateFinished(id,outcome);
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationConnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
+        if (m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+            && !isConfiguredMasterReceiver(a)) {
+            // A refresh can replace a previously participating association's identity.
+            if (m_sessions.remove(a.associationId)) emit channelStateChanged();
+            return;
+        }
         m_sessions.insert(a.associationId, a); emit channelStateChanged();
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationDisconnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
@@ -145,6 +151,19 @@ void QmlPointMatchTransport::bindServer()
         emit channelStateChanged();
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::writeRequested, this, &QmlPointMatchTransport::onMmsWrite);
+}
+bool QmlPointMatchTransport::isConfiguredMasterReceiver(const PowerComm::Iec61850::AssociationInfo &session) const
+{
+    const bool legB = session.networkLeg == QLatin1String("B");
+    const bool enabledLeg = session.networkLeg == QLatin1String("A")
+        || (legB && m_network->fields().value("dual").toBool());
+    if (session.remoteIp.isEmpty() || !enabledLeg) return false;
+    for (const auto &entry : m_network->receivers()) {
+        const auto receiver = entry.toMap();
+        if (receiver.value("role") == QLatin1String("remote") && receiver.value("enabled").toBool()
+            && receiver.value(legB ? "ipB" : "ip").toString() == session.remoteIp) return true;
+    }
+    return false;
 }
 void QmlPointMatchTransport::setPoints(const QVector<PointMappingRecord> &points)
 {

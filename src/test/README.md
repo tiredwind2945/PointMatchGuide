@@ -24,6 +24,8 @@ QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自�
 
 `qmlnetworkinput` 同时覆盖含多个 IED 时启停 SNTP 开关、删除首个/末个接收方不触发 IED 清单通知、保留已有 IED 控件及选择范围；SNTP 开关也不触发接收方清单通知。
 
+`qmlnetworkdeviceinteraction` 复用 `pmg_qmlnetworkinput_test --device-interaction`，验证通信期间当前通道保持锁定、可用设备恢复后的当前选择，以及站内校核和主站模拟的 104 命令格式编辑、取消、保存与重开工程。
+
 `qmlnetworkdataflow` 复用 `pmg_qmlnetworkinput_test --dataflow`，独立验证四模式数据流向图的悬停延迟、移入保持、离开关闭、点击固定、键盘操作、窗口缩放及页面/模式切换收起；未知模式不提供入口，查看不修改通道配置或启动服务。此组与 `qmlnetworkinput` 分别执行，保留各自的超时约束。
 
 `qmlsimulationupdates` 复用 `pmg_qmlnetworkinput_test`，专项验证连续实收保留监视单元格、动态角色及筛选结果正确，间隔选项使用独立通知；`qmltablecopy` 覆盖间隔缓存随元数据新增、改名、移除及空基准失效，值和状态更新不触发选项通知。`stationremoteauto` 比较增量投影与完整汇总的展示、统计和证据，覆盖冲突映射、未知/无效事件、终态及核对修订；`stationremoteautoworkflow` 验证执行期间结果与实收局部更新，普通状态、搜索和详情通知不重置自动表格。
@@ -75,7 +77,7 @@ ctest --test-dir .build/qmltests \
 
 `qmlprojectmanagement` 的 `largeScdReadAndSelectedCreation` 使用合成 DOI/SDI/DAI 实例值验证后台读取与所选 IED 创建。设置 `PMG_SCD_REGRESSION_FILE` 为共享样本“镇边堡站大同_全设备.scd”的路径时，额外验证该站 176 个 IED、86524 个点的读取和单 IED 创建；未设置时只运行合成数据行，不复制现场文件到仓库。
 
-`linuxreceivernetwork_smoke` 是显式启用的系统网络诊断，可能修改测试网卡；普通回归不运行它，不能将跳过视为通过。Linux 真实系统网络和权限仍须在目标环境验收。
+`linuxinterfacerebuild_kernel` 在独立网络命名空间的临时网卡上回读 IPv4 前缀，覆盖共卡 A/B 使用不同掩码、IED 附加地址使用 /32，以及应用失败回滚。`linuxreceivernetwork_smoke` 和 `linuxreceiverexistingaddress` 在隔离的网络及挂载命名空间中验证临时资源迁移、恢复和已有地址保留。这三组内核测试需显式启用，跳过的用例不计为通过。现场网卡、实际系统授权及远端设备仍需现场验收。
 
 打包脚本也可以独立配置，不构建业务程序：
 

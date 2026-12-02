@@ -10,7 +10,7 @@
 #include <unistd.h>
 #endif
 
-// 显式 opt-in 的 Linux 内核冒烟：网络和 /run 均隔离，不能触碰部署机真实网卡或恢复记录。
+// 将临时归属记录（/run）和持久恢复记录（/var/lib）保存在测试自己的挂载中。
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -21,8 +21,10 @@ int main(int argc, char **argv)
         return 77;
     if (::unshare(CLONE_NEWNET | CLONE_NEWNS) != 0
         || ::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0
-        || ::mount("tmpfs", "/run", "tmpfs", 0, "mode=755") != 0) {
-        qCritical() << "无法隔离 network/mount namespace，测试未执行";
+        || ::mount("tmpfs", "/run", "tmpfs", 0, "mode=755") != 0
+        || ::mount("tmpfs", "/var/lib", "tmpfs", 0, "mode=755") != 0
+        || ::mount("sysfs", "/sys", "sysfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, nullptr) != 0) {
+        qErrnoWarning("无法隔离 network/mount namespace，测试未执行");
         return 1;
     }
     const auto command = [](const QStringList &args, QByteArray *output = nullptr) {
@@ -92,14 +94,56 @@ int main(int argc, char **argv)
     error = LinuxReceiverNetworkExecutor::apply(plan, false);
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     // 实际搬迁服务地址和回程网卡，再恢复所有本工具创建的资源。
+    const auto directPlan = plan;
     plan.directLink = false;
     plan.legs.first().carrier = "eth3";
     for (auto &peer : plan.legs.first().peers) peer.interfaceName = "eth3";
+    // eth0 失去最后一个 IPv4 时，内核会同时撤销单路径、使用其源地址的路由，
+    // 或禁用多路径的下一跳。受管回程和外部路由都应在迁移被拒后原样保留。
+    const auto protectsExternalRoute = [&](const QStringList &route, const QString &destination) {
+        if (!command(QStringList{"-4", "route", "add"} + route)) return false;
+        const QStringList list{"-N", "-j", "-4", "route", "show", "table", "all"};
+        const QStringList addresses{"-j", "-4", "address", "show"};
+        QByteArray before, after, addressesBefore, addressesAfter;
+        if (!command(list, &before) || !command(addresses, &addressesBefore)) return false;
+        const auto refusal = LinuxReceiverNetworkExecutor::apply(plan, false);
+        if (!refusal.contains("非受管路由") || !refusal.contains(destination)
+            || !command(list, &after) || before != after
+            || !command(addresses, &addressesAfter) || addressesBefore != addressesAfter) {
+            qCritical().noquote() << "未保留迁移前的地址和路由：" << refusal;
+            return false;
+        }
+        return command(QStringList{"-4", "route", "del"} + route);
+    };
+    if (!protectsExternalRoute({"203.0.113.7/32", "dev", "eth0", "proto", "static"}, "203.0.113.7")
+        || !protectsExternalRoute({"203.0.113.7/32", "dev", "eth0", "proto", "242"}, "203.0.113.7")
+        || !protectsExternalRoute({"172.16.0.1/32", "table", "100", "dev", "eth0", "proto", "242"}, "172.16.0.1")
+        || !protectsExternalRoute({"203.0.113.8/32", "nexthop", "dev", "eth0", "nexthop", "dev", "eth1"}, "203.0.113.8")
+        || !protectsExternalRoute({"203.0.113.9/32", "dev", "eth1", "src", "172.16.0.101"}, "203.0.113.9"))
+        return 1;
     error = LinuxReceiverNetworkExecutor::apply(plan, false);
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     error = LinuxReceiverNetworkExecutor::apply(plan, true);
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     QByteArray output;
+
+    // 旧卡保留另一个本机地址。引用迁出地址的路由须阻止迁移，其余路由应继续可用。
+    const QStringList retainedRoute{"203.0.113.10/32", "dev", "eth0", "src", "192.0.2.10", "proto", "static"};
+    if (!command({"link", "set", "dev", "eth0", "up"})
+        || !command({"-4", "address", "add", "192.0.2.10/32", "dev", "eth0", "noprefixroute"})
+        || !command(QStringList{"-4", "route", "add"} + retainedRoute)) return 1;
+    error = LinuxReceiverNetworkExecutor::apply(directPlan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!protectsExternalRoute({"203.0.113.11/32", "dev", "eth1", "src", "172.16.0.101", "proto", "static"},
+                               "203.0.113.11")) return 1;
+    error = LinuxReceiverNetworkExecutor::apply(plan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!command({"-j", "-4", "address", "show", "dev", "eth3"}, &output)
+        || !output.contains("172.16.0.100") || !output.contains("172.16.0.101")) return 1;
+    if (!command(QStringList{"-4", "route", "del"} + retainedRoute)
+        || !command({"-4", "address", "del", "192.0.2.10/32", "dev", "eth0"})) return 1;
+    error = LinuxReceiverNetworkExecutor::apply(plan, true);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     if (!command({"-j", "-4", "route", "show", "table", "main"}, &output)
         || !QJsonDocument::fromJson(output).array().isEmpty()) return 1;
     if (!command({"-j", "-4", "address", "show"}, &output)) return 1;

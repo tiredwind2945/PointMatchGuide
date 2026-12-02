@@ -438,7 +438,16 @@ ColumnLayout {
                                     Ui.CheckBox { objectName: "chk_network_device_enabled_" + deviceCard.index; colors: panel.colors; visible: !deviceCard.requiredDevice; text: "启用"; checked: !!deviceCard.device.enabled; enabled: panel.canEdit; onClicked: panel.network.setDeviceField(deviceCard.device.id, "enabled", checked) }
                                     Ui.CheckBox { objectName: "chk_network_device_carrier_" + deviceCard.index; colors: panel.colors; visible: panel.server && !panel.client && panel.f.directLink; text: "IED 网卡"; checked: !!deviceCard.device.iedCarrier; enabled: panel.canEdit && deviceCard.device.enabled; onClicked: panel.network.setDeviceField(deviceCard.device.id, "iedCarrier", checked) }
                                     Ui.CheckBox { objectName: deviceCard.device.id === panel.syncDevice.id ? "chk_network_sntp_new" : ""; colors: panel.colors; visible: deviceCard.device.id === panel.syncDevice.id; text: "SNTP 对时"; checked: !!panel.f.sync; enabled: panel.canEdit; onClicked: panel.network.setField("sync", checked) }
-                                    Ui.CheckBox { objectName: "chk_network_device_current_" + deviceCard.index; colors: panel.colors; visible: (deviceCard.has104 || deviceCard.device.role === "remote") && panel.network.devices.filter(item => item.role === deviceCard.device.role && item.enabled).length > 1; text: deviceCard.has104 ? "当前对点" : "当前设备"; checked: !!deviceCard.device.current; enabled: panel.network.canOperate && !panel.network.startupInProgress && !panel.network.busy && !panel.network.parametersFrozen; onClicked: panel.network.setCurrentDevice(deviceCard.device.id) }
+                                    Ui.CheckBox {
+                                        objectName: "chk_network_device_current_" + deviceCard.index; colors: panel.colors
+                                        visible: (deviceCard.has104 || deviceCard.device.role === "remote")
+                                            && panel.network.devices.filter(item => item.role === deviceCard.device.role && item.enabled).length > 1
+                                        text: deviceCard.has104 ? "当前对点" : "当前设备"
+                                        checked: !!deviceCard.device.current
+                                        enabled: panel.canEdit && !!deviceCard.device.enabled
+                                        nextCheckState: function() { return checkState }
+                                        onClicked: panel.network.setCurrentDevice(deviceCard.device.id)
+                                    }
                                     Action { objectName: "btn_network_remove_device_" + deviceCard.index; text: "×"; flat: true; visible: !deviceCard.requiredDevice; enabled: panel.canEdit; onClicked: panel.network.removeDevice(deviceCard.device.id) }
                                 }
                             }
@@ -663,6 +672,17 @@ ColumnLayout {
                             Layout.fillWidth: true
                             Label { text: "公共地址长度"; color: panel.colors.muted }
                             Ui.Combo { objectName: "cmb_network_settings_ca_length"; colors: panel.colors; Layout.fillWidth: true; enabled: !settings.readOnly; model: ["1 字节", "2 字节"]; currentIndex: Number((settings.draft.fields || {}).commonAddressSize) === 1 ? 0 : 1; onActivated: settings.setDraft("commonAddressSize", currentIndex + 1) }
+                        }
+                        ColumnLayout {
+                            visible: panel.client && !panel.master; Layout.fillWidth: true
+                            Label { text: "命令格式"; color: panel.colors.muted }
+                            Ui.Combo {
+                                objectName: "cmb_network_settings_command_format"; colors: panel.colors
+                                Layout.fillWidth: true; enabled: !settings.readOnly
+                                model: ["标准", "南瑞（标准编码）", "旧私有格式"]
+                                currentIndex: Number((settings.draft.fields || {}).format ?? 0)
+                                onActivated: settings.setDraft("format", currentIndex)
+                            }
                         }
                     }
                     ColumnLayout {

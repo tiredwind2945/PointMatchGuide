@@ -392,6 +392,115 @@ private slots:
 
 };
 
+class QmlNetworkDeviceInteractionTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Basic");
+    }
+
+    void currentChannelFollowsEnabledDevices()
+    {
+        NetworkInputPage page; QVERIFY(page.open("master_station_simulation"));
+        QVERIFY(page.click(page.item("btn_network_add_remote")));
+        QCOMPARE(page.network->devices().size(), 2);
+        QVERIFY(page.click(page.item("chk_network_device_enabled_1")));
+        QVERIFY(page.click(page.item("chk_network_device_enabled_0")));
+        QVERIFY(page.click(page.item("chk_network_device_enabled_1")));
+        QTRY_VERIFY(page.network->devices().at(1).toMap().value("current").toBool());
+        QCOMPARE(page.network->fields().value("activeChannel").toInt(), 1);
+
+        QVERIFY(page.click(page.item("chk_network_device_enabled_0")));
+        auto *selected = page.item("chk_network_device_current_1"); QVERIFY(selected && selected->isVisible());
+        QVERIFY(selected->property("checked").toBool());
+        QVERIFY(page.click(selected));
+        QVERIFY(page.item("chk_network_device_current_1")->property("checked").toBool());
+        QVERIFY(page.click(page.item("chk_network_device_current_0")));
+        QCOMPARE(page.network->fields().value("activeChannel").toInt(), 0);
+        QVERIFY(page.item("chk_network_device_current_0")->property("checked").toBool());
+        QVERIFY(!page.item("chk_network_device_current_1")->property("checked").toBool());
+        QVERIFY(page.warnings.isEmpty());
+    }
+
+    void runningCurrentChannelCannotBeSwitched()
+    {
+        NetworkInputPage page(true); QVERIFY(page.open("master_station_simulation"));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        page.network->addDevice("remote");
+        const auto devices = page.network->devices();
+        page.network->setDeviceField(devices.at(0).toMap().value("id").toString(), "ip104", "127.0.0.1");
+        page.network->setDeviceField(devices.at(1).toMap().value("id").toString(), "ip104", "127.0.0.2");
+        page.network->setField("port104", server.serverPort());
+        page.network->connect104();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection(); QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6);
+        QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+        QTRY_VERIFY(page.network->channels().first().toMap().value("connected").toBool());
+        auto *other = page.item("chk_network_device_current_1"); QVERIFY(other && other->isVisible());
+        QVERIFY(!other->isEnabled()); QVERIFY(page.reveal(other));
+        QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier,
+                          other->mapToScene(QPointF(other->width() / 2, other->height() / 2)).toPoint());
+        QVERIFY(!other->property("checked").toBool());
+        QVERIFY(page.item("chk_network_device_current_0")->property("checked").toBool());
+        QCOMPARE(page.network->fields().value("activeChannel").toInt(), 0);
+        page.network->finishStopServices();
+        QTRY_VERIFY(!page.network->active104() && page.item("chk_network_device_current_1")->isEnabled());
+        QVERIFY(page.warnings.isEmpty());
+    }
+
+    void commandFormatSettings_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("station") << QString("station_remote_check");
+        QTest::newRow("simulation") << QString("master_station_simulation");
+    }
+
+    void commandFormatSettings()
+    {
+        QFETCH(QString, mode);
+        NetworkInputPage page; QVERIFY(page.open(mode));
+        QVERIFY(page.open104Settings());
+        const auto formatName = QStringLiteral("cmb_network_settings_command_format");
+        auto *format = page.item(formatName);
+        QVERIFY(format && format->isVisible() && format->isEnabled());
+        QCOMPARE(format->property("count").toInt(), 3);
+        QCOMPARE(format->property("currentIndex").toInt(), 0);
+        format->forceActiveFocus();
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTRY_COMPARE(format->property("currentIndex").toInt(), 1);
+        QVERIFY(page.click(page.item("btn_network_settings_cancel")));
+        QCOMPARE(page.network->fields().value("format").toInt(), 0);
+
+        QVERIFY(page.open104Settings());
+        format = page.item(formatName); QVERIFY(format);
+        QCOMPARE(format->property("currentIndex").toInt(), 0);
+        format->forceActiveFocus();
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTRY_COMPARE(format->property("currentIndex").toInt(), 2);
+        QVERIFY(page.click(page.item("btn_network_settings_save")));
+        auto *result = page.window->findChild<QObject *>("dlg_network_settings_result"); QVERIFY(result);
+        QTRY_VERIFY(result->property("visible").toBool());
+        QCOMPARE(result->property("title").toString(), QString("通道设置已保存"));
+        const auto saved = ChannelConfigRepository::readUnified(page.fixture.directory.path());
+        QVERIFY(saved.error.isEmpty()); QCOMPARE(saved.client.scoFormat, 2);
+        QVERIFY(page.click(page.item("btn_network_settings_result_confirm")));
+        page.imports.closeProject(); QVERIFY(!page.imports.hasProject());
+        page.imports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
+        QTRY_VERIFY(page.network->ready() && !page.imports.busy());
+        page.workflow.setCurrentPage(2);
+        QVERIFY(page.open104Settings());
+        format = page.item(formatName); QVERIFY(format && format->isVisible());
+        QCOMPARE(format->property("currentIndex").toInt(), 2);
+        QVERIFY(page.warnings.isEmpty());
+    }
+};
+
 class QmlNetworkInputTest : public QObject
 {
     Q_OBJECT
@@ -944,9 +1053,8 @@ private slots:
                 for (const auto &value : {QString("192.0.2.10"), QString("192.0.2.0"), QString("192.0.2.255")})
                     QTest::newRow(qPrintable(kind + ":valid:" + value)) << kind << value << true;
                 QTest::newRow(qPrintable(kind + ":loopback")) << kind << QString("127.0.0.1") << (kind == "104");
-                if (kind != "104")
-                    for (const auto &value : {QString("0.0.0.0"), QString("224.0.0.1"), QString("255.255.255.255")})
-                        QTest::newRow(qPrintable(kind + ":invalid:" + value)) << kind << value << false;
+                for (const auto &value : {QString("0.0.0.0"), QString("224.0.0.1"), QString("255.255.255.255")})
+                    QTest::newRow(qPrintable(kind + ":invalid:" + value)) << kind << value << false;
             }
         }
     }
@@ -1990,6 +2098,10 @@ int main(int argc, char **argv)
     auto arguments = application.arguments();
     if (arguments.removeAll("--dataflow") > 0) {
         QmlNetworkDataFlowTest test;
+        return QTest::qExec(&test, arguments);
+    }
+    if (arguments.removeAll("--device-interaction") > 0) {
+        QmlNetworkDeviceInteractionTest test;
         return QTest::qExec(&test, arguments);
     }
     QmlNetworkInputTest test;

@@ -125,6 +125,13 @@ void Iec61850ReceiverConfigTest::rebuildDirectPlan()
     QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
     QCOMPARE(decoded.legs.first().peers[1].localMask, QString("255.255.255.0"));
     QCOMPARE(decoded.legs.first().peers[1].localGateway, QString("192.168.20.1"));
+    auto switched = config;
+    switched.directLink = false;
+    ReceiverNetworkPlan switchPlan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(switched, first, {}, false, false, ieds, &switchPlan, true).isEmpty());
+    QCOMPARE(switchPlan.legs.first().peers[1].interfaceName, first.netcard);
+    QVERIFY(switchPlan.legs.first().peers[1].localGateway.isEmpty());
+    QCOMPARE(switched.receivers[1].localGateway, QString("192.168.20.1"));
     auto conflicting = ReceiverNetworkPlanPolicy::encode(plan);
     conflicting.insert("reserved104Interface", "eth1");
     QVERIFY(!ReceiverNetworkPlanPolicy::decode(conflicting, &decoded));

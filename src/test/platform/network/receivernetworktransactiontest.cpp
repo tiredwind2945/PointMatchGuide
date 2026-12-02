@@ -83,6 +83,7 @@ private slots:
     void carrierSelectionIsAuthoritative();
     void numericRouteSnapshot();
     void migrateBeforeOldLinkDown();
+    void migrateLastAddressAndRoute();
     void confirmationDoesNotReplaceNetworkVerification();
     void missingResourcesAreRecreated();
     void changedAddressIsBorrowed_data();
@@ -644,7 +645,7 @@ void ReceiverNetworkTransactionTest::migrateBeforeOldLinkDown()
     next[2].value = QJsonObject{{"dev", "eth1"}};
     QVERIFY(network.apply(oldPlan).isEmpty());
     const auto active = network.values;
-    network.failAt = network.writes + 3; // 路由写后失败，旧网卡尚未关闭。
+    network.failAt = network.writes + 3; // 迁移写后失败，旧网卡尚未关闭。
     QVERIFY(network.apply(next).contains(QStringLiteral("已回滚")));
     QCOMPARE(network.values, active);
     network.failAt = -1;
@@ -665,6 +666,65 @@ QVector<ManagedNetworkResource> cardPlan(const QString &card)
     address.value = value;
     return {{"link", card, true}, address, {"route", "172.16.0.1", QJsonObject{{"dev", card}}}};
 }
+}
+
+void ReceiverNetworkTransactionTest::migrateLastAddressAndRoute()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"link:eth1", false}};
+    const auto original = network.values;
+    auto backend = network.backend();
+    const auto write = backend.write;
+    const auto oldPlan = cardPlan("eth0");
+    const auto newPlan = cardPlan("eth1");
+    const QString addressKey = "address:" + oldPlan[1].key;
+    const QString routeKey = "route:" + oldPlan[2].key;
+    backend.write = [&](const QString &kind, const QString &key, const QJsonValue &target) {
+        const auto oldCard = network.values.value(addressKey).toObject().value("dev").toString();
+        const auto error = write(kind, key, target);
+        // 本例每张卡最多一个 IPv4，移走最后一个地址会连带撤销该卡的旧路由。
+        if (kind == "address" && !oldCard.isEmpty() && target.toObject().value("dev") != oldCard
+            && network.values.value(routeKey).toObject().value("dev") == oldCard)
+            network.values.remove(routeKey);
+        return error;
+    };
+    const auto apply = [&](const QVector<ManagedNetworkResource> &desired) {
+        return ManagedNetworkTransaction::apply(desired, network.state, backend);
+    };
+    QVERIFY(apply(oldPlan).isEmpty());
+    const auto active = network.values;
+    network.verifyFails = true;
+    QVERIFY(apply(newPlan).contains(QStringLiteral("已回滚")));
+    QCOMPARE(network.values, active);
+    network.verifyFails = false;
+
+    // 从预检到实际迁出之间，外部策略可能改变。此时撤销已迁移的路由，保留新策略。
+    const QString externalKey = "route:203.0.113.7";
+    const QJsonObject externalRoute{{"dev", "eth0"}, {"protocol", "static"}};
+    backend.validateAddressMoves = [&](const QJsonArray &, const QJsonArray &) {
+        if (network.values.value(routeKey) != newPlan[2].value) return QString();
+        network.values.insert(externalKey, externalRoute);
+        return QStringLiteral("出现外部路由");
+    };
+    QVERIFY(apply(newPlan).contains(QStringLiteral("出现外部路由")));
+    auto withExternal = active;
+    withExternal.insert(externalKey, externalRoute);
+    QCOMPARE(network.values, withExternal);
+    network.values.remove(externalKey);
+    backend.validateAddressMoves = {};
+
+    network.crashAt = network.writes + 3;
+    QVERIFY_EXCEPTION_THROWN(apply(newPlan), std::runtime_error);
+    QCOMPARE(network.state.value("phase").toString(), QString("pending"));
+    network.crashAt = -1;
+    QVERIFY(apply(oldPlan).isEmpty());
+    QCOMPARE(network.values, active);
+    const auto error = apply(newPlan);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(network.values.value(addressKey), newPlan[1].value);
+    QCOMPARE(network.values.value(routeKey), newPlan[2].value);
+    QVERIFY(apply({}).isEmpty());
+    QCOMPARE(network.values, original);
 }
 
 void ReceiverNetworkTransactionTest::removedOldCardDoesNotBlock()
