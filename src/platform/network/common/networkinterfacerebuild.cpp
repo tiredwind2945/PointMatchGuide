@@ -89,6 +89,14 @@ QString NetworkInterfaceRebuild::targetsForPlan(const ReceiverNetworkPlan &plan,
         if (plan.directLink) {
             for (const auto &peer : leg.peers) {
                 const bool carrier = peer.interfaceName == leg.carrier;
+                if (plan.directIedOnly) {
+                    merge(peer.interfaceName, {{"ip", carrier ? leg.addresses.first() : QString()},
+                        {"mask", carrier ? leg.mask : QString()},
+                        {"addresses", carrier ? QJsonArray::fromStringList(leg.addresses) : QJsonArray{}},
+                        {"sources", QJsonArray::fromStringList(leg.addresses)},
+                        {"peers", QJsonArray{peer.ip}}, {"direct", true}, {"directIedOnly", true}});
+                    continue;
+                }
                 const auto ips = carrier ? leg.addresses : QStringList{peer.localIp};
                 merge(peer.interfaceName, {{"ip", peer.localIp}, {"mask", peer.localMask},
                     {"addresses", QJsonArray::fromStringList(ips)},

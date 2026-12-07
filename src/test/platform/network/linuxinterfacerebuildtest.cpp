@@ -21,6 +21,9 @@ struct Fake {
     bool wrongGatewayRoute = false;
     QString extraRouteDestination = "203.0.113.0/24";
     bool routesRestored = false, addressesRestored = false;
+    bool inactive = false, createdProfile = false, active = true, directRoute = false;
+    QString activationState = "30 (disconnected)";
+    QString profileName;
     QByteArray globalAddresses = R"([{"ifname":"eth0","addr_info":[]},{"ifname":"eth9","addr_info":[]}])";
     QByteArray manualAddressView, manualRouteView;
     QMap<QString, int> sysctls{{"net.ipv4.conf.all.arp_ignore", 0}, {"net.ipv4.conf.eth0.arp_ignore", 1},
@@ -42,7 +45,12 @@ struct Fake {
                 }
             }
             if (program == "nmcli") {
-                if (args.contains("GENERAL.CON-UUID")) return {true, uuid.toUtf8(), {}};
+                if (args.contains("GENERAL.CON-UUID")) return {true, active ? uuid.toUtf8() : QByteArray("--"), {}};
+                if (args.contains("GENERAL.TYPE")) return {true, "ethernet", {}};
+                if (args.contains("GENERAL.STATE")) return {true, activationState.toUtf8(), {}};
+                if (args.contains("UUID")) return {true, createdProfile ? uuid.toUtf8() : QByteArray{}, {}};
+                if (args.contains("connection.id")) return {true, profileName.toUtf8(), {}};
+                if (args.contains("connection.interface-name")) return {true, "eth0", {}};
                 if (args.value(0) == "-g") {
                     auto value = profile.value(args.value(1));
                     if (formatListsWithSpaces && (args.value(1) == "ipv4.addresses"
@@ -53,14 +61,30 @@ struct Fake {
                 if (args.value(0) == "connection" && args.value(1) == "modify") {
                     for (int i = 4; i + 1 < args.size(); i += 2) profile[args.at(i)] = args.at(i + 1);
                 }
+                if (args.startsWith("connection") && args.value(1) == "add") {
+                    uuid = args.value(args.indexOf("connection.uuid") + 1);
+                    profileName = args.value(args.indexOf("con-name") + 1);
+                    for (int i = args.indexOf("ipv4.method"); i >= 0 && i + 1 < args.size(); i += 2)
+                        profile[args.at(i)] = args.at(i + 1);
+                    createdProfile = true;
+                }
+                if (args.contains("delete")) {
+                    createdProfile = false;
+                    active = false;
+                }
+                if (args.contains("up")) active = true;
                 if (args.contains("up") && simulateChangedAutomaticRoute && profile.value("ipv4.method") == "auto")
                     extraRoute = true;
                 return {true, {}, {}};
             }
-            if (args.contains("link")) return {true, R"([{"ifname":"eth0","ifindex":3,"address":"02:00:00:00:00:01"}])", {}};
-            if (args.contains("route") && args.contains("flush")) extraRoute = false;
+            if (args.value(0) == "link" || (args.value(0) == "-j" && args.value(1) == "link"))
+                return {true, R"([{"ifname":"eth0","ifindex":3,"address":"02:00:00:00:00:01","link_type":"ether"}])", {}};
+            if (args.contains("route") && args.contains("flush")) { extraRoute = false; directRoute = false; }
+            if (args.contains("route") && args.contains("add")) directRoute = true;
             if (args.contains("route") && args.contains("show")) {
                 if (multiPath) return {true, R"([{"nexthops":[{}]}])", {}};
+                if (directRoute) return {true, R"([{"dst":"192.0.2.1","protocol":"static"}])", {}};
+                if (inactive && !active) return {true, "[]", {}};
                 if (profile.value("ipv4.method") == "manual" && !manualRouteView.isEmpty())
                     return {true, manualRouteView, {}};
                 if (profile.value("ipv4.method") == "manual" && profile.value("ipv4.routes").contains("192.0.2.1/32 192.0.2.254"))
@@ -83,6 +107,8 @@ struct Fake {
             if (args.contains("address") && args.contains("restore")) { addressesRestored = input == QByteArray("addresses\0", 10); return {addressesRestored, {}, {}}; }
             if (args.contains("route") && args.contains("restore")) { routesRestored = input == QByteArray("routes\0", 7); return {routesRestored, {}, {}}; }
             if (args.contains("address") && args.contains("show") && !args.contains("dev")) return {true, globalAddresses, {}};
+            if (args.contains("address") && args.contains("show") && ((inactive && !active) || profile.value("ipv4.method") == "disabled"))
+                return {true, "[]", {}};
             if (args.contains("address") && args.contains("show") && profile.value("ipv4.method") == "manual"
                 && !manualAddressView.isEmpty()) return {true, manualAddressView, {}};
             if (args.contains("address") && args.contains("show"))
@@ -141,7 +167,62 @@ private slots:
     void sharedNetworkPrefixes_data();
     void sharedNetworkPrefixes();
     void sharedNetworkPeerLimit();
+    void inactiveDirectCard_data();
+    void inactiveDirectCard();
 };
+void LinuxInterfaceRebuildTest::inactiveDirectCard_data()
+{
+    QTest::addColumn<bool>("carrier");
+    QTest::newRow("ied-carrier") << true;
+    QTest::newRow("route-only") << false;
+}
+void LinuxInterfaceRebuildTest::inactiveDirectCard()
+{
+    QFETCH(bool, carrier);
+    auto desired = target();
+    desired.configuration.insert("direct", true);
+    desired.configuration.insert("directIedOnly", true);
+    desired.configuration.insert("mask", carrier ? "255.255.255.255" : "");
+    if (!carrier) {
+        desired.configuration.insert("addresses", QJsonArray());
+        desired.configuration.insert("ip", "");
+    }
+    const auto makeBackend = [carrier](Fake &fake, QJsonObject &journal) {
+        fake.inactive = true;
+        fake.active = false;
+        if (carrier)
+            fake.manualAddressView = R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":32},{"family":"inet","local":"192.0.2.101","prefixlen":32}]}])";
+        auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        return backend;
+    };
+    QJsonObject journal;
+    Fake unavailable;
+    unavailable.activationState = "10 (unmanaged)";
+    auto backend = makeBackend(unavailable, journal);
+    const auto unavailableError = NetworkInterfaceRebuild::apply({desired}, journal, backend);
+    QVERIFY2(unavailableError.contains("空闲以太网卡"), qPrintable(unavailableError));
+    QVERIFY(!unavailable.createdProfile && !unavailable.active);
+    QVERIFY(journal.isEmpty());
+
+    Fake successful;
+    backend = makeBackend(successful, journal);
+    const auto error = NetworkInterfaceRebuild::apply({desired}, journal, backend);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(successful.createdProfile && successful.active);
+    QCOMPARE(successful.directRoute, !carrier);
+    QCOMPARE(successful.profile.value("ipv4.method"), carrier ? QString("manual") : QString("disabled"));
+    QCOMPARE(successful.profile.value("ipv4.addresses"), carrier ? QString("192.0.2.100/32,192.0.2.101/32") : QString());
+    QVERIFY(journal.isEmpty());
+
+    Fake failed;
+    failed.failContains = "route get";
+    backend = makeBackend(failed, journal);
+    const auto failure = NetworkInterfaceRebuild::apply({desired}, journal, backend);
+    QVERIFY2(failure.contains("已恢复原网络配置"), qPrintable(failure));
+    QVERIFY(!failed.createdProfile && !failed.active && !failed.directRoute);
+    QVERIFY(journal.isEmpty());
+}
 void LinuxInterfaceRebuildTest::sharedNetworkPrefixes_data()
 {
     QTest::addColumn<int>("bPrefix");

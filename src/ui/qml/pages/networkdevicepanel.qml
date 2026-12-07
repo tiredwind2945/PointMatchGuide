@@ -8,6 +8,7 @@ ColumnLayout {
     id: panel
     required property QtObject network
     required property QtObject colors
+    signal refreshInterfacesRequested()
     readonly property var f: network.fields
     property var validatedInputs: ({})
     function markValidated(key) {
@@ -261,7 +262,7 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Label { text: panel.server ? "接入方式" : "本机网络"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
-                    Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; implicitWidth: 36; implicitHeight: 36; leftPadding: 4; rightPadding: 4; font.pixelSize: 22; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.network.refreshInterfaces(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
+                    Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; implicitWidth: 36; implicitHeight: 36; leftPadding: 4; rightPadding: 4; font.pixelSize: 22; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.refreshInterfacesRequested(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
                     Ui.CheckBox {
                         objectName: "chk_network_show_inactive_interfaces"
                         visible: panel.network.interfaces.some(card => card.linkState === "disconnected")
@@ -355,18 +356,16 @@ ColumnLayout {
                         }
                     }
                 }
-                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "每台设备分别选择本机网卡并填写设备地址。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "为每台设备选择独立的下行网卡并填写设备地址；建立通道会替换下行网卡原有的 IPv4 地址和路由。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
             }
             GridLayout {
                 id: devicesGrid
                 objectName: "grid_network_devices"
                 property var advanced104ById: ({})
-                property var advanced61850ById: ({})
-                function toggleAdvanced(id, uplink) {
-                    const states = Object.assign({}, uplink ? advanced104ById : advanced61850ById)
+                function toggleAdvanced104(id) {
+                    const states = Object.assign({}, advanced104ById)
                     states[id] = !states[id]
-                    if (uplink) advanced104ById = states
-                    else advanced61850ById = states
+                    advanced104ById = states
                 }
                 Layout.fillWidth: true
                 columns: width > 800 && panel.network.devices.length > 1 ? 2 : 1
@@ -384,7 +383,6 @@ ColumnLayout {
                         readonly property bool requiredDevice: (panel.master || panel.station || panel.simulation)
                             && roleCount === 1 && !!device.enabled
                         readonly property bool advanced104: !!devicesGrid.advanced104ById[device.id]
-                        readonly property bool advanced61850: !!devicesGrid.advanced61850ById[device.id]
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
                         Layout.preferredWidth: devicesGrid.columns === 1 ? devicesGrid.width
                             : panel.station ? (devicesGrid.width - devicesGrid.columnSpacing) * (index % 2 === 0 ? 1.6 / 2.6 : 1 / 2.6)
@@ -472,7 +470,7 @@ ColumnLayout {
                                     } title: panel.master ? "主站对点模块 IP" : panel.station ? "远动机上行 IP" : "远动机 IP"; inputName: "le_network_device_104_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip104"; value: deviceCard.device.ip104 || ""; kind: "104" }
                                     LabeledCard { visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_uplink_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientCard"; value: deviceCard.device.clientCard || "" }
                                     LabeledInput { visible: panel.f.directLink; title: "本机 IP"; inputName: "le_network_device_uplink_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientIp"; value: deviceCard.device.clientIp || ""; kind: "clientIp" }
-                                    Action { objectName: "btn_network_device_advanced104_" + deviceCard.index; visible: panel.f.directLink; text: "104 " + (panel.station ? "上行" : "连接") + " · 掩码与网关  " + (deviceCard.advanced104 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced(deviceCard.device.id, true) }
+                                    Action { objectName: "btn_network_device_advanced104_" + deviceCard.index; visible: panel.f.directLink; text: "104 " + (panel.station ? "上行" : "连接") + " · 掩码与网关  " + (deviceCard.advanced104 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced104(deviceCard.device.id) }
                                     LabeledInput { visible: panel.f.directLink && deviceCard.advanced104; title: "子网掩码"; inputName: "le_network_device_uplink_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientMask"; value: deviceCard.device.clientMask || ""; kind: "mask" }
                                     LabeledInput { visible: panel.f.directLink && deviceCard.advanced104; title: "默认网关（选填）"; inputName: "le_network_device_uplink_gateway_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientGateway"; value: deviceCard.device.clientGateway || ""; kind: "clientGateway" }
                                 }
@@ -491,9 +489,6 @@ ColumnLayout {
                                         LabeledInput { visible: panel.f.dual; title: "B 网设备 IP"; inputName: "le_network_device_b_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ipB"; value: deviceCard.device.ipB || ""; kind: "receiver" }
                                     }
                                     LabeledCard { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "directInterface"; value: deviceCard.device.directInterface || "" }
-                                    Action { enabled: !!deviceCard.device.enabled && panel.canEdit; objectName: "btn_network_device_advanced61850_" + deviceCard.index; visible: panel.f.directLink; text: "61850 接入 · 掩码与网关  " + (deviceCard.advanced61850 ? "⌃" : "⌄"); flat: true; onClicked: devicesGrid.toggleAdvanced(deviceCard.device.id, false) }
-                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "子网掩码"; inputName: "le_network_device_local_mask_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "localMask"; value: deviceCard.device.localMask || ""; kind: "mask" }
-                                    LabeledInput { enabled: !!deviceCard.device.enabled; visible: panel.f.directLink && deviceCard.advanced61850; title: "默认网关（选填）"; deviceId: deviceCard.device.id; fieldKey: "gateway"; value: deviceCard.device.gateway || ""; kind: "clientGateway" }
                                 }
                             }
                             Item { Layout.fillHeight: true }

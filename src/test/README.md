@@ -18,6 +18,8 @@ QML 回归共享 `pmg_qml_workflow` 编译对象及 QRC，各测试只编译自�
 `qt6coretests.cmake` 的规则目标通过 `pmg_add_qt6_rule_test` 以 Qt Core/Test 为基础依赖，并链接 `qml.cmake` 中所属模块的共享实现；`pointtype`、`mmsreferenceindex`、`projectmode`、`pointmatchselection`、`stationremotecheckpolicy`、`simu104commandpolicy` 和 `powerpointmatching` 无需构建通用业务支撑库。包含 Store、导入或协议交互的回归继续复用 `pmg_qt6core_test_support`。
 `networkdhcpconfiguration`、`iec61850dualnetworkpolicy`、`iec61850networkvalidation` 和 `iec61850receiverconfig` 复用网络规则模块；网络规则额外链接 Qt Network，测试使用虚拟配置或注入的命令执行器，不修改实际网卡。`reportintegrity` 仅依赖 Qt Core/Test，以临时文件验证无覆盖发布、只读属性与失败撤回。
 
+`linuxinterfacerebuild` 使用模拟 NetworkManager 验证空闲 61850 网卡启用和失败恢复；`linuxinterfacerebuild_kernel` 在隔离网络命名空间用两条虚拟直连链路验证两台接收方可访问同一个 IED TCP 地址，且非承载网卡不分配 IPv4。
+
 `qmlnetwork` 覆盖站内模式未配置通道时默认启用 SNTP、保留已保存的开关、其他模式默认值不变，以及对时参数默认展开、手动收起和重载恢复；打开页面不写库、不启动服务。`channelconfigstoredualnetwork` 同时覆盖区分配置缺失、已保存及读取失败的结果。
 
 涉及真实 104 报文的 QML 用例注入独立网卡快照和模拟网络助手，不修改系统网卡；客户端绑定本机现有的非回环 IPv4，并连接本地 TCP 测试服务。运行环境须允许读取网卡地址和创建本地套接字。

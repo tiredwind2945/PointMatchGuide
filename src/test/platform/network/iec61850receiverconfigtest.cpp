@@ -28,6 +28,35 @@ class Iec61850ReceiverConfigTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void directIedOnlyUsesSelectedAddressesAndPeerRoutes()
+    {
+        auto config = exampleConfig();
+        config.directLink = true;
+        config.receivers.removeAt(1);
+        config.receivers[0].localIp = "203.0.113.90"; // 旧下行配置不参与新方案。
+        const QVector<Iec61850IedAddressRow> ieds{{"selected", "192.0.2.15", {}, true},
+                                                 {"ignored", "192.0.2.16", {}, false}};
+        ReceiverNetworkPlan plan;
+        const auto error = ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, false, ieds, &plan);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(plan.legs.first().addresses, QStringList{"192.0.2.15"});
+        QCOMPARE(plan.legs.first().mask, QString("255.255.255.255"));
+        const auto peers = plan.legs.first().peers;
+        QCOMPARE(peers.size(), 2);
+        QVERIFY(peers[0].localIp.isEmpty() && peers[1].localIp.isEmpty());
+        QCOMPARE(peers[1].interfaceName, QString("eth2"));
+        Iec61850TimeSyncConfig sync{true, "172.16.0.9", "eth2"};
+        QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(sync, &plan).isEmpty());
+        QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress(sync, plan), QString("192.0.2.15"));
+        ReceiverNetworkPlan decoded;
+        QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+        QVERIFY(decoded.directIedOnly);
+        QCOMPARE(decoded.legs.first().peers.last().interfaceName, QString("eth2"));
+        config.receivers[1].ip = "192.0.2.15";
+        QVERIFY(!ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, false, ieds, &decoded).isEmpty());
+        config.receivers[1].ip = "172.16.0.3";
+        QVERIFY(!ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, true, ieds, &decoded).isEmpty());
+    }
     void defaultsRespectMonitoringBackendSelection();
     void independent104Card();
     void singleReceiverDualAddressRoundTrip();

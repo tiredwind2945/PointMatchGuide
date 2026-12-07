@@ -41,6 +41,10 @@ ColumnLayout {
         const index = page.interfaceIndices[name]
         return index === undefined ? -1 : index
     }
+    function refreshInterfaceList() {
+        network.refreshInterfaces()
+        interfaceRefreshConfirmation.open()
+    }
     readonly property bool dualNetwork: f.dual
     onDualNetworkChanged: if (iedSearch) {
         iedSearchDelay.stop()
@@ -595,6 +599,7 @@ ColumnLayout {
             id: devicePanel
             anchors.fill: parent; anchors.margins: 12
             network: page.network; colors: page.colors
+            onRefreshInterfacesRequested: page.refreshInterfaceList()
         }
     }
     ScrollView {
@@ -1177,7 +1182,7 @@ ColumnLayout {
                                             Accessible.name: "刷新网卡"
                                             ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
                                             enabled: page.editServer
-                                            onClicked: page.network.refreshInterfaces()
+                                            onClicked: page.refreshInterfaceList()
                                             background: Rectangle {
                                                 radius: 6
                                                 color: refreshCards.down || refreshCards.hovered
@@ -1228,7 +1233,7 @@ ColumnLayout {
                                 Label {
                                     visible: page.f.directLink
                                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: 12
-                                    text: "每台启用设备使用不同网卡，并填写该网卡的本机 IP 和子网掩码；第一个启用设备的网卡承载 IED 服务地址。直连时不启用 SNTP；若需双网，请先切回交换机接入。"
+                                    text: "每台启用设备使用独立下行网卡。建立通道会替换所选下行网卡的旧 IPv4 和路由，无需预配置本机 IP。"
                                 }
                                 Repeater {
                                     model: page.receiverRows.length
@@ -1333,38 +1338,6 @@ ColumnLayout {
                                                             const cards = page.interfaceRows
                                                             if (selectedIndex >= 0 && selectedIndex < cards.length)
                                                                 page.network.setReceiver(index, "directInterface", cards[selectedIndex].name)
-                                                        }
-                                                    }
-                                                }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.preferredWidth: 1
-                                                    visible: page.f.directLink && page.f.directLinkSupported
-                                                    Label { text: "本机 IP"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetInput {
-                                                        objectName: "le_network_receiver_localIp_" + index
-                                                        onCard: true; Layout.fillWidth: true; implicitWidth: 100
-                                                        addressKind: "ip"; configuredAddress: receiver.localIp || ""
-                                                        placeholderText: "填写本机 IP"
-                                                        onTextEdited: page.network.setReceiverDraft(index, "localIp", text)
-                                                        onEditingFinished: {
-                                                            if (draftPending) page.network.setReceiver(index, "localIp", text)
-                                                            draftPending = false; editedLength = -1
-                                                        }
-                                                    }
-                                                }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.preferredWidth: 1
-                                                    visible: page.f.directLink && page.f.directLinkSupported
-                                                    Label { text: "子网掩码"; color: page.colors.muted; font.pixelSize: 13 }
-                                                    NetInput {
-                                                        objectName: "le_network_receiver_localMask_" + index
-                                                        onCard: true; Layout.fillWidth: true; implicitWidth: 100
-                                                        addressKind: "mask"; configuredAddress: receiver.localMask || ""
-                                                        placeholderText: "填写子网掩码"
-                                                        onTextEdited: page.network.setReceiverDraft(index, "localMask", text)
-                                                        onEditingFinished: {
-                                                            if (draftPending) page.network.setReceiver(index, "localMask", text)
-                                                            draftPending = false; editedLength = -1
                                                         }
                                                     }
                                                 }
@@ -1799,6 +1772,14 @@ ColumnLayout {
                 }
             }
         }
+    }
+    Ui.ThemedDialog {
+        id: interfaceRefreshConfirmation; objectName: "dlg_network_interfaces_refreshed"
+        parent: Overlay.overlay; colors: page.colors; modal: true
+        anchors.centerIn: parent; width: Math.min(400, parent.width - 32)
+        title: "刷新网卡"; standardButtons: Dialog.Ok; closePolicy: Popup.NoAutoClose
+        acceptObjectName: "btn_network_interfaces_refreshed_confirm"
+        contentItem: Label { objectName: "lbl_network_interfaces_refreshed"; text: "网卡列表已刷新。"; color: page.colors.ink; wrapMode: Text.Wrap }
     }
     Ui.ThemedDialog {
         id: stopConfirmation; objectName: "dlg_network_stop_confirmation"

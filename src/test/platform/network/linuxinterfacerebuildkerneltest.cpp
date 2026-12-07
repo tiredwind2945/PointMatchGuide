@@ -6,6 +6,8 @@
 #include <QJsonDocument>
 #include <QMap>
 #include <QProcess>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 #ifdef Q_OS_LINUX
 #include <unistd.h>
@@ -77,6 +79,39 @@ struct NamespaceNetwork {
             {"addresses", QJsonArray{"192.0.2.100", "192.0.2.101"}},
             {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
             {"peers", QJsonArray{"192.0.2.1"}}, {"direct", false}}};
+    }
+};
+
+// The test itself already runs in an isolated network namespace. These holders
+// put each side of the two direct cables in its own further namespace.
+struct ReceiverLink {
+    QProcess holder;
+    QString name, ip;
+    explicit ReceiverLink(const QString &name, const QString &ip) : name(name), ip(ip) {}
+    ~ReceiverLink() {
+        holder.closeWriteChannel();
+        if (holder.state() != QProcess::NotRunning && !holder.waitForFinished(2000)) {
+            holder.kill();
+            holder.waitForFinished(2000);
+        }
+    }
+    bool setUp()
+    {
+        holder.start("unshare", {"--net", "sh", "-c", "printf 'ready\\n'; exec cat"});
+        if (!holder.waitForReadyRead(3000) || holder.readLine().trimmed() != "ready") return false;
+        const auto pid = QString::number(holder.processId());
+        const auto peer = name + "rx";
+        const auto run = LinuxInterfaceRebuild::systemRunner();
+        return run("ip", {"link", "add", name, "type", "veth", "peer", "name", peer}, {}).ok
+            && run("ip", {"link", "set", peer, "netns", pid}, {}).ok
+            && run("ip", {"link", "set", name, "up"}, {}).ok
+            && QProcess::execute("nsenter", {"-t", pid, "-n", "ip", "link", "set", peer, "up"}) == 0
+            && QProcess::execute("nsenter", {"-t", pid, "-n", "ip", "address", "add", ip + "/24", "dev", peer}) == 0;
+    }
+    void startProbe(quint16 port, QProcess *process) const
+    {
+        process->start("nsenter", {"-t", QString::number(holder.processId()), "-n",
+            QCoreApplication::applicationFilePath(), "--tcp-probe", QString::number(port)});
     }
 };
 }
@@ -164,6 +199,57 @@ private slots:
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(journal.isEmpty());
     }
+    void bothReceiversReachOneIedWithoutLocalCardAddresses()
+    {
+        ReceiverLink firstLink("pmgtest0", "192.0.2.21"), secondLink("pmgtest1", "192.0.2.22");
+        QVERIFY(firstLink.setUp()); QVERIFY(secondLink.setUp());
+        NamespaceNetwork first, second;
+        second.card = secondLink.name;
+        second.uuid = "11111111-2222-3333-4444-555555555556";
+        first.profile["ipv4.method"] = second.profile["ipv4.method"] = "disabled";
+        const auto firstRun = first.runner(), secondRun = second.runner();
+        auto runner = [&](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+            if (program != "nmcli") return first.system(program, args, input);
+            return args.contains(second.card) || args.contains(second.uuid)
+                ? secondRun(program, args, input) : firstRun(program, args, input);
+        };
+        auto config = Iec61850ReceiverConfigPolicy::defaults();
+        config.directLink = true;
+        config.receivers[0].directInterface = first.card; config.receivers[0].ip = firstLink.ip;
+        config.receivers[1].directInterface = second.card; config.receivers[1].ip = secondLink.ip;
+        ReceiverNetworkPlan plan;
+        auto error = ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, false,
+            {{"ied", "192.0.2.100", {}, true}}, &plan);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVector<NetworkInterfaceRebuild::Target> targets;
+        error = NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        auto backend = LinuxInterfaceRebuild::backend(runner);
+        QJsonObject journal;
+        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(journal.isEmpty());
+        const auto carrier = first.ip({"-j", "-4", "address", "show", "dev", first.card});
+        const auto other = second.ip({"-j", "-4", "address", "show", "dev", second.card});
+        QVERIFY(carrier.ok && carrier.output.contains("\"local\":\"192.0.2.100\""));
+        QVERIFY(other.ok && !other.output.contains("\"family\":\"inet\""));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress("192.0.2.100")));
+        for (const auto *link : {&secondLink, &firstLink}) {
+            QProcess receiver;
+            link->startProbe(server.serverPort(), &receiver);
+            QVERIFY(receiver.waitForStarted());
+            QVERIFY(server.waitForNewConnection(3000));
+            auto *peer = server.nextPendingConnection();
+            QVERIFY(peer);
+            QCOMPARE(peer->peerAddress(), QHostAddress(link->ip));
+            QCOMPARE(peer->write("IED", 3), 3);
+            QVERIFY(peer->waitForBytesWritten(2000) || peer->bytesToWrite() == 0);
+            QVERIFY(receiver.waitForFinished(4000));
+            QCOMPARE(receiver.exitCode(), 0);
+        }
+    }
     void migratesAddressBetweenSelectedCardsAndRollsBack()
     {
         NamespaceNetwork first, second;
@@ -218,6 +304,13 @@ int main(int argc, char **argv)
     if (ownLength <= 0 || !parent.startsWith("net:[") || !parent.endsWith(']')
         || QByteArray(own, int(ownLength)) == parent) return 77;
     QCoreApplication app(argc, argv);
+    const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "--tcp-probe") {
+        QTcpSocket socket;
+        socket.connectToHost(QHostAddress("192.0.2.100"), args[2].toUShort());
+        if (!socket.waitForConnected(2000) || (!socket.bytesAvailable() && !socket.waitForReadyRead(2000))) return 1;
+        return socket.readAll() == "IED" ? 0 : 1;
+    }
     LinuxInterfaceRebuildKernelTest test;
     return QTest::qExec(&test, argc, argv);
 #else

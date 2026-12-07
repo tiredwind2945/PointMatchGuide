@@ -402,33 +402,45 @@ private slots:
         QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
         QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
         NetworkInterfaceInfo card; card.name = "eth1"; card.ip = "192.0.2.10"; card.netmask = "255.255.255.0";
+        NetworkInterfaceInfo uplink; uplink.name = "eth104"; uplink.ip = "198.51.100.10"; uplink.netmask = "255.255.255.0";
         int reads = 0;
-        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [&] {
-            ++reads; return QVector<NetworkInterfaceInfo>{card};
-        });
+        QJsonObject request;
+        NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
+            [&](QProcess *process, const QString &path) {
+                QFile file(path);
+                if (file.open(QIODevice::ReadOnly)) request = QJsonDocument::fromJson(file.readAll()).object();
+                process->start("/bin/sh", {"-c", "printf '%s\\n' '{\"event\":\"combinedStage\",\"stage\":\"104\"}'; read reply; exit 1"});
+            }, [&] { ++reads; return QVector<NetworkInterfaceInfo>{card, uplink}; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(network.ready() && !network.parametersFrozen());
-        network.setChannel(0, true, "127.0.0.1");
         network.setField("sync", false); network.setField("directLink", true);
-        network.setReceiver(0, "ip", "192.0.2.21"); network.setReceiver(0, "directInterface", "eth1");
-        if (network.receivers().size() > 1) network.setReceiver(1, "enabled", "false");
+        for (const auto &entry : network.devices()) {
+            const auto device = entry.toMap();
+            const auto id = device.value("id").toString();
+            if (device.value("role") == "master") {
+                network.setDeviceField(id, "clientCard", uplink.name);
+                network.setDeviceField(id, "ip104", "198.51.100.21");
+            } else if (device.value("role") == "remote") {
+                network.setDeviceField(id, "ip", "192.0.2.21");
+                network.setDeviceField(id, "directInterface", card.name);
+            }
+        }
         QSignalSpy started(&network, &NetworkPageState::serviceStartupStarted);
         QSignalSpy invalid(&network, &NetworkPageState::configurationInvalid);
         reads = 0; network.establishChannels();
         QVERIFY(accounts->pending()); QCOMPARE(reads, 1); QCOMPARE(started.size(), 0);
-        card.ip.clear(); accounts->confirmOperation(password());
+        card.name = "eth-absent"; accounts->confirmOperation(password());
         QTRY_COMPARE(invalid.size(), 1);
-        QVERIFY(!network.busy()); QCOMPARE(started.size(), 0); QVERIFY(network.preview().isEmpty());
-        card.ip = "192.0.2.10"; reads = 0; network.establishChannels();
-        QVERIFY(accounts->pending()); QCOMPARE(reads, 1);
-        card.ip = "192.0.2.30"; accounts->confirmOperation(password());
-        QTRY_COMPARE(started.size(), 1); QTRY_VERIFY(!network.busy());
         QCOMPARE(reads, 2);
-        QVERIFY2(!network.preview().isEmpty(), qPrintable(network.serverMessage()));
+        QVERIFY(!network.busy()); QCOMPARE(started.size(), 0); QVERIFY(request.isEmpty());
+        card.name = "eth1"; reads = 0; network.establishChannels();
+        QVERIFY(accounts->pending()); QCOMPARE(reads, 1);
+        card.ip.clear(); accounts->confirmOperation(password());
+        QTRY_COMPARE(started.size(), 1); QTRY_VERIFY(!network.busy());
+        QVERIFY2(request.value("combined").toBool(), qPrintable(network.message()));
         const auto saved = ChannelConfigRepository::read(fixture.directory.path()); QVERIFY(saved.error.isEmpty());
         const auto carrier = QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8()).object().value("directCarrier").toObject();
-        QCOMPARE(carrier.value("ip").toString(), QString("192.0.2.30"));
-        network.confirmNetwork(false);
+        QCOMPARE(carrier.value("ip").toString(), network.ieds().first().toMap().value("ip").toString());
     }
 #endif
 

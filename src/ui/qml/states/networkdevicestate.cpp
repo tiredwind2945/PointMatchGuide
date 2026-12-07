@@ -140,9 +140,6 @@ void NetworkPageState::projectDevices(bool notify)
             receiver.ipB = row.value("ipB").toString().trimmed();
             receiver.directInterface = row.value("directInterface").toString().trimmed();
             receiver.enabled = row.value("enabled").toBool();
-            receiver.localIp = row.value("localIp").toString().trimmed();
-            receiver.localMask = row.value("localMask").toString().trimmed();
-            receiver.localGateway = row.value("gateway").toString().trimmed();
             m_receivers.receivers.append(receiver);
         }
     }
@@ -177,12 +174,12 @@ QString NetworkPageState::receiverNetworkForSave() const
     const auto carrierObject = carrier.toObject();
     bool carrierMatches = false;
     for (const auto &receiver : m_receivers.receivers) {
-        if (receiver.enabled && !receiver.directInterface.isEmpty()
+        if (!receiver.enabled) continue;
+        carrierMatches = !receiver.directInterface.isEmpty()
             && receiver.directInterface == carrierObject.value("interface").toString()
-            && !receiver.localIp.isEmpty() && receiver.localIp == carrierObject.value("ip").toString()
-            && !receiver.localMask.isEmpty() && receiver.localMask == carrierObject.value("mask").toString()) {
-            carrierMatches = true; break;
-        }
+            && !carrierObject.value("ip").toString().isEmpty()
+            && carrierObject.value("mask").toString() == "255.255.255.255";
+        break;
     }
     const QSet<QString> previousIeds(m_config.server.selectedIeds.cbegin(), m_config.server.selectedIeds.cend());
     const QSet<QString> selectedIeds(m_selectedIeds.cbegin(), m_selectedIeds.cend());
@@ -265,14 +262,12 @@ void NetworkPageState::updateDeviceField(const QString &id, const QString &key, 
                 candidate.insert("iedCarrier", false); m_devices[other] = candidate;
             }
         }
-        if (key == "directInterface" || key == "clientCard") {
-            const auto ipKey = key == "directInterface" ? "localIp" : "clientIp";
-            const auto maskKey = key == "directInterface" ? "localMask" : "clientMask";
+        if (key == "clientCard") {
             for (const auto &entry : m_interfaces) {
                 const auto card = entry.toMap();
                 if (card.value("name").toString() != value.toString()) continue;
-                row.insert(ipKey, card.value("ip"));
-                row.insert(maskKey, card.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : card.value("mask"));
+                row.insert("clientIp", card.value("ip"));
+                row.insert("clientMask", card.value("mask").toString().isEmpty() ? QStringLiteral("255.255.255.0") : card.value("mask"));
                 break;
             }
         }

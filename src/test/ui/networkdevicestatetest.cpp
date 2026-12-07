@@ -255,12 +255,13 @@ private slots:
         ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_point_match"));
         QSqlQuery query(fixture.db);
         QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
-        NetworkInterfaceInfo down; down.name = "down0"; down.ip = "192.0.2.10"; down.netmask = "255.255.255.0";
+        NetworkInterfaceInfo down; down.name = "down0";
+        NetworkInterfaceInfo alternate; alternate.name = "down1";
         NetworkInterfaceInfo up; up.name = "up0"; up.ip = "198.51.100.10"; up.netmask = "255.255.255.0";
         ImportPageState imports;
         NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
             [](QProcess *process, const QString &) { process->start("/bin/false", {}); },
-            [=] { return QVector<NetworkInterfaceInfo>{up, down}; });
+            [=] { return QVector<NetworkInterfaceInfo>{up, down, alternate}; });
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !state.busy());
         state.setField("directLink", true); state.setField("sync", false);
@@ -272,8 +273,6 @@ private slots:
         }
         QVERIFY(!remote.isEmpty()); QVERIFY(!master.isEmpty());
         state.setDeviceField(remote, "directInterface", "down0");
-        state.setDeviceField(remote, "localIp", "192.0.2.10");
-        state.setDeviceField(remote, "localMask", "255.255.255.0");
         state.setDeviceField(remote, "ip", "192.0.2.21");
         state.setDeviceField(master, "clientCard", "up0");
         state.setDeviceField(master, "clientIp", "198.51.100.10");
@@ -292,10 +291,10 @@ private slots:
         QCOMPARE(readCarrier(), carrier);
         state.connect104(); QTRY_COMPARE(saved.size(), 2); QTRY_VERIFY(!state.busy());
         QCOMPARE(readCarrier(), carrier);
-        state.setDeviceField(remote, "localIp", "192.0.2.30");
+        state.setDeviceField(remote, "directInterface", "down1");
         QVERIFY(state.applyConfigurationDraft(state.configurationDraft())); QTRY_COMPARE(saved.size(), 3);
         QVERIFY(readCarrier().isEmpty());
-        state.setDeviceField(remote, "localIp", "192.0.2.10");
+        state.setDeviceField(remote, "directInterface", "down0");
         state.startServer(); QTRY_VERIFY(!state.busy()); QVERIFY(!state.preview().isEmpty()); state.confirmNetwork(false);
         QVERIFY(!readCarrier().isEmpty());
         state.toggleAllIeds(); QVERIFY(state.applyConfigurationDraft(state.configurationDraft()));

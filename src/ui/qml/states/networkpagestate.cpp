@@ -1697,10 +1697,8 @@ QString NetworkPageState::prepareServer()
     if (!configError.isEmpty()) return configError;
     m_receivers.switchInterface = s.netcard; m_receivers.switchInterfaceB = s.netcardB;
     const bool useB = s.netType == "B";
-    Iec61850NetworkSettings networkA{s.netcard, s.localIp, s.localMask, s.localGateway};
-    Iec61850NetworkSettings networkB{s.netcardB, s.localIpB, s.localMaskB, s.localGatewayB};
-    constexpr bool rebuildInterfaces = true;
-    QVector<Iec61850NetworkSettings> directNetworks;
+    const Iec61850NetworkSettings networkA{s.netcard, s.localIp, s.localMask, s.localGateway};
+    const Iec61850NetworkSettings networkB{s.netcardB, s.localIpB, s.localMaskB, s.localGatewayB};
     if (m_receivers.directLink) {
         const auto cards = NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader());
         for (const auto &receiver : m_receivers.receivers) {
@@ -1708,12 +1706,7 @@ QString NetworkPageState::prepareServer()
             const auto name = receiver.directInterface.trimmed();
             const auto found = std::find_if(cards.cbegin(), cards.cend(), [&](const auto &card) { return card.name == name; });
             if (found == cards.cend()) return receiver.name + QStringLiteral("：请选择存在的直连网卡。");
-            const Iec61850NetworkSettings network{name, receiver.localIp, receiver.localMask, receiver.localGateway};
-            const auto error = Iec61850NetworkValidation::validate(network);
-            if (!error.isEmpty()) return receiver.name + QStringLiteral(" 本机网络：") + error;
-            if (directNetworks.isEmpty()) directNetworks.append(network);
         }
-        if (directNetworks.isEmpty()) return QStringLiteral("请至少启用一个接收方。");
     }
     QVector<Iec61850IedAddressRow> rows;
     QVector<Iec61850ServiceEndpoint> endpoints;
@@ -1730,35 +1723,12 @@ QString NetworkPageState::prepareServer()
     if (endpoints.isEmpty()) return QStringLiteral("所选 IED 没有服务 IP，请核对 SCD 中的地址。");
     auto error = Iec61850DualNetworkPolicy::validateBindings(endpoints, s.dualNetworkEnabled);
     if (!error.isEmpty()) return error;
-    if (m_receivers.directLink) {
-        Iec61850NetworkSettings match;
-        bool matched = false;
-        QString firstError;
-        for (const auto &network : directNetworks) {
-            ReceiverNetworkPlan candidate;
-            const auto candidateError = ReceiverNetworkPlanPolicy::build(m_receivers,
-                useB ? networkA : network, useB ? network : networkB,
-                useB, s.dualNetworkEnabled, rows, &candidate, rebuildInterfaces);
-            if (!candidateError.isEmpty()) {
-                if (firstError.isEmpty()) firstError = candidateError;
-                continue;
-            }
-            match = network;
-            m_plan = candidate;
-            matched = true;
-            break;
-        }
-        if (!matched) {
-            if (directNetworks.size() == 1) return firstError;
-            return QStringLiteral("当前配置无法使用直连承载网卡 %1 的任何 IPv4 地址及掩码：%2")
-                .arg(directNetworks.first().netcard, firstError);
-        }
-        if (useB) networkB = match; else networkA = match;
-    } else {
-        error = ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB,
-            useB, s.dualNetworkEnabled, rows, &m_plan, rebuildInterfaces);
-        if (!error.isEmpty()) return error;
-    }
+    if (m_receivers.directLink && s.dualNetworkEnabled)
+        return QStringLiteral("IEC 61850 A/B 双网仅支持交换机接入。");
+    error = m_receivers.directLink
+        ? ReceiverNetworkPlanPolicy::buildDirectIedOnly(m_receivers, useB, rows, &m_plan)
+        : ReceiverNetworkPlanPolicy::build(m_receivers, networkA, networkB, useB, s.dualNetworkEnabled, rows, &m_plan, true);
+    if (!error.isEmpty()) return error;
     if (channel104Supported() && m_receivers.directLink)
         for (const auto &network : clientNetworkSettings()) m_plan.reserved104Interfaces.append(network.netcard.trimmed());
     error = ReceiverNetworkPlanPolicy::validate(m_plan);
@@ -1770,11 +1740,10 @@ QString NetworkPageState::prepareServer()
     if (!error.isEmpty()) return error;
     s.selectedIeds = m_selectedIeds; s.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(m_receivers);
     if (m_receivers.directLink) {
-        const auto &network = useB ? networkB : networkA;
+        const auto &leg = m_plan.legs.first();
         auto config = QJsonDocument::fromJson(s.receiverNetworkJson.toUtf8()).object();
         config.insert(QStringLiteral("directCarrier"), QJsonObject{
-            {"leg", useB ? QStringLiteral("B") : QStringLiteral("A")},
-            {"interface", network.netcard}, {"ip", network.ip}, {"mask", network.mask}});
+            {"leg", leg.name}, {"interface", leg.carrier}, {"ip", leg.addresses.first()}, {"mask", leg.mask}});
         s.receiverNetworkJson = QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact));
     }
     m_config.scdChanged = false;

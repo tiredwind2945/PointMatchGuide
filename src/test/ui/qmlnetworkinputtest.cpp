@@ -1820,9 +1820,11 @@ private slots:
         QTRY_COMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
         QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 3);
         QVERIFY(card->property("displayText").toString().contains("未连接或未启用"));
-        interfaces[0].linkState = NetworkLinkState::Connected; state.refreshInterfaces();
+        interfaces[0].linkState = NetworkLinkState::Connected;
+        QVERIFY(page.click(page.item("btn_network_refresh_devices")));
         QTRY_COMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
         QTRY_VERIFY(card->property("displayText").toString().contains("已连接"));
+        QVERIFY(page.click(page.item("btn_network_interfaces_refreshed_confirm")));
         interfaces.removeFirst(); state.refreshInterfaces();
         QTRY_COMPARE(card->property("displayText").toString(), QString("eth-off · 网卡未找到"));
         QCOMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
@@ -1840,9 +1842,25 @@ private slots:
         auto *direct = page.item("btn_network_access_direct_new"); QVERIFY(direct);
         auto *switchAccess = page.item("btn_network_access_switch_new"); QVERIFY(switchAccess);
         QVERIFY(page.item("btn_network_single_new")); QVERIFY(page.item("btn_network_dual_new"));
+        auto *dialog = page.window->findChild<QObject *>("dlg_network_interfaces_refreshed");
+        QVERIFY(!dialog || !dialog->property("visible").toBool());
         auto verifyRefresh = [&] {
+            if (QTest::currentTestFailed()) return;
             QVERIFY(refresh->isVisible() && refresh->isEnabled());
             const auto before = page.network->devices(); QVERIFY(page.click(refresh));
+            QVERIFY(dialog);
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            auto *message = page.item("lbl_network_interfaces_refreshed"); QVERIFY(message && message->isVisible());
+            QCOMPARE(message->property("text").toString(), QString("网卡列表已刷新。"));
+            auto *confirm = page.item("btn_network_interfaces_refreshed_confirm"); QVERIFY(confirm && confirm->isVisible());
+            QCOMPARE(confirm->property("text").toString(), QString("确定"));
+            QTRY_VERIFY(confirm->hasActiveFocus());
+            QTest::keyClick(page.window, Qt::Key_Escape);
+            QVERIFY(dialog->property("opened").toBool());
+            QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier, QPoint(4, page.window->height() / 2));
+            QVERIFY(dialog->property("opened").toBool());
+            QVERIFY(page.click(confirm));
+            QTRY_VERIFY(!dialog->property("visible").toBool());
             QCOMPARE(page.network->devices(), before);
         };
         QVERIFY(page.item("btn_network_single_new")->isVisible() && page.item("btn_network_dual_new")->isVisible()); verifyRefresh();
@@ -1892,10 +1910,8 @@ private slots:
         QVERIFY(query.exec("UPDATE project SET point_match_mode='sequence_forwarding'"));
         QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10)"));
         ImportPageState imports;
-        NetworkInterfaceInfo first; first.name = "test-a"; first.ip = "192.0.2.100";
-        first.netmask = "255.255.255.0"; first.valid = true;
-        NetworkInterfaceInfo second; second.name = "test-b"; second.ip = "198.51.100.100";
-        second.netmask = "255.255.255.0"; second.valid = true;
+        NetworkInterfaceInfo first; first.name = "test-a";
+        NetworkInterfaceInfo second; second.name = "test-b";
         int attempts = 0;
         NetworkPageState network(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
             [&](QProcess *, const QString &) { ++attempts; },
@@ -1916,8 +1932,10 @@ private slots:
         QVERIFY(saved.error.isEmpty());
         Iec61850ReceiverConfig decoded;
         QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &decoded));
-        QCOMPARE(decoded.receivers[0].localIp, first.ip);
-        QCOMPARE(decoded.receivers[1].localIp, second.ip);
+        QCOMPARE(decoded.receivers[0].directInterface, first.name);
+        QCOMPARE(decoded.receivers[1].directInterface, second.name);
+        QVERIFY(decoded.receivers[0].localIp.isEmpty() && decoded.receivers[1].localIp.isEmpty());
+        QVERIFY(network.preview().contains("198.51.100.21/32 → 直达 test-b"));
         network.confirmNetwork(false);
     }
     void directCardSelectionSurvivesFailedEstablish()
@@ -1945,19 +1963,13 @@ private slots:
         select("cmb_network_device_card_0", 0); select("cmb_network_device_card_1", 1);
         QCOMPARE(state.devices()[0].toMap().value("directInterface").toString(), QString("eth1"));
         QCOMPARE(state.devices()[1].toMap().value("directInterface").toString(), QString("eth2"));
-        QVERIFY(page.click(page.item("btn_network_device_advanced61850_0")));
-        auto *mask0 = page.item("le_network_device_local_mask_0"); QVERIFY(mask0 && mask0->isVisible());
-        QCOMPARE(mask0->property("text").toString(), QString("255.255.255.0"));
-        QVERIFY(page.type(mask0, "255.255.255.128"));
-        QTest::keyClick(page.window, Qt::Key_Tab);
-        QTRY_COMPARE(state.devices()[0].toMap().value("localMask").toString(), QString("255.255.255.128"));
-        QTRY_VERIFY(page.item("le_network_device_local_mask_0") && page.item("le_network_device_local_mask_0")->isVisible());
+        QVERIFY(!page.item("btn_network_device_advanced61850_0"));
+        QVERIFY(!page.item("le_network_device_local_mask_0"));
+        QVERIFY(page.item("le_network_device_uplink_ip_0")->isVisible());
         QVERIFY(page.click(page.item("btn_network_device_advanced104_0")));
         QTRY_VERIFY(page.item("le_network_device_uplink_mask_0") && page.item("le_network_device_uplink_mask_0")->isVisible());
         state.setDeviceField(firstId, "ip104", "192.0.2.23");
-        QTRY_VERIFY(page.item("le_network_device_local_mask_0") && page.item("le_network_device_local_mask_0")->isVisible());
         QTRY_VERIFY(page.item("le_network_device_uplink_mask_0") && page.item("le_network_device_uplink_mask_0")->isVisible());
-        state.setDeviceField(secondId, "localIp", "198.51.100.20"); state.setDeviceField(secondId, "localMask", "255.255.255.128");
         NetworkInterfaceInfo added; added.name = "eth0"; interfaces.prepend(added); state.refreshInterfaces();
         auto *card0 = page.item("cmb_network_device_card_0"); auto *card1 = page.item("cmb_network_device_card_1"); QVERIFY(card0 && card1);
         QTRY_COMPARE(card0->property("currentIndex").toInt(), 1); QTRY_COMPARE(card1->property("currentIndex").toInt(), 2);
@@ -1968,8 +1980,9 @@ private slots:
         QTRY_COMPARE(card0->property("currentIndex").toInt(), 1); QTRY_COMPARE(card1->property("currentIndex").toInt(), 0);
         interfaces = {first, second, client}; state.refreshInterfaces();
         QTRY_COMPARE(card0->property("currentIndex").toInt(), 0); QTRY_COMPARE(card1->property("currentIndex").toInt(), 1);
+        state.setDeviceField(secondId, "ip", "192.0.2.21");
         state.startServer();
-        QTRY_VERIFY2(state.serverMessage().contains("本机 IPv4 地址不能为空"), qPrintable(state.serverMessage()));
+        QTRY_VERIFY2(state.serverMessage().contains("重复"), qPrintable(state.serverMessage()));
         QCOMPARE(state.devices()[0].toMap().value("directInterface").toString(), QString("eth1"));
         QCOMPARE(state.devices()[1].toMap().value("directInterface").toString(), QString("eth2"));
         QVERIFY(card0->property("displayText").toString().startsWith(QString("eth1 · ")));

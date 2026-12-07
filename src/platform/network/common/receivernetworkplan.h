@@ -13,7 +13,7 @@ struct ReceiverNetworkLeg {
     QString name;
     QString carrier;
     QString mask;
-    QStringList addresses; // 首项为本机地址，其余为选中的 IED 地址。
+    QStringList addresses; // 交换机首项为本机地址；IED 直连仅包含选中的 IED 地址。
     QVector<ReceiverNetworkPeer> peers;
     QString gateway; // 仅整卡重建的交换机网络支持默认网关。
     bool routeViaGateway = false;
@@ -22,15 +22,18 @@ struct ReceiverNetworkPlan {
     bool directLink = false; // 仅单网允许直连；双网固定为交换机接入。
     // 独立装置模拟器只管理本机/IED 服务地址，不生成接收方回程路由。
     bool serviceOnly = false;
-    bool rebuildInterfaces = false; // 显式请求整卡重建；当前平台执行器尚不支持。
+    bool rebuildInterfaces = false; // 显式请求整卡重建。
     QString reserved104Interface;
     QVector<ReceiverNetworkLeg> legs;
     QJsonArray approvedMoves; // 单次请求的用户确认，不保存到工程配置；助手仍逐项匹配实际快照。
     QStringList reserved104Interfaces; // 多个 104 通道的保留网卡。
+    bool directIedOnly = false; // 承载卡配置 IED /32，其余直连卡只有接收方回程路由。
 };
 struct Iec61850NetworkApplyRequest;
 
 namespace ReceiverNetworkPlanPolicy {
+QString buildDirectIedOnly(const Iec61850ReceiverConfig &receivers, bool useB,
+                           const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
 QString build(const Iec61850ReceiverConfig &receivers,
               const Iec61850NetworkSettings &networkA,
               const Iec61850NetworkSettings &networkB, bool useB, bool dualNetwork,

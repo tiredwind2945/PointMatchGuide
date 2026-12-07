@@ -724,8 +724,8 @@ private slots:
     {
         ProjectFixture fixture; QVERIFY(configure(fixture));
         QVector<NetworkInterfaceInfo> interfaces;
-        NetworkInterfaceInfo first; first.name = "eth1"; first.ip = "192.0.2.10"; first.netmask = "255.255.255.0";
-        NetworkInterfaceInfo second; second.name = "eth2"; second.ip = "192.0.2.20"; second.netmask = "255.255.255.0";
+        NetworkInterfaceInfo first; first.name = "eth1";
+        NetworkInterfaceInfo second; second.name = "eth2";
         NetworkInterfaceInfo uplink; uplink.name = "eth104"; uplink.ip = "198.51.100.10"; uplink.netmask = "255.255.255.0";
         interfaces << first << second << uplink;
         ImportPageState imports;
@@ -740,26 +740,20 @@ private slots:
         QVERIFY(setDeviceReceiver(&state, 1, "ip", "192.0.2.22")); QVERIFY(setDeviceReceiver(&state, 1, "directInterface", "eth2"));
         state.setField("directLink", true);
 
-        // Missing and stale selections, as well as unconfigured addresses, cannot start a plan.
+        // Missing or stale selections still fail even though old addresses are not required.
         setDeviceReceiver(&state, 0, "directInterface", ""); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("直连网卡"));
         setDeviceReceiver(&state, 0, "directInterface", "missing0"); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("直连网卡"));
         setDeviceReceiver(&state, 0, "directInterface", "eth1");
-        setDeviceReceiver(&state, 0, "localIp", ""); state.startServer();
-        QVERIFY(state.preview().isEmpty());
-        QVERIFY(state.serverMessage().contains("本机 IPv4 地址不能为空。"));
-        setDeviceReceiver(&state, 0, "localIp", first.ip); setDeviceReceiver(&state, 0, "localMask", "255.0.255.0"); state.startServer();
-        QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("掩码"));
-        setDeviceReceiver(&state, 0, "localMask", first.netmask);
         setDeviceReceiver(&state, 0, "enabled", "false"); setDeviceReceiver(&state, 1, "enabled", "false"); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(state.serverMessage().contains("启用"));
         setDeviceReceiver(&state, 0, "enabled", "true"); setDeviceReceiver(&state, 1, "enabled", "true");
 
-        // Each active peer needs its own card and must share the selected carrier subnet.
+        // Each active peer needs its own card and a distinct address.
         setDeviceReceiver(&state, 1, "directInterface", "eth1"); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(!state.serverMessage().isEmpty());
-        setDeviceReceiver(&state, 1, "directInterface", "eth2"); setDeviceReceiver(&state, 1, "ip", "198.51.100.22"); state.startServer();
+        setDeviceReceiver(&state, 1, "directInterface", "eth2"); setDeviceReceiver(&state, 1, "ip", "192.0.2.21"); state.startServer();
         QVERIFY(state.preview().isEmpty()); QVERIFY(!state.serverMessage().isEmpty());
         setDeviceReceiver(&state, 1, "ip", "192.0.2.22");
 
@@ -776,8 +770,8 @@ private slots:
                                  .object().value("directCarrier").toObject();
         QCOMPARE(carrier.value("leg").toString(), QString("A"));
         QCOMPARE(carrier.value("interface").toString(), QString("eth1"));
-        QCOMPARE(carrier.value("ip").toString(), QString("192.0.2.10"));
-        QCOMPARE(carrier.value("mask").toString(), QString("255.255.255.0"));
+        QCOMPARE(carrier.value("ip").toString(), state.ieds().first().toMap().value("ip").toString());
+        QCOMPARE(carrier.value("mask").toString(), QString("255.255.255.255"));
         Iec61850ReceiverConfig config;
         QVERIFY(Iec61850ReceiverConfigPolicy::decode(saved.server.receiverNetworkJson, &config));
         QVERIFY(config.directLink); QCOMPARE(config.receivers.size(), 2);
@@ -823,21 +817,17 @@ private slots:
         setDeviceReceiver(&state, 0, "directInterface", "eth1");
         setDeviceReceiver(&state, 1, "directInterface", "eth2");
 
-        // Explicit per-card values, not the order of existing system addresses, determine the plan.
+        // Only the selected IEDs determine the service addresses, not existing card addresses.
         const auto remote = deviceForIndex(&state, "channelIndex", 0); QVERIFY(!remote.isEmpty());
         state.setDeviceField(remote, "clientCard", "eth104");
-        setDeviceReceiver(&state, 0, "localIp", subnet + "10");
-        setDeviceReceiver(&state, 0, "localMask", "255.255.255.0");
-        setDeviceReceiver(&state, 1, "localIp", subnet + "200");
-        setDeviceReceiver(&state, 1, "localMask", "255.255.255.0");
         state.startServer(); QTRY_VERIFY(!state.busy());
         QVERIFY2(!state.preview().isEmpty(), qPrintable(state.serverMessage()));
         const auto saved = ChannelConfigRepository::read(fixture.directory.path());
         QVERIFY(saved.error.isEmpty());
         const auto selected = QJsonDocument::fromJson(saved.server.receiverNetworkJson.toUtf8())
                                   .object().value("directCarrier").toObject();
-        QCOMPARE(selected.value("ip").toString(), subnet + "10");
-        QCOMPARE(selected.value("mask").toString(), QString("255.255.255.0"));
+        QCOMPARE(selected.value("ip").toString(), state.ieds().first().toMap().value("ip").toString());
+        QCOMPARE(selected.value("mask").toString(), QString("255.255.255.255"));
         state.confirmNetwork(false);
         carrier.ipv4Entries = {{subnet + "11", "255.255.255.128"}, {subnet + "10", "255.255.255.0"}};
         state.startServer(); QTRY_VERIFY(!state.busy());
@@ -846,8 +836,7 @@ private slots:
         QVERIFY(reordered.error.isEmpty());
         const auto first = QJsonDocument::fromJson(reordered.server.receiverNetworkJson.toUtf8())
                                .object().value("directCarrier").toObject();
-        QCOMPARE(first.value("ip").toString(), subnet + "10");
-        QCOMPARE(first.value("mask").toString(), QString("255.255.255.0"));
+        QCOMPARE(first, selected);
         state.confirmNetwork(false);
     }
 
@@ -856,7 +845,7 @@ private slots:
         ProjectFixture fixture; QVERIFY(configure(fixture));
         QSqlQuery query(fixture.db);
         QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_point_match'"));
-        NetworkInterfaceInfo card; card.name = "eth1"; card.ip = "192.0.2.10"; card.netmask = "255.255.255.0";
+        NetworkInterfaceInfo card; card.name = "eth1";
         NetworkInterfaceInfo client; client.name = "eth104"; client.ip = "198.51.100.10"; client.netmask = "255.255.255.0";
         int launches = 0; QJsonObject request;
         ImportPageState imports;
@@ -881,10 +870,10 @@ private slots:
         if (state.receivers().size() > 1) QVERIFY(setDeviceReceiver(&state, 1, "enabled", "false"));
         QSignalSpy started(&state, &NetworkPageState::serviceStartupStarted);
         QSignalSpy invalid(&state, &NetworkPageState::configurationInvalid);
-        QVERIFY(setDeviceReceiver(&state, 0, "localIp", "")); state.establishChannels();
+        state.setDeviceField(masterId, "clientIp", ""); state.establishChannels();
         QCOMPARE(launches, 0); QCOMPARE(started.size(), 0); QCOMPARE(invalid.size(), 1);
         QVERIFY(state.preview().isEmpty()); QVERIFY(!state.busy());
-        QVERIFY(setDeviceReceiver(&state, 0, "localIp", card.ip)); state.establishChannels();
+        state.setDeviceField(masterId, "clientIp", client.ip); state.establishChannels();
         QCOMPARE(started.size(), 1);
         QTRY_VERIFY(!state.busy());
         QCOMPARE(launches, 1);
@@ -896,8 +885,8 @@ private slots:
         QVERIFY(state.preview().isEmpty());
         ReceiverNetworkPlan plan;
         QVERIFY(ReceiverNetworkPlanPolicy::decode(request.value("plan").toObject(), &plan));
-        QVERIFY(plan.rebuildInterfaces); QCOMPARE(plan.legs.first().carrier, QString("eth1"));
-        QCOMPARE(plan.legs.first().addresses.first(), card.ip);
+        QVERIFY(plan.rebuildInterfaces && plan.directIedOnly); QCOMPARE(plan.legs.first().carrier, QString("eth1"));
+        QCOMPARE(plan.legs.first().addresses.first(), state.ieds().first().toMap().value("ip").toString());
     }
 
     void direct104TimeSyncBeforeMms_data()
@@ -3614,14 +3603,17 @@ private slots:
         QVERIFY(request.value("plan").toObject().value("direct").toBool());
         ReceiverNetworkPlan plan;
         QVERIFY(ReceiverNetworkPlanPolicy::decode(request.value("plan").toObject(), &plan));
+        QVERIFY(plan.directIedOnly);
         QCOMPARE(plan.legs.size(), 1); QCOMPARE(plan.legs.first().carrier, QString("eth2"));
-        QCOMPARE(plan.legs.first().addresses.first(), QString("192.0.2.19"));
-        QCOMPARE(plan.legs.first().mask, QString("255.255.255.128"));
+        const auto iedIp = n.ieds().first().toMap().value("ip").toString();
+        QCOMPARE(plan.legs.first().addresses.first(), iedIp);
+        QCOMPARE(plan.legs.first().mask, QString("255.255.255.255"));
+        QVERIFY(!plan.legs.first().addresses.contains(carrier.ip));
         const auto sync = request.value("timeSync").toObject();
         QVERIFY(sync.value("enabled").toBool());
         QCOMPARE(sync.value("interface").toString(), QString("eth1"));
         QCOMPARE(sync.value("serverIp").toString(), QString("192.0.2.90"));
-        QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress({true, "192.0.2.90", "eth1"}, plan), QString("192.0.2.20"));
+        QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress({true, "192.0.2.90", "eth1"}, plan), iedIp);
         QVERIFY(!n.activeServer());
     }
 #endif

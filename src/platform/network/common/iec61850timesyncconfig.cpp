@@ -74,6 +74,7 @@ QString Iec61850TimeSyncConfigPolicy::sourceAddress(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan)
 {
     if (const auto *leg = selectedLeg(config, plan)) {
+        if (plan.directIedOnly) return leg->addresses.value(0).trimmed();
         if (plan.directLink) {
             for (const auto &peer : leg->peers)
                 if (peer.interfaceName == config.interfaceName.trimmed())

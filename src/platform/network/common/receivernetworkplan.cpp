@@ -25,6 +25,8 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
         return QStringLiteral("网络方案必须包含一条或两条网络腿。");
     if (plan.legs.size() == 2 && plan.directLink)
         return QStringLiteral("IEC 61850 A/B 双网仅支持交换机接入。");
+    if (plan.directIedOnly && (!plan.directLink || !plan.rebuildInterfaces || plan.legs.first().mask != "255.255.255.255"))
+        return QStringLiteral("IED 地址直连必须使用单网整卡重建及 /32 地址。");
     if (plan.serviceOnly && plan.directLink)
         return QStringLiteral("独立模拟服务地址方案不支持直连接收方模式。");
     if (plan.serviceOnly && plan.rebuildInterfaces)
@@ -87,7 +89,7 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
             if (!error.isEmpty() || addresses.contains(ip) || peers.contains(ip))
                 return QStringLiteral("%1 网服务地址 %2：%3")
                     .arg(networkLeg.name, ip, error.isEmpty() ? QStringLiteral("地址重复") : error);
-            if (plan.directLink && !Iec61850NetworkValidation::isSameSubnet(
+            if (plan.directLink && !plan.directIedOnly && !Iec61850NetworkValidation::isSameSubnet(
                     ip, networkLeg.addresses.first(), networkLeg.mask))
                 return QStringLiteral("%1 网直连 IED 服务 IP 与承载网卡本机 IP 必须同网段。")
                     .arg(networkLeg.name);
@@ -108,7 +110,10 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
             if (networkLeg.routeViaGateway && peer.ip == networkLeg.gateway)
                 return QStringLiteral("%1 网接收方 IP 不能与回程网关相同，请选择直达。").arg(networkLeg.name);
             // 交换机接收方按选定方式使用直达或经网关的精确回程路由。
-            if (plan.directLink && plan.rebuildInterfaces) {
+            if (plan.directIedOnly) {
+                if (!peer.localIp.isEmpty() || !peer.localMask.isEmpty() || !peer.localGateway.isEmpty())
+                    return QStringLiteral("IED 地址直连不配置接收方网卡的本机 IP、掩码或默认网关。");
+            } else if (plan.directLink && plan.rebuildInterfaces) {
                 if (peer.localIp != peer.localIp.trimmed() || peer.localMask != peer.localMask.trimmed())
                     return QStringLiteral("直连网卡本机地址或掩码包含多余空格。");
                 const QString error = Iec61850NetworkValidation::validate(
@@ -206,11 +211,13 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
     result.routeViaGateway = name == QStringLiteral("B") ? receivers.routeViaGatewayB : receivers.routeViaGatewayA;
     if (plan->directLink) result.routeViaGateway = false;
     if (plan->rebuildInterfaces && !plan->directLink) result.gateway = network.gateway.trimmed();
-    const QString networkError = Iec61850NetworkValidation::validate(
-        {result.carrier, network.ip.trimmed(), result.mask, {}});
-    if (!networkError.isEmpty())
-        return name + QStringLiteral(" 网：") + networkError;
-    result.addresses.append(network.ip.trimmed());
+    if (!plan->directIedOnly) {
+        const QString networkError = Iec61850NetworkValidation::validate(
+            {result.carrier, network.ip.trimmed(), result.mask, {}});
+        if (!networkError.isEmpty())
+            return name + QStringLiteral(" 网：") + networkError;
+        result.addresses.append(network.ip.trimmed());
+    }
 
     QSet<QString> iedAddresses;
     for (const auto &ied : ieds) {
@@ -230,7 +237,7 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
         if (iedAddresses.contains(ip))
             return QStringLiteral("%1 网多个所选 IED 使用相同服务 IP：%2").arg(name, ip);
         iedAddresses.insert(ip);
-        if (ip != result.addresses.first())
+        if (plan->directIedOnly || ip != result.addresses.first())
             result.addresses.append(ip);
     }
     if (iedAddresses.isEmpty())
@@ -243,15 +250,39 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
         ReceiverNetworkPeer peer{ip.trimmed(), result.carrier};
         if (receivers.directLink) {
             peer.interfaceName = receiver.directInterface.trimmed();
-            peer.localIp = receiver.localIp.trimmed();
-            peer.localMask = receiver.localMask.trimmed();
-            peer.localGateway = receiver.localGateway.trimmed();
+            if (!plan->directIedOnly) {
+                peer.localIp = receiver.localIp.trimmed();
+                peer.localMask = receiver.localMask.trimmed();
+                peer.localGateway = receiver.localGateway.trimmed();
+            }
         }
         result.peers.append(peer);
     }
     plan->legs.append(result);
     return {};
 }
+}
+
+QString ReceiverNetworkPlanPolicy::buildDirectIedOnly(const Iec61850ReceiverConfig &receivers, bool useB,
+    const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan)
+{
+    if (!plan) return QStringLiteral("网络方案输出为空。");
+    *plan = {};
+    if (!receivers.directLink) return QStringLiteral("IED 地址直连要求多网卡直连接入。");
+    const auto validation = Iec61850ReceiverConfigPolicy::validate(receivers, useB);
+    if (!validation.isEmpty()) return validation;
+    ReceiverNetworkPlan result;
+    result.directLink = result.rebuildInterfaces = result.directIedOnly = true;
+    for (const auto &receiver : receivers.receivers) {
+        if (!receiver.enabled) continue;
+        const auto error = appendLeg(receivers, {receiver.directInterface, {}, QStringLiteral("255.255.255.255"), {}},
+            useB ? QStringLiteral("B") : QStringLiteral("A"), ieds, false, &result);
+        if (!error.isEmpty()) return error;
+        break;
+    }
+    const auto error = validate(result);
+    if (error.isEmpty()) *plan = result;
+    return error;
 }
 
 QString ReceiverNetworkPlanPolicy::build(const Iec61850ReceiverConfig &receivers,
@@ -356,10 +387,12 @@ QJsonObject ReceiverNetworkPlanPolicy::encode(const ReceiverNetworkPlan &plan)
             {"mask", networkLeg.mask}, {"gateway", networkLeg.gateway}, {"routeViaGateway", networkLeg.routeViaGateway},
             {"addresses", QJsonArray::fromStringList(networkLeg.addresses)}, {"peers", peers}});
     }
-    return {{"version", plan.rebuildInterfaces ? 4 : plan.serviceOnly ? 3 : 2}, {"direct", plan.directLink},
+    QJsonObject object{{"version", plan.rebuildInterfaces ? 4 : plan.serviceOnly ? 3 : 2}, {"direct", plan.directLink},
             {"serviceOnly", plan.serviceOnly}, {"reserved104Interface", plan.reserved104Interface},
             {"reserved104Interfaces", QJsonArray::fromStringList(plan.reserved104Interfaces)}, {"legs", legs},
             {"approvedMoves", plan.approvedMoves}};
+    if (plan.directIedOnly) object.insert("directIedOnly", true);
+    return object;
 }
 
 bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkPlan *plan)
@@ -372,6 +405,8 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
     result.approvedMoves = json.value("approvedMoves").toArray();
     if (result.approvedMoves.size() > 4096) return false;
     const int version = json.value("version").toInt();
+    if (json.contains("directIedOnly") && (version != 4 || !json.value("directIedOnly").isBool())) return false;
+    result.directIedOnly = json.value("directIedOnly").toBool();
     if (json.contains("reserved104Interface") && !json.value("reserved104Interface").isString()) return false;
     result.reserved104Interface = json.value("reserved104Interface").toString();
     if (json.contains("reserved104Interfaces")) {
@@ -446,7 +481,8 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
                                              ? QStringLiteral("A/B 双网交换机接入")
                                              : QStringLiteral("交换机接入")))};
     for (const auto &networkLeg : plan.legs) {
-        lines.append(QStringLiteral("%1 网：承载网卡 %2；本机/IED 地址共 %3 个")
+        lines.append((plan.directIedOnly ? QStringLiteral("%1 网：承载网卡 %2；IED 地址共 %3 个")
+                                        : QStringLiteral("%1 网：承载网卡 %2；本机/IED 地址共 %3 个"))
             .arg(networkLeg.name, networkLeg.carrier)
             .arg(networkLeg.addresses.size()));
         for (const auto &peer : networkLeg.peers)
@@ -455,6 +491,10 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
                 : QStringLiteral("  %1/32 → 直达 %2").arg(peer.ip, peer.interfaceName));
     }
     if (plan.rebuildInterfaces) {
+        if (plan.directIedOnly) {
+            lines.append(QStringLiteral("所选下行网卡的原有 IPv4 地址和路由将被替换；仅承载网卡配置 IED 地址，其他下行网卡仅配置接收方回程路由。"));
+            return lines.join('\n');
+        }
         lines.append(QStringLiteral("网络设置：所选网卡的原有 IPv4 地址和路由将被替换，设置填写的本机 IP、所选 IED IP 和接收方路由。"));
         if (plan.directLink)
             lines.append(QStringLiteral("每张直连网卡使用各自填写的本机 IP 和掩码，首张启用网卡承载 IED 地址。"));
