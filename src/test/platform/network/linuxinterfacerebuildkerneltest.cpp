@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTextStream>
 #include <QtTest>
 #ifdef Q_OS_LINUX
 #include <unistd.h>
@@ -27,7 +28,12 @@ struct NamespaceNetwork {
     QString oldDestination = "198.51.100.0/24";
     QString oldGateway = "192.0.2.1";
     QString uuid = "11111111-2222-3333-4444-555555555555";
-    ~NamespaceNetwork() { ip({"link", "delete", card}); }
+    QStringList activeRules;
+    ~NamespaceNetwork()
+    {
+        for (const auto &rule : activeRules) ip(QStringList{"-4", "rule", "del"} + rule.split(' '));
+        ip({"link", "delete", card});
+    }
     Result ip(const QStringList &args, const QByteArray &input = {}) { return system("ip", args, input); }
     QString setUp()
     {
@@ -56,6 +62,11 @@ struct NamespaceNetwork {
                 return {true, {}, {}};
             }
             if (args.contains("up")) {
+                for (const auto &rule : activeRules) {
+                    const auto result = ip(QStringList{"-4", "rule", "del"} + rule.split(' '));
+                    if (!result.ok) return result;
+                }
+                activeRules.clear();
                 if (profile.value("ipv4.method") == "auto") {
                     auto result = ip({"-4", "address", "add", oldAddress, "dev", card});
                     if (!result.ok) return result;
@@ -66,8 +77,16 @@ struct NamespaceNetwork {
                     if (!result.ok) return result;
                 }
                 for (const auto &route : profile.value("ipv4.routes").split(',', Qt::SkipEmptyParts)) {
-                    const auto result = ip({"-4", "route", "add", route, "dev", card, "proto", "static"});
+                    QStringList routeArgs{"-4", "route", "add", route.section(' ', 0, 0), "dev", card, "proto", "static"};
+                    const auto attribute = route.section(' ', 1, 1);
+                    if (attribute.startsWith("table=")) routeArgs << "table" << attribute.mid(6);
+                    const auto result = ip(routeArgs);
                     if (!result.ok) return result;
+                }
+                for (const auto &rule : profile.value("ipv4.routing-rules").split(',', Qt::SkipEmptyParts)) {
+                    const auto result = ip(QStringList{"-4", "rule", "add"} + rule.split(' '));
+                    if (!result.ok) return result;
+                    activeRules.append(rule);
                 }
                 return {true, {}, {}};
             }
@@ -113,6 +132,11 @@ struct ReceiverLink {
     {
         process->start("nsenter", {"-t", QString::number(holder.processId()), "-n",
             QCoreApplication::applicationFilePath(), "--tcp-probe", QString::number(port)});
+    }
+    void startUplinkServer(QProcess *process) const
+    {
+        process->start("nsenter", {"-t", QString::number(holder.processId()), "-n",
+            QCoreApplication::applicationFilePath(), "--uplink-server", ip});
     }
 };
 }
@@ -202,14 +226,21 @@ private slots:
     }
     void bothReceiversReachOneIedWithoutLocalCardAddresses()
     {
+        const QString uplinkIp = "192.0.2.27";
         ReceiverLink firstLink("pmgtest0", "192.0.2.21"), secondLink("pmgtest1", "192.0.2.22");
-        QVERIFY(firstLink.setUp()); QVERIFY(secondLink.setUp());
+        ReceiverLink uplink("pmg104", secondLink.ip);
+        QVERIFY(firstLink.setUp()); QVERIFY(secondLink.setUp()); QVERIFY(uplink.setUp());
         NamespaceNetwork first, second;
         second.card = secondLink.name;
         second.uuid = "11111111-2222-3333-4444-555555555556";
         first.profile["ipv4.method"] = second.profile["ipv4.method"] = "disabled";
         const auto firstRun = first.runner(), secondRun = second.runner();
+        bool failLookup = false;
         auto runner = [&](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
+            if (program == "ip" && args.contains("route") && args.contains("get") && failLookup) {
+                failLookup = false;
+                return {false, {}, QStringLiteral("injected route failure")};
+            }
             if (program != "nmcli") return first.system(program, args, input);
             return args.contains(second.card) || args.contains(second.uuid)
                 ? secondRun(program, args, input) : firstRun(program, args, input);
@@ -220,10 +251,21 @@ private slots:
         config.receivers[1].directInterface = second.card; config.receivers[1].ip = secondLink.ip;
         ReceiverNetworkPlan plan;
         auto error = ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, false,
-            {{"ied", "192.0.2.100", {}, true}}, &plan);
+            {{"ied", "192.0.2.100", {}, true}, {"ied2", "192.0.2.101", {}, true}}, &plan);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVector<NetworkInterfaceRebuild::Target> targets;
         error = NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        // Reproduce the old route covering 104 despite its locally bound source.
+        QVERIFY(first.ip({"-4", "address", "add", uplinkIp + "/24", "dev", uplink.name}).ok);
+        QVERIFY(first.ip({"-4", "route", "add", uplink.ip + "/32", "dev", uplink.name, "metric", "112"}).ok);
+        QVERIFY(first.ip({"-4", "route", "add", secondLink.ip + "/32", "dev", second.card, "proto", "static"}).ok);
+        const auto outboundDevice = [&](const QString &source, const QString &destination) {
+            const auto result = first.ip({"-j", "-4", "route", "get", destination, "from", source});
+            return QJsonDocument::fromJson(result.output).array().at(0).toObject().value("dev").toString();
+        };
+        QCOMPARE(outboundDevice(uplinkIp, uplink.ip), second.card);
+        error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, runner);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         auto backend = LinuxInterfaceRebuild::backend(runner);
         QJsonObject journal;
@@ -232,6 +274,23 @@ private slots:
         error = NetworkInterfaceRebuild::apply(targets, journal, backend);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(journal.isEmpty());
+        QCOMPARE(outboundDevice(uplinkIp, uplink.ip), uplink.name);
+        QCOMPARE(outboundDevice("192.0.2.100", secondLink.ip), second.card);
+        QCOMPARE(outboundDevice("192.0.2.101", secondLink.ip), second.card);
+        QCOMPARE(outboundDevice("192.0.2.100", firstLink.ip), first.card);
+        QProcess uplinkServer;
+        uplink.startUplinkServer(&uplinkServer);
+        QVERIFY(uplinkServer.waitForReadyRead(3000));
+        const auto port = uplinkServer.readLine().trimmed().toUShort();
+        QVERIFY(port > 0);
+        QTcpSocket client104;
+        QVERIFY(client104.bind(QHostAddress(uplinkIp)));
+        client104.connectToHost(QHostAddress(uplink.ip), port);
+        QVERIFY2(client104.waitForConnected(3000), qPrintable(client104.errorString()));
+        QVERIFY(client104.bytesAvailable() || client104.waitForReadyRead(3000));
+        QCOMPARE(client104.readAll(), QByteArray("104"));
+        QVERIFY(uplinkServer.waitForFinished(3000));
+        QCOMPARE(uplinkServer.exitCode(), 0);
         const auto carrier = first.ip({"-j", "-4", "address", "show", "dev", first.card});
         const auto other = second.ip({"-j", "-4", "address", "show", "dev", second.card});
         QVERIFY(carrier.ok && carrier.output.contains("\"local\":\"192.0.2.100\""));
@@ -251,6 +310,17 @@ private slots:
             QVERIFY(receiver.waitForFinished(4000));
             QCOMPARE(receiver.exitCode(), 0);
         }
+        const auto oldRules = first.ip({"-N", "-j", "-4", "rule", "show"});
+        QVERIFY(oldRules.ok);
+        error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, runner);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        failLookup = true;
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+        QVERIFY(journal.isEmpty());
+        QCOMPARE(first.ip({"-N", "-j", "-4", "rule", "show"}).output, oldRules.output);
+        QCOMPARE(outboundDevice(uplinkIp, uplink.ip), uplink.name);
+        QCOMPARE(outboundDevice("192.0.2.100", secondLink.ip), second.card);
         QCOMPARE(QProcess::execute("nsenter", {"-t", QString::number(secondLink.holder.processId()), "-n",
             "ip", "link", "set", secondLink.name + "rx", "down"}), 0);
         QTRY_VERIFY(second.ip({"-j", "link", "show", "dev", second.card}).output.contains("NO-CARRIER"));
@@ -314,6 +384,15 @@ int main(int argc, char **argv)
         || QByteArray(own, int(ownLength)) == parent) return 77;
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "--uplink-server") {
+        QTcpServer server;
+        if (!server.listen(QHostAddress(args[2]))) return 1;
+        QTextStream(stdout) << server.serverPort() << Qt::endl;
+        if (!server.waitForNewConnection(4000)) return 1;
+        auto *peer = server.nextPendingConnection();
+        if (!peer || peer->write("104", 3) != 3) return 1;
+        return peer->waitForBytesWritten(2000) || peer->bytesToWrite() == 0 ? 0 : 1;
+    }
     if (args.size() == 3 && args[1] == "--tcp-probe") {
         QTcpSocket socket;
         socket.connectToHost(QHostAddress("192.0.2.100"), args[2].toUShort());

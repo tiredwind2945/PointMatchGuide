@@ -10,6 +10,8 @@ using Runner = std::function<Result(const QString &, const QStringList &, const 
 NetworkInterfaceRebuild::Backend backend(const Runner &runner);
 Runner systemRunner();
 QString validateAddressOwnership(const QVector<NetworkInterfaceRebuild::Target> &targets, const Runner &runner);
+// Under the network transaction lock, reserve an unused table for IED-source routes.
+QString assignDirectRoutingTable(QVector<NetworkInterfaceRebuild::Target> *targets, const Runner &runner);
 QString partitionLegacyState(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
 QString preserveLegacyStateFor104(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
 }

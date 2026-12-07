@@ -208,6 +208,8 @@ private slots:
     void routeOnlyActiveProfile_data();
     void routeOnlyActiveProfile();
     void recoversRouteOnlyJournalWithoutIpv6();
+    void assignsUnusedDirectRoutingTable_data();
+    void assignsUnusedDirectRoutingTable();
 };
 void LinuxInterfaceRebuildTest::inactiveDirectCard_data()
 {
@@ -399,6 +401,40 @@ void LinuxInterfaceRebuildTest::recoversRouteOnlyJournalWithoutIpv6()
     QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
     QCOMPARE(fake.profile.value("ipv6.method"), QString("dhcp"));
     QVERIFY(fake.addressesRestored && fake.routesRestored);
+}
+void LinuxInterfaceRebuildTest::assignsUnusedDirectRoutingTable_data()
+{
+    QTest::addColumn<QByteArray>("rules");
+    QTest::addColumn<QByteArray>("routes");
+    QTest::addColumn<int>("table");
+    QTest::newRow("free") << QByteArray("[]") << QByteArray("[]") << 61850;
+    QTest::newRow("already-used") << QByteArray(R"([{"table":"61850"}])")
+        << QByteArray(R"([{"table":61851}])") << 61852;
+    QTest::newRow("invalid-table-report") << QByteArray(R"([{"table":"unknown"}])")
+        << QByteArray("[]") << 0;
+}
+void LinuxInterfaceRebuildTest::assignsUnusedDirectRoutingTable()
+{
+    QFETCH(QByteArray, rules);
+    QFETCH(QByteArray, routes);
+    QFETCH(int, table);
+    const LinuxInterfaceRebuild::Runner runner =
+        [&](const QString &program, const QStringList &args, const QByteArray &) -> LinuxInterfaceRebuild::Result {
+        if (program == "ip" && args == QStringList{"-N", "-j", "-4", "rule", "show"}) return {true, rules, {}};
+        if (program == "ip" && args == QStringList{"-N", "-j", "-4", "route", "show", "table", "all"}) return {true, routes, {}};
+        return {false, {}, QStringLiteral("意外的路由命令")};
+    };
+    auto second = directTarget(false);
+    second.interfaceName = "eth1";
+    QVector<NetworkInterfaceRebuild::Target> targets{directTarget(), second};
+    const auto error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, runner);
+    if (table) {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        for (const auto &target : targets) QCOMPARE(target.configuration.value("directRouteTable").toInt(), table);
+    } else {
+        QVERIFY2(error.contains("无法识别"), qPrintable(error));
+        for (const auto &target : targets) QVERIFY(!target.configuration.contains("directRouteTable"));
+    }
 }
 void LinuxInterfaceRebuildTest::sharedNetworkPrefixes_data()
 {

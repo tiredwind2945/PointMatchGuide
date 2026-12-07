@@ -463,6 +463,8 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
         if (!error.isEmpty()) return error;
         error = LinuxInterfaceRebuild::validateAddressOwnership(targets, LinuxInterfaceRebuild::systemRunner());
         if (!error.isEmpty()) return error;
+        error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, LinuxInterfaceRebuild::systemRunner());
+        if (!error.isEmpty()) return error;
         QStringList cards;
         for (const auto &target : targets) cards.append(target.interfaceName);
         previousManaged = state.isEmpty() ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}} : state;

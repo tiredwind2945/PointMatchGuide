@@ -14,11 +14,56 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QUuid>
+#include <algorithm>
 
 namespace {
 using Target = NetworkInterfaceRebuild::Target;
 using Runner = LinuxInterfaceRebuild::Runner;
 using Result = LinuxInterfaceRebuild::Result;
+
+constexpr int firstDirectTable = 61850;
+constexpr int lastDirectTable = firstDirectTable + 1023;
+constexpr int directRulePriority = 10618;
+constexpr qsizetype maxRuleArgumentBytes = 120 * 1024;
+
+int directTable(const Target &target)
+{
+    return target.configuration.value("directRouteTable").toInt();
+}
+
+bool validDirectTable(int table)
+{
+    return table >= firstDirectTable && table <= lastDirectTable;
+}
+
+uint reportedTable(const QJsonObject &row, bool *ok = nullptr)
+{
+    return row.value("table").toVariant().toUInt(ok);
+}
+
+QString directRoutingRules(const QJsonArray &sources, int table)
+{
+    QVector<quint32> addresses;
+    for (const auto &source : sources) addresses.append(QHostAddress(source.toString()).toIPv4Address());
+    std::sort(addresses.begin(), addresses.end());
+    QStringList rules;
+    // Use exact, aligned CIDR ranges for consecutive IED addresses; never include a gap.
+    for (qsizetype index = 0; index < addresses.size();) {
+        quint64 first = addresses.at(index++);
+        quint64 last = first;
+        while (index < addresses.size() && addresses.at(index) == last + 1) last = addresses.at(index++);
+        while (first <= last) {
+            const auto address = quint32(first);
+            const auto remaining = last - first + 1;
+            const int bits = qMin(int(qCountTrailingZeroBits(address)), 63 - int(qCountLeadingZeroBits(remaining)));
+            auto source = QHostAddress(address).toString();
+            if (bits) source += QStringLiteral("/%1").arg(32 - bits);
+            rules.append(QStringLiteral("priority %1 from %2 table %3").arg(directRulePriority).arg(source).arg(table));
+            first += quint64(1) << bits;
+        }
+    }
+    return rules.join(',');
+}
 
 QString call(const Runner &run, const QString &program, const QStringList &args,
              QByteArray *output = nullptr, const QByteArray &input = {})
@@ -129,6 +174,8 @@ QString targetError(const Target &target)
     if (config.contains("kind") && !static104) return QStringLiteral("网卡目标类型不合法。");
     if (config.contains("directIedOnly") && !config.value("directIedOnly").isBool())
         return QStringLiteral("网卡 IED 地址直连标记不合法。");
+    if (config.contains("directRouteTable") && (!directIedOnly || !validDirectTable(directTable(target))))
+        return QStringLiteral("IED 直连回程路由表不合法。");
     if (!config.value("ip").isString() || !config.value("mask").isString()
         || !config.value("addresses").isArray() || !config.value("peers").isArray()
         || !config.value("sources").isArray()
@@ -208,6 +255,9 @@ QString targetError(const Target &target)
             return QStringLiteral("服务源 IP 无效或重复。");
         seenSources.insert(text);
     }
+    if (!noAddress && directTable(target)
+        && directRoutingRules(sources, directTable(target)).size() > maxRuleArgumentBytes)
+        return QStringLiteral("IED 源地址过于分散，无法一次写入回程路由规则；请缩小本轮模拟范围。");
     return {};
 }
 QString normalizedProfileValue(const QString &property, QString value)
@@ -469,11 +519,13 @@ QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
 {
     const auto config = target.configuration;
     const auto addresses = targetAddressCidrs(config);
+    const int table = directTable(target);
+    const auto tableAttribute = table ? QStringLiteral(" table=%1").arg(table) : QString();
     QStringList routes;
     const auto peerGateways = config.value("peerGateways").toObject();
     for (const auto &peer : config.value("peers").toArray()) {
         const auto gateway = peerGateways.value(peer.toString()).toString();
-        routes << peer.toString() + "/32" + (gateway.isEmpty() ? QString() : " " + gateway);
+        routes << peer.toString() + "/32" + (gateway.isEmpty() ? QString() : " " + gateway) + tableAttribute;
     }
     if (config.value("kind") == "static104") {
         auto profile = snapshot.value("profile").toObject();
@@ -485,8 +537,11 @@ QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
     }
     const auto gateway = config.value("gateway").toString();
     if (!gateway.isEmpty() && !routes.contains(gateway + "/32")) routes.append(gateway + "/32");
+    // Keep rules with the profile that owns the source addresses. The unnumbered
+    // peers use the same routing table, but never install a rule of their own.
+    const auto rules = table && !unnumbered(target) ? directRoutingRules(config.value("sources").toArray(), table) : QString();
     QJsonObject profile{{"ipv4.method", unnumbered(target) ? "disabled" : "manual"}, {"ipv4.addresses", addresses.join(',')},
-        {"ipv4.gateway", gateway}, {"ipv4.routes", unnumbered(target) ? QString() : routes.join(',')}, {"ipv4.routing-rules", ""},
+        {"ipv4.gateway", gateway}, {"ipv4.routes", unnumbered(target) ? QString() : routes.join(',')}, {"ipv4.routing-rules", rules},
         {"ipv4.route-table", "254"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", gateway.isEmpty() ? "yes" : "no"}};
     if (iedOnly(target)) {
         for (const auto &property : directIpv4Properties())
@@ -595,8 +650,10 @@ QString apply(const Runner &run, const Target &target, const QJsonObject &snapsh
     if (error.isEmpty() && unnumbered(target)) {
         // NetworkManager's baseline version requires an address for manual IPv4.
         for (const auto &peer : target.configuration.value("peers").toArray()) {
-            error = call(run, "ip", {"-4", "route", "add", peer.toString() + "/32",
-                                      "dev", target.interfaceName, "scope", "link", "proto", "static"});
+            QStringList args{"-4", "route", "add", peer.toString() + "/32",
+                             "dev", target.interfaceName, "scope", "link", "proto", "static"};
+            if (directTable(target)) args << "table" << QString::number(directTable(target));
+            error = call(run, "ip", args);
             if (!error.isEmpty()) break;
         }
     }
@@ -748,6 +805,7 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
 {
     auto error = checkIdentity(run, target, snapshot, IdentityCheck::ActiveLink);
     if (!error.isEmpty()) return error;
+    const int table = directTable(target);
     QByteArray output;
     error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
     if (!error.isEmpty()) return error;
@@ -767,7 +825,9 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
     desired.sort();
     if (actual != desired)
         return QStringLiteral("网卡 IPv4 地址或掩码回读与目标不一致。");
-    error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
+    QStringList routeList{"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName};
+    if (table) routeList.prepend("-N");
+    error = call(run, "ip", routeList, &output);
     if (!error.isEmpty()) return error;
     const auto routeView = QJsonDocument::fromJson(output);
     if (!routeView.isArray()) return QStringLiteral("无法回读网卡全部 IPv4 路由。");
@@ -803,14 +863,15 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
         if (route.value("dst") == "default" && !gateway.isEmpty() && route.value("gateway") == gateway) {
             foundDefault = true; continue;
         }
-        if (route.value("protocol") == "kernel") {
+        if (route.value("protocol") == "kernel" || (table && route.value("protocol").toVariant().toUInt() == 2)) {
             if (route.contains("gateway")) return QStringLiteral("网卡仍有不属于目标配置的路由。");
             continue;
         }
         auto destination = route.value("dst").toString();
         if (destination.endsWith("/32")) destination.chop(3);
         if (!wantedRoutes.contains(destination)
-            || route.value("gateway").toString() != peerGateways.value(destination).toString())
+            || route.value("gateway").toString() != peerGateways.value(destination).toString()
+            || (table && reportedTable(route) != uint(table)))
             return QStringLiteral("网卡仍有不属于目标配置的路由。");
         foundRoutes.insert(destination);
     }
@@ -827,11 +888,15 @@ QString verify(const Runner &run, const Target &target, const QJsonObject &snaps
         }
     }
     for (const auto &peer : config.value("peers").toArray()) for (const auto &source : config.value("sources").toArray()) {
-        error = call(run, "ip", {"-j", "-4", "route", "get", peer.toString(), "from", source.toString()}, &output);
+        QStringList lookup{"-j", "-4", "route", "get", peer.toString(), "from", source.toString()};
+        if (table) lookup.prepend("-N");
+        error = call(run, "ip", lookup, &output);
         if (!error.isEmpty()) return error;
         const auto route = QJsonDocument::fromJson(output).array();
-        if (route.size() != 1 || route.first().toObject().value("dev") != target.interfaceName
-            || route.first().toObject().value("gateway").toString() != peerGateways.value(peer.toString()).toString())
+        const auto selected = route.at(0).toObject();
+        if (route.size() != 1 || selected.value("dev") != target.interfaceName
+            || selected.value("gateway").toString() != peerGateways.value(peer.toString()).toString()
+            || (table && reportedTable(selected) != uint(table)))
             return QStringLiteral("接收方 %1 的回程路由不符合目标网卡。").arg(peer.toString());
     }
     return {};
@@ -886,6 +951,39 @@ QString LinuxInterfaceRebuild::validateAddressOwnership(const QVector<Target> &t
         }
     }
     return {};
+}
+
+QString LinuxInterfaceRebuild::assignDirectRoutingTable(QVector<Target> *targets, const Runner &run)
+{
+    if (!targets || !run) return QStringLiteral("回程路由方案无效。");
+    if (std::none_of(targets->cbegin(), targets->cend(), iedOnly)) return {};
+    if (!std::all_of(targets->cbegin(), targets->cend(), iedOnly))
+        return QStringLiteral("不能混用 IED 直连与其他网络方案。");
+
+    QSet<uint> occupied;
+    for (const QStringList &query : {QStringList{"rule", "show"}, QStringList{"route", "show", "table", "all"}}) {
+        QByteArray output;
+        const auto error = call(run, "ip", QStringList{"-N", "-j", "-4"} + query, &output);
+        if (!error.isEmpty()) return error;
+        const auto rows = QJsonDocument::fromJson(output);
+        if (!rows.isArray()) return QStringLiteral("无法检查已使用的 IPv4 路由表。");
+        for (const auto &row : rows.array()) {
+            if (!row.isObject()) return QStringLiteral("无法检查已使用的 IPv4 路由表。");
+            const auto object = row.toObject();
+            if (object.contains("table")) {
+                bool ok = false;
+                const auto table = reportedTable(object, &ok);
+                if (!ok) return QStringLiteral("无法识别已使用的 IPv4 路由表编号。");
+                occupied.insert(table);
+            }
+        }
+    }
+    for (int table = firstDirectTable; table <= lastDirectTable; ++table) {
+        if (occupied.contains(uint(table))) continue;
+        for (auto &target : *targets) target.configuration.insert("directRouteTable", table);
+        return {};
+    }
+    return QStringLiteral("没有未占用的 IED 直连回程路由表。");
 }
 
 QString LinuxInterfaceRebuild::partitionLegacyState(const QJsonObject &input, const QStringList &selectedCards,
