@@ -213,7 +213,8 @@ QString targetError(const Target &target)
 QString normalizedProfileValue(const QString &property, QString value)
 {
     if (property == "ipv4.addresses" || property == "ipv4.routes" || property == "ipv4.routing-rules"
-        || property == "ipv4.dns" || property == "ipv4.dns-search" || property == "ipv4.dns-options") {
+        || property == "ipv4.dns" || property == "ipv4.dns-search" || property == "ipv4.dns-options"
+        || property == "ipv6.addresses" || property == "ipv6.dns" || property == "ipv6.dns-search") {
         value.replace('\n', ',');
         value.replace(QRegularExpression(QStringLiteral("[ \\t]*,[ \\t]*")), QStringLiteral(","));
     }
@@ -240,24 +241,47 @@ const QStringList &directIpv4Properties()
     static const QStringList properties{"ipv4.dns", "ipv4.dns-search", "ipv4.dns-options", "ipv4.may-fail"};
     return properties;
 }
-QString readProfile(const Runner &run, const QString &uuid, QJsonObject *profile, bool direct = false)
+const QStringList &routeOnlyIpv6Properties()
+{
+    // NetworkManager forbids static addresses/DNS in ignore mode, and a gateway needs an address.
+    static const QStringList properties{"ipv6.method", "ipv6.may-fail", "ipv6.addresses",
+        "ipv6.gateway", "ipv6.dns", "ipv6.dns-search"};
+    return properties;
+}
+QString readProfile(const Runner &run, const QString &uuid, QJsonObject *profile,
+                    bool direct = false, bool includeIpv6 = false)
 {
     QJsonObject result;
     auto properties = replacedIpv4Properties();
     if (direct) properties.append(directIpv4Properties());
+    if (includeIpv6) properties.append(routeOnlyIpv6Properties());
     for (const auto &property : properties) {
         QByteArray output;
-        const auto error = call(run, "nmcli", {"-g", property, "connection", "show", "uuid", uuid}, &output);
+        QStringList args{"-g", property};
+        if (property.startsWith("ipv6.")) args << "-e" << "no"; // Keep IPv6 colons usable for restoration.
+        args << "connection" << "show" << "uuid" << uuid;
+        const auto error = call(run, "nmcli", args, &output);
         if (!error.isEmpty()) return error;
         auto value = QString::fromUtf8(output).trimmed();
         if (value == "--") value.clear();
         value = normalizedProfileValue(property, value);
         if (value.contains('\n') || value.contains('\r') || value.size() > 1024 * 1024)
             return QStringLiteral("无法可靠读取旧连接配置。");
+        if (property == "ipv6.method" && value.isEmpty())
+            return QStringLiteral("无法读取原连接的 IPv6 配置方式。");
         result.insert(property, value);
     }
     *profile = result;
     return {};
+}
+bool snapshotTracksIpv6(const Target &target, const QJsonObject &snapshot)
+{
+    // Older pending journals did not modify or capture IPv6.
+    return unnumbered(target) && snapshot.value("profile").toObject().contains("ipv6.method");
+}
+QString readExistingProfile(const Runner &run, const Target &target, const QJsonObject &snapshot, QJsonObject *profile)
+{
+    return readProfile(run, snapshot.value("uuid").toString(), profile, iedOnly(target), snapshotTracksIpv6(target, snapshot));
 }
 QStringList canonicalRoutes(const QJsonArray &rows)
 {
@@ -344,7 +368,7 @@ QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
         error = idleEthernet(run, target.interfaceName);
         uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     } else if (error.isEmpty()) {
-        error = readProfile(run, uuid, &profile, allowInactive);
+        error = readProfile(run, uuid, &profile, allowInactive, unnumbered(target));
     }
     QByteArray routesJson, addressesJson, routes, addresses;
     if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &routesJson);
@@ -391,6 +415,7 @@ QString profileArguments(const QJsonObject &profile, QStringList *args)
 {
     auto properties = replacedIpv4Properties();
     if (profile.contains("ipv4.may-fail")) properties.append(directIpv4Properties());
+    if (profile.contains("ipv6.method")) properties.append(routeOnlyIpv6Properties());
     for (const auto &key : properties) {
         if (!profile.value(key).isString()) return QStringLiteral("旧连接配置记录损坏。");
         *args << key << profile.value(key).toString();
@@ -467,6 +492,13 @@ QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
         for (const auto &property : directIpv4Properties())
             profile.insert(property, property == "ipv4.may-fail" ? QStringLiteral("yes") : QString());
     }
+    if (snapshotTracksIpv6(target, snapshot)) {
+        // With no IPv4 address to finish activation, IPv6 "auto" can wait for a router
+        // advertisement on a peer-to-peer link. This port only needs an IPv4 host route.
+        for (const auto &property : routeOnlyIpv6Properties()) profile.insert(property, QString());
+        profile.insert("ipv6.method", "ignore");
+        profile.insert("ipv6.may-fail", "yes");
+    }
     return profile;
 }
 QString managedProfileName(const QString &uuid)
@@ -522,7 +554,7 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
         if (error.isEmpty() && exists) error = QStringLiteral("待创建的网卡连接已存在，未覆盖。");
         if (error.isEmpty()) error = idleEthernet(run, target.interfaceName);
     } else if (error.isEmpty()) {
-        error = readProfile(run, uuid, &profile, iedOnly(target));
+        error = readExistingProfile(run, target, snapshot, &profile);
         if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject()))
             error = QStringLiteral("原连接配置已变化，未覆盖。");
     }
@@ -552,11 +584,14 @@ QString apply(const Runner &run, const Target &target, const QJsonObject &snapsh
         error = createdProfileState(run, target, snapshot, &exists);
         if (error.isEmpty() && !exists) error = QStringLiteral("新建的网卡连接已消失。");
     } else if (error.isEmpty()) {
-        error = readProfile(run, uuid, &profile, iedOnly(target));
+        error = readExistingProfile(run, target, snapshot, &profile);
         if (error.isEmpty() && profile != targetProfile(target, snapshot))
             error = QStringLiteral("网卡目标连接配置已变化，未应用。");
     }
-    if (error.isEmpty()) error = activate(run, target, uuid);
+    if (error.isEmpty()) {
+        error = activate(run, target, uuid);
+        if (!error.isEmpty()) return QStringLiteral("网卡 %1 激活失败：%2").arg(target.interfaceName, error);
+    }
     if (error.isEmpty() && unnumbered(target)) {
         // NetworkManager's baseline version requires an address for manual IPv4.
         for (const auto &peer : target.configuration.value("peers").toArray()) {
@@ -585,7 +620,7 @@ QString clearForRestore(const Runner &run, const Target &target, const QJsonObje
     } else if (error.isEmpty()) {
         QJsonObject profile;
         error = checkRestoreConnection(run, target, snapshot);
-        if (error.isEmpty()) error = readProfile(run, snapshot.value("uuid").toString(), &profile, iedOnly(target));
+        if (error.isEmpty()) error = readExistingProfile(run, target, snapshot, &profile);
         if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject()) && profile != targetProfile(target, snapshot))
             error = QStringLiteral("连接配置已被外部修改，停止恢复。");
     }
@@ -648,7 +683,7 @@ QString restore(const Runner &run, const Target &target, const QJsonObject &snap
         error = createdProfileState(run, target, snapshot, &created);
     } else if (error.isEmpty()) {
         error = checkRestoreConnection(run, target, snapshot);
-        if (error.isEmpty()) error = readProfile(run, uuid, &currentProfile, iedOnly(target));
+        if (error.isEmpty()) error = readExistingProfile(run, target, snapshot, &currentProfile);
     }
     if (error.isEmpty() && !newProfile && !profilesEqual(currentProfile, snapshot.value("profile").toObject())
         && currentProfile != targetProfile(target, snapshot))
@@ -689,7 +724,7 @@ QString restore(const Runner &run, const Target &target, const QJsonObject &snap
         }
     }
     QJsonObject profile;
-    if (error.isEmpty() && !newProfile) error = readProfile(run, uuid, &profile, iedOnly(target));
+    if (error.isEmpty() && !newProfile) error = readExistingProfile(run, target, snapshot, &profile);
     if (error.isEmpty() && !newProfile && !profilesEqual(profile, snapshot.value("profile").toObject()))
         error = QStringLiteral("恢复后的 NetworkManager 配置与快照不一致。");
     QByteArray view;

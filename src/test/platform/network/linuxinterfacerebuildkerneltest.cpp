@@ -19,7 +19,8 @@ struct NamespaceNetwork {
     LinuxInterfaceRebuild::Runner system = LinuxInterfaceRebuild::systemRunner();
     QMap<QString, QString> profile{{"ipv4.method", "auto"}, {"ipv4.addresses", ""},
         {"ipv4.gateway", ""}, {"ipv4.routes", ""}, {"ipv4.routing-rules", ""},
-        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"}};
+        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"},
+        {"ipv6.method", "auto"}, {"ipv6.may-fail", "yes"}};
     bool failRouteCheck = false;
     QString card = "pmgtest0";
     QString oldAddress = "192.0.2.20/24";

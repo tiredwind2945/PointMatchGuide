@@ -10,7 +10,8 @@ struct Fake {
     QString uuid = "11111111-2222-3333-4444-555555555555";
     QMap<QString, QString> profile{{"ipv4.method", "auto"}, {"ipv4.addresses", ""},
         {"ipv4.gateway", ""}, {"ipv4.routes", ""}, {"ipv4.routing-rules", ""},
-        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"}};
+        {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"},
+        {"ipv6.method", "auto"}, {"ipv6.may-fail", "yes"}};
     QStringList calls;
     QString failContains;
     bool failed = false;
@@ -23,6 +24,7 @@ struct Fake {
     bool routesRestored = false, addressesRestored = false;
     bool inactive = false, createdProfile = false, active = true, directRoute = false;
     bool dropCarrierOnActivation = false;
+    bool noIpv6Router = false;
     QString deviceType = "ethernet";
     QString activationState = "30 (disconnected)";
     QJsonArray linkFlags{"BROADCAST", "MULTICAST", "UP", "LOWER_UP"};
@@ -56,6 +58,8 @@ struct Fake {
                 if (args.contains("connection.interface-name")) return {true, "eth0", {}};
                 if (args.value(0) == "-g") {
                     auto value = profile.value(args.value(1));
+                    if (args.value(1).startsWith("ipv6.") && !args.contains("-e"))
+                        value.replace(":", "\\:");
                     if (formatListsWithSpaces && (args.value(1) == "ipv4.addresses"
                             || args.value(1) == "ipv4.routes" || args.value(1) == "ipv4.routing-rules"))
                         value.replace(",", ", ");
@@ -67,8 +71,10 @@ struct Fake {
                 if (args.startsWith("connection") && args.value(1) == "add") {
                     uuid = args.value(args.indexOf("connection.uuid") + 1);
                     profileName = args.value(args.indexOf("con-name") + 1);
-                    for (int i = args.indexOf("ipv4.method"); i >= 0 && i + 1 < args.size(); i += 2)
-                        profile[args.at(i)] = args.at(i + 1);
+                    for (int i = 2; i + 1 < args.size(); i += 2) {
+                        if (args.at(i).startsWith("ipv4.") || args.at(i).startsWith("ipv6."))
+                            profile[args.at(i)] = args.at(i + 1);
+                    }
                     createdProfile = true;
                 }
                 if (args.contains("delete")) {
@@ -76,6 +82,9 @@ struct Fake {
                     active = false;
                 }
                 if (args.contains("up")) active = true;
+                if (args.contains("up") && noIpv6Router && profile.value("ipv4.method") == "disabled"
+                    && profile.value("ipv6.method") == "auto")
+                    return {false, {}, QStringLiteral("模拟等待 IPv6 路由通告超时")};
                 if (args.contains("up") && dropCarrierOnActivation && profile.value("ipv4.method") == "manual")
                     linkFlags = {"NO-CARRIER", "BROADCAST", "MULTICAST", "UP"};
                 if (args.contains("up") && simulateChangedAutomaticRoute && profile.value("ipv4.method") == "auto")
@@ -196,6 +205,9 @@ private slots:
     void directLinkPreflightIgnoresProfileState();
     void directLinkPreflightChecksEveryCardBeforeWriting();
     void directLinkDropsDuringApplication();
+    void routeOnlyActiveProfile_data();
+    void routeOnlyActiveProfile();
+    void recoversRouteOnlyJournalWithoutIpv6();
 };
 void LinuxInterfaceRebuildTest::inactiveDirectCard_data()
 {
@@ -323,6 +335,70 @@ void LinuxInterfaceRebuildTest::directLinkDropsDuringApplication()
     QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
     QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
     QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::routeOnlyActiveProfile_data()
+{
+    QTest::addColumn<bool>("failVerify");
+    QTest::newRow("no-ipv6-router") << false;
+    QTest::newRow("restore-ipv6-on-failure") << true;
+}
+void LinuxInterfaceRebuildTest::routeOnlyActiveProfile()
+{
+    QFETCH(bool, failVerify);
+    Fake fake;
+    fake.noIpv6Router = true;
+    fake.profile["ipv6.may-fail"] = "no";
+    fake.profile["ipv6.addresses"] = "2001:db8::10/64";
+    fake.profile["ipv6.gateway"] = "2001:db8::1";
+    fake.profile["ipv6.dns"] = "2001:db8::53,2001:db8::54";
+    fake.profile["ipv6.dns-search"] = "example.test";
+    fake.profile["ipv6.routes"] = "2001:db8:1::/64";
+    if (failVerify) fake.failContains = "route get";
+    const auto original = fake.profile;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject journal;
+    backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget(false)}, journal, backend);
+    if (failVerify) {
+        QVERIFY2(error.contains("injected error") && error.contains("已恢复原网络配置"), qPrintable(error));
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+        for (auto it = original.cbegin(); it != original.cend(); ++it) {
+            if (it.key().startsWith("ipv6.")) QCOMPARE(fake.profile.value(it.key()), it.value());
+        }
+    } else {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("disabled"));
+        QCOMPARE(fake.profile.value("ipv6.method"), QString("ignore"));
+        QCOMPARE(fake.profile.value("ipv6.may-fail"), QString("yes"));
+        for (const auto &key : {"ipv6.addresses", "ipv6.gateway", "ipv6.dns", "ipv6.dns-search"})
+            QVERIFY(fake.profile.value(key).isEmpty());
+        QCOMPARE(fake.profile.value("ipv6.routes"), original.value("ipv6.routes"));
+        QVERIFY(fake.directRoute);
+    }
+    QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::recoversRouteOnlyJournalWithoutIpv6()
+{
+    Fake fake;
+    fake.profile["ipv6.method"] = "dhcp";
+    const auto desired = directTarget(false);
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject snapshot;
+    QVERIFY(backend.snapshot(desired, &snapshot).isEmpty());
+    auto profile = snapshot.value("profile").toObject();
+    for (const auto &key : profile.keys()) {
+        if (key.startsWith("ipv6.")) profile.remove(key);
+    }
+    snapshot.insert("profile", profile);
+    snapshot.insert("staged", true);
+    // Simulate an older transaction that wrote the route-only profile without changing IPv6.
+    QVERIFY(backend.prepare(desired, snapshot).isEmpty());
+    QVERIFY(backend.clearForRestore(desired, snapshot).isEmpty());
+    const auto error = backend.restore(desired, snapshot);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+    QCOMPARE(fake.profile.value("ipv6.method"), QString("dhcp"));
+    QVERIFY(fake.addressesRestored && fake.routesRestored);
 }
 void LinuxInterfaceRebuildTest::sharedNetworkPrefixes_data()
 {
