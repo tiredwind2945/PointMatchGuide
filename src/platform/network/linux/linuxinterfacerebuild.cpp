@@ -60,9 +60,26 @@ QString idleEthernet(const Runner &run, const QString &name)
     auto error = call(run, "nmcli", {"-g", "GENERAL.TYPE", "device", "show", name}, &type);
     if (error.isEmpty()) error = call(run, "nmcli", {"-g", "GENERAL.STATE", "device", "show", name}, &state);
     if (!error.isEmpty()) return error;
-    if (type.trimmed() != "ethernet" || state.trimmed().split(' ').value(0) != "30")
-        return QStringLiteral("网卡无活动连接，且不是 NetworkManager 可启用的空闲以太网卡，请检查接线和系统网络管理。");
-    return {};
+    const auto deviceType = QString::fromUtf8(type).trimmed();
+    if (deviceType != "ethernet")
+        return QStringLiteral("NetworkManager 识别的设备类型是“%1”，只能自动启用空闲以太网卡。").arg(deviceType);
+    const auto deviceState = QString::fromUtf8(state).simplified();
+    const auto stateCode = deviceState.section(QLatin1Char(' '), 0, 0);
+    if (stateCode == "30") return {};
+    if (stateCode == "10")
+        return QStringLiteral("未由 NetworkManager 管理（%1）。请使用由它管理的专用下行网卡，无需预设本机 IP。").arg(deviceState);
+    if (stateCode == "20") {
+        QByteArray carrier;
+        if (call(run, "nmcli", {"-g", "WIRED-PROPERTIES.CARRIER", "device", "show", name}, &carrier).isEmpty()
+            && carrier.trimmed() == "off") {
+            return QStringLiteral("未检测到物理链路。请检查网线是否接好、对端设备是否上电及端口是否启用，链路连通后再试。无需预设本机 IP。");
+        }
+        return QStringLiteral("暂不可用（%1）。请在系统网络设置中检查网卡是否已启用，再重新建立通道。无需预设本机 IP。").arg(deviceState);
+    }
+    if (deviceState.isEmpty())
+        return QStringLiteral("NetworkManager 未返回网卡状态，未修改该网卡。");
+    return QStringLiteral("NetworkManager 当前状态为“%1”，无法启用无活动连接的网卡。请确认网卡已处于可用的空闲状态后重试。")
+        .arg(deviceState);
 }
 bool iedOnly(const Target &target)
 {

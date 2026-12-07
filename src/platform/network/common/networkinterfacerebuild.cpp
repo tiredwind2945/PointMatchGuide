@@ -158,8 +158,10 @@ QString NetworkInterfaceRebuild::apply(const QVector<Target> &targets, const QJs
         names.insert(name);
         QJsonObject snapshot;
         const auto error = backend.snapshot(target, &snapshot);
-        if (!error.isEmpty() || snapshot.isEmpty())
-            return QStringLiteral("无法完整读取网卡 %1 的原配置：%2").arg(target.interfaceName, error);
+        if (!error.isEmpty())
+            return QStringLiteral("网卡 %1：%2").arg(target.interfaceName, error);
+        if (snapshot.isEmpty())
+            return QStringLiteral("无法完整读取网卡 %1 的原配置。").arg(target.interfaceName);
         const auto profile = snapshot.value("uuid").toString().toLower();
         if (backend.prepare && !profile.isEmpty() && profiles.contains(profile))
             return QStringLiteral("多个网卡使用同一活动连接，无法分别配置：") + target.interfaceName;

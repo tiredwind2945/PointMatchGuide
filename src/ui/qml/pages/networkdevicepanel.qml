@@ -27,7 +27,6 @@ ColumnLayout {
         + "勾选：应答经网关返回，适用于需要路由器或三层交换机转发的网络；请填写网关。\n"
         + "不勾选：应答从所选网卡直达接收方，适用于接收方在同一二层网络的情况。\n"
         + "此处只设置本机回程，接收方到本机的路径和网络策略也须允许通信。"
-    property bool showInactiveInterfaces: false
     readonly property var syncDevice: network.devices.find(device => device.role === "remote" && device.enabled && device.current)
         || network.devices.find(device => device.role === "remote" && device.enabled) || ({})
     spacing: 10
@@ -118,8 +117,7 @@ ColumnLayout {
         colors: panel.colors; compact: true; implicitHeight: 38
         popupPreferredWidth: Math.max(width, 360)
         enabled: panel.canEdit
-        model: panel.network.interfaces.filter(card => panel.showInactiveInterfaces
-            || card.linkState !== "disconnected" || card.name === value)
+        model: panel.network.interfaces
         textRole: "title"; valueRole: "name"
         currentIndex: {
             for (let i = 0; i < model.length; ++i) if (model[i].name === value) return i
@@ -263,12 +261,6 @@ ColumnLayout {
                     Layout.fillWidth: true; spacing: 8
                     Label { text: panel.server ? "接入方式" : "本机网络"; font.pixelSize: 14; font.bold: true; color: panel.colors.ink }
                     Action { objectName: "btn_network_refresh_devices"; text: "↻"; flat: true; implicitWidth: 36; implicitHeight: 36; leftPadding: 4; rightPadding: 4; font.pixelSize: 22; Accessible.name: "刷新网卡"; enabled: panel.canEdit; onClicked: panel.refreshInterfacesRequested(); ToolTip.visible: hovered; ToolTip.text: "刷新网卡"; ToolTip.delay: 400 }
-                    Ui.CheckBox {
-                        objectName: "chk_network_show_inactive_interfaces"
-                        visible: panel.network.interfaces.some(card => card.linkState === "disconnected")
-                        colors: panel.colors; text: "显示其他网卡"; checked: panel.showInactiveInterfaces
-                        onClicked: panel.showInactiveInterfaces = checked
-                    }
                     Item { Layout.fillWidth: true }
                     Action {
                         id: iedSummary

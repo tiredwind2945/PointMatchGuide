@@ -1806,19 +1806,18 @@ private slots:
         QVERIFY(root); QVERIFY(root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(&state))));
         const auto restore = qScopeGuard([&] { root->setProperty("network", QVariant::fromValue(static_cast<QObject *>(page.network))); });
         auto *card = page.item("cmb_network_shared_card"); QVERIFY(card);
-        auto *showOther = page.item("chk_network_show_inactive_interfaces"); QVERIFY(showOther && showOther->isVisible());
         auto model = [&] { return card->property("model").toList(); };
-        QTRY_COMPARE(model().size(), 2);
+        QTRY_COMPARE(model().size(), 3);
+        QVERIFY(!page.item("chk_network_show_inactive_interfaces"));
         QCOMPARE(model()[0].toMap().value("name").toString(), QString("eth-on"));
         QVERIFY(model()[0].toMap().value("title").toString().contains("已连接 · 192.0.2.10"));
         QCOMPARE(model()[1].toMap().value("name").toString(), QString("eth-unknown"));
         QVERIFY(model()[1].toMap().value("title").toString().contains("状态未知 · 无 IPv4"));
-        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 3);
-        QVERIFY(model()[2].toMap().value("title").toString().contains("未连接或未启用"));
+        QCOMPARE(model()[2].toMap().value("name").toString(), QString("eth-off"));
+        QVERIFY(model()[2].toMap().value("title").toString().contains("未连接或未启用 · 无 IPv4"));
         QVERIFY(card->setProperty("currentIndex", 2));
         QVERIFY(QMetaObject::invokeMethod(card, "activated", Q_ARG(int, 2)));
         QTRY_COMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
-        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 3);
         QVERIFY(card->property("displayText").toString().contains("未连接或未启用"));
         interfaces[0].linkState = NetworkLinkState::Connected;
         QVERIFY(page.click(page.item("btn_network_refresh_devices")));
@@ -1829,9 +1828,11 @@ private slots:
         QTRY_COMPARE(card->property("displayText").toString(), QString("eth-off · 网卡未找到"));
         QCOMPARE(state.fields().value("netcard").toString(), QString("eth-off"));
         interfaces = {disconnected}; state.refreshInterfaces(); state.setField("netcard", "");
+        QTRY_COMPARE(model().size(), 1);
+        QTRY_COMPARE(card->property("displayText").toString(), QString("请选择网卡"));
+        interfaces.clear(); state.refreshInterfaces();
         QTRY_COMPARE(model().size(), 0);
         QTRY_COMPARE(card->property("displayText").toString(), QString("无可选网卡"));
-        QVERIFY(page.click(showOther)); QTRY_COMPARE(model().size(), 1);
         QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
