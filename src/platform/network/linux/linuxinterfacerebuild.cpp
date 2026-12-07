@@ -68,14 +68,8 @@ QString idleEthernet(const Runner &run, const QString &name)
     if (stateCode == "30") return {};
     if (stateCode == "10")
         return QStringLiteral("未由 NetworkManager 管理（%1）。请使用由它管理的专用下行网卡，无需预设本机 IP。").arg(deviceState);
-    if (stateCode == "20") {
-        QByteArray carrier;
-        if (call(run, "nmcli", {"-g", "WIRED-PROPERTIES.CARRIER", "device", "show", name}, &carrier).isEmpty()
-            && carrier.trimmed() == "off") {
-            return QStringLiteral("未检测到物理链路。请检查网线是否接好、对端设备是否上电及端口是否启用，链路连通后再试。无需预设本机 IP。");
-        }
+    if (stateCode == "20")
         return QStringLiteral("暂不可用（%1）。请在系统网络设置中检查网卡是否已启用，再重新建立通道。无需预设本机 IP。").arg(deviceState);
-    }
     if (deviceState.isEmpty())
         return QStringLiteral("NetworkManager 未返回网卡状态，未修改该网卡。");
     return QStringLiteral("NetworkManager 当前状态为“%1”，无法启用无活动连接的网卡。请确认网卡已处于可用的空闲状态后重试。")
@@ -85,7 +79,7 @@ bool iedOnly(const Target &target)
 {
     return target.configuration.value("directIedOnly").toBool();
 }
-QString identity(const Runner &run, const Target &target, QJsonObject *identity, bool *up = nullptr)
+QString identity(const Runner &run, const Target &target, QJsonObject *identity, QJsonArray *linkFlags = nullptr)
 {
     const auto &name = target.interfaceName;
     QByteArray output;
@@ -102,8 +96,19 @@ QString identity(const Runner &run, const Target &target, QJsonObject *identity,
         || flags.contains(QStringLiteral("NOARP"))))
         return QStringLiteral("61850 直连要求使用独立、支持 ARP 的以太网卡。");
     *identity = {{"index", row.value("ifindex")}, {"mac", row.value("address")}};
-    if (up) *up = flags.contains(QStringLiteral("UP"));
+    if (linkFlags) *linkFlags = flags;
     return {};
+}
+QString checkDirectCarrier(const Target &target, const QJsonArray &flags)
+{
+    if (!iedOnly(target)) return {};
+    if (!flags.isEmpty() && !flags.contains(QStringLiteral("UP")))
+        return QStringLiteral("网卡未启用，无法确认物理链路。请启用网卡后重试，无需预设本机 IP。");
+    // LOWER_UP is the driver's carrier signal; it takes precedence over operstate.
+    if (flags.contains(QStringLiteral("LOWER_UP"))) return {};
+    if (flags.contains(QStringLiteral("NO-CARRIER")))
+        return QStringLiteral("未检测到物理链路。请检查网线是否接好、对端设备是否上电及端口是否启用，链路连通后再试。无需预设本机 IP。");
+    return QStringLiteral("无法确认物理链路状态。请检查网卡、网线及对端端口后重试。无需预设本机 IP。");
 }
 bool unnumbered(const Target &target)
 {
@@ -304,15 +309,22 @@ QStringList canonicalAddresses(const QJsonArray &rows)
     result.sort();
     return result;
 }
-QString checkIdentity(const Runner &run, const Target &target, const QJsonObject &snapshot, bool requireActive = true)
+enum class IdentityCheck { Device, ActiveConnection, ActiveLink };
+QString checkIdentity(const Runner &run, const Target &target, const QJsonObject &snapshot, IdentityCheck check)
 {
     QJsonObject current;
-    auto error = identity(run, target, &current);
+    QJsonArray flags;
+    auto error = identity(run, target, &current, &flags);
     if (error.isEmpty() && current != snapshot.value("identity").toObject())
         error = QStringLiteral("网卡身份已变化，拒绝修改或恢复。");
+    if (error.isEmpty() && check == IdentityCheck::ActiveLink) {
+        error = checkDirectCarrier(target, flags);
+        if (!error.isEmpty()) return QStringLiteral("网卡 %1：%2").arg(target.interfaceName, error);
+    }
+    if (!error.isEmpty() || check == IdentityCheck::Device) return error;
     QString uuid;
-    if (error.isEmpty() && requireActive) error = profileUuid(run, target.interfaceName, &uuid);
-    if (error.isEmpty() && requireActive && uuid.compare(snapshot.value("uuid").toString(), Qt::CaseInsensitive) != 0)
+    error = profileUuid(run, target.interfaceName, &uuid);
+    if (error.isEmpty() && uuid.compare(snapshot.value("uuid").toString(), Qt::CaseInsensitive) != 0)
         error = QStringLiteral("网卡活动连接已变化，拒绝修改或恢复。");
     return error;
 }
@@ -322,10 +334,11 @@ QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
     if (!error.isEmpty()) return error;
     QJsonObject id, profile;
     QString uuid;
-    bool up = false;
+    QJsonArray flags;
     const bool allowInactive = iedOnly(target);
-    if ((error = identity(run, target, &id, &up)).isEmpty())
-        error = profileUuid(run, target.interfaceName, &uuid, allowInactive);
+    error = identity(run, target, &id, &flags);
+    if (error.isEmpty()) error = checkDirectCarrier(target, flags);
+    if (error.isEmpty()) error = profileUuid(run, target.interfaceName, &uuid, allowInactive);
     const bool newProfile = error.isEmpty() && uuid.isEmpty();
     if (newProfile) {
         error = idleEthernet(run, target.interfaceName);
@@ -370,7 +383,7 @@ QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
              {"sysctls", sysctls}};
     if (newProfile) {
         out->insert("newProfile", true);
-        out->insert("linkUp", up);
+        out->insert("linkUp", flags.contains(QStringLiteral("UP")));
     }
     return {};
 }
@@ -499,7 +512,8 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
 {
     auto error = targetError(target);
     const bool newProfile = snapshot.value("newProfile").toBool();
-    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, !newProfile);
+    if (error.isEmpty())
+        error = checkIdentity(run, target, snapshot, newProfile ? IdentityCheck::Device : IdentityCheck::ActiveConnection);
     QJsonObject profile;
     const auto uuid = snapshot.value("uuid").toString();
     if (error.isEmpty() && newProfile) {
@@ -530,7 +544,7 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
 QString apply(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     const bool newProfile = snapshot.value("newProfile").toBool();
-    auto error = checkIdentity(run, target, snapshot, !newProfile);
+    auto error = checkIdentity(run, target, snapshot, newProfile ? IdentityCheck::Device : IdentityCheck::ActiveConnection);
     QJsonObject profile;
     const auto uuid = snapshot.value("uuid").toString();
     if (error.isEmpty() && newProfile) {
@@ -564,7 +578,7 @@ QString apply(const Runner &run, const Target &target, const QJsonObject &snapsh
 QString clearForRestore(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     auto error = targetError(target);
-    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, false);
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
     if (error.isEmpty() && snapshot.value("newProfile").toBool()) {
         bool exists = false;
         error = createdProfileState(run, target, snapshot, &exists);
@@ -621,7 +635,7 @@ QString clearForRestore(const Runner &run, const Target &target, const QJsonObje
 QString restore(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     auto error = targetError(target);
-    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, false);
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
     const auto uuid = snapshot.value("uuid").toString();
     if (!validUuid(uuid)) return QStringLiteral("连接恢复记录损坏。");
     const auto routes = QByteArray::fromBase64(snapshot.value("routes").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
@@ -697,7 +711,7 @@ QString restore(const Runner &run, const Target &target, const QJsonObject &snap
 }
 QString verify(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
-    auto error = checkIdentity(run, target, snapshot);
+    auto error = checkIdentity(run, target, snapshot, IdentityCheck::ActiveLink);
     if (!error.isEmpty()) return error;
     QByteArray output;
     error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);

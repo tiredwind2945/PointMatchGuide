@@ -226,7 +226,8 @@ private slots:
         QVERIFY2(error.isEmpty(), qPrintable(error));
         auto backend = LinuxInterfaceRebuild::backend(runner);
         QJsonObject journal;
-        backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+        int persistCalls = 0;
+        backend.persist = [&](const QJsonObject &state) { ++persistCalls; journal = state; return QString(); };
         error = NetworkInterfaceRebuild::apply(targets, journal, backend);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(journal.isEmpty());
@@ -249,6 +250,13 @@ private slots:
             QVERIFY(receiver.waitForFinished(4000));
             QCOMPARE(receiver.exitCode(), 0);
         }
+        QCOMPARE(QProcess::execute("nsenter", {"-t", QString::number(secondLink.holder.processId()), "-n",
+            "ip", "link", "set", secondLink.name + "rx", "down"}), 0);
+        QTRY_VERIFY(second.ip({"-j", "link", "show", "dev", second.card}).output.contains("NO-CARRIER"));
+        const int before = persistCalls;
+        error = NetworkInterfaceRebuild::apply(targets, journal, backend);
+        QVERIFY2(error.startsWith("网卡 pmgtest1：未检测到物理链路"), qPrintable(error));
+        QCOMPARE(persistCalls, before);
     }
     void migratesAddressBetweenSelectedCardsAndRollsBack()
     {

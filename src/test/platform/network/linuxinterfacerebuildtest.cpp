@@ -22,9 +22,10 @@ struct Fake {
     QString extraRouteDestination = "203.0.113.0/24";
     bool routesRestored = false, addressesRestored = false;
     bool inactive = false, createdProfile = false, active = true, directRoute = false;
+    bool dropCarrierOnActivation = false;
     QString deviceType = "ethernet";
     QString activationState = "30 (disconnected)";
-    QByteArray wiredCarrier;
+    QJsonArray linkFlags{"BROADCAST", "MULTICAST", "UP", "LOWER_UP"};
     QString profileName;
     QByteArray globalAddresses = R"([{"ifname":"eth0","addr_info":[]},{"ifname":"eth9","addr_info":[]}])";
     QByteArray manualAddressView, manualRouteView;
@@ -50,7 +51,6 @@ struct Fake {
                 if (args.contains("GENERAL.CON-UUID")) return {true, active ? uuid.toUtf8() : QByteArray("--"), {}};
                 if (args.contains("GENERAL.TYPE")) return {true, deviceType.toUtf8(), {}};
                 if (args.contains("GENERAL.STATE")) return {true, activationState.toUtf8(), {}};
-                if (args.contains("WIRED-PROPERTIES.CARRIER")) return {true, wiredCarrier, {}};
                 if (args.contains("UUID")) return {true, createdProfile ? uuid.toUtf8() : QByteArray{}, {}};
                 if (args.contains("connection.id")) return {true, profileName.toUtf8(), {}};
                 if (args.contains("connection.interface-name")) return {true, "eth0", {}};
@@ -76,12 +76,18 @@ struct Fake {
                     active = false;
                 }
                 if (args.contains("up")) active = true;
+                if (args.contains("up") && dropCarrierOnActivation && profile.value("ipv4.method") == "manual")
+                    linkFlags = {"NO-CARRIER", "BROADCAST", "MULTICAST", "UP"};
                 if (args.contains("up") && simulateChangedAutomaticRoute && profile.value("ipv4.method") == "auto")
                     extraRoute = true;
                 return {true, {}, {}};
             }
-            if (args.value(0) == "link" || (args.value(0) == "-j" && args.value(1) == "link"))
-                return {true, R"([{"ifname":"eth0","ifindex":3,"address":"02:00:00:00:00:01","link_type":"ether"}])", {}};
+            if (args.value(0) == "-j" && args.value(1) == "link") {
+                const auto card = args.last();
+                const QJsonObject device{{"ifname", card}, {"ifindex", card == "eth0" ? 3 : 4},
+                    {"address", "02:00:00:00:00:01"}, {"link_type", "ether"}, {"flags", linkFlags}};
+                return {true, QJsonDocument(QJsonArray{device}).toJson(QJsonDocument::Compact), {}};
+            }
             if (args.contains("route") && args.contains("flush")) { extraRoute = false; directRoute = false; }
             if (args.contains("route") && args.contains("add")) directRoute = true;
             if (args.contains("route") && args.contains("show")) {
@@ -135,6 +141,18 @@ NetworkInterfaceRebuild::Target target()
         {"sources", QJsonArray{"192.0.2.100", "192.0.2.101"}},
         {"peers", QJsonArray{"192.0.2.1"}}, {"direct", false}}};
 }
+NetworkInterfaceRebuild::Target directTarget(bool carrier = true)
+{
+    auto desired = target();
+    desired.configuration.insert("direct", true);
+    desired.configuration.insert("directIedOnly", true);
+    desired.configuration.insert("mask", carrier ? "255.255.255.255" : "");
+    if (!carrier) {
+        desired.configuration.insert("addresses", QJsonArray());
+        desired.configuration.insert("ip", "");
+    }
+    return desired;
+}
 ReceiverNetworkPlan sharedPlan(int receivers)
 {
     ReceiverNetworkPlan plan;
@@ -174,6 +192,10 @@ private slots:
     void inactiveDirectCard();
     void inactiveDirectCardRefusal_data();
     void inactiveDirectCardRefusal();
+    void directLinkPreflightIgnoresProfileState_data();
+    void directLinkPreflightIgnoresProfileState();
+    void directLinkPreflightChecksEveryCardBeforeWriting();
+    void directLinkDropsDuringApplication();
 };
 void LinuxInterfaceRebuildTest::inactiveDirectCard_data()
 {
@@ -184,14 +206,7 @@ void LinuxInterfaceRebuildTest::inactiveDirectCard_data()
 void LinuxInterfaceRebuildTest::inactiveDirectCard()
 {
     QFETCH(bool, carrier);
-    auto desired = target();
-    desired.configuration.insert("direct", true);
-    desired.configuration.insert("directIedOnly", true);
-    desired.configuration.insert("mask", carrier ? "255.255.255.255" : "");
-    if (!carrier) {
-        desired.configuration.insert("addresses", QJsonArray());
-        desired.configuration.insert("ip", "");
-    }
+    const auto desired = directTarget(carrier);
     const auto makeBackend = [carrier](Fake &fake, QJsonObject &journal) {
         fake.inactive = true;
         fake.active = false;
@@ -224,40 +239,90 @@ void LinuxInterfaceRebuildTest::inactiveDirectCardRefusal_data()
 {
     QTest::addColumn<QString>("type");
     QTest::addColumn<QString>("state");
-    QTest::addColumn<QByteArray>("carrier");
     QTest::addColumn<QString>("message");
-    QTest::newRow("unmanaged") << QString("ethernet") << QString("10 (unmanaged)") << QByteArray() << QString("未由 NetworkManager 管理");
-    QTest::newRow("no-carrier") << QString("ethernet") << QString("20 (unavailable)") << QByteArray("off\n") << QString("未检测到物理链路");
-    QTest::newRow("carrier-on") << QString("ethernet") << QString("20 (unavailable)") << QByteArray("on\n") << QString("暂不可用");
-    QTest::newRow("carrier-unknown") << QString("ethernet") << QString("20 (unavailable)") << QByteArray() << QString("暂不可用");
-    QTest::newRow("activating") << QString("ethernet") << QString("40 (prepare)") << QByteArray() << QString("40 (prepare)");
-    QTest::newRow("no-state") << QString("ethernet") << QString() << QByteArray() << QString("未返回网卡状态");
-    QTest::newRow("wifi") << QString("wifi") << QString("30 (disconnected)") << QByteArray() << QString("设备类型是“wifi”");
+    QTest::newRow("unmanaged") << QString("ethernet") << QString("10 (unmanaged)") << QString("未由 NetworkManager 管理");
+    QTest::newRow("unavailable-with-carrier") << QString("ethernet") << QString("20 (unavailable)") << QString("暂不可用");
+    QTest::newRow("activating") << QString("ethernet") << QString("40 (prepare)") << QString("40 (prepare)");
+    QTest::newRow("no-state") << QString("ethernet") << QString() << QString("未返回网卡状态");
+    QTest::newRow("wifi") << QString("wifi") << QString("30 (disconnected)") << QString("设备类型是“wifi”");
 }
 void LinuxInterfaceRebuildTest::inactiveDirectCardRefusal()
 {
     QFETCH(QString, type);
     QFETCH(QString, state);
-    QFETCH(QByteArray, carrier);
     QFETCH(QString, message);
-    auto desired = target();
-    desired.configuration.insert("direct", true);
-    desired.configuration.insert("directIedOnly", true);
-    desired.configuration.insert("mask", "255.255.255.255");
     Fake fake;
     fake.inactive = true;
     fake.active = false;
     fake.deviceType = type;
     fake.activationState = state;
-    fake.wiredCarrier = carrier;
     auto backend = LinuxInterfaceRebuild::backend(fake.runner());
     int persistCalls = 0;
     backend.persist = [&persistCalls](const QJsonObject &) { ++persistCalls; return QString(); };
-    const auto error = NetworkInterfaceRebuild::apply({desired}, {}, backend);
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, {}, backend);
     QVERIFY2(error.startsWith("网卡 eth0："), qPrintable(error));
     QVERIFY2(error.contains(message), qPrintable(error));
     QVERIFY(!fake.createdProfile && !fake.active);
     QCOMPARE(persistCalls, 0);
+}
+void LinuxInterfaceRebuildTest::directLinkPreflightIgnoresProfileState_data()
+{
+    QTest::addColumn<bool>("active");
+    QTest::addColumn<QJsonArray>("flags");
+    QTest::addColumn<QString>("message");
+    const QJsonArray noCarrier{"NO-CARRIER", "BROADCAST", "MULTICAST", "UP"};
+    QTest::newRow("active-without-carrier") << true << noCarrier << QString("未检测到物理链路");
+    QTest::newRow("inactive-without-carrier") << false << noCarrier << QString("未检测到物理链路");
+    QTest::newRow("administratively-down") << false << QJsonArray{"BROADCAST", "MULTICAST"} << QString("未启用，无法确认物理链路");
+    QTest::newRow("unknown-carrier") << true << QJsonArray{"UP"} << QString("无法确认物理链路状态");
+    QTest::newRow("missing-flags") << true << QJsonArray{} << QString("无法确认物理链路状态");
+}
+void LinuxInterfaceRebuildTest::directLinkPreflightIgnoresProfileState()
+{
+    QFETCH(bool, active);
+    QFETCH(QJsonArray, flags);
+    QFETCH(QString, message);
+    Fake fake;
+    fake.active = active;
+    fake.linkFlags = flags;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    int persistCalls = 0;
+    backend.persist = [&persistCalls](const QJsonObject &) { ++persistCalls; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, {}, backend);
+    QVERIFY2(error.startsWith("网卡 eth0：") && error.contains(message), qPrintable(error));
+    QCOMPARE(persistCalls, 0);
+    QVERIFY(!fake.createdProfile);
+    QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+}
+void LinuxInterfaceRebuildTest::directLinkPreflightChecksEveryCardBeforeWriting()
+{
+    Fake first, second;
+    second.linkFlags = {"NO-CARRIER", "BROADCAST", "MULTICAST", "UP"};
+    const auto firstRunner = first.runner(), secondRunner = second.runner();
+    auto backend = LinuxInterfaceRebuild::backend([&](const QString &program, const QStringList &args, const QByteArray &input) {
+        return args.contains("eth1") ? secondRunner(program, args, input) : firstRunner(program, args, input);
+    });
+    int persistCalls = 0;
+    backend.persist = [&persistCalls](const QJsonObject &) { ++persistCalls; return QString(); };
+    auto secondTarget = directTarget(false);
+    secondTarget.interfaceName = "eth1";
+    const auto error = NetworkInterfaceRebuild::apply({directTarget(), secondTarget}, {}, backend);
+    QVERIFY2(error.startsWith("网卡 eth1：未检测到物理链路"), qPrintable(error));
+    QCOMPARE(persistCalls, 0);
+    QCOMPARE(first.profile.value("ipv4.method"), QString("auto"));
+}
+void LinuxInterfaceRebuildTest::directLinkDropsDuringApplication()
+{
+    Fake fake;
+    fake.dropCarrierOnActivation = true;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    QJsonObject journal;
+    backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, journal, backend);
+    QVERIFY2(error.startsWith("网卡 eth0：未检测到物理链路"), qPrintable(error));
+    QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+    QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+    QVERIFY(journal.isEmpty());
 }
 void LinuxInterfaceRebuildTest::sharedNetworkPrefixes_data()
 {
