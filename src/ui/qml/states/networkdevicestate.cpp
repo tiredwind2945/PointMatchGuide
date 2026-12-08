@@ -273,7 +273,13 @@ void NetworkPageState::updateDeviceField(const QString &id, const QString &key, 
         }
         m_devices[i] = row;
         projectDevices(notify);
-        if (notify) { emit devicesChanged(); emit changed(); }
+        if (notify) {
+            emit devicesChanged();
+            if (key == "directInterface" || key == "clientCard" || key == "clientIp" || key == "clientMask" || key == "clientGateway"
+                || key == "localIp" || key == "localMask" || key == "gateway")
+                emit fieldsChanged();
+            else emit changed();
+        }
         return;
     }
 }

@@ -614,16 +614,18 @@ void NetworkPageState::start104Network()
     }
     bool appliedAddressPresent = !settings.isEmpty() && (request == m_applied104Batch || matchesRunningServer)
         && (activeServer() || active104());
-    const auto cards = NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader());
-    for (const auto &item : settings) {
-        bool found = false;
-        for (const auto &card : cards) {
-            if (card.name != item.netcard || card.gateway != item.gateway) continue;
-            if (card.ip == item.ip && card.netmask == item.mask) found = true;
-            for (const auto &entry : card.ipv4Entries)
-                if (entry.ip == item.ip && entry.netmask == item.mask) found = true;
+    if (appliedAddressPresent) {
+        const auto cards = NetworkInterfaceQuery::physicalInterfaces(m_interfaceReader());
+        for (const auto &item : settings) {
+            bool found = false;
+            for (const auto &card : cards) {
+                if (card.name != item.netcard || card.gateway != item.gateway) continue;
+                if (card.ip == item.ip && card.netmask == item.mask) found = true;
+                for (const auto &entry : card.ipv4Entries)
+                    if (entry.ip == item.ip && entry.netmask == item.mask) found = true;
+            }
+            if (!found) { appliedAddressPresent = false; break; }
         }
-        appliedAddressPresent &= found;
     }
     if (appliedAddressPresent) {
         if (m_saveStartup && m_startupStage == StartupStage::Network104 && m_startServerAfterNetwork) {
@@ -1449,7 +1451,13 @@ void NetworkPageState::updateField(const QString &key, const QVariant &value, bo
         m_sntpSide = availableTimeSyncSide(text);
     }
     else return;
-    if (notify) emit changed();
+    if (!notify) return;
+    // Local adapter settings describe the next setup, not the live protocol state.
+    if (key == "netcard" || key == "clientCard" || key == "clientIp" || key == "clientMask" || key == "clientGateway"
+        || key == "ip" || key == "ipB" || key == "mask" || key == "maskB" || key == "gateway" || key == "gatewayB"
+        || key == "sntpCard" || key == "sntpIp")
+        emit fieldsChanged();
+    else emit changed();
 }
 void NetworkPageState::addChannel()
 {

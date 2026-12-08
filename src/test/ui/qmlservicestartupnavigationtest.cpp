@@ -16,6 +16,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QStyleHints>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QJsonDocument>
@@ -276,6 +277,82 @@ private slots:
         QTRY_VERIFY(network->servicesReady() && !network->startupInProgress());
         network->finishStopServices(); QTRY_VERIFY(!network->active104());
     }
+    void establishButtonStaysDisabledUntilResult_data()
+    {
+        QTest::addColumn<bool>("success");
+        QTest::newRow("success") << true;
+        QTest::newRow("failed") << false;
+    }
+
+    void establishButtonStaysDisabledUntilResult()
+    {
+        QFETCH(bool, success);
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        int launches = 0;
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, [&](ImportPageState *state) {
+            return new NetworkPageState(state, [] { return ManagedNetworkRecoverySnapshot{}; },
+                [&](QProcess *process, const QString &) { ++launches; process->start("/bin/true", {}); }, interfaces);
+        });
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        WorkflowState workflow; QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        configureCard(network);
+        network->setField("port104", server.serverPort());
+        setChannel(network, 0, true, "127.0.0.1");
+        workflow.setCurrentPage(2);
+        auto *root = window->contentItem();
+        auto *start = find(root, "btn_network_establish"); QVERIFY(start);
+        QTRY_VERIFY(start->isVisible() && start->isEnabled() && start->width() > 0);
+        QSignalSpy started(network, &NetworkPageState::serviceStartupStarted);
+        QSignalSpy aborted(network, &NetworkPageState::serviceStartupAborted);
+        const auto center = [](QQuickItem *item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        const QPoint startPosition = center(start);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, startPosition);
+        QVERIFY(network->startupInProgress());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, startPosition);
+        QVERIFY(network->startupInProgress());
+        QVERIFY(!start->isEnabled());
+        QCOMPARE(aborted.size(), 0);
+        QCOMPARE(started.size(), 1);
+        auto *detail = find(root, "lbl_network_startup_detail"); QVERIFY(detail && detail->isVisible());
+        QVERIFY(detail->property("text").toString().contains("系统弹出密码窗口"));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection();
+        QVERIFY(peer);
+        QTRY_VERIFY(peer->bytesAvailable() >= 6);
+        QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        QCOMPARE(launches, 1);
+        // Keep the handshake pending past the old click guard duration.
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 30);
+        QVERIFY(!start->isEnabled());
+        QCOMPARE(start->property("text").toString(), QString("正在建立…"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(start));
+        QVERIFY(network->startupInProgress());
+        QCOMPARE(aborted.size(), 0);
+
+        if (success) {
+            peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+            QTRY_VERIFY(network->servicesReady() && !network->startupInProgress());
+            workflow.setCurrentPage(2);
+            QTRY_VERIFY(start->isVisible() && start->isEnabled());
+            QCOMPARE(start->property("text").toString(), QString("断开全部通道"));
+            network->finishStopServices(); QTRY_VERIFY(!network->active104());
+        } else {
+            peer->abort();
+            QTRY_VERIFY(network->startupFailed() && !network->startupInProgress() && !network->active104());
+            QTRY_VERIFY(start->isVisible() && start->isEnabled());
+            QCOMPARE(start->property("text").toString(), QString("建立通道"));
+        }
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(launches, 1);
+    }
     void unified104Retry()
     {
         ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kMasterStationSimulation));
@@ -298,8 +375,8 @@ private slots:
         firstInput = find(window->contentItem(), "le_network_device_104_0"); QVERIFY(firstInput);
         network->establishChannels(); QVERIFY(network->startupInProgress()); network->establishChannels(); QCOMPARE(started.size(), 1);
         auto *startupAction = find(window->contentItem(), "btn_network_establish"); QVERIFY(startupAction);
-        QCOMPARE(startupAction->property("text").toString(), QString("取消建立"));
-        QVERIFY(startupAction->isEnabled());
+        QCOMPARE(startupAction->property("text").toString(), QString("正在建立…"));
+        QVERIFY(!startupAction->isEnabled());
         QList<QTcpSocket *> peers;
         QTRY_VERIFY(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 2; })());
         QTcpSocket *retainedPeer = nullptr, *failedPeer = nullptr;

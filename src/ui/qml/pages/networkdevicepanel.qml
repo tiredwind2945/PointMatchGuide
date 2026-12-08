@@ -10,6 +10,30 @@ ColumnLayout {
     required property QtObject colors
     signal refreshInterfacesRequested()
     readonly property var f: network.fields
+    readonly property var deviceRows: network.devices
+    onDeviceRowsChanged: updateDeviceCards()
+    Component.onCompleted: updateDeviceCards()
+    ListModel { id: deviceCards; dynamicRoles: true }
+    function updateDeviceCards() {
+        if (!deviceCards || !deviceRows) return
+        // Keep the control receiving the click alive when the previous input commits.
+        for (let i = 0; i < deviceRows.length; ++i) {
+            const row = deviceRows[i]
+            const snapshot = JSON.stringify(row)
+            let existing = i
+            while (existing < deviceCards.count && deviceCards.get(existing).deviceKey !== row.id)
+                ++existing
+            if (existing === deviceCards.count) {
+                deviceCards.insert(i, {deviceKey: row.id, device: row, snapshot: snapshot})
+            } else {
+                if (existing !== i) deviceCards.move(existing, i, 1)
+                if (deviceCards.get(i).snapshot !== snapshot)
+                    deviceCards.set(i, {device: row, snapshot: snapshot})
+            }
+        }
+        if (deviceCards.count > deviceRows.length)
+            deviceCards.remove(deviceRows.length, deviceCards.count - deviceRows.length)
+    }
     property var validatedInputs: ({})
     function markValidated(key) {
         if (validatedInputs[key]) return
@@ -27,8 +51,8 @@ ColumnLayout {
         + "勾选：应答经网关返回，适用于需要路由器或三层交换机转发的网络；请填写网关。\n"
         + "不勾选：应答从所选网卡直达接收方，适用于接收方在同一二层网络的情况。\n"
         + "此处只设置本机回程，接收方到本机的路径和网络策略也须允许通信。"
-    readonly property var syncDevice: network.devices.find(device => device.role === "remote" && device.enabled && device.current)
-        || network.devices.find(device => device.role === "remote" && device.enabled) || ({})
+    readonly property var syncDevice: deviceRows.find(device => device.role === "remote" && device.enabled && device.current)
+        || deviceRows.find(device => device.role === "remote" && device.enabled) || ({})
     spacing: 10
 
     function labelForRole(role) {
@@ -86,7 +110,7 @@ ColumnLayout {
             const id = deviceId
             const key = fieldKey
             const edited = text
-            // Publishing a device change can replace this delegate immediately.
+            // Save the draft locally before publishing an update to the bound value.
             if (commit) { validationRequested = true; panel.markValidated(id + ":" + key) }
             draftPending = false; editedLength = -1
             if (commit) {
@@ -360,18 +384,17 @@ ColumnLayout {
                     advanced104ById = states
                 }
                 Layout.fillWidth: true
-                columns: width > 800 && panel.network.devices.length > 1 ? 2 : 1
+                columns: width > 800 && panel.deviceRows.length > 1 ? 2 : 1
                 columnSpacing: 16; rowSpacing: 16
                 Repeater {
-                    model: panel.network.devices
+                    model: deviceCards
                     delegate: Rectangle {
                         id: deviceCard
-                        required property var modelData
+                        required property var device
                         required property int index
-                        readonly property var device: modelData
                         readonly property bool has104: panel.client && (device.role === "master" || device.role === "remote" && !panel.master)
                         readonly property bool hasServer: panel.server && device.role !== "master"
-                        readonly property int roleCount: panel.network.devices.filter(item => item.role === device.role).length
+                        readonly property int roleCount: panel.deviceRows.filter(item => item.role === device.role).length
                         readonly property bool requiredDevice: (panel.master || panel.station || panel.simulation)
                             && roleCount === 1 && !!device.enabled
                         readonly property bool advanced104: !!devicesGrid.advanced104ById[device.id]
@@ -404,7 +427,7 @@ ColumnLayout {
                                         Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
                                         Label {
                                             text: panel.labelForRole(deviceCard.device.role) + (deviceCard.roleCount > 1 ? " "
-                                                + panel.network.devices.slice(0, deviceCard.index + 1).filter(item => item.role === deviceCard.device.role).length : "")
+                                                + panel.deviceRows.slice(0, deviceCard.index + 1).filter(item => item.role === deviceCard.device.role).length : "")
                                             font.pixelSize: 15; font.bold: true; color: panel.colors.ink; Layout.fillWidth: true; elide: Text.ElideRight
                                         }
                                         RowLayout {
@@ -431,7 +454,7 @@ ColumnLayout {
                                     Ui.CheckBox {
                                         objectName: "chk_network_device_current_" + deviceCard.index; colors: panel.colors
                                         visible: (deviceCard.has104 || deviceCard.device.role === "remote")
-                                            && panel.network.devices.filter(item => item.role === deviceCard.device.role && item.enabled).length > 1
+                                            && panel.deviceRows.filter(item => item.role === deviceCard.device.role && item.enabled).length > 1
                                         text: deviceCard.has104 ? "当前对点" : "当前设备"
                                         checked: !!deviceCard.device.current
                                         enabled: panel.canEdit && !!deviceCard.device.enabled
@@ -472,8 +495,8 @@ ColumnLayout {
                                         Layout.fillWidth: true; Layout.preferredHeight: 36
                                         Label { text: panel.station && deviceCard.has104 ? "61850 下行" : "61850 接入"; font.bold: true; font.pixelSize: 13; color: panel.colors.ink }
                                         Label { text: "接收模拟 IED 数据"; font.pixelSize: 11; color: panel.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight }
-                                        Action { objectName: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master") ? "btn_network_single_new" : ""; visible: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master"); text: "单网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: !panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", false) }
-                                        Action { objectName: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master") ? "btn_network_dual_new" : ""; visible: deviceCard.index === panel.network.devices.findIndex(item => item.role !== "master"); text: "双网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", true) }
+                                        Action { objectName: deviceCard.index === panel.deviceRows.findIndex(item => item.role !== "master") ? "btn_network_single_new" : ""; visible: deviceCard.index === panel.deviceRows.findIndex(item => item.role !== "master"); text: "单网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: !panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", false) }
+                                        Action { objectName: deviceCard.index === panel.deviceRows.findIndex(item => item.role !== "master") ? "btn_network_dual_new" : ""; visible: deviceCard.index === panel.deviceRows.findIndex(item => item.role !== "master"); text: "双网"; flat: true; compact: true; implicitWidth: 48; leftPadding: 6; rightPadding: 6; checkable: true; checked: panel.f.dual; enabled: panel.canEdit && !panel.f.directLink; onClicked: panel.network.setField("dual", true) }
                                     }
                                     GridLayout {
                                         enabled: !!deviceCard.device.enabled; Layout.fillWidth: true; columns: panel.f.dual && width >= 260 ? 2 : 1; columnSpacing: 14; rowSpacing: 10

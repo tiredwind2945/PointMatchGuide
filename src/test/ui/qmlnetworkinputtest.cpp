@@ -1,4 +1,5 @@
 #include "test/projectdata/qmlimportfixture.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 #include "store/configuration/channelconfigstore.h"
 #include "ui/qml/states/importpagestate.h"
 #include "ui/qml/states/networkpagestate.h"
@@ -54,9 +55,9 @@ struct NetworkInputPage
     QQuickWindow *window = nullptr;
     bool controlledNetwork = false;
 
-    explicit NetworkInputPage(bool controlled = false)
+    explicit NetworkInputPage(bool controlled = false, ImportPageState::NetworkFactory factory = {})
         : imports(nullptr, nullptr, nullptr, nullptr, nullptr,
-                  controlled ? NetworkTestFixture::factory(&networkRequests) : ImportPageState::NetworkFactory{}),
+                  controlled ? NetworkTestFixture::factory(&networkRequests) : std::move(factory)),
           controlledNetwork(controlled) {}
 
     bool open(const QString &mode, int width = 1800, int height = 1000, const QStringList &savedIeds = {}, int iedCount = 2)
@@ -1155,9 +1156,8 @@ private slots:
         QVERIFY(page.focus(channel)); QVERIFY(page.focus(receiver)); QVERIFY(page.focus(channel));
         QCOMPARE(changed.size(), 0); QCOMPARE(receivers.size(), 0);
         QVERIFY(page.type(receiver, "192.0.2.22"));
-        // A commit may replace a device delegate, so reacquire the target after the notification.
         QTest::keyClick(page.window, Qt::Key_Tab); QTRY_COMPARE(changed.size(), 1);
-        channel = page.item("le_network_device_104_0"); QVERIFY(channel); QVERIFY(page.focus(channel));
+        QCOMPARE(page.item("le_network_device_104_0"), channel); QVERIFY(page.focus(channel));
         QCOMPARE(page.network->receivers().first().toMap().value("ip").toString(), QString("192.0.2.22"));
         QCOMPARE(receivers.size(), 1); QVERIFY(page.warnings.isEmpty());
     }
@@ -1893,6 +1893,86 @@ private slots:
         QVERIFY(page.click(direct)); QVERIFY(page.network->fields().value("directLink").toBool());
         QCOMPARE(page.network->devices(), initialDevices); QCOMPARE(page.network->ieds(), initialIeds); QCOMPARE(iedChanges.size(), 0);
         QVERIFY(page.warnings.isEmpty());
+    }
+
+    void masterCardPopupSurvivesAddressCommit_data()
+    {
+        QTest::addColumn<bool>("direct");
+        QTest::newRow("shared") << false;
+        QTest::newRow("direct") << true;
+    }
+
+    void masterCardPopupSurvivesAddressCommit()
+    {
+        QFETCH(bool, direct);
+        NetworkInputPage page(false, [](ImportPageState *imports) {
+            return new NetworkPageState(imports, [] { return ManagedNetworkRecoverySnapshot{}; }, {}, [] {
+                NetworkInterfaceInfo first; first.name = "eth1"; first.ip = "192.0.2.10";
+                NetworkInterfaceInfo second; second.name = "eth2"; second.ip = "192.0.2.11";
+                return QVector<NetworkInterfaceInfo>{first, second};
+            });
+        });
+        QVERIFY(page.open("master_station_point_match"));
+        MasterStationPointMatchStore store; store.setDatabase(page.fixture.db);
+        QVERIFY(store.createTables());
+        QSqlQuery rows(page.fixture.db);
+        QVERIFY(rows.exec("INSERT INTO master_point(project_id, master_point_no, name, point_type, ioa, asdu) "
+                          "VALUES (1, 1, 'probe', 1, 1, 1)"));
+        auto *master = qobject_cast<MasterStationPointMatchState *>(page.imports.masterPointMatch());
+        QVERIFY(master);
+        master->reload();
+        QTRY_VERIFY(master->ready() && master->table()->rowCount() == 1);
+
+        const auto deviceId = page.network->devices().first().toMap().value("id").toString();
+        if (direct) {
+            page.network->setField("directLink", true);
+            page.network->setDeviceField(deviceId, "clientCard", "eth1");
+        } else {
+            page.network->setField("netcard", "eth1");
+        }
+        const QString cardName = direct ? "cmb_network_device_uplink_card_0" : "cmb_network_shared_card";
+        const QString addressName = direct ? "le_network_device_uplink_ip_0" : "le_network_shared_ip";
+        const QString addressField = direct ? "clientIp" : "ip";
+        const QPointer<QQuickItem> card = page.item(cardName);
+        QVERIFY(card && card->isVisible());
+        const QPointer<QObject> popup = card->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QSignalSpy resets(master->table(), &QAbstractItemModel::modelReset);
+        QSignalSpy changed(page.network, &NetworkPageState::changed);
+        auto openCard = [&] {
+            const QPoint center = card->mapToScene(QPointF(card->width() / 2, card->height() / 2)).toPoint();
+            QTest::mouseClick(page.window, Qt::LeftButton, Qt::NoModifier, center);
+        };
+        QVERIFY(page.type(page.item(addressName), "192.0.2.30"));
+        QVERIFY(page.reveal(card));
+        openCard();
+        QVERIFY(card && popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QCOMPARE(page.item(cardName), card.data());
+        QCOMPARE(page.network->fields().value(addressField).toString(), QString("192.0.2.30"));
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(resets.size(), 0);
+
+        QTest::keyClick(page.window, Qt::Key_Down);
+        QTest::keyClick(page.window, Qt::Key_Return);
+        QTRY_COMPARE(page.network->fields().value(direct ? "clientCard" : "netcard").toString(), QString("eth2"));
+        QCOMPARE(page.network->fields().value(addressField).toString(), QString("192.0.2.11"));
+        QCOMPARE(page.item(cardName), card.data());
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(resets.size(), 0);
+
+        // Endpoint edits still notify the channel, but unchanged CA must not reset the point table.
+        QVERIFY(page.type(page.item("le_network_device_104_0"), "192.0.2.50"));
+        QVERIFY(page.reveal(card));
+        openCard();
+        QVERIFY(card && popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QCOMPARE(page.network->channels().first().toMap().value("ip").toString(), QString("192.0.2.50"));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(resets.size(), 0);
+        page.network->setField("asdu", 2);
+        QTRY_COMPARE(resets.size(), 1);
+        QVERIFY2(page.warnings.isEmpty(), page.warnings.isEmpty() ? "" : qPrintable(page.warnings.first().toString()));
     }
 
     void directAccessPlatformPolicy()

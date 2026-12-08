@@ -430,8 +430,9 @@ ColumnLayout {
                 Label { objectName: "lbl_network_startup_title"; Layout.fillWidth: true; visible: page.networkFailureDetail.length === 0; text: page.network.startupStatus; color: page.network.startupFailed ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c") : page.colors.ink; font.pixelSize: 15; font.bold: true; wrapMode: Text.Wrap }
                 Label {
                     objectName: "lbl_network_startup_detail"; Layout.fillWidth: true
-                    text: page.network.startupDetail
-                    visible: page.networkFailureDetail.length === 0 && !page.network.startupInProgress
+                    text: page.network.startupDetail + (page.network.startupInProgress && Qt.platform.os === "linux"
+                        ? " 如系统弹出密码窗口，请在该窗口完成授权。" : "")
+                    visible: page.networkFailureDetail.length === 0
                     color: page.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                 }
                 ToolbarAction {
@@ -572,16 +573,15 @@ ColumnLayout {
                     id: establishButton; objectName: "btn_network_establish"
                     primary: true; Layout.fillWidth: !page.wide && page.width < 700; Layout.minimumWidth: 164
                     text: page.network.cancelingStartup ? "正在取消…" : page.network.stoppingServices ? "正在断开…"
-                        : page.network.startupInProgress ? "取消建立"
+                        : page.network.startupInProgress ? "正在建立…"
                         : (page.network.active104 || page.network.activeServer) ? "断开全部通道"
                         : page.network.busy ? "正在处理…" : "建立通道"
                     enabled: page.network.canOperate && !page.network.cancelingStartup && !page.network.stoppingServices
-                        && (page.network.startupInProgress ? !page.network.preview
-                            : (page.network.active104 || page.network.activeServer) ? page.network.canStopServices
+                        && !page.network.startupInProgress
+                        && ((page.network.active104 || page.network.activeServer) ? page.network.canStopServices
                             : page.network.ready && !page.network.busy && !page.network.parametersFrozen && !page.network.preview)
                     onClicked: {
-                        if (page.network.startupInProgress) page.network.cancelEstablishChannels()
-                        else if (page.network.active104 || page.network.activeServer) {
+                        if (page.network.active104 || page.network.activeServer) {
                             if (page.network.parametersFrozen) stopConfirmation.open()
                             else page.network.stopAllServices()
                         } else page.network.establishChannels()

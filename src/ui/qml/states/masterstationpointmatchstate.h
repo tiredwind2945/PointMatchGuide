@@ -131,6 +131,7 @@ private:
     int m_receivedBeforeStart = 0;
     int m_taskType = 0, m_firstIoa = 0, m_lastIoa = 0, m_resumeRequested = 0;
     int m_filterType = PointType::YX;
+    int m_projectedCommonAddress = 0;
     quint64 m_generation = 0, m_readGeneration = 0;
     bool m_ready = false, m_loading = false, m_writing = false, m_bindingWriting = false,
          m_starting = false, m_stopServices = false,

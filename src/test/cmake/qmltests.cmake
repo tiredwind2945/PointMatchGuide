@@ -139,7 +139,8 @@ target_link_libraries(pmg_qmlnetworkinput_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlnetworkinput COMMAND pmg_qmlnetworkinput_test)
 add_test(NAME qmlnetworkdataflow COMMAND pmg_qmlnetworkinput_test --dataflow)
 add_test(NAME qmlnetworkdeviceinteraction COMMAND pmg_qmlnetworkinput_test --device-interaction)
-set_tests_properties(qmlnetworkdataflow qmlnetworkdeviceinteraction PROPERTIES TIMEOUT 60 LABELS "ui;network;qml;qt6"
+add_test(NAME qmlnetworkcardinteraction COMMAND pmg_qmlnetworkinput_test masterCardPopupSurvivesAddressCommit)
+set_tests_properties(qmlnetworkdataflow qmlnetworkdeviceinteraction qmlnetworkcardinteraction PROPERTIES TIMEOUT 60 LABELS "ui;network;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 add_test(NAME qmlsimulationupdates COMMAND pmg_qmlnetworkinput_test monitorUpdatesReuseCellsAndBayNotifications)
 set_tests_properties(qmlsimulationupdates PROPERTIES TIMEOUT 60 LABELS "ui;simulation;qml;qt6"
@@ -456,7 +457,8 @@ add_executable(pmg_qmlservicestartupnavigation_test ${PMG_SOURCE_ROOT}/test/ui/q
 pmg_add_qml_workflow(pmg_qmlservicestartupnavigation_test)
 target_link_libraries(pmg_qmlservicestartupnavigation_test PRIVATE Qt6::Test QXlsx::QXlsx)
 add_test(NAME qmlservicestartupnavigation COMMAND pmg_qmlservicestartupnavigation_test)
-set_tests_properties(qmlservicestartupnavigation PROPERTIES TIMEOUT 90 LABELS "ui;network;workflow;qml;qt6"
+add_test(NAME qmlstartupbuttoninteraction COMMAND pmg_qmlservicestartupnavigation_test establishButtonStaysDisabledUntilResult)
+set_tests_properties(qmlservicestartupnavigation qmlstartupbuttoninteraction PROPERTIES TIMEOUT 90 LABELS "ui;network;workflow;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
 include(${CMAKE_CURRENT_LIST_DIR}/qt6coretests.cmake)

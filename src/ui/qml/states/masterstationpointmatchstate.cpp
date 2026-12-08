@@ -99,7 +99,8 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                 || (!m_transport->hasRequiredReportReceivers()
                     && !m_engine.canStartWithoutReceivers()))
                 m_imports->accounts()->invalidate(this);
-            if (m_ready && !busy())
+            // Connectivity changes availability, not the routes or row structure.
+            if (m_ready && !busy() && m_projectedCommonAddress != m_transport->commonAddress())
             {
                 const auto previous = m_model.rows();
                 m_engine.setRoutes(m_snapshot.routes, m_snapshot.master);
@@ -112,8 +113,9 @@ MasterStationPointMatchState::MasterStationPointMatchState(
                         restored.availabilityReason = current.availabilityReason;
                         m_model.apply(restored);
                     }
+            } else {
+                refreshReadiness();
             }
-            refreshReadiness();
             emit changed();
         });
     connect(&m_reader, &QFutureWatcher<MasterStationSnapshot>::finished, this,
@@ -448,6 +450,8 @@ void MasterStationPointMatchState::reload()
 }
 void MasterStationPointMatchState::populate()
 {
+    const int commonAddress = m_transport->commonAddress();
+    m_projectedCommonAddress = commonAddress;
     QVector<PointMatchTableRow> rows;
     m_rowsByAddress.clear();
     m_sourceRowByMasterId.clear();
@@ -485,7 +489,7 @@ void MasterStationPointMatchState::populate()
         routes[m.masterPointId].append(route);
         if (m.rcdPointId > 0)
             linkedRcdIds.insert(m.rcdPointId);
-        if (isMasterStationRouteExecutable(route, m_transport->commonAddress()))
+        if (isMasterStationRouteExecutable(route, commonAddress))
             ++executableCounts[key(m.masterPointType,
                 normalize104Ioa(m.masterPointType, m.masterIoa))];
     }
@@ -504,7 +508,7 @@ void MasterStationPointMatchState::populate()
         const bool ambiguous = candidates.size() > 1 || executableCounts.value(address) > 1
             || sourceCounts.value(address) > 1;
         const bool executable = !ambiguous && candidates.size() == 1
-            && isMasterStationRouteExecutable(route, m_transport->commonAddress());
+            && isMasterStationRouteExecutable(route, commonAddress);
         bool compositeOutput = false;
         for (const auto& candidate : candidates)
             compositeOutput |= !candidate.isChild() && candidate.mapping.rcdComposite;
@@ -584,18 +588,20 @@ void MasterStationPointMatchState::populate()
 }
 void MasterStationPointMatchState::refreshReadiness()
 {
+    const bool checkTargets = m_transport->is61850ServerRunning() && m_transport->hasRequiredReportReceivers();
     QHash<int, MasterStationRoute> routes;
-    for (const auto& route : m_snapshot.routes)
-        routes.insert(route.mapping.masterPointId, route);
+    if (checkTargets) {
+        for (const auto& route : m_snapshot.routes)
+            routes.insert(route.mapping.masterPointId, route);
+    }
     for (const auto& existing : m_model.rows()) {
-        if (existing.availability == "BLOCKED") continue;
+        if (existing.availability == "BLOCKED"
+            || (!checkTargets && existing.availability == "READY" && existing.availabilityReason.isEmpty())) continue;
         auto row = existing;
         row.availability = "READY";
         row.availabilityReason.clear();
-        const auto route = routes.value(row.key.toInt());
-        if (m_transport->is61850ServerRunning()
-            && m_transport->hasRequiredReportReceivers()
-            && m_transport->asyncPointReadiness(route.mapping.scdReference, row.type) != PointMatchReadiness::Ready) {
+        if (checkTargets
+            && m_transport->asyncPointReadiness(routes.value(row.key.toInt()).mapping.scdReference, row.type) != PointMatchReadiness::Ready) {
             row.availability = "WAITING";
             row.availabilityReason = QStringLiteral("目标 IED 未接入或 Reference 暂不可用。");
         }
