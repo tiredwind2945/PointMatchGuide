@@ -90,11 +90,14 @@ QString NetworkInterfaceRebuild::targetsForPlan(const ReceiverNetworkPlan &plan,
             for (const auto &peer : leg.peers) {
                 const bool carrier = peer.interfaceName == leg.carrier;
                 if (plan.directIedOnly) {
-                    merge(peer.interfaceName, {{"ip", carrier ? leg.addresses.first() : QString()},
+                    QJsonObject configuration{{"ip", carrier ? leg.addresses.first() : QString()},
                         {"mask", carrier ? leg.mask : QString()},
                         {"addresses", carrier ? QJsonArray::fromStringList(leg.addresses) : QJsonArray{}},
                         {"sources", QJsonArray::fromStringList(leg.addresses)},
-                        {"peers", QJsonArray{peer.ip}}, {"direct", true}, {"directIedOnly", true}});
+                        {"peers", QJsonArray{peer.ip}}, {"direct", true}, {"directIedOnly", true}};
+                    if (carrier && !leg.iedNamesByAddress.isEmpty())
+                        configuration.insert("iedNamesByAddress", leg.iedNamesByAddress);
+                    merge(peer.interfaceName, configuration);
                     continue;
                 }
                 const auto ips = carrier ? leg.addresses : QStringList{peer.localIp};
@@ -194,6 +197,14 @@ QString NetworkInterfaceRebuild::apply(const QVector<Target> &targets, const QJs
         if (!error.isEmpty()) return finishRollback(error, entries, started, backend, staged);
     }
     if (staged) {
+        if (backend.verifyCleared) {
+            for (int i = 0; i < targets.size(); ++i) {
+                error = backend.verifyCleared(targets.at(i), entries.at(i).toObject().value("snapshot").toObject());
+                if (!error.isEmpty())
+                    return finishRollback(QStringLiteral("网卡 %1：%2").arg(targets.at(i).interfaceName, error),
+                        entries, started, backend, true);
+            }
+        }
         for (int i = 0; i < targets.size(); ++i) {
             error = backend.apply(targets.at(i), entries.at(i).toObject().value("snapshot").toObject());
             if (!error.isEmpty()) return finishRollback(error, entries, started, backend, true);

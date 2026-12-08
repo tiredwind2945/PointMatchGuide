@@ -17,6 +17,14 @@ QString cardKey(const QString &name)
 {
     return name;
 }
+QString diagnosticIedName(QString name)
+{
+    static const QRegularExpression controls(QStringLiteral(R"([\p{Cc}\p{Cf}])"));
+    // Diagnostic metadata must fit in the helper request even with 4096 addresses.
+    name = name.simplified().remove(controls).simplified().left(64).trimmed();
+    if (!name.isEmpty() && name.back().isHighSurrogate()) name.chop(1);
+    return name.trimmed();
+}
 }
 
 QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
@@ -94,6 +102,12 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
                 return QStringLiteral("%1 网直连 IED 服务 IP 与承载网卡本机 IP 必须同网段。")
                     .arg(networkLeg.name);
             addresses.insert(ip);
+        }
+        for (auto ied = networkLeg.iedNamesByAddress.constBegin(); ied != networkLeg.iedNamesByAddress.constEnd(); ++ied) {
+            const auto label = ied.value().toString();
+            if (!plan.directIedOnly || !addresses.contains(ied.key()) || label.isEmpty()
+                || label != diagnosticIedName(label))
+                return QStringLiteral("IED 地址诊断标签无效。");
         }
         for (const auto &peer : networkLeg.peers) {
             if (isReserved(peer.interfaceName))
@@ -239,6 +253,10 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
         iedAddresses.insert(ip);
         if (plan->directIedOnly || ip != result.addresses.first())
             result.addresses.append(ip);
+        if (plan->directIedOnly) {
+            const auto label = diagnosticIedName(ied.name);
+            if (!label.isEmpty()) result.iedNamesByAddress.insert(ip, label);
+        }
     }
     if (iedAddresses.isEmpty())
         return QStringLiteral("请至少选择一个具有 %1 网服务 IP 的 IED。").arg(name);
@@ -383,9 +401,11 @@ QJsonObject ReceiverNetworkPlanPolicy::encode(const ReceiverNetworkPlan &plan)
         for (const auto &peer : networkLeg.peers)
             peers.append(QJsonObject{{"ip", peer.ip}, {"interface", peer.interfaceName},
                 {"localIp", peer.localIp}, {"localMask", peer.localMask}, {"localGateway", peer.localGateway}});
-        legs.append(QJsonObject{{"name", networkLeg.name}, {"carrier", networkLeg.carrier},
+        QJsonObject object{{"name", networkLeg.name}, {"carrier", networkLeg.carrier},
             {"mask", networkLeg.mask}, {"gateway", networkLeg.gateway}, {"routeViaGateway", networkLeg.routeViaGateway},
-            {"addresses", QJsonArray::fromStringList(networkLeg.addresses)}, {"peers", peers}});
+            {"addresses", QJsonArray::fromStringList(networkLeg.addresses)}, {"peers", peers}};
+        if (!networkLeg.iedNamesByAddress.isEmpty()) object.insert("iedNamesByAddress", networkLeg.iedNamesByAddress);
+        legs.append(object);
     }
     QJsonObject object{{"version", plan.rebuildInterfaces ? 4 : plan.serviceOnly ? 3 : 2}, {"direct", plan.directLink},
             {"serviceOnly", plan.serviceOnly}, {"reserved104Interface", plan.reserved104Interface},
@@ -442,10 +462,12 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
             return false;
         if (object.contains("gateway") && !object.value("gateway").isString()) return false;
         if (object.contains("routeViaGateway") && !object.value("routeViaGateway").isBool()) return false;
+        if (object.contains("iedNamesByAddress") && !object.value("iedNamesByAddress").isObject()) return false;
         ReceiverNetworkLeg networkLeg{object.value("name").toString(),
             object.value("carrier").toString(), object.value("mask").toString()};
         networkLeg.gateway = object.value("gateway").toString();
         networkLeg.routeViaGateway = object.value("routeViaGateway").toBool();
+        networkLeg.iedNamesByAddress = object.value("iedNamesByAddress").toObject();
         for (const auto &ip : object.value("addresses").toArray()) {
             if (!ip.isString())
                 return false;

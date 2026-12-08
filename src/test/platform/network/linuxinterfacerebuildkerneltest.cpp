@@ -23,11 +23,13 @@ struct NamespaceNetwork {
         {"ipv4.route-table", "0"}, {"ipv4.route-metric", "-1"}, {"ipv4.never-default", "no"},
         {"ipv6.method", "auto"}, {"ipv6.may-fail", "yes"}};
     bool failRouteCheck = false;
+    bool active = true, deviceAutoconnect = true;
     QString card = "pmgtest0";
     QString oldAddress = "192.0.2.20/24";
     QString oldDestination = "198.51.100.0/24";
     QString oldGateway = "192.0.2.1";
     QString uuid = "11111111-2222-3333-4444-555555555555";
+    QString activePath = "/org/freedesktop/NetworkManager/ActiveConnection/1";
     QStringList activeRules;
     ~NamespaceNetwork()
     {
@@ -55,18 +57,34 @@ struct NamespaceNetwork {
                 }
                 return system(program, args, input);
             }
-            if (args.contains("GENERAL.CON-UUID")) return {true, uuid.toUtf8(), {}};
+            if (args.contains("GENERAL.CON-UUID")) return {true, active ? uuid.toUtf8() : QByteArray("--"), {}};
+            if (args.contains("UUID,DEVICE")) return {true, active ? uuid.toUtf8() + ':' + card.toUtf8() + '\n' : QByteArray{}, {}};
+            if (args.contains("GENERAL.CON-UUID,GENERAL.CON-PATH"))
+                return {true, active ? uuid.toUtf8() + '\n' + activePath.toUtf8() + '\n' : QByteArray("\n\n"), {}};
+            if (args.contains("GENERAL.AUTOCONNECT")) return {true, deviceAutoconnect ? "yes" : "no", {}};
+            if (args.value(0) == "device" && args.value(1) == "set" && args.contains("autoconnect")) {
+                deviceAutoconnect = args.last() == "yes";
+                return {true, {}, {}};
+            }
             if (args.value(0) == "-g") return {true, profile.value(args.value(1)).toUtf8(), {}};
             if (args.value(0) == "connection" && args.value(1) == "modify") {
                 for (int i = 4; i + 1 < args.size(); i += 2) profile[args.at(i)] = args.at(i + 1);
                 return {true, {}, {}};
             }
-            if (args.contains("up")) {
+            if (args.contains("up") || args.contains("down")) {
                 for (const auto &rule : activeRules) {
                     const auto result = ip(QStringList{"-4", "rule", "del"} + rule.split(' '));
                     if (!result.ok) return result;
                 }
                 activeRules.clear();
+            }
+            if (args.contains("down")) {
+                active = false;
+                return {true, {}, {}};
+            }
+            if (args.contains("up")) {
+                active = true;
+                deviceAutoconnect = true;
                 if (profile.value("ipv4.method") == "auto") {
                     auto result = ip({"-4", "address", "add", oldAddress, "dev", card});
                     if (!result.ok) return result;
@@ -233,6 +251,8 @@ private slots:
         NamespaceNetwork first, second;
         second.card = secondLink.name;
         second.uuid = "11111111-2222-3333-4444-555555555556";
+        second.activePath = "/org/freedesktop/NetworkManager/ActiveConnection/2";
+        second.deviceAutoconnect = false;
         first.profile["ipv4.method"] = second.profile["ipv4.method"] = "disabled";
         const auto firstRun = first.runner(), secondRun = second.runner();
         bool failLookup = false;
@@ -242,7 +262,9 @@ private slots:
                 return {false, {}, QStringLiteral("injected route failure")};
             }
             if (program != "nmcli") return first.system(program, args, input);
-            return args.contains(second.card) || args.contains(second.uuid)
+            if (args.contains("UUID,DEVICE"))
+                return {true, firstRun(program, args, input).output + secondRun(program, args, input).output, {}};
+            return args.contains(second.card) || args.contains(second.uuid) || args.contains(second.activePath)
                 ? secondRun(program, args, input) : firstRun(program, args, input);
         };
         auto config = Iec61850ReceiverConfigPolicy::defaults();
@@ -256,6 +278,9 @@ private slots:
         QVector<NetworkInterfaceRebuild::Target> targets;
         error = NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
         QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(targets.first().configuration.value("iedNamesByAddress").toObject().value("192.0.2.100").toString(),
+                 QString("ied"));
+        QVERIFY(!targets.last().configuration.contains("iedNamesByAddress"));
         // Reproduce the old route covering 104 despite its locally bound source.
         QVERIFY(first.ip({"-4", "address", "add", uplinkIp + "/24", "dev", uplink.name}).ok);
         QVERIFY(first.ip({"-4", "route", "add", uplink.ip + "/32", "dev", uplink.name, "metric", "112"}).ok);
@@ -274,6 +299,7 @@ private slots:
         error = NetworkInterfaceRebuild::apply(targets, journal, backend);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(journal.isEmpty());
+        QVERIFY(first.deviceAutoconnect && !second.deviceAutoconnect);
         QCOMPARE(outboundDevice(uplinkIp, uplink.ip), uplink.name);
         QCOMPARE(outboundDevice("192.0.2.100", secondLink.ip), second.card);
         QCOMPARE(outboundDevice("192.0.2.101", secondLink.ip), second.card);
@@ -318,6 +344,7 @@ private slots:
         error = NetworkInterfaceRebuild::apply(targets, journal, backend);
         QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
         QVERIFY(journal.isEmpty());
+        QVERIFY(first.deviceAutoconnect && !second.deviceAutoconnect);
         QCOMPARE(first.ip({"-N", "-j", "-4", "rule", "show"}).output, oldRules.output);
         QCOMPARE(outboundDevice(uplinkIp, uplink.ip), uplink.name);
         QCOMPARE(outboundDevice("192.0.2.100", secondLink.ip), second.card);

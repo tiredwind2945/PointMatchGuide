@@ -52,6 +52,9 @@ private slots:
         QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
         QVERIFY(decoded.directIedOnly);
         QCOMPARE(decoded.legs.first().peers.last().interfaceName, QString("eth2"));
+        QCOMPARE(decoded.legs.first().iedNamesByAddress, QJsonObject({{"192.0.2.15", "selected"}}));
+        decoded.legs.first().iedNamesByAddress.insert("192.0.2.16", "ignored");
+        QVERIFY(!ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(decoded), &decoded));
         config.receivers[1].ip = "192.0.2.15";
         QVERIFY(!ReceiverNetworkPlanPolicy::buildDirectIedOnly(config, false, ieds, &decoded).isEmpty());
         config.receivers[1].ip = "172.16.0.3";

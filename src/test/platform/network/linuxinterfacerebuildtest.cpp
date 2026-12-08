@@ -1,5 +1,6 @@
 #include "platform/network/linux/linuxinterfacerebuild.h"
 #include "platform/network/common/receivernetworkplan.h"
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
@@ -22,7 +23,10 @@ struct Fake {
     bool wrongGatewayRoute = false;
     QString extraRouteDestination = "203.0.113.0/24";
     bool routesRestored = false, addressesRestored = false;
+    bool kernelAddressesCleared = false, kernelRoutesCleared = false;
     bool inactive = false, createdProfile = false, active = true, directRoute = false;
+    bool deviceAutoconnect = true;
+    bool connectionSharedWithOtherCard = false;
     bool dropCarrierOnActivation = false;
     bool noIpv6Router = false;
     QString deviceType = "ethernet";
@@ -50,7 +54,20 @@ struct Fake {
                 }
             }
             if (program == "nmcli") {
+                if (args.contains("UUID,DEVICE")) {
+                    QByteArray rows = active ? uuid.toUtf8() + ":eth0\n" : QByteArray{};
+                    if (connectionSharedWithOtherCard) rows += uuid.toUtf8() + ":eth9\n";
+                    return {true, rows, {}};
+                }
                 if (args.contains("GENERAL.CON-UUID")) return {true, active ? uuid.toUtf8() : QByteArray("--"), {}};
+                if (args.contains("GENERAL.CON-UUID,GENERAL.CON-PATH"))
+                    return {true, active ? uuid.toUtf8() + "\n/org/freedesktop/NetworkManager/ActiveConnection/1\n"
+                                         : QByteArray("\n\n"), {}};
+                if (args.contains("GENERAL.AUTOCONNECT")) return {true, deviceAutoconnect ? "yes" : "no", {}};
+                if (args.value(0) == "device" && args.value(1) == "set" && args.contains("autoconnect")) {
+                    deviceAutoconnect = args.last() == "yes";
+                    return {true, {}, {}};
+                }
                 if (args.contains("GENERAL.TYPE")) return {true, deviceType.toUtf8(), {}};
                 if (args.contains("GENERAL.STATE")) return {true, activationState.toUtf8(), {}};
                 if (args.contains("UUID")) return {true, createdProfile ? uuid.toUtf8() : QByteArray{}, {}};
@@ -81,7 +98,12 @@ struct Fake {
                     createdProfile = false;
                     active = false;
                 }
-                if (args.contains("up")) active = true;
+                if (args.contains("down")) active = false;
+                if (args.contains("up")) {
+                    active = true;
+                    deviceAutoconnect = true;
+                    kernelAddressesCleared = kernelRoutesCleared = false;
+                }
                 if (args.contains("up") && noIpv6Router && profile.value("ipv4.method") == "disabled"
                     && profile.value("ipv6.method") == "auto")
                     return {false, {}, QStringLiteral("模拟等待 IPv6 路由通告超时")};
@@ -97,9 +119,13 @@ struct Fake {
                     {"address", "02:00:00:00:00:01"}, {"link_type", "ether"}, {"flags", linkFlags}};
                 return {true, QJsonDocument(QJsonArray{device}).toJson(QJsonDocument::Compact), {}};
             }
-            if (args.contains("route") && args.contains("flush")) { extraRoute = false; directRoute = false; }
+            if (args.contains("address") && args.contains("flush")) kernelAddressesCleared = true;
+            if (args.contains("route") && args.contains("flush")) {
+                extraRoute = false; directRoute = false; kernelRoutesCleared = true;
+            }
             if (args.contains("route") && args.contains("add")) directRoute = true;
             if (args.contains("route") && args.contains("show")) {
+                if (kernelRoutesCleared && !directRoute) return {true, "[]", {}};
                 if (multiPath) return {true, R"([{"nexthops":[{}]}])", {}};
                 if (directRoute) return {true, R"([{"dst":"192.0.2.1","protocol":"static"}])", {}};
                 if (inactive && !active) return {true, "[]", {}};
@@ -122,10 +148,17 @@ struct Fake {
             }
             if (args.contains("route") && args.contains("save")) return {true, QByteArray("routes\0", 7), {}};
             if (args.contains("address") && args.contains("save")) return {true, QByteArray("addresses\0", 10), {}};
-            if (args.contains("address") && args.contains("restore")) { addressesRestored = input == QByteArray("addresses\0", 10); return {addressesRestored, {}, {}}; }
-            if (args.contains("route") && args.contains("restore")) { routesRestored = input == QByteArray("routes\0", 7); return {routesRestored, {}, {}}; }
+            if (args.contains("address") && args.contains("restore")) {
+                addressesRestored = input == QByteArray("addresses\0", 10); kernelAddressesCleared = false;
+                return {addressesRestored, {}, {}};
+            }
+            if (args.contains("route") && args.contains("restore")) {
+                routesRestored = input == QByteArray("routes\0", 7); kernelRoutesCleared = false;
+                return {routesRestored, {}, {}};
+            }
             if (args.contains("address") && args.contains("show") && !args.contains("dev")) return {true, globalAddresses, {}};
-            if (args.contains("address") && args.contains("show") && ((inactive && !active) || profile.value("ipv4.method") == "disabled"))
+            if (args.contains("address") && args.contains("show")
+                && (kernelAddressesCleared || (inactive && !active) || profile.value("ipv4.method") == "disabled"))
                 return {true, "[]", {}};
             if (args.contains("address") && args.contains("show") && profile.value("ipv4.method") == "manual"
                 && !manualAddressView.isEmpty()) return {true, manualAddressView, {}};
@@ -205,6 +238,13 @@ private slots:
     void directLinkPreflightIgnoresProfileState();
     void directLinkPreflightChecksEveryCardBeforeWriting();
     void directLinkDropsDuringApplication();
+    void directCleanupReadbackRejectsResidue_data();
+    void directCleanupReadbackRejectsResidue();
+    void directCleanupQuiescesOldConnection_data();
+    void directCleanupQuiescesOldConnection();
+    void directCleanupRejectsSharedConnection();
+    void activationConflictDiagnostics_data();
+    void activationConflictDiagnostics();
     void routeOnlyActiveProfile_data();
     void routeOnlyActiveProfile();
     void recoversRouteOnlyJournalWithoutIpv6();
@@ -338,6 +378,155 @@ void LinuxInterfaceRebuildTest::directLinkDropsDuringApplication()
     QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
     QVERIFY(journal.isEmpty());
 }
+void LinuxInterfaceRebuildTest::directCleanupReadbackRejectsResidue_data()
+{
+    QTest::addColumn<QString>("resource");
+    QTest::addColumn<QByteArray>("output");
+    QTest::addColumn<QString>("reason");
+    QTest::newRow("address-remains") << QString("address")
+        << QByteArray(R"([{"addr_info":[{"family":"inet","local":"192.0.2.20","prefixlen":24}]}])")
+        << QString("清理后仍有 IPv4 地址");
+    QTest::newRow("route-remains") << QString("route")
+        << QByteArray(R"([{"dst":"192.0.2.1","protocol":"static"}])")
+        << QString("清理后仍有 IPv4 路由");
+    QTest::newRow("no-address-data") << QString("address") << QByteArray("[{}]") << QString("无法确认 IPv4 地址已清空");
+    QTest::newRow("invalid-route-data") << QString("route") << QByteArray("{}") << QString("无法确认 IPv4 路由已清空");
+    QTest::newRow("autoconnect-reenabled") << QString("GENERAL.AUTOCONNECT") << QByteArray("yes")
+        << QString("自动连接被重新启用");
+    QTest::newRow("connection-reappears") << QString("GENERAL.CON-UUID") << QByteArray("11111111-2222-3333-4444-555555555555")
+        << QString("检测到活动连接");
+}
+void LinuxInterfaceRebuildTest::directCleanupReadbackRejectsResidue()
+{
+    QFETCH(QString, resource);
+    QFETCH(QByteArray, output);
+    QFETCH(QString, reason);
+    Fake fake;
+    const auto run = fake.runner();
+    bool injected = false, newProfileActivated = false;
+    auto backend = LinuxInterfaceRebuild::backend([&](const QString &program, const QStringList &args, const QByteArray &input) {
+        if (program == "nmcli" && args.contains("up") && fake.profile.value("ipv4.method") == "manual")
+            newProfileActivated = true;
+        const bool reading = (program == "ip" || program == "nmcli") && args.contains("show");
+        if (!injected && fake.kernelAddressesCleared && fake.kernelRoutesCleared
+            && reading && args.contains(resource)) {
+            injected = true;
+            return LinuxInterfaceRebuild::Result{true, output, {}};
+        }
+        return run(program, args, input);
+    });
+    QJsonObject journal;
+    backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, {}, backend);
+    QVERIFY2(error.contains(reason) && error.contains("未激活新配置"), qPrintable(error));
+    QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+    QVERIFY(!newProfileActivated);
+    QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::directCleanupQuiescesOldConnection_data()
+{
+    QTest::addColumn<bool>("initiallyAutomatic");
+    QTest::addColumn<bool>("fail");
+    QTest::newRow("success-restores-enabled") << true << false;
+    QTest::newRow("success-restores-disabled") << false << false;
+    QTest::newRow("rollback-restores-enabled") << true << true;
+    QTest::newRow("rollback-restores-disabled") << false << true;
+}
+void LinuxInterfaceRebuildTest::directCleanupQuiescesOldConnection()
+{
+    QFETCH(bool, initiallyAutomatic);
+    QFETCH(bool, fail);
+    Fake fake;
+    fake.deviceAutoconnect = initiallyAutomatic;
+    fake.manualAddressView = R"([{"addr_info":[{"family":"inet","local":"192.0.2.100","prefixlen":32},{"family":"inet","local":"192.0.2.101","prefixlen":32}]}])";
+    if (fail) fake.failContains = "route get";
+    const auto run = fake.runner();
+    bool oldConnectionWasActiveDuringFlush = false;
+    auto backend = LinuxInterfaceRebuild::backend([&](const QString &program, const QStringList &args, const QByteArray &input) {
+        if (program == "ip" && args.contains("flush") && !fake.kernelAddressesCleared
+            && (fake.active || fake.deviceAutoconnect) && !fake.failed)
+            oldConnectionWasActiveDuringFlush = true;
+        return run(program, args, input);
+    });
+    QJsonObject journal;
+    backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, {}, backend);
+    if (fail) {
+        QVERIFY2(error.contains("已恢复原网络配置"), qPrintable(error));
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+    } else {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+    }
+    QVERIFY(!oldConnectionWasActiveDuringFlush);
+    QVERIFY(fake.calls.contains("nmcli --wait 15 connection down apath /org/freedesktop/NetworkManager/ActiveConnection/1"));
+    QCOMPARE(fake.deviceAutoconnect, initiallyAutomatic);
+    QVERIFY(fake.active);
+    QVERIFY(journal.isEmpty());
+}
+void LinuxInterfaceRebuildTest::directCleanupRejectsSharedConnection()
+{
+    Fake fake;
+    fake.connectionSharedWithOtherCard = true;
+    auto backend = LinuxInterfaceRebuild::backend(fake.runner());
+    int persistCalls = 0;
+    backend.persist = [&](const QJsonObject &) { ++persistCalls; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({directTarget()}, {}, backend);
+    QVERIFY2(error.contains("旧连接同时用于其他网卡"), qPrintable(error));
+    QCOMPARE(persistCalls, 0);
+    QVERIFY(fake.active && fake.deviceAutoconnect && !fake.kernelAddressesCleared);
+}
+void LinuxInterfaceRebuildTest::activationConflictDiagnostics_data()
+{
+    QTest::addColumn<bool>("matched");
+    QTest::addColumn<bool>("ipOnlyFailure");
+    QTest::addColumn<bool>("journalAvailable");
+    QTest::newRow("confirmed-conflict") << true << false << true;
+    QTest::newRow("nm-success-without-ipv4") << true << true << true;
+    QTest::newRow("only-unrelated-events") << false << false << true;
+    QTest::newRow("journal-unavailable") << false << false << false;
+}
+void LinuxInterfaceRebuildTest::activationConflictDiagnostics()
+{
+    QFETCH(bool, matched);
+    QFETCH(bool, ipOnlyFailure);
+    QFETCH(bool, journalAvailable);
+    Fake fake;
+    if (!ipOnlyFailure) fake.failContains = "connection up";
+    auto desired = directTarget();
+    desired.configuration.insert("iedNamesByAddress", QJsonObject{{"192.0.2.100", "PL1002"}});
+    const auto run = fake.runner();
+    auto backend = LinuxInterfaceRebuild::backend([&](const QString &program, const QStringList &args, const QByteArray &input) {
+        if (ipOnlyFailure && program == "ip" && args.contains("address") && args.contains("show")
+            && fake.active && fake.profile.value("ipv4.method") == "manual")
+            return LinuxInterfaceRebuild::Result{true, "[]", {}};
+        if (program != "journalctl") return run(program, args, input);
+        if (!journalAvailable) return LinuxInterfaceRebuild::Result{false, {}, QStringLiteral("no journal")};
+        const auto now = QDateTime::currentMSecsSinceEpoch() * 1000;
+        const auto entry = [now](const QString &card, const QString &ip, qint64 age = 0) {
+            return QJsonDocument(QJsonObject{
+                {"__REALTIME_TIMESTAMP", QString::number(now - age)},
+                {"_SYSTEMD_UNIT", "NetworkManager.service"},
+                {"MESSAGE", QStringLiteral("device (%1): IPv4 DAD result: address %2 is duplicate").arg(card, ip)}
+            }).toJson(QJsonDocument::Compact) + '\n';
+        };
+        QByteArray events = entry("eth1", "192.0.2.100") + entry("eth0", "192.0.2.100", 10000000)
+            + entry("eth0", "192.0.2.150");
+        if (matched) events += entry("eth0", "192.0.2.100");
+        return LinuxInterfaceRebuild::Result{true, events, {}};
+    });
+    QJsonObject journal;
+    backend.persist = [&journal](const QJsonObject &state) { journal = state; return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply({desired}, {}, backend);
+    QVERIFY(error.contains("网卡 eth0 激活失败"));
+    if (matched) {
+        QVERIFY2(error.contains("IPv4 地址冲突") && error.contains("IED PL1002（192.0.2.100）"), qPrintable(error));
+        QVERIFY(!error.contains("192.0.2.150"));
+    } else {
+        QVERIFY2(error.contains("injected error") && !error.contains("地址冲突"), qPrintable(error));
+    }
+    QVERIFY(error.contains("已恢复原网络配置"));
+    QVERIFY(journal.isEmpty());
+}
 void LinuxInterfaceRebuildTest::routeOnlyActiveProfile_data()
 {
     QTest::addColumn<bool>("failVerify");
@@ -392,6 +581,7 @@ void LinuxInterfaceRebuildTest::recoversRouteOnlyJournalWithoutIpv6()
         if (key.startsWith("ipv6.")) profile.remove(key);
     }
     snapshot.insert("profile", profile);
+    snapshot.remove("deviceAutoconnect");
     snapshot.insert("staged", true);
     // Simulate an older transaction that wrote the route-only profile without changing IPv6.
     QVERIFY(backend.prepare(desired, snapshot).isEmpty());

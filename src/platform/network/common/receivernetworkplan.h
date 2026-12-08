@@ -17,6 +17,7 @@ struct ReceiverNetworkLeg {
     QVector<ReceiverNetworkPeer> peers;
     QString gateway; // 仅整卡重建的交换机网络支持默认网关。
     bool routeViaGateway = false;
+    QJsonObject iedNamesByAddress; // IED 直连激活失败时用于标识冲突点，不参与选路。
 };
 struct ReceiverNetworkPlan {
     bool directLink = false; // 仅单网允许直连；双网固定为交换机接入。

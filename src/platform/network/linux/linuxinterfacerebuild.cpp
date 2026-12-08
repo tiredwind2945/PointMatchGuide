@@ -4,11 +4,13 @@
 #include "platform/network/common/managednetworkrecovery.h"
 #include "platform/network/common/networkstaticconfiguration.h"
 
+#include <QDateTime>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
@@ -99,6 +101,67 @@ QString profileUuid(const Runner &run, const QString &name, QString *uuid, bool 
         return allowInactive ? QString() : QStringLiteral("网卡没有活动的 NetworkManager 连接。");
     return validUuid(*uuid) ? QString() : QStringLiteral("无法识别网卡的活动连接。");
 }
+QString readDeviceAutoconnect(const Runner &run, const QString &name, bool *enabled)
+{
+    QByteArray value;
+    const auto error = call(run, "nmcli", {"-g", "GENERAL.AUTOCONNECT", "device", "show", name}, &value);
+    if (!error.isEmpty()) return error;
+    value = value.trimmed();
+    if (value != "yes" && value != "no") return QStringLiteral("无法确认网卡的自动连接状态。");
+    *enabled = value == "yes";
+    return {};
+}
+QString checkExclusiveConnection(const Runner &run, const QString &name, const QString &uuid)
+{
+    QByteArray active;
+    const auto error = call(run, "nmcli", {"-g", "UUID,DEVICE", "connection", "show", "--active"}, &active);
+    if (!error.isEmpty()) return error;
+    for (const auto &row : active.split('\n')) {
+        const auto separator = row.indexOf(':');
+        if (separator >= 0 && QString::fromUtf8(row.left(separator)).compare(uuid, Qt::CaseInsensitive) == 0
+            && QString::fromUtf8(row.mid(separator + 1)).trimmed() != name)
+            return QStringLiteral("旧连接同时用于其他网卡，拒绝重建共享连接。");
+    }
+    return {};
+}
+QString activeConnectionPath(const Runner &run, const QString &name, const QString &uuid, QString *path)
+{
+    if (const auto error = checkExclusiveConnection(run, name, uuid); !error.isEmpty()) return error;
+    QByteArray active;
+    const auto error = call(run, "nmcli", {"-g", "GENERAL.CON-UUID,GENERAL.CON-PATH", "device", "show", name}, &active);
+    if (!error.isEmpty()) return error;
+    const auto lines = active.split('\n');
+    const auto currentUuid = QString::fromUtf8(lines.value(0)).trimmed();
+    const auto currentPath = QString::fromUtf8(lines.value(1)).trimmed();
+    if (lines.size() >= 2 && (currentUuid.isEmpty() || currentUuid == "--")
+        && (currentPath.isEmpty() || currentPath == "--")) {
+        path->clear();
+        return {};
+    }
+    if (currentUuid.compare(uuid, Qt::CaseInsensitive) != 0)
+        return QStringLiteral("网卡活动连接已变化，拒绝停用。");
+    static const QRegularExpression pattern(QStringLiteral("^/org/freedesktop/NetworkManager/ActiveConnection/[0-9]+$"));
+    if (!pattern.match(currentPath).hasMatch())
+        return QStringLiteral("无法定位所选网卡的活动连接，拒绝停用。");
+    *path = currentPath;
+    return {};
+}
+QString setDeviceAutoconnect(const Runner &run, const QString &name, bool enabled)
+{
+    const auto error = call(run, "nmcli", {"device", "set", name, "autoconnect", enabled ? "yes" : "no"});
+    return error.isEmpty() ? QString() : QStringLiteral("无法设置网卡 %1 的自动连接状态：%2").arg(name, error);
+}
+QString requireInactiveDevice(const Runner &run, const QString &name)
+{
+    QString uuid;
+    auto error = profileUuid(run, name, &uuid, true);
+    if (!error.isEmpty()) return error;
+    if (!uuid.isEmpty()) return QStringLiteral("清理期间检测到活动连接，未激活新配置。");
+    bool enabled = false;
+    error = readDeviceAutoconnect(run, name, &enabled);
+    if (error.isEmpty() && enabled) return QStringLiteral("清理期间网卡的自动连接被重新启用，未激活新配置。");
+    return error;
+}
 QString idleEthernet(const Runner &run, const QString &name)
 {
     QByteArray type, state;
@@ -123,6 +186,19 @@ QString idleEthernet(const Runner &run, const QString &name)
 bool iedOnly(const Target &target)
 {
     return target.configuration.value("directIedOnly").toBool();
+}
+QString restoreDeviceAutoconnect(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    if (!snapshot.contains("deviceAutoconnect")) return {}; // Legacy recovery record.
+    const auto enabled = snapshot.value("deviceAutoconnect");
+    if (!iedOnly(target) || !enabled.isBool()) return QStringLiteral("网卡自动连接恢复记录损坏。");
+    bool actual = false;
+    auto error = readDeviceAutoconnect(run, target.interfaceName, &actual);
+    if (!error.isEmpty() || actual == enabled.toBool()) return error;
+    error = setDeviceAutoconnect(run, target.interfaceName, enabled.toBool());
+    if (error.isEmpty()) error = readDeviceAutoconnect(run, target.interfaceName, &actual);
+    if (error.isEmpty() && actual != enabled.toBool()) return QStringLiteral("网卡自动连接状态恢复后回读不一致。");
+    return error;
 }
 QString identity(const Runner &run, const Target &target, QJsonObject *identity, QJsonArray *linkFlags = nullptr)
 {
@@ -402,6 +478,29 @@ QString checkIdentity(const Runner &run, const Target &target, const QJsonObject
         error = QStringLiteral("网卡活动连接已变化，拒绝修改或恢复。");
     return error;
 }
+QString quiesceConnection(const Runner &run, const Target &target, const QJsonObject &snapshot, bool preparing)
+{
+    const auto enabled = snapshot.value("deviceAutoconnect");
+    if (!iedOnly(target) || !enabled.isBool()) return QStringLiteral("网卡自动连接恢复记录损坏。");
+    const auto uuid = snapshot.value("uuid").toString();
+    if (!validUuid(uuid)) return QStringLiteral("连接恢复记录损坏。");
+    QString path;
+    auto error = activeConnectionPath(run, target.interfaceName, uuid, &path);
+    if (preparing && error.isEmpty()) {
+        if (path.isEmpty() != snapshot.value("newProfile").toBool())
+            return QStringLiteral("网卡活动连接已变化，拒绝停用。");
+        bool actual = false;
+        error = readDeviceAutoconnect(run, target.interfaceName, &actual);
+        if (error.isEmpty() && actual != enabled.toBool())
+            return QStringLiteral("网卡原自动连接状态已变化，未覆盖。");
+    }
+    if (error.isEmpty()) error = setDeviceAutoconnect(run, target.interfaceName, false);
+    if (error.isEmpty() && !path.isEmpty())
+        error = call(run, "nmcli", {"--wait", "15", "connection", "down", "apath", path});
+    if (error.isEmpty()) error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
+    if (error.isEmpty()) error = requireInactiveDevice(run, target.interfaceName);
+    return error;
+}
 QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
 {
     auto error = targetError(target);
@@ -418,8 +517,12 @@ QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
         error = idleEthernet(run, target.interfaceName);
         uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     } else if (error.isEmpty()) {
-        error = readProfile(run, uuid, &profile, allowInactive, unnumbered(target));
+        if (allowInactive) error = checkExclusiveConnection(run, target.interfaceName, uuid);
+        if (error.isEmpty()) error = readProfile(run, uuid, &profile, allowInactive, unnumbered(target));
     }
+    bool deviceAutoconnect = false;
+    if (error.isEmpty() && allowInactive)
+        error = readDeviceAutoconnect(run, target.interfaceName, &deviceAutoconnect);
     QByteArray routesJson, addressesJson, routes, addresses;
     if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &routesJson);
     const auto document = QJsonDocument::fromJson(routesJson);
@@ -454,7 +557,8 @@ QString snapshot(const Runner &run, const Target &target, QJsonObject *out)
             {"routes", QString::fromLatin1(routes.toBase64())}, {"addresses", QString::fromLatin1(addresses.toBase64())},
             {"routeView", QJsonArray::fromStringList(canonicalRoutes(document.array()))},
              {"addressView", QJsonArray::fromStringList(canonicalAddresses(addressDocument.array()))},
-             {"sysctls", sysctls}};
+              {"sysctls", sysctls}};
+    if (allowInactive) out->insert("deviceAutoconnect", deviceAutoconnect);
     if (newProfile) {
         out->insert("newProfile", true);
         out->insert("linkUp", flags.contains(QStringLiteral("UP")));
@@ -481,6 +585,42 @@ QString setProfile(const Runner &run, const QString &uuid, const QJsonObject &pr
 QString activate(const Runner &run, const Target &target, const QString &uuid)
 {
     return call(run, "nmcli", {"--wait", "15", "connection", "up", "uuid", uuid, "ifname", target.interfaceName});
+}
+QString activationAddressConflict(const Runner &run, const Target &target, qint64 startedAtMs)
+{
+    const auto addresses = target.configuration.value("addresses").toArray();
+    if (!iedOnly(target) || addresses.isEmpty()) return {};
+    QByteArray output;
+    // The nmcli failure reason alone does not distinguish DAD from other IP failures.
+    if (!call(run, "journalctl", {"--boot", "--unit", "NetworkManager.service", "--no-pager", "--quiet",
+            "--since", QStringLiteral("@%1").arg(startedAtMs / 1000), "--lines", "192", "--output", "json"}, &output).isEmpty()
+        || output.size() > 1024 * 1024) return {};
+    const auto names = target.configuration.value("iedNamesByAddress").toObject();
+    static const QRegularExpression duplicate(QStringLiteral(R"(device \(([a-zA-Z0-9_-]+)\): IPv4 DAD result: address ([0-9.]+) is duplicate\b)"));
+    QSet<QString> seen;
+    QStringList details;
+    for (const auto &line : output.split('\n')) {
+        const auto entry = QJsonDocument::fromJson(line).object();
+        bool timestampOk = false;
+        const qint64 timestamp = entry.value("__REALTIME_TIMESTAMP").toString().toLongLong(&timestampOk);
+        if (!timestampOk || timestamp < startedAtMs * 1000
+            || entry.value("_SYSTEMD_UNIT").toString() != "NetworkManager.service")
+            continue;
+        const auto match = duplicate.match(entry.value("MESSAGE").toString());
+        if (!match.hasMatch() || match.captured(1) != target.interfaceName) continue;
+        const auto ip = match.captured(2);
+        if (!addresses.contains(ip) || seen.contains(ip)) continue;
+        seen.insert(ip);
+        const auto name = names.value(ip).toString();
+        details << (name.isEmpty() ? ip : QStringLiteral("IED %1（%2）").arg(name, ip));
+    }
+    if (details.isEmpty()) return {};
+    if (details.size() > 8) {
+        const auto additional = details.size() - 8;
+        details = details.mid(0, 8);
+        details << QStringLiteral("另有 %1 个地址").arg(additional);
+    }
+    return QStringLiteral("检测到 IPv4 地址冲突：%1。请检查占用方，或取消模拟冲突的 IED。").arg(details.join(QStringLiteral("、")));
 }
 QString unchangedSnapshot(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
@@ -514,6 +654,26 @@ QStringList targetAddressCidrs(const QJsonObject &config)
         addresses.append(ip + '/' + QString::number(localPrefixes.value(ip, 32)));
     }
     return addresses;
+}
+QString verifyAddresses(const Runner &run, const Target &target)
+{
+    QByteArray output;
+    const auto error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto document = QJsonDocument::fromJson(output);
+    const auto rows = document.array();
+    if (!document.isArray() || rows.size() > 1) return QStringLiteral("无法回读网卡 IPv4 地址。");
+    QStringList actual;
+    for (const auto &value : rows.at(0).toObject().value("addr_info").toArray()) {
+        const auto row = value.toObject();
+        if (row.value("family") != "inet") continue;
+        const auto ip = row.value("local").toString();
+        actual.append(ip + '/' + QString::number(row.value("prefixlen").toInt(-1)));
+    }
+    auto desired = targetAddressCidrs(target.configuration);
+    actual.sort();
+    desired.sort();
+    return actual == desired ? QString() : QStringLiteral("网卡 IPv4 地址或掩码回读与目标不一致。");
 }
 QJsonObject targetProfile(const Target &target, const QJsonObject &snapshot)
 {
@@ -615,6 +775,10 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
     }
     if (error.isEmpty()) error = unchangedSnapshot(run, target, snapshot);
     if (!error.isEmpty()) return error;
+    if (snapshot.contains("deviceAutoconnect")) {
+        error = quiesceConnection(run, target, snapshot, true);
+        if (!error.isEmpty()) return error;
+    }
     if (newProfile) {
         QStringList args{"connection", "add", "save", "no", "type", "ethernet", "ifname", target.interfaceName,
                          "con-name", managedProfileName(uuid), "connection.uuid", uuid,
@@ -622,16 +786,44 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
         error = profileArguments(targetProfile(target, snapshot), &args);
         if (error.isEmpty()) error = call(run, "nmcli", args);
     } else {
-        error = setProfile(run, uuid, targetProfile(target, snapshot));
+        if (snapshot.contains("deviceAutoconnect")) error = checkExclusiveConnection(run, target.interfaceName, uuid);
+        if (error.isEmpty()) error = setProfile(run, uuid, targetProfile(target, snapshot));
     }
     if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
     if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
     return error;
 }
+QString verifyCleared(const Runner &run, const Target &target, const QJsonObject &snapshot)
+{
+    if (!iedOnly(target)) return {};
+    auto error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
+    if (error.isEmpty() && snapshot.contains("deviceAutoconnect"))
+        error = requireInactiveDevice(run, target.interfaceName);
+    QByteArray output;
+    if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto addresses = QJsonDocument::fromJson(output);
+    if (!addresses.isArray() || addresses.array().size() > 1)
+        return QStringLiteral("无法确认 IPv4 地址已清空，未激活新配置。");
+    for (const auto &device : addresses.array()) {
+        const auto entries = device.toObject().value("addr_info");
+        if (!entries.isArray())
+            return QStringLiteral("无法确认 IPv4 地址已清空，未激活新配置。");
+        if (!entries.toArray().isEmpty())
+            return QStringLiteral("清理后仍有 IPv4 地址，未激活新配置。");
+    }
+    error = call(run, "ip", {"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName}, &output);
+    if (!error.isEmpty()) return error;
+    const auto routes = QJsonDocument::fromJson(output);
+    if (!routes.isArray()) return QStringLiteral("无法确认 IPv4 路由已清空，未激活新配置。");
+    if (!routes.array().isEmpty()) return QStringLiteral("清理后仍有 IPv4 路由，未激活新配置。");
+    return {};
+}
 QString apply(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     const bool newProfile = snapshot.value("newProfile").toBool();
-    auto error = checkIdentity(run, target, snapshot, newProfile ? IdentityCheck::Device : IdentityCheck::ActiveConnection);
+    const bool tracksAutoconnect = snapshot.contains("deviceAutoconnect");
+    auto error = checkIdentity(run, target, snapshot, newProfile || tracksAutoconnect ? IdentityCheck::Device : IdentityCheck::ActiveConnection);
     QJsonObject profile;
     const auto uuid = snapshot.value("uuid").toString();
     if (error.isEmpty() && newProfile) {
@@ -643,9 +835,21 @@ QString apply(const Runner &run, const Target &target, const QJsonObject &snapsh
         if (error.isEmpty() && profile != targetProfile(target, snapshot))
             error = QStringLiteral("网卡目标连接配置已变化，未应用。");
     }
+    if (error.isEmpty() && tracksAutoconnect) error = checkExclusiveConnection(run, target.interfaceName, uuid);
+    if (error.isEmpty() && tracksAutoconnect) error = requireInactiveDevice(run, target.interfaceName);
     if (error.isEmpty()) {
+        const auto startedAtMs = QDateTime::currentMSecsSinceEpoch();
         error = activate(run, target, uuid);
-        if (!error.isEmpty()) return QStringLiteral("网卡 %1 激活失败：%2").arg(target.interfaceName, error);
+        // An activation can succeed through IPv6 even if IPv4 DAD failed.
+        if (error.isEmpty() && iedOnly(target) && !unnumbered(target)) {
+            error = checkIdentity(run, target, snapshot, IdentityCheck::ActiveLink);
+            if (!error.isEmpty()) return error;
+            error = verifyAddresses(run, target);
+        }
+        if (!error.isEmpty()) {
+            const auto conflict = activationAddressConflict(run, target, startedAtMs);
+            return QStringLiteral("网卡 %1 激活失败：%2").arg(target.interfaceName, conflict.isEmpty() ? error : conflict);
+        }
     }
     if (error.isEmpty() && unnumbered(target)) {
         // NetworkManager's baseline version requires an address for manual IPv4.
@@ -665,11 +869,14 @@ QString apply(const Runner &run, const Target &target, const QJsonObject &snapsh
             if (!error.isEmpty()) break;
         }
     }
-    return error;
+    return error.isEmpty() ? restoreDeviceAutoconnect(run, target, snapshot) : error;
 }
 QString clearForRestore(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     auto error = targetError(target);
+    if (error.isEmpty() && snapshot.contains("deviceAutoconnect")
+        && (!iedOnly(target) || !snapshot.value("deviceAutoconnect").isBool()))
+        return QStringLiteral("网卡自动连接恢复记录损坏。");
     if (error.isEmpty()) error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
     if (error.isEmpty() && snapshot.value("newProfile").toBool()) {
         bool exists = false;
@@ -677,6 +884,8 @@ QString clearForRestore(const Runner &run, const Target &target, const QJsonObje
     } else if (error.isEmpty()) {
         QJsonObject profile;
         error = checkRestoreConnection(run, target, snapshot);
+        if (error.isEmpty() && snapshot.contains("deviceAutoconnect"))
+            error = checkExclusiveConnection(run, target.interfaceName, snapshot.value("uuid").toString());
         if (error.isEmpty()) error = readExistingProfile(run, target, snapshot, &profile);
         if (error.isEmpty() && !profilesEqual(profile, snapshot.value("profile").toObject()) && profile != targetProfile(target, snapshot))
             error = QStringLiteral("连接配置已被外部修改，停止恢复。");
@@ -720,7 +929,8 @@ QString clearForRestore(const Runner &run, const Target &target, const QJsonObje
            )
             return QStringLiteral("网卡出现外部路由，停止恢复。");
     }
-    error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
+    if (snapshot.contains("deviceAutoconnect")) error = quiesceConnection(run, target, snapshot, false);
+    if (error.isEmpty()) error = call(run, "ip", {"-4", "address", "flush", "dev", target.interfaceName});
     if (error.isEmpty()) error = call(run, "ip", {"-4", "route", "flush", "table", "all", "dev", target.interfaceName});
     return error;
 }
@@ -740,6 +950,8 @@ QString restore(const Runner &run, const Target &target, const QJsonObject &snap
         error = createdProfileState(run, target, snapshot, &created);
     } else if (error.isEmpty()) {
         error = checkRestoreConnection(run, target, snapshot);
+        if (error.isEmpty() && snapshot.contains("deviceAutoconnect"))
+            error = checkExclusiveConnection(run, target.interfaceName, uuid);
         if (error.isEmpty()) error = readExistingProfile(run, target, snapshot, &currentProfile);
     }
     if (error.isEmpty() && !newProfile && !profilesEqual(currentProfile, snapshot.value("profile").toObject())
@@ -799,32 +1011,16 @@ QString restore(const Runner &run, const Target &target, const QJsonObject &snap
         if (!doc.isArray() || QJsonArray::fromStringList(canonicalRoutes(doc.array())) != snapshot.value("routeView").toArray())
             error = QStringLiteral("恢复后的网卡路由与快照不一致。");
     }
-    return error;
+    return error.isEmpty() ? restoreDeviceAutoconnect(run, target, snapshot) : error;
 }
 QString verify(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     auto error = checkIdentity(run, target, snapshot, IdentityCheck::ActiveLink);
+    if (error.isEmpty()) error = verifyAddresses(run, target);
     if (!error.isEmpty()) return error;
     const int table = directTable(target);
     QByteArray output;
-    error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
-    if (!error.isEmpty()) return error;
-    const auto document = QJsonDocument::fromJson(output);
-    const auto rows = document.array();
-    if (!document.isArray() || rows.size() > 1) return QStringLiteral("无法回读网卡 IPv4 地址。");
-    QStringList actual;
     const auto config = target.configuration;
-    for (const auto &value : rows.at(0).toObject().value("addr_info").toArray()) {
-        const auto row = value.toObject();
-        if (row.value("family") != "inet") continue;
-        const auto ip = row.value("local").toString();
-        actual.append(ip + '/' + QString::number(row.value("prefixlen").toInt(-1)));
-    }
-    auto desired = targetAddressCidrs(config);
-    actual.sort();
-    desired.sort();
-    if (actual != desired)
-        return QStringLiteral("网卡 IPv4 地址或掩码回读与目标不一致。");
     QStringList routeList{"-j", "-4", "route", "show", "table", "all", "dev", target.interfaceName};
     if (table) routeList.prepend("-N");
     error = call(run, "ip", routeList, &output);
@@ -908,6 +1104,7 @@ NetworkInterfaceRebuild::Backend LinuxInterfaceRebuild::backend(const Runner &ru
     NetworkInterfaceRebuild::Backend result;
     result.snapshot = [run](const auto &target, auto *out) { return snapshot(run, target, out); };
     result.prepare = [run](const auto &target, const auto &old) { return prepare(run, target, old); };
+    result.verifyCleared = [run](const auto &target, const auto &old) { return verifyCleared(run, target, old); };
     result.clearForRestore = [run](const auto &target, const auto &old) { return clearForRestore(run, target, old); };
     result.apply = [run](const auto &target, const auto &old) { return apply(run, target, old); };
     result.restore = [run](const auto &target, const auto &old) { return restore(run, target, old); };
@@ -1045,7 +1242,8 @@ QString LinuxInterfaceRebuild::preserveLegacyStateFor104(const QJsonObject &stat
 LinuxInterfaceRebuild::Runner LinuxInterfaceRebuild::systemRunner()
 {
     return [](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
-        if (program != "nmcli" && program != "ip" && program != "sysctl") return {false, {}, QStringLiteral("不支持的网络程序。")};
+        if (program != "nmcli" && program != "ip" && program != "sysctl" && program != "journalctl")
+            return {false, {}, QStringLiteral("不支持的网络程序。")};
         const auto path = QStandardPaths::findExecutable(program, {"/usr/sbin", "/sbin", "/usr/bin", "/bin"});
         if (path.isEmpty()) return {false, {}, QStringLiteral("找不到系统网络工具：") + program};
         // ip address/route restore 需要可寻址的标准输入，管道会因 ftell 失败。
@@ -1056,11 +1254,18 @@ LinuxInterfaceRebuild::Runner LinuxInterfaceRebuild::systemRunner()
                 return {false, {}, QStringLiteral("无法安全准备网络恢复数据。")};
         }
         QProcess process;
+        if (program == "nmcli" && args.contains("GENERAL.AUTOCONNECT")) {
+            auto environment = QProcessEnvironment::systemEnvironment();
+            environment.insert("LC_ALL", "C");
+            process.setProcessEnvironment(environment);
+        }
         if (!input.isEmpty()) process.setStandardInputFile(restoreData.fileName());
         process.start(path, args);
         if (!process.waitForStarted(5000)) return {false, {}, process.errorString()};
         if (input.isEmpty()) process.closeWriteChannel();
-        if (!process.waitForFinished(30000)) { process.kill(); process.waitForFinished(); return {false, {}, QStringLiteral("网络命令超时。")}; }
+        if (!process.waitForFinished(program == "journalctl" ? 2000 : 30000)) {
+            process.kill(); process.waitForFinished(); return {false, {}, QStringLiteral("网络命令超时。")};
+        }
         const auto output = process.readAllStandardOutput();
         const auto error = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
         return {process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, output, error};

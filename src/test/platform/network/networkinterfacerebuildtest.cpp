@@ -62,6 +62,7 @@ private slots:
     void finalizationFailure();
     void uncertainCommitKeepsRecoveryRecord();
     void stagedMigrationAndRecovery();
+    void stagedCleanupReadbackPreventsPartialActivation();
     void planTargets();
     void static104BatchRollback();
 };
@@ -128,6 +129,32 @@ void NetworkInterfaceRebuildTest::stagedMigrationAndRecovery()
     QVERIFY(fake.journal.value("staged").toBool());
     failClear = false;
     QVERIFY(NetworkInterfaceRebuild::recover(fake.journal, backend).isEmpty());
+    QCOMPARE(fake.cards.value("eth0"), QString("old0"));
+    QCOMPARE(fake.cards.value("eth1"), QString("old1"));
+    QVERIFY(fake.journal.isEmpty());
+}
+void NetworkInterfaceRebuildTest::stagedCleanupReadbackPreventsPartialActivation()
+{
+    Fake fake;
+    auto backend = fake.backend();
+    QStringList operations;
+    backend.prepare = [&](const auto &target, const auto &) {
+        operations << "clear " + target.interfaceName;
+        fake.cards[target.interfaceName].clear();
+        return QString();
+    };
+    backend.verifyCleared = [&](const auto &target, const auto &) {
+        operations << "read " + target.interfaceName;
+        return target.interfaceName == "eth1" ? QStringLiteral("residual addresses") : QString();
+    };
+    backend.apply = [&](const auto &target, const auto &) {
+        operations << "activate " + target.interfaceName;
+        return QString();
+    };
+    backend.clearForRestore = [](const auto &, const auto &) { return QString(); };
+    const auto error = NetworkInterfaceRebuild::apply(targets(), {}, backend);
+    QVERIFY2(error.contains("eth1") && error.contains("residual addresses"), qPrintable(error));
+    QCOMPARE(operations, QStringList({"clear eth0", "clear eth1", "read eth0", "read eth1"}));
     QCOMPARE(fake.cards.value("eth0"), QString("old0"));
     QCOMPARE(fake.cards.value("eth1"), QString("old1"));
     QVERIFY(fake.journal.isEmpty());

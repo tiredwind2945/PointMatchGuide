@@ -30,6 +30,8 @@ public:
         std::function<QString(const Target &, const QJsonObject &)> prepare;
         std::function<QString(const Target &, const QJsonObject &)> clearForRestore;
         std::function<void()> beginRollback;
+        // 在全部 prepare 完成后、首个 apply 之前回读清理结果，不修改系统。
+        std::function<QString(const Target &, const QJsonObject &)> verifyCleared;
     };
     // existingJournal 必须从受保护存储读取；有未完成记录时先恢复，禁止覆盖。
     static QString apply(const QVector<Target> &targets, const QJsonObject &existingJournal,
