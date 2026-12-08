@@ -3,6 +3,7 @@
 
 #include <QJsonArray>
 #include <QSet>
+#include <algorithm>
 
 namespace {
 QString rollback(const QJsonArray &entries, int started, const NetworkInterfaceRebuild::Backend &backend, bool staged)
@@ -141,6 +142,36 @@ bool validBackend(const NetworkInterfaceRebuild::Backend &backend)
 {
     return backend.snapshot && backend.apply && backend.restore && backend.verify && backend.persist;
 }
+bool readPending(const QJsonObject &journal, QJsonArray *entries, int *started)
+{
+    if (journal.value("version") != 1 || journal.value("phase") != "pending"
+        || !journal.value("entries").isArray() || !journal.value("started").isDouble()
+        || (journal.contains("staged") && !journal.value("staged").isBool())
+        || (journal.contains("discarding") && !journal.value("discarding").isBool()))
+        return false;
+    *entries = journal.value("entries").toArray();
+    *started = journal.value("started").toInt(-1);
+    if (entries->isEmpty() || entries->size() > 32 || *started < 0 || *started > entries->size()
+        || journal.value("started").toDouble() != double(*started))
+        return false;
+    QSet<QString> names;
+    for (const auto &value : *entries) {
+        const auto entry = value.toObject();
+        const auto name = entry.value("interface").toString();
+        if (!value.isObject() || name.isEmpty() || name != name.trimmed() || names.contains(name)
+            || entry.value("configuration").toObject().isEmpty() || entry.value("snapshot").toObject().isEmpty())
+            return false;
+        names.insert(name);
+    }
+    return true;
+}
+int replacementKind(const QJsonValue &entry)
+{
+    const auto config = entry.toObject().value("configuration").toObject();
+    if (config.value("directIedOnly") == true && config.value("direct") == true && !config.contains("kind")) return 1;
+    if (config.value("kind") == "static104" && config.value("direct") == false && !config.contains("directIedOnly")) return 2;
+    return 0;
+}
 }
 
 QString NetworkInterfaceRebuild::apply(const QVector<Target> &targets, const QJsonObject &existingJournal,
@@ -233,29 +264,32 @@ QString NetworkInterfaceRebuild::apply(const QVector<Target> &targets, const QJs
 QString NetworkInterfaceRebuild::recover(const QJsonObject &journal, const Backend &backend)
 {
     if (journal.isEmpty()) return {};
-    if (!validBackend(backend) || journal.value("version") != 1 || journal.value("phase") != "pending"
-        || !journal.value("entries").isArray() || !journal.value("started").isDouble())
+    QJsonArray entries;
+    int started = 0;
+    if (!validBackend(backend) || !readPending(journal, &entries, &started))
         return QStringLiteral("网卡恢复记录损坏，未修改网络。");
-    const auto entries = journal.value("entries").toArray();
-    const double startedValue = journal.value("started").toDouble(-1);
-    const int started = journal.value("started").toInt(-1);
-    if (entries.isEmpty() || entries.size() > 32 || started < 0 || started > entries.size()
-        || double(started) != startedValue)
-        return QStringLiteral("网卡恢复记录损坏，未修改网络。");
-    QSet<QString> names;
-    for (const auto &value : entries) {
-        const auto entry = value.toObject();
-        QString name = entry.value("interface").toString();
-        if (!value.isObject() || name.isEmpty() || name != name.trimmed() || names.contains(name)
-            || !entry.value("configuration").isObject() || entry.value("configuration").toObject().isEmpty()
-            || !entry.value("snapshot").isObject() || entry.value("snapshot").toObject().isEmpty())
-            return QStringLiteral("网卡恢复记录损坏，未修改网络。");
-        names.insert(name);
-    }
-    if (journal.contains("staged") && !journal.value("staged").isBool())
-        return QStringLiteral("网卡恢复记录损坏，未修改网络。");
+    if (journal.value("discarding").toBool() || std::any_of(entries.cbegin(), entries.cend(), replacementKind))
+        return QStringLiteral("旧 104 和 61850 直连配置不会恢复。");
     if (backend.beginRollback) backend.beginRollback();
     const auto error = rollback(entries, started, backend, journal.value("staged").toBool());
     if (!error.isEmpty()) return QStringLiteral("上次网络重建尚未恢复：\n") + error;
     return backend.persist({});
+}
+
+QString NetworkInterfaceRebuild::forgetReplacementJournal(const QJsonObject &journal, const Persist &persist, bool *forgotten)
+{
+    *forgotten = false;
+    const auto declared = journal.value("entries").toArray();
+    const auto first = std::find_if(declared.cbegin(), declared.cend(), replacementKind);
+    if (!journal.value("discarding").toBool() && first == declared.cend())
+        return {};
+    QJsonArray entries;
+    int started = 0;
+    const int kind = first == declared.cend() ? 0 : replacementKind(*first);
+    if (!kind || !persist || !readPending(journal, &entries, &started)
+        || !std::all_of(entries.cbegin(), entries.cend(), [kind](const auto &entry) { return replacementKind(entry) == kind; }))
+        return QStringLiteral("旧重建记录无效或包含其他方案，未修改网络。");
+    const auto error = persist({});
+    *forgotten = error.isEmpty();
+    return error;
 }

@@ -43,7 +43,6 @@
 <file alias="controls/checkbox.qml">../widgets/qml/checkbox.qml</file>
 <file alias="assets/chevrondown.svg">../../resources/theme/chevrondown.svg</file>
 <file alias="assets/networkrefresh.svg">../../resources/network/refresh.svg</file>
-<file alias="assets/networkcleanup.svg">../../resources/network/cleanup.svg</file>
 <file alias="assets/chevrondowndark.svg">../../resources/theme/chevrondowndark.svg</file>
 <file alias="assets/fluentlicense.txt">../../resources/import/fluentlicense.txt</file>
 <file alias="assets/lucidelicense.txt">../../resources/import/lucidelicense.txt</file>

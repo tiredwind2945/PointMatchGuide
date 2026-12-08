@@ -637,22 +637,6 @@ ColumnLayout {
                         z: protocol.expanded ? 2 : 0
                         actions: [
                             Action {
-                                id: clientCleanup
-                                objectName: "btn_network_cleanup_104"
-                                visible: !page.network.serverSupported && page.network.recoveryPending
-                                enabled: page.network.canOperate && page.network.ready && !page.network.busy
-                                    && !page.network.activeServer && !page.network.active104 && !page.network.preview
-                                Layout.preferredWidth: visible ? 34 : 0; Layout.preferredHeight: 34
-                                implicitWidth: 34; implicitHeight: 34
-                                leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
-                                flat: true; display: AbstractButton.IconOnly
-                                icon.source: "qrc:/qml/assets/networkcleanup.svg"
-                                icon.width: 18; icon.height: 18
-                                Accessible.name: "清理临时网络配置"
-                                ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
-                                onClicked: page.network.restoreNetwork()
-                            },
-                            Action {
                                 id: protocol
                                 objectName: "btn_network_protocol"
                                 property bool expanded: false
@@ -1186,27 +1170,6 @@ ColumnLayout {
                                             background: Rectangle {
                                                 radius: 6
                                                 color: refreshCards.down || refreshCards.hovered
-                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
-                                            }
-                                        }
-                                        Action {
-                                            id: cleanupNetwork
-                                            objectName: "btn_network_cleanup"
-                                            visible: page.network.recoveryPending
-                                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
-                                            implicitWidth: 34; implicitHeight: 34
-                                            leftPadding: 5; rightPadding: 5; topPadding: 5; bottomPadding: 5
-                                            flat: true; display: AbstractButton.IconOnly
-                                            icon.source: "qrc:/qml/assets/networkcleanup.svg"
-                                            icon.width: 20; icon.height: 20
-                                            Accessible.name: "清理临时网络配置"
-                                            ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 350
-                                            enabled: page.network.canOperate && page.network.ready && !page.network.busy
-                                                && !page.network.activeServer && !page.network.active104 && !page.network.preview
-                                            onClicked: page.network.restoreNetwork()
-                                            background: Rectangle {
-                                                radius: 6
-                                                color: cleanupNetwork.down || cleanupNetwork.hovered
                                                     ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                             }
                                         }

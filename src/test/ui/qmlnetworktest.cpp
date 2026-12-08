@@ -1038,12 +1038,19 @@ private slots:
         auto *loader = find(window->contentItem(), "page_network"); QVERIFY(loader);
         auto *page = loader->property("item").value<QObject *>(); QVERIFY(page);
         QVERIFY(page->setProperty("network", QVariant::fromValue(&n)));
-        auto *cleanup = find(window->contentItem(), "btn_network_cleanup_devices"); QVERIFY(cleanup); QVERIFY(!cleanup->isVisible());
+        const auto hasCleanupButton = [&] {
+            for (const auto *name : {"btn_network_cleanup_devices", "btn_network_cleanup_104", "btn_network_cleanup"})
+                if (find(window->contentItem(), name)) return true;
+            return false;
+        };
+        QVERIFY(!hasCleanupButton());
         snapshot.resources = {"辅助 IP：192.0.2.11 · 网卡 eth0", "回程路由：203.0.113.30 · 网卡 eth0"};
-        n.refreshRecovery(); QVERIFY(cleanup->isVisible()); QVERIFY(cleanup->isEnabled());
+        n.refreshRecovery(); QVERIFY(n.recoveryPending()); QVERIFY(!hasCleanupButton()); QVERIFY(n.preview().isEmpty());
+        auto *establish = find(window->contentItem(), "btn_network_establish");
+        QVERIFY(establish && establish->isVisible() && establish->isEnabled());
         const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
         if (!capture.isEmpty()) { window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".cleanup.png")); }
-        QVERIFY(QMetaObject::invokeMethod(cleanup, "clicked")); QVERIFY(n.recoveryPreview());
+        n.restoreNetwork(); QVERIFY(n.recoveryPreview());
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool()); QCOMPARE(dialog->property("title").toString(), QString("清理临时网络配置"));
         auto *cancel = find(window->contentItem(), "btn_network_preview_cancel"); QVERIFY(cancel);
@@ -1058,13 +1065,14 @@ private slots:
         QTRY_VERIFY(dialog->property("visible").toBool()); QVERIFY(n.preview().contains("网卡启用状态"));
         QVERIFY(n.message().contains("范围已变化")); QVERIFY(!n.busy());
         QVERIFY(QMetaObject::invokeMethod(cancel, "clicked")); QVERIFY(n.preview().isEmpty());
-        QVERIFY(QMetaObject::invokeMethod(cleanup, "clicked"));
+        n.restoreNetwork();
         QTRY_VERIFY(dialog->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QVERIFY(n.preview().isEmpty());
-        snapshot = {}; n.refreshRecovery(); QVERIFY(!cleanup->isVisible());
-        snapshot.known = false; snapshot.error = "无法读取记录"; n.refreshRecovery(); QVERIFY(cleanup->isVisible());
+        snapshot = {}; n.refreshRecovery(); QVERIFY(!n.recoveryPending()); QVERIFY(!hasCleanupButton());
+        snapshot.known = false; snapshot.error = "无法读取记录"; n.refreshRecovery();
+        QVERIFY(n.recoveryPending()); QVERIFY(!hasCleanupButton()); QVERIFY(establish->isEnabled());
         QCOMPARE(warnings.size(), 0);
     }
     void persistedMasterPoints()

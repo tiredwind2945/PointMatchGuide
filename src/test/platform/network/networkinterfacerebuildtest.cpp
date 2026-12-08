@@ -63,6 +63,8 @@ private slots:
     void uncertainCommitKeepsRecoveryRecord();
     void stagedMigrationAndRecovery();
     void stagedCleanupReadbackPreventsPartialActivation();
+    void forgetsOldReplacementJournalsWithoutReplay_data();
+    void forgetsOldReplacementJournalsWithoutReplay();
     void planTargets();
     void static104BatchRollback();
 };
@@ -158,6 +160,40 @@ void NetworkInterfaceRebuildTest::stagedCleanupReadbackPreventsPartialActivation
     QCOMPARE(fake.cards.value("eth0"), QString("old0"));
     QCOMPARE(fake.cards.value("eth1"), QString("old1"));
     QVERIFY(fake.journal.isEmpty());
+}
+void NetworkInterfaceRebuildTest::forgetsOldReplacementJournalsWithoutReplay_data()
+{
+    QTest::addColumn<QJsonObject>("config");
+    QTest::newRow("direct61850") << QJsonObject{{"direct", true}, {"directIedOnly", true}};
+    QTest::newRow("static104") << QJsonObject{{"kind", "static104"}, {"direct", false}};
+}
+void NetworkInterfaceRebuildTest::forgetsOldReplacementJournalsWithoutReplay()
+{
+    QFETCH(QJsonObject, config);
+    Fake fake;
+    const auto original = fake.cards;
+    const QJsonArray entries{QJsonObject{{"interface", "eth0"}, {"configuration", config},
+        {"snapshot", QJsonObject{{"identity", "eth0"}}}}};
+    fake.journal = {{"version", 1}, {"phase", "pending"}, {"staged", true}, {"started", 1}, {"entries", entries}};
+    auto backend = fake.backend();
+    bool forgotten = false;
+    QVERIFY(!NetworkInterfaceRebuild::recover(fake.journal, backend).isEmpty());
+    QVERIFY(fake.restored.isEmpty());
+    auto mixed = fake.journal;
+    auto both = entries;
+    both.append(QJsonObject{{"interface", "eth1"}, {"configuration", QJsonObject{{"direct", false}}},
+        {"snapshot", QJsonObject{{"identity", "eth1"}}}});
+    mixed.insert("entries", both);
+    QVERIFY(!NetworkInterfaceRebuild::forgetReplacementJournal(mixed, backend.persist, &forgotten).isEmpty());
+    QVERIFY(!forgotten);
+    fake.failFirstPersist = true;
+    QVERIFY(!NetworkInterfaceRebuild::forgetReplacementJournal(fake.journal, backend.persist, &forgotten).isEmpty());
+    QVERIFY(!forgotten && !fake.journal.isEmpty());
+    const auto error = NetworkInterfaceRebuild::forgetReplacementJournal(fake.journal, backend.persist, &forgotten);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(forgotten && fake.journal.isEmpty());
+    QCOMPARE(fake.cards, original);
+    QVERIFY(fake.restored.isEmpty());
 }
 void NetworkInterfaceRebuildTest::success()
 {

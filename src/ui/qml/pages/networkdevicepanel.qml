@@ -263,7 +263,6 @@ ColumnLayout {
             Label { visible: !!panel.f.sync; text: panel.network.timeSyncStatus; color: panel.colors.muted; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
-    Action { objectName: "btn_network_cleanup_devices"; Layout.alignment: Qt.AlignRight; visible: panel.network.recoveryPending; text: "清理临时网络"; enabled: panel.canEdit; onClicked: panel.network.restoreNetwork() }
     ScrollView {
         id: scroll
         objectName: "scv_network_devices"

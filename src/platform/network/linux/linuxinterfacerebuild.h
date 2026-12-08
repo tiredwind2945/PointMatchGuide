@@ -10,8 +10,11 @@ using Runner = std::function<Result(const QString &, const QStringList &, const 
 NetworkInterfaceRebuild::Backend backend(const Runner &runner);
 Runner systemRunner();
 QString validateAddressOwnership(const QVector<NetworkInterfaceRebuild::Target> &targets, const Runner &runner);
+// 一次性替换所选网卡的 IPv4；失败立即停止，不恢复或回滚。
+QString replaceIpv4(const QVector<NetworkInterfaceRebuild::Target> &targets, const Runner &runner,
+                    const std::function<QString()> &beforeClear = {});
 // Under the network transaction lock, reserve an unused table for IED-source routes.
 QString assignDirectRoutingTable(QVector<NetworkInterfaceRebuild::Target> *targets, const Runner &runner);
-QString partitionLegacyState(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
-QString preserveLegacyStateFor104(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining);
+QString partitionLegacyState(const QJsonObject &state, const QStringList &selectedCards, QJsonObject *remaining,
+                             bool keepGlobalParameters = false);
 }

@@ -58,6 +58,11 @@ struct NamespaceNetwork {
                 return system(program, args, input);
             }
             if (args.contains("GENERAL.CON-UUID")) return {true, active ? uuid.toUtf8() : QByteArray("--"), {}};
+            if (args.contains("UUID,TYPE")) return {true, uuid.toUtf8() + ":802-3-ethernet\n", {}};
+            if (args.contains("connection.interface-name,802-3-ethernet.mac-address,connection.id"))
+                return {true, profile.value("connection.interface-name").toUtf8() + "\n\nSystem profile\n", {}};
+            if (args.contains("GENERAL.TYPE")) return {true, "ethernet", {}};
+            if (args.contains("GENERAL.STATE")) return {true, active ? "100 (connected)" : "30 (disconnected)", {}};
             if (args.contains("UUID,DEVICE")) return {true, active ? uuid.toUtf8() + ':' + card.toUtf8() + '\n' : QByteArray{}, {}};
             if (args.contains("GENERAL.CON-UUID,GENERAL.CON-PATH"))
                 return {true, active ? uuid.toUtf8() + '\n' + activePath.toUtf8() + '\n' : QByteArray("\n\n"), {}};
@@ -161,6 +166,37 @@ struct ReceiverLink {
 class LinuxInterfaceRebuildKernelTest : public QObject {
     Q_OBJECT
 private slots:
+    void directReplacementLeavesFailureStateOnlyOnSelectedCard()
+    {
+        ReceiverLink link("pmgtest0", "192.0.2.1");
+        QVERIFY(link.setUp());
+        NamespaceNetwork downlink, uplink;
+        uplink.card = "pmg104";
+        uplink.oldAddress = "203.0.113.20/24";
+        uplink.oldGateway = "203.0.113.1";
+        uplink.oldDestination = "198.18.0.0/24";
+        QVERIFY(downlink.ip({"-4", "address", "add", downlink.oldAddress, "dev", downlink.card}).ok);
+        QVERIFY(downlink.ip({"-4", "route", "add", downlink.oldDestination, "via", downlink.oldGateway, "dev", downlink.card}).ok);
+        auto error = uplink.setUp(); QVERIFY2(error.isEmpty(), qPrintable(error));
+        downlink.profile.insert("connection.interface-name", downlink.card);
+        auto desired = downlink.target();
+        desired.configuration.insert("direct", true);
+        desired.configuration.insert("directIedOnly", true);
+        desired.configuration.insert("mask", "255.255.255.255");
+        downlink.failRouteCheck = true;
+        error = LinuxInterfaceRebuild::replaceIpv4({desired}, downlink.runner());
+        QVERIFY2(error.contains("injected route failure"), qPrintable(error));
+        QVERIFY(downlink.active && !downlink.deviceAutoconnect);
+        const auto changed = downlink.ip({"-j", "-4", "address", "show", "dev", downlink.card});
+        QVERIFY(changed.ok && changed.output.contains("\"local\":\"192.0.2.100\""));
+        QVERIFY(!changed.output.contains("\"local\":\"192.0.2.20\""));
+        const auto routes = downlink.ip({"-j", "-4", "route", "show", "table", "all", "dev", downlink.card});
+        QVERIFY(routes.ok && !routes.output.contains(downlink.oldDestination.toUtf8()));
+        error = LinuxInterfaceRebuild::replaceIpv4({desired}, downlink.runner());
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const auto original = uplink.ip({"-j", "-4", "address", "show", "dev", uplink.card});
+        QVERIFY(original.ok && original.output.contains("\"local\":\"203.0.113.20\""));
+    }
     void applyAndRollback()
     {
         NamespaceNetwork network;

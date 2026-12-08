@@ -27,6 +27,7 @@ struct Fake {
     bool inactive = false, createdProfile = false, active = true, directRoute = false;
     bool deviceAutoconnect = true;
     bool connectionSharedWithOtherCard = false;
+    QString profileBinding = "eth0";
     bool dropCarrierOnActivation = false;
     bool noIpv6Router = false;
     QString deviceType = "ethernet";
@@ -54,6 +55,9 @@ struct Fake {
                 }
             }
             if (program == "nmcli") {
+                if (args.contains("UUID,TYPE")) return {true, uuid.toUtf8() + ":802-3-ethernet\n", {}};
+                if (args.contains("connection.interface-name,802-3-ethernet.mac-address,connection.id"))
+                    return {true, profileBinding.toUtf8() + "\n\n" + (profileName.isEmpty() ? QByteArray("System profile") : profileName.toUtf8()) + '\n', {}};
                 if (args.contains("UUID,DEVICE")) {
                     QByteArray rows = active ? uuid.toUtf8() + ":eth0\n" : QByteArray{};
                     if (connectionSharedWithOtherCard) rows += uuid.toUtf8() + ":eth9\n";
@@ -72,7 +76,7 @@ struct Fake {
                 if (args.contains("GENERAL.STATE")) return {true, activationState.toUtf8(), {}};
                 if (args.contains("UUID")) return {true, createdProfile ? uuid.toUtf8() : QByteArray{}, {}};
                 if (args.contains("connection.id")) return {true, profileName.toUtf8(), {}};
-                if (args.contains("connection.interface-name")) return {true, "eth0", {}};
+                if (args.contains("connection.interface-name")) return {true, profileBinding.toUtf8(), {}};
                 if (args.value(0) == "-g") {
                     auto value = profile.value(args.value(1));
                     if (args.value(1).startsWith("ipv6.") && !args.contains("-e"))
@@ -223,7 +227,6 @@ private slots:
     void globalArpSettingIsNotChanged();
     void preventsOtherInterfaceIpCollision();
     void preservesOtherLegacyInterfaces();
-    void preservesLegacyStateFor104();
     void static104GatewayAndRollback();
     void switchGatewayAndRollback();
     void routedPeerAndRollback();
@@ -243,6 +246,9 @@ private slots:
     void directCleanupQuiescesOldConnection_data();
     void directCleanupQuiescesOldConnection();
     void directCleanupRejectsSharedConnection();
+    void replacementClearsSavedConfigAndNeverRollsBack_data();
+    void replacementClearsSavedConfigAndNeverRollsBack();
+    void replacementLeavesUnselectedAndSharedSavedProfilesAlone();
     void activationConflictDiagnostics_data();
     void activationConflictDiagnostics();
     void routeOnlyActiveProfile_data();
@@ -474,6 +480,85 @@ void LinuxInterfaceRebuildTest::directCleanupRejectsSharedConnection()
     QVERIFY2(error.contains("旧连接同时用于其他网卡"), qPrintable(error));
     QCOMPARE(persistCalls, 0);
     QVERIFY(fake.active && fake.deviceAutoconnect && !fake.kernelAddressesCleared);
+}
+void LinuxInterfaceRebuildTest::replacementClearsSavedConfigAndNeverRollsBack_data()
+{
+    QTest::addColumn<bool>("static104");
+    QTest::addColumn<QString>("failure");
+    QTest::newRow("61850-activation-fails") << false << QString("connection up");
+    QTest::newRow("104-activation-fails") << true << QString("connection up");
+    QTest::newRow("104-cleanup-fails") << true << QString("route flush");
+    QTest::newRow("104-replaces-saved-config") << true << QString();
+}
+void LinuxInterfaceRebuildTest::replacementClearsSavedConfigAndNeverRollsBack()
+{
+    QFETCH(bool, static104);
+    QFETCH(QString, failure);
+    Fake fake;
+    fake.active = false;
+    fake.inactive = true;
+    fake.profile["ipv4.method"] = "manual";
+    fake.profile["ipv4.addresses"] = "203.0.113.50/24";
+    fake.profile["ipv4.dns"] = "192.0.2.253";
+    fake.profile["ipv4.routes"] = "203.0.113.0/24";
+    fake.profile["ipv4.routing-rules"] = "priority 10618 from 203.0.113.50 table 61850";
+    fake.failContains = failure;
+    QVector<NetworkInterfaceRebuild::Target> targets{directTarget()};
+    if (static104) QVERIFY(NetworkInterfaceRebuild::targetsForStatic104(
+        {{"eth0", "192.0.2.100", "255.255.255.0", "192.0.2.1"}}, &targets).isEmpty());
+    const auto originalProfile = fake.profile;
+    const auto error = LinuxInterfaceRebuild::replaceIpv4(targets, fake.runner());
+    if (failure.isEmpty()) {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(fake.active);
+    } else {
+        QVERIFY2(error.contains("injected error"), qPrintable(error));
+        QVERIFY(!fake.active);
+    }
+    QVERIFY(!fake.deviceAutoconnect);
+    QVERIFY(fake.profile != originalProfile);
+    QVERIFY(fake.profile.value("ipv4.dns").isEmpty());
+    QVERIFY(fake.profile.value("ipv4.routing-rules").isEmpty());
+    if (static104) QVERIFY(fake.profile.value("ipv4.routes").isEmpty());
+    const auto allCalls = fake.calls.join('\n');
+    if (failure == "route flush") {
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("disabled"));
+        QVERIFY(fake.profile.value("ipv4.addresses").isEmpty());
+        QVERIFY(!allCalls.contains("connection up"));
+    } else {
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("manual"));
+        QCOMPARE(fake.profile.value("ipv4.addresses"), static104 ? QString("192.0.2.100/24") : QString("192.0.2.100/32,192.0.2.101/32"));
+        QCOMPARE(allCalls.count("connection up"), 1);
+        QVERIFY(allCalls.indexOf("route flush") < allCalls.indexOf("ipv4.method manual"));
+    }
+    QVERIFY(!allCalls.contains("address restore") && !allCalls.contains("route restore"));
+}
+void LinuxInterfaceRebuildTest::replacementLeavesUnselectedAndSharedSavedProfilesAlone()
+{
+    Fake fake;
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    QVERIFY(NetworkInterfaceRebuild::targetsForStatic104(
+        {{"eth0", "192.0.2.100", "255.255.255.0", "192.0.2.1"}}, &targets).isEmpty());
+    const QString other = "11111111-2222-3333-4444-555555555556";
+    const QString unbound = "11111111-2222-3333-4444-555555555557";
+    bool wroteOtherProfile = false;
+    const auto run = fake.runner();
+    const auto error = LinuxInterfaceRebuild::replaceIpv4(targets, [&](const QString &program, const QStringList &args,
+                                                                      const QByteArray &input) -> LinuxInterfaceRebuild::Result {
+        if (program == "nmcli" && args.contains("UUID,TYPE"))
+            return {true, run(program, args, input).output + other.toUtf8() + ":802-3-ethernet\n"
+                + unbound.toUtf8() + ":802-3-ethernet\n", {}};
+        if (program == "nmcli" && (args.contains(other) || args.contains(unbound))) {
+            if (args.contains("show"))
+                return {true, args.contains(other) ? QByteArray("eth9\n\nManagement\n") : QByteArray("\n\nShared profile\n"), {}};
+            wroteOtherProfile = true;
+            return {false, {}, QStringLiteral("不应修改其他连接")};
+        }
+        return run(program, args, input);
+    });
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(!wroteOtherProfile);
+    for (const auto &command : fake.calls) QVERIFY(!command.contains("dev eth9"));
 }
 void LinuxInterfaceRebuildTest::activationConflictDiagnostics_data()
 {
@@ -898,30 +983,15 @@ void LinuxInterfaceRebuildTest::preservesOtherLegacyInterfaces()
         {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth0"}}}};
     const QJsonObject other{{"kind", "route"}, {"key", "198.51.100.1"},
         {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth9"}}}};
-    const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{selected, other}}};
+    const QJsonObject global{{"kind", "sysctl"}, {"key", "net.ipv4.conf.all.arp_ignore"}, {"original", 1}, {"applied", 0}};
+    const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{selected, other, global}}};
     QJsonObject remaining;
     QVERIFY(LinuxInterfaceRebuild::partitionLegacyState(state, {"eth0"}, &remaining).isEmpty());
     QCOMPARE(remaining.value("resources").toArray(), QJsonArray{other});
+    QVERIFY(LinuxInterfaceRebuild::partitionLegacyState(state, {"eth0"}, &remaining, true).isEmpty());
+    QCOMPARE(remaining.value("resources").toArray(), (QJsonArray{other, global}));
     auto invalid = state; invalid.insert("phase", "pending");
     QVERIFY(!LinuxInterfaceRebuild::partitionLegacyState(invalid, {"eth0"}, &remaining).isEmpty());
-}
-void LinuxInterfaceRebuildTest::preservesLegacyStateFor104()
-{
-    const QJsonObject global{{"kind", "sysctl"}, {"key", "net.ipv4.conf.all.arp_ignore"},
-        {"original", 1}, {"applied", 0}};
-    const QJsonObject other{{"kind", "route"}, {"key", "198.51.100.1"},
-        {"original", QJsonValue(QJsonValue::Null)}, {"applied", QJsonObject{{"dev", "eth9"}}}};
-    const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{global, other}}};
-    QJsonObject remaining;
-    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0", "eth1"}, &remaining).isEmpty());
-    QCOMPARE(remaining, state);
-    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0", "eth9"}, &remaining).contains("eth9"));
-    auto pending = state; pending.insert("phase", "pending");
-    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(pending, {"eth0"}, &remaining).isEmpty());
-    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {}, &remaining).isEmpty());
-    QVERIFY(!LinuxInterfaceRebuild::preserveLegacyStateFor104(state, {"eth0"}, nullptr).isEmpty());
-    QVERIFY(LinuxInterfaceRebuild::preserveLegacyStateFor104({}, {"eth0"}, &remaining).isEmpty());
-    QCOMPARE(remaining.value("resources").toArray(), QJsonArray{});
 }
 QTEST_GUILESS_MAIN(LinuxInterfaceRebuildTest)
 #include "linuxinterfacerebuildtest.moc"

@@ -408,6 +408,46 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     } else if (errno != ENOENT) {
         return QStringLiteral("无法检查整卡网络恢复记录。");
     }
+    const auto writeRebuild = [rebuildPath](const QJsonObject &stored) -> QString {
+        const auto data = QJsonDocument(stored).toJson(QJsonDocument::Compact);
+        if (data.size() > 16 * 1024 * 1024) return QStringLiteral("整卡恢复记录过大，无法安全保存。");
+        QSaveFile file(rebuildPath);
+        if (!file.open(QIODevice::WriteOnly)) return file.errorString();
+        if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return file.errorString();
+        if (file.write(data) != data.size() || !file.commit()) return file.errorString();
+        return ManagedNetworkRecovery::publishRebuild(stored);
+    };
+    bool forgotten = false;
+    auto journalError = NetworkInterfaceRebuild::forgetReplacementJournal(journal, writeRebuild, &forgotten);
+    if (!journalError.isEmpty()) return journalError;
+    if (forgotten) journal = {};
+
+    if (staticTargets || (!restoreOnly && plan.directIedOnly)) {
+        if (!journal.isEmpty())
+            return QStringLiteral("另有未完成的交换机网络事务，未修改本次所选网卡。");
+        QVector<NetworkInterfaceRebuild::Target> targets;
+        auto error = staticTargets ? QString() : NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
+        if (staticTargets) targets = *staticTargets;
+        if (!error.isEmpty()) return error;
+        const auto runner = LinuxInterfaceRebuild::systemRunner();
+        error = LinuxInterfaceRebuild::validateAddressOwnership(targets, runner);
+        if (error.isEmpty()) error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, runner);
+        if (!error.isEmpty()) return error;
+        QJsonObject state, remaining;
+        error = readManaged(&state);
+        if (!error.isEmpty()) return error;
+        QStringList cards;
+        for (const auto &target : targets) cards.append(target.interfaceName);
+        error = LinuxInterfaceRebuild::partitionLegacyState(state, cards, &remaining, /*keepGlobalParameters=*/true);
+        if (!error.isEmpty()) return error;
+        error = LinuxInterfaceRebuild::replaceIpv4(targets, runner, [&] {
+            if (state.isEmpty() || state == remaining) return QString();
+            return writeManaged(remaining);
+        });
+        if (error.isEmpty() && beforeCommit) error = beforeCommit();
+        return error;
+    }
+
     QJsonObject previousManaged, remainingManaged;
     if (!journal.isEmpty()) {
         if (!journal.value("previousManaged").isObject() || !journal.value("remainingManaged").isObject())
@@ -423,7 +463,7 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     bool commitReady = false;
     auto rebuildBackend = LinuxInterfaceRebuild::backend(LinuxInterfaceRebuild::systemRunner());
     rebuildBackend.beginRollback = [&commitReady]() { commitReady = false; };
-    rebuildBackend.persist = [rebuildPath, writeManaged, &previousManaged, &remainingManaged, &commitReady](const QJsonObject &object) {
+    rebuildBackend.persist = [writeRebuild, writeManaged, &previousManaged, &remainingManaged, &commitReady](const QJsonObject &object) {
         QJsonObject stored = object;
         if (object.isEmpty()) {
             if (!previousManaged.isEmpty()) {
@@ -436,18 +476,13 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
             stored.insert("previousManaged", previousManaged);
             stored.insert("remainingManaged", remainingManaged);
         }
-        const auto data = QJsonDocument(stored).toJson(QJsonDocument::Compact);
-        if (data.size() > 16 * 1024 * 1024) return QStringLiteral("整卡恢复记录过大，无法安全保存。");
-        QSaveFile file(rebuildPath);
-        if (!file.open(QIODevice::WriteOnly)) return file.errorString();
-        if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return file.errorString();
-        if (file.write(data) != data.size() || !file.commit()) return file.errorString();
-        return ManagedNetworkRecovery::publishRebuild(stored);
+        return writeRebuild(stored);
     };
     if (!journal.isEmpty()) {
         const auto error = NetworkInterfaceRebuild::recover(journal, rebuildBackend);
         if (!error.isEmpty()) return error;
         journal = {};
+        commitReady = false;
     }
     const auto summaryError = ManagedNetworkRecovery::publishRebuild({});
     if (!summaryError.isEmpty()) return summaryError;
@@ -458,19 +493,14 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
         stateError = readManaged(&state);
         if (!stateError.isEmpty()) return stateError;
         QVector<NetworkInterfaceRebuild::Target> targets;
-        auto error = staticTargets ? QString() : NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
-        if (staticTargets) targets = *staticTargets;
+        auto error = NetworkInterfaceRebuild::targetsForPlan(plan, &targets);
         if (!error.isEmpty()) return error;
         error = LinuxInterfaceRebuild::validateAddressOwnership(targets, LinuxInterfaceRebuild::systemRunner());
-        if (!error.isEmpty()) return error;
-        error = LinuxInterfaceRebuild::assignDirectRoutingTable(&targets, LinuxInterfaceRebuild::systemRunner());
         if (!error.isEmpty()) return error;
         QStringList cards;
         for (const auto &target : targets) cards.append(target.interfaceName);
         previousManaged = state.isEmpty() ? QJsonObject{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{}}} : state;
-        error = staticTargets
-            ? LinuxInterfaceRebuild::preserveLegacyStateFor104(previousManaged, cards, &remainingManaged)
-            : LinuxInterfaceRebuild::partitionLegacyState(previousManaged, cards, &remainingManaged);
+        error = LinuxInterfaceRebuild::partitionLegacyState(previousManaged, cards, &remainingManaged);
         if (!error.isEmpty()) return error;
         rebuildBackend.finalize = [&beforeCommit, &commitReady]() {
             const auto error = beforeCommit ? beforeCommit() : QString();
@@ -479,13 +509,6 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
         };
         return NetworkInterfaceRebuild::apply(targets, journal, rebuildBackend);
     };
-    if (staticTargets) {
-        ManagedNetworkTransaction::Backend cleanupBackend;
-        cleanupBackend.read = readResource;
-        cleanupBackend.write = writeResource;
-        cleanupBackend.persist = writeManaged;
-        return LinuxReceiverNetworkExecutor::apply104AfterCleanup(state, cleanupBackend, applyRebuild);
-    }
     if (!restoreOnly && plan.rebuildInterfaces) return applyRebuild();
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
@@ -499,15 +522,6 @@ static QString applyNetwork(const ReceiverNetworkPlan &plan, bool restoreOnly, M
     const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
     return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif
-}
-
-QString LinuxReceiverNetworkExecutor::apply104AfterCleanup(const QJsonObject &state,
-    const ManagedNetworkTransaction::Backend &backend, const std::function<QString()> &apply104)
-{
-    if (!apply104) return QStringLiteral("104 网络配置操作无效。");
-    const auto error = ManagedNetworkTransaction::apply({}, state, backend);
-    if (!error.isEmpty()) return QStringLiteral("自动清理旧网络配置失败，未应用 104 网络：\n") + error;
-    return apply104();
 }
 
 QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, bool restoreOnly,

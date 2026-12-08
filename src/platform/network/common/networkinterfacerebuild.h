@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QStringList>
 #include <QVector>
 #include <functional>
 #include "networkstaticconfiguration.h"
@@ -13,6 +14,7 @@ public:
         QString interfaceName;
         QJsonObject configuration;
     };
+    using Persist = std::function<QString(const QJsonObject &)>;
     struct Backend {
         // snapshot 必须包含可恢复的完整配置和稳定接口身份；出错时不得修改系统。
         std::function<QString(const Target &, QJsonObject *)> snapshot;
@@ -23,7 +25,7 @@ public:
         std::function<QString(const Target &, const QJsonObject &)> restore;
         std::function<QString(const Target &, const QJsonObject &)> verify;
         // 原子、持久化并仅允许管理员写入；空对象表示清除日志。
-        std::function<QString(const QJsonObject &)> persist;
+        Persist persist;
         // 所有网卡回读后、提交前执行后续准备；失败仍恢复全部网卡。
         std::function<QString()> finalize;
         // 可选的两阶段后端：先清空所有网卡，再逐一应用。恢复前先清除已写入的目标。
@@ -37,6 +39,8 @@ public:
     static QString apply(const QVector<Target> &targets, const QJsonObject &existingJournal,
                          const Backend &backend);
     static QString recover(const QJsonObject &journal, const Backend &backend);
+    // 旧版 104 和 IED 直连日志只删除记录，不恢复或改动任何网卡。
+    static QString forgetReplacementJournal(const QJsonObject &journal, const Persist &persist, bool *forgotten);
     static QString targetsForPlan(const ReceiverNetworkPlan &plan, QVector<Target> *targets);
     static QString targetsForStatic104(const QVector<NetworkStaticConfiguration::Settings> &settings,
                                        QVector<Target> *targets);
