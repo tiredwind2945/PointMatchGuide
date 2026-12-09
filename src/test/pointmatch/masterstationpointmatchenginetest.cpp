@@ -44,6 +44,7 @@ public:
     bool is61850ServerRunning() const override { return running61850; }
     int clientCount() const override { return receivers ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receivers; }
+    QString masterReceiverIssue() const override { return QStringLiteral("测试接收方源 IP 不匹配"); }
     QVariantList mmsSessionSnapshot() const override { return sessions; }
     bool is61850PointReady(const QString &, int) const override { return readiness == PointMatchReadiness::Ready; }
     bool is61850PointChannelReady(const QString &reference, int) const override
@@ -284,6 +285,10 @@ bool taskScopeAndContinuedSequence()
     f.engine.setTaskScope({});
     ok &= require(!f.engine.start(&error), "显式空范围不能按全表启动");
     f.engine.clearTaskScope();
+    f.transport.receivers = false;
+    ok &= require(!f.engine.start(&error) && error == f.transport.masterReceiverIssue(),
+                  "启动时接收方失配应保留通信层诊断");
+    f.transport.receivers = true;
     ok &= require(f.engine.start(&error), "未指定范围应保留全表旧行为");
     f.engine.stop();
     ok &= require(!f.engine.start(&error, std::numeric_limits<quint64>::max()), "序号上限须拒绝启动");

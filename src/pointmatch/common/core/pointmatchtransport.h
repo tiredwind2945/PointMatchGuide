@@ -53,6 +53,8 @@ public:
     virtual int clientCount() const = 0;
     /// 是否至少存在一个已连接的 61850 Client（转发就绪的最小条件）。
     virtual bool hasRequiredReportReceivers() const = 0;
+    /// 主厂站启动被接收方条件拦截后展示的原因，不参与就绪判断。
+    virtual QString masterReceiverIssue() const { return QStringLiteral("61850 接收方未接入"); }
     /// 当前 MMS 会话身份；支持多会话的适配器提供 id、ied 和 leg。
     virtual QVariantList mmsSessionSnapshot() const { return {}; }
     /// 站内任务冻结启用的接收设备及其当前会话，其他模式继续使用通用就绪条件。

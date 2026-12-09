@@ -232,7 +232,7 @@ bool MasterStationPointMatchEngine::start(QString *error, quint64 lastSequence)
         }
     }
     if (!m_transport->hasRequiredReportReceivers() && !canStartWithoutReceivers())
-        return fail(QStringLiteral("远动机/网关机未接入 61850 服务（尚无已连接的 Client）"));
+        return fail(m_transport->masterReceiverIssue());
     for (const auto &value : m_transport->mmsSessionSnapshot()) {
         const auto session = value.toMap();
         const auto id = session.value("id").toString(), ied = session.value("ied").toString();

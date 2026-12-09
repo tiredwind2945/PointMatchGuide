@@ -398,8 +398,7 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (!m_transport->is61850ServerRunning()) missing.append(QStringLiteral("61850 服务未启动"));
     else if (!m_transport->hasRequiredReportReceivers()
         && !canStartWithDisabledCommunication(forResume)) {
-        const auto issue = m_protocol ? network->masterReceiverIssue() : QString();
-        missing.append(issue.isEmpty() ? QStringLiteral("61850 接收方未接入") : issue);
+        missing.append(m_transport->masterReceiverIssue());
     }
     return missing.isEmpty() ? QString()
         : QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));

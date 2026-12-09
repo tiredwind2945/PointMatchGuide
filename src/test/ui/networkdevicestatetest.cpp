@@ -554,7 +554,8 @@ private slots:
         QVERIFY(task.canStart());
         server->associationDisconnected(a);
         QVERIFY(!task.canStart());
-        QVERIFY(task.startHint().contains("61850 接收方未接入"));
+        QVERIFY(task.startHint().contains("当前没有 61850 客户端接入"));
+        QVERIFY(!task.startHint().contains("不匹配"));
         server->associationConnected(monitor);
         server->associationConnected(wrongLeg);
         QCOMPARE(state.sessions().size(), 2);
@@ -564,6 +565,8 @@ private slots:
         QCOMPARE(state.serverConnectionPhase(), QString("neutral"));
         QVERIFY(!task.canStart());
         const auto hint = task.startHint();
+        QVERIFY(hint.contains("源 IP 或网侧与远动机配置不匹配"));
+        QVERIFY(hint.contains("实际来源（A 网 192.0.2.42、B 网 192.0.2.21）"));
         QVERIFY(hint.contains("A 网 192.0.2.21"));
         QVERIFY(hint.contains("B 网 198.51.100.21"));
         QVERIFY(hint.contains("A 网 192.0.2.42"));

@@ -65,6 +65,8 @@ public:
     bool is61850ServerRunning() const override { return server; }
     int clientCount() const override { return receiver ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return receiver; }
+    QString receiverHint;
+    QString masterReceiverIssue() const override { return receiverHint.isEmpty() ? PointMatchTransport::masterReceiverIssue() : receiverHint; }
     QVariantList mmsSessionSnapshot() const override { return sessions; }
     bool is61850PointReady(const QString&, int) const override { return server && receiver; }
     bool is61850PointChannelReady(const QString& ref, int) const override
@@ -494,11 +496,16 @@ private slots:
         QTest::qWait(50);
         QTest::mouseMove(window, start->mapToScene(QPointF(start->width()/2, start->height()/2)).toPoint());
         QTRY_VERIFY(tip->property("visible").toBool());
+        transport.connected = true; transport.receiver = false;
+        transport.receiverHint = "已检测到 61850 客户端，但源 IP 或网侧与远动机配置不匹配。期望源 IP（远动机 1：A 网 192.0.2.21）；实际来源（A 网 192.0.2.42）";
+        emit transport.channelStateChanged();
+        QTRY_VERIFY(tip->property("text").toString().contains(transport.receiverHint));
+        QVERIFY(!start->isEnabled());
         QCOMPARE(tip->property("text").toString(), state->startHint());
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
             start->mapToScene(QPointF(start->width()/2, start->height()/2)).toPoint());
         QVERIFY(!state->running());
-        transport.connected = true; emit transport.channelStateChanged();
+        transport.receiver = true; emit transport.channelStateChanged();
         QTRY_VERIFY(start->isEnabled());
         QCOMPARE(tip->property("text").toString(), state->startHint());
         QVERIFY(tip->property("text").toString().contains("通信就绪"));

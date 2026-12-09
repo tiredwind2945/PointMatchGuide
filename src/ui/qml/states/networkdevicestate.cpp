@@ -50,12 +50,14 @@ QString NetworkPageState::masterReceiverIssue() const
 
     QStringList expected;
     for (const auto &leg : {QStringLiteral("A"), QStringLiteral("B")}) {
-        for (const auto &ip : masterReceiverAddresses(leg))
-            expected.append(QStringLiteral("%1 网 %2").arg(leg, ip));
+        const auto allowed = masterReceiverAddresses(leg);
+        for (const auto &receiver : m_receivers.receivers) {
+            const auto &ip = leg == QLatin1String("A") ? receiver.ip : receiver.ipB;
+            if (receiver.enabled && receiver.role == QLatin1String("remote") && allowed.contains(ip))
+                expected.append(QStringLiteral("%1：%2 网 %3").arg(
+                    receiver.name.isEmpty() ? QStringLiteral("远动机") : receiver.name, leg, ip));
+        }
     }
-    if (expected.isEmpty())
-        return QStringLiteral("61850 接收方未接入（未配置启用的远动机源 IP）");
-
     QStringList observed;
     for (const auto &session : m_sessions) {
         const auto leg = session.value("leg").toString();
@@ -70,9 +72,15 @@ QString NetworkPageState::masterReceiverIssue() const
         observed = observed.mid(0, 3);
         observed.append(QStringLiteral("…"));
     }
-    return QStringLiteral("61850 接收方未接入（远动机配置源 IP：%1；当前 MMS 会话来源：%2）")
-        .arg(expected.join(QStringLiteral("、")),
-             observed.isEmpty() ? QStringLiteral("无") : observed.join(QStringLiteral("、")));
+    const auto targets = expected.join(QStringLiteral("；"));
+    const auto sources = observed.join(QStringLiteral("、"));
+    if (expected.isEmpty())
+        return observed.isEmpty() ? QStringLiteral("当前没有 61850 客户端接入，且未配置启用的远动机源 IP")
+            : QStringLiteral("已检测到 61850 客户端（%1），但未配置启用的远动机源 IP").arg(sources);
+    if (observed.isEmpty())
+        return QStringLiteral("当前没有 61850 客户端接入。期望源 IP（%1）").arg(targets);
+    return QStringLiteral("已检测到 61850 客户端，但源 IP 或网侧与远动机配置不匹配。期望源 IP（%1）；实际来源（%2）")
+        .arg(targets, sources);
 }
 
 bool NetworkPageState::deviceEditable() const

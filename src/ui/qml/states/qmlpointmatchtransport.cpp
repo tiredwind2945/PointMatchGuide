@@ -168,6 +168,7 @@ void QmlPointMatchTransport::setPoints(const QVector<PointMappingRecord> &points
 bool QmlPointMatchTransport::is104Connected() const { auto *c = m_network->currentClient(); return c && c->isConnected(); }
 int QmlPointMatchTransport::commonAddress() const { return m_network->fields().value("asdu").toInt(); }
 bool QmlPointMatchTransport::is61850ServerRunning() const { auto *s = m_network->server(); return s && s->isRunning(); }
+QString QmlPointMatchTransport::masterReceiverIssue() const { return m_network->masterReceiverIssue(); }
 int QmlPointMatchTransport::clientCount() const { return reportSessions().size(); }
 bool QmlPointMatchTransport::hasRequiredReportReceivers() const { return is61850ServerRunning() && !reportSessions().isEmpty(); }
 QVariantList QmlPointMatchTransport::mmsSessionSnapshot() const
