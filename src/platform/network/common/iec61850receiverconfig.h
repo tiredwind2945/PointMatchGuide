@@ -30,8 +30,9 @@ namespace Iec61850ReceiverConfigPolicy {
 /// 仅决定初始接收方，不过滤已保存配置或限制后续编辑。
 Iec61850ReceiverConfig defaults(bool includeMonitoringBackend = true);
 /// 双网仅允许交换机接入；单网仍保留原有直连能力。
+struct InvalidField { int receiver = -1; QString field; };
 QString validate(const Iec61850ReceiverConfig &config, bool useB = false,
-                 bool dualNetwork = false);
+                 bool dualNetwork = false, InvalidField *invalidField = nullptr);
 /// 同一工程中 104 网卡不能与实际启用的 61850 网卡重复。
 QString validate104InterfaceSeparation(const QString &clientCard,
     const Iec61850ReceiverConfig &config, bool useB = false, bool dualNetwork = false);

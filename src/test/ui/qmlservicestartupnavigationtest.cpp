@@ -6,6 +6,7 @@
 #include "ui/context/workflowprerequisites.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "store/configuration/channelconfigstore.h"
+#include "store/configuration/channelconfigrepository.h"
 #include "store/configuration/pointmatchconfigstore.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
 #include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
@@ -402,6 +403,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(edit, "clicked")); QVERIFY(network->editingFailedConfiguration());
         QVERIFY(!network->canEditChannel(0)); QVERIFY(network->canEditChannel(1));
         QTRY_VERIFY(!firstInput->isEnabled() && secondInput->isEnabled());
+        QTRY_VERIFY(secondInput->hasActiveFocus());
         setChannel(network, 0, true, "127.0.0.9"); network->setField("port104", 1);
         QCOMPARE(network->channels()[0].toMap().value("ip").toString(), QString("127.0.0.1"));
         QCOMPARE(network->fields().value("port104").toInt(), int(server.serverPort()));
@@ -487,6 +489,191 @@ private slots:
         QCOMPARE(staticRequests, 0);
         QVERIFY(network.activeServer());
         network.finishStopServices(); QTRY_VERIFY(!network.activeServer());
+    }
+    void mmsStartupFailureDialog()
+    {
+        ProjectFixture f; QVERIFY(initialize(f, ProjectMode::kSequenceForwarding));
+        const auto scdPath = ChannelConfigRepository::readUnified(f.directory.path()).server.scdFile;
+        QFile scd(scdPath);
+        QVERIFY(scd.open(QIODevice::ReadOnly));
+        const auto scdContents = scd.readAll();
+        QVERIFY(!scdContents.isEmpty());
+        scd.close();
+
+        bool breakScd = true;
+        QString helperError;
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, [&](ImportPageState *state) {
+            return new NetworkPageState(state, [] { return ManagedNetworkRecoverySnapshot{}; },
+                [&](QProcess *process, const QString &path) {
+                    if (breakScd) {
+                        QFile invalid(scdPath);
+                        if (!invalid.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                            || invalid.write("<not-valid-scd><") < 0)
+                            helperError = QStringLiteral("Cannot replace the temporary fixture SCD");
+                    }
+                    QFile request(path);
+                    if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
+                    if (helperError.isEmpty()) {
+                        const auto socketPath = QJsonDocument::fromJson(request.readAll()).object().value("socket").toString();
+                        if (!PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &helperError)
+                            && helperError.isEmpty()) helperError = QStringLiteral("Cannot transfer a test listener");
+                    }
+                    process->start(QCoreApplication::applicationFilePath(),
+                        {"--fake-network-helper", helperError.isEmpty() ? "success" : "failure", path});
+                }, interfaces);
+        });
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        WorkflowState workflow; QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        configureCard(network); network->setField("sync", false);
+        for (int i = 0; i < network->receivers().size(); ++i) setReceiver(network, i, peerAddress(2 + i));
+        workflow.setCurrentPage(2);
+        auto *start = find(window->contentItem(), "btn_network_establish"); QVERIFY(start);
+        QTRY_VERIFY(start->isEnabled());
+        QSignalSpy errors(network, &NetworkPageState::networkOperationFailed);
+        QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
+        QTRY_COMPARE(errors.size(), 1);
+        QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
+        QCOMPARE(errors.first().at(0).toString(), QString("61850 服务启动失败"));
+        QVERIFY(errors.first().at(1).toString().contains("SCD 加载失败"));
+        QVERIFY(network->startupFailed() && !network->startupInProgress() && !network->activeServer());
+        auto *dialog = window->findChild<QObject *>("dlg_network_operation_failure"); QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(dialog->property("message").toString().contains("SCD 加载失败"));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("opened").toBool());
+
+        breakScd = false;
+        QVERIFY(scd.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(scd.write(scdContents), scdContents.size());
+        scd.close();
+        QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
+        QTRY_VERIFY(network->server() && network->server()->isRunning());
+        QTRY_VERIFY(network->servicesReady());
+        QVERIFY(!dialog->property("opened").toBool());
+        PowerComm::Error runtimeError;
+        runtimeError.message = QStringLiteral("injected runtime diagnostic");
+        QVERIFY(QMetaObject::invokeMethod(network->server(), "errorOccurred", Qt::DirectConnection,
+            Q_ARG(PowerComm::Error, runtimeError)));
+        QCoreApplication::processEvents();
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(!dialog->property("opened").toBool());
+        network->finishStopServices(); QTRY_VERIFY(!network->activeServer());
+        QCOMPARE(errors.size(), 1);
+    }
+
+    void failureEditTargets_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("scenario");
+        QTest::newRow("station-104-failed-with-mms-running") << QString(ProjectMode::kStationRemoteCheck) << QString("104");
+        QTest::newRow("station-mms-failed-with-104-running") << QString(ProjectMode::kStationRemoteCheck) << QString("61850");
+        QTest::newRow("mixed-helper-104-stage") << QString(ProjectMode::kStationRemoteCheck) << QString("helper104");
+        QTest::newRow("mixed-helper-61850-stage") << QString(ProjectMode::kMasterStationPointMatch) << QString("helper61850");
+        QTest::newRow("mixed-validation-receiver-field") << QString(ProjectMode::kStationRemoteCheck) << QString("receiver");
+    }
+
+    void failureEditTargets()
+    {
+        QFETCH(QString, mode); QFETCH(QString, scenario);
+        ProjectFixture f; QVERIFY(initialize(f, mode));
+        QTcpServer endpoint; QVERIFY(endpoint.listen(QHostAddress::LocalHost, 0));
+        QString helperError;
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, [&](ImportPageState *state) {
+            return new NetworkPageState(state, [] { return ManagedNetworkRecoverySnapshot{}; },
+                [&](QProcess *process, const QString &path) {
+                    QFile request(path);
+                    if (!request.open(QIODevice::ReadOnly)) helperError = request.errorString();
+                    const auto requestObject = QJsonDocument::fromJson(request.readAll()).object();
+                    if (requestObject.contains("static104Batch") && !requestObject.value("combined").toBool()) {
+                        process->start("/bin/true", {}); return;
+                    }
+                    const bool fail = scenario != "104";
+                    if (!fail)
+                        PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, requestObject.value("socket").toString(), &helperError);
+                    process->start(QCoreApplication::applicationFilePath(), {"--fake-network-helper",
+                        scenario == "helper104" ? "failure104" : scenario == "helper61850" ? "portFailure" : fail ? "failure" : "success", path});
+                }, interfaces);
+        });
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QVERIFY(network);
+        WorkflowState workflow; QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *root = window->contentItem();
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(network->ready() && !network->parametersFrozen());
+        configureCard(network); network->setField("sync", false);
+        network->setField("port104", endpoint.serverPort());
+        setChannel(network, 0, true, "127.0.0.1");
+        setReceiver(network, 0, peerAddress(2));
+        if (network->receivers().size() > 1) setReceiver(network, 1, peerAddress(3));
+        workflow.setCurrentPage(2);
+        auto *start = find(root, "btn_network_establish"); QVERIFY(start);
+        QTRY_VERIFY(start->isVisible() && start->isEnabled());
+        if (scenario == "receiver") {
+            setReceiver(network, 1, "");
+            QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
+            auto *dialog = window->findChild<QObject *>("dlg_network_invalid_configuration");
+            QVERIFY(dialog);
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            QCOMPARE(dialog->property("focusTarget").toString(), QString("le_network_device_a_1"));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+            auto *input = find(root, "le_network_device_a_1"); QVERIFY(input);
+            QTRY_VERIFY(input->hasActiveFocus());
+            return;
+        }
+        if (scenario == "61850") {
+            network->connect104();
+            QTRY_VERIFY(endpoint.hasPendingConnections());
+            auto *peer = endpoint.nextPendingConnection(); QVERIFY(peer);
+            QTRY_VERIFY(peer->bytesAvailable() >= 6);
+            QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+            peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+            QTRY_VERIFY(network->active104() && network->currentClient()->isConnected());
+            network->startServer();
+            QTRY_VERIFY(!network->preview().isEmpty());
+            auto *confirm = find(root, "btn_network_preview_confirm");
+            if (confirm) QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+            else network->confirmNetwork(true);
+        } else {
+            QVERIFY(start && start->isEnabled());
+            QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
+        }
+        if (scenario == "104") {
+            QTRY_VERIFY(network->server() && network->server()->isRunning());
+            QTRY_VERIFY(endpoint.hasPendingConnections());
+            auto *peer = endpoint.nextPendingConnection(); QVERIFY(peer);
+            QTRY_VERIFY(peer->bytesAvailable() >= 6);
+            peer->abort();
+        }
+        QTRY_VERIFY(network->startupFailed() && !network->startupInProgress() && !network->busy());
+        QVERIFY2(helperError.isEmpty(), qPrintable(helperError));
+        auto *failure = window->findChild<QObject *>("dlg_network_operation_failure");
+        if (scenario == "helper61850") {
+            QVERIFY(failure); QTRY_VERIFY(failure->property("opened").toBool());
+            QCOMPARE(failure->property("title").toString(), QStringLiteral("61850 网络配置失败"));
+            QCOMPARE(failure->property("message").toString(), QStringLiteral("端口预绑定失败：绑定 61850 监听地址 0.0.0.0:102失败: Address already in use"));
+        }
+        if (failure && failure->property("opened").toBool()) QVERIFY(QMetaObject::invokeMethod(failure, "close"));
+        auto *edit = find(root, "btn_network_edit_failed"); QVERIFY(edit);
+        QTRY_VERIFY(edit->isVisible() && edit->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(edit, "clicked"));
+        if (scenario == "104") {
+            auto *input = find(root, "le_network_device_104_0"); QVERIFY(input);
+            QTRY_VERIFY(input->hasActiveFocus());
+            QVERIFY(network->server()->isRunning());
+        } else {
+            auto *settings = window->findChild<QObject *>("dlg_network_settings"); QVERIFY(settings);
+            QTRY_VERIFY(settings->property("opened").toBool());
+            QCOMPARE(settings->property("tab").toInt(), scenario == "helper104" ? 0 : 1);
+        }
+        network->finishStopServices();
+        QTRY_VERIFY(!network->active104() && !network->activeServer());
     }
     void unifiedStartup_data()
     {
@@ -737,6 +924,7 @@ int main(int argc, char **argv)
 {
     if (argc >= 4 && QByteArray(argv[1]) == "--fake-network-helper") {
         QCoreApplication app(argc, argv);
+        if (QByteArray(argv[2]) == "failure104") { std::fputs("simulated 104 failure", stderr); return 1; }
         QFile request(QString::fromLocal8Bit(argv[3]));
         if (request.open(QIODevice::ReadOnly)) {
             const auto object = QJsonDocument::fromJson(request.readAll()).object();
@@ -746,6 +934,7 @@ int main(int argc, char **argv)
                 if (!std::fgets(reply, sizeof(reply), stdin) || QByteArray(reply).trimmed() != "continue") return 1;
             }
         }
+        if (QByteArray(argv[2]) == "portFailure") { std::fputs("端口预绑定失败：绑定 61850 监听地址 0.0.0.0:102失败: Address already in use", stderr); return 1; }
         if (QByteArray(argv[2]) == "failure") { std::fputs("simulated helper failure", stderr); return 1; }
         if (QByteArray(argv[2]) == "slow") QThread::msleep(400);
         std::fputs("{}", stdout); std::fflush(stdout); return 0;

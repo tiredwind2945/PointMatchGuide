@@ -384,13 +384,13 @@ bool NetworkPageState::applyConfigurationDraft(const QVariantMap &draft)
         m_selectedIeds = selected;
         refreshIedRows();
     }
-    const auto receiverNetwork = receiverNetworkForSave();
+    const bool includeServer = serverSupported();
+    const auto receiverNetwork = includeServer ? receiverNetworkForSave() : QString{};
     m_config.server.selectedIeds = m_selectedIeds.isEmpty()
         ? QStringList{Iec61850DualNetworkPolicy::noIedSelectedSentinel()} : m_selectedIeds;
-    m_config.server.receiverNetworkJson = receiverNetwork;
+    if (includeServer) m_config.server.receiverNetworkJson = receiverNetwork;
     serializeDevices();
     const auto copy = m_config;
-    const bool includeServer = serverSupported();
     m_busy = true;
     m_settingsSaver.setFuture(QtConcurrent::run([copy, includeServer] {
         return ChannelConfigRepository::saveUnified(copy.directory, copy.client, copy.server, includeServer);

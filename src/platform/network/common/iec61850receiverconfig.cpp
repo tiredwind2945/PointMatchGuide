@@ -16,14 +16,17 @@ Iec61850ReceiverConfig Iec61850ReceiverConfigPolicy::defaults(bool includeMonito
 }
 
 QString Iec61850ReceiverConfigPolicy::validate(
-    const Iec61850ReceiverConfig &config, bool useB, bool dualNetwork)
+    const Iec61850ReceiverConfig &config, bool useB, bool dualNetwork, InvalidField *invalidField)
 {
+    if (invalidField) *invalidField = {};
     if (dualNetwork && config.directLink)
         return QStringLiteral("IEC 61850 A/B 双网仅支持交换机接入，请切换为交换机接入。");
 
     QSet<QString> names, ips, interfaces;
     int enabled = 0;
-    for (const auto &receiver : config.receivers) {
+    for (int i = 0; i < config.receivers.size(); ++i) {
+        const auto &receiver = config.receivers.at(i);
+        if (invalidField) *invalidField = {i, {}};
         const QString name = receiver.name.trimmed();
         if (name.isEmpty() || names.contains(name))
             return QStringLiteral("接收方名称不能为空或重复");
@@ -34,6 +37,7 @@ QString Iec61850ReceiverConfigPolicy::validate(
             continue;
         ++enabled;
         const auto validateLeg = [&](const QString &ip, const QString &leg) -> QString {
+            if (invalidField) invalidField->field = leg == QLatin1String("A") ? QStringLiteral("a") : QStringLiteral("b");
             const QString address = ip.trimmed();
             if (address.isEmpty())
                 return name + QStringLiteral("：请填写 %1 网 Client 源 IP").arg(leg);
@@ -57,6 +61,7 @@ QString Iec61850ReceiverConfigPolicy::validate(
                 return error;
         }
         if (config.directLink) {
+            if (invalidField) invalidField->field = QStringLiteral("card");
             const QString interfaceName = receiver.directInterface.trimmed();
             if (interfaceName.isEmpty())
                 return name + QStringLiteral("：请选择直连网卡");
@@ -65,6 +70,7 @@ QString Iec61850ReceiverConfigPolicy::validate(
             interfaces.insert(interfaceName);
         }
     }
+    if (invalidField) *invalidField = {};
     if (enabled == 0)
         return QStringLiteral("请至少启用一个接收方");
     if (!config.directLink) {

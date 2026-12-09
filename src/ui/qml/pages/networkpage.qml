@@ -95,41 +95,18 @@ ColumnLayout {
         }
         return null
     }
-    function directCardInput() {
-        for (let i = 0; i < page.receiverRows.length; ++i) {
-            if (page.receiverRows[i].enabled)
-                return findInput(page, "cmb_network_receiver_card_" + i)
-        }
-        return findInput(page, "btn_network_add_receiver")
-    }
-    function revealConfigurationError(serverSection) {
-        const message = serverSection ? network.serverMessage : network.clientMessage
-        if (message.includes("IED") || message.includes("掩码") || message.includes("协议")
-                || message.includes("公共地址") || message.includes("端口") || message.includes("超时")) {
-            devicePanel.openSettings(serverSection ? 1 : 0)
+    function revealConfigurationError(target) {
+        if (!target) return
+        const parts = target.split(":")
+        if (parts[0] === "settings") {
+            devicePanel.openSettings(Number(parts[1]), parts[2])
             return
         }
-        let target = null
-        if (serverSection && !f.directLink) {
-            if (network.addressInputError("ip", String(f.ip || "")))
-                target = findInput(page, "le_network_shared_ip")
-            else if (f.dual && network.addressInputError("ip", String(f.ipB || "")))
-                target = findInput(page, "le_network_shared_ip_b")
-            else target = findInput(page, "cmb_network_shared_card")
-        }
-        if (!serverSection) {
-            const devices = network.devices
-            const channels = network.channels
-            for (let i = 0; i < devices.length; ++i) {
-                const channel = devices[i].channelIndex
-                if (channel >= 0 && channels[channel] && !channels[channel].connected && network.canEditChannel(channel)) {
-                    target = findInput(page, "le_network_device_104_" + i)
-                    break
-                }
-            }
-        }
-        if (!target || !target.visible) target = findInput(page, "le_network_device_a_0")
-        if (target) revealInput(target)
+        devicePanel.revealAdvancedField(target)
+        Qt.callLater(function() {
+            const input = findInput(devicePanel, target)
+            if (input && input.visible && input.enabled) revealInput(input)
+        })
     }
     Component.onCompleted: {
         network.filterIeds(iedSearch.text, dualNetwork)
@@ -442,7 +419,7 @@ ColumnLayout {
                     enabled: page.network.canOperate && !page.network.busy && !page.network.parametersFrozen && !page.network.preview
                     onClicked: {
                         page.network.editFailedConfiguration()
-                        page.revealConfigurationError(page.network.serverMessage.length > 0)
+                        page.revealConfigurationError(page.network.failedConfigurationTarget)
                     }
                 }
             }
@@ -1762,12 +1739,12 @@ ColumnLayout {
     }
     Ui.ThemedDialog {
         id: invalidConfiguration; objectName: "dlg_network_invalid_configuration"
-        property bool serverSection: false
+        property string focusTarget: ""
         property string message: ""
         parent: Overlay.overlay; colors: page.colors; modal: true
         anchors.centerIn: parent; width: Math.min(500, parent.width - 32)
         title: "无法建立通道"; tone: "warning"; standardButtons: Dialog.Ok
-        onClosed: page.revealConfigurationError(serverSection)
+        onClosed: page.revealConfigurationError(focusTarget)
         contentItem: Label { objectName: "lbl_network_invalid_configuration"; text: invalidConfiguration.message; color: page.colors.ink; wrapMode: Text.Wrap }
     }
     Ui.ThemedDialog {
@@ -1791,7 +1768,7 @@ ColumnLayout {
     Connections {
         target: page.network
         function onConfigurationInvalid(serverSection) {
-            invalidConfiguration.serverSection = serverSection
+            invalidConfiguration.focusTarget = page.network.invalidConfigurationTarget
             invalidConfiguration.message = serverSection ? page.network.serverMessage : page.network.clientMessage
             page.networkFailureDetail = invalidConfiguration.message
             invalidConfiguration.open()

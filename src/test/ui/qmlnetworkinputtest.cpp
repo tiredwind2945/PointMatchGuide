@@ -673,10 +673,16 @@ private slots:
         NetworkInputPage page; QVERIFY(page.open(mode, 1440, 900));
         NetworkInterfaceInfo adapter; adapter.name = "test-card"; adapter.ip = "192.0.2.10";
         adapter.netmask = "255.255.255.0"; adapter.valid = true;
+        const QString portFailure = QStringLiteral("端口预绑定失败：绑定 61850 监听地址 0.0.0.0:102失败: Address already in use");
         int attempts = 0;
         ImportPageState testImports;
         NetworkPageState state(&testImports, [] { return ManagedNetworkRecoverySnapshot{}; },
-            [&](QProcess *process, const QString &) { ++attempts; process->start("/bin/false", {}); },
+            [&](QProcess *process, const QString &) {
+                ++attempts;
+                if (mode == "sequence_forwarding")
+                    process->start("/bin/sh", {"-c", "printf '%s' \"$1\" >&2; exit 1", "helper", portFailure});
+                else process->start("/bin/false", {});
+            },
             [adapter] { return QVector<NetworkInterfaceInfo>{adapter}; });
         testImports.openProject(QUrl::fromLocalFile(page.fixture.directory.path()));
         QTRY_VERIFY(state.ready());
@@ -708,6 +714,7 @@ private slots:
             QCOMPARE(dialog->property("title").toString(), mode == "master_station_simulation"
                          ? QString("104 网络配置失败") : QString("61850 网络配置失败"));
             QCOMPARE(dialog->property("message").toString(), state.message());
+            if (state.serverSupported()) QCOMPARE(dialog->property("message").toString(), portFailure);
             QVERIFY(!page.item("lbl_network_configuration_message"));
             QVERIFY(!detail->isVisible());
             QVERIFY(!title->isVisible());

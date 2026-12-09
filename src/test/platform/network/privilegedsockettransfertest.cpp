@@ -9,6 +9,9 @@
 
 #ifdef Q_OS_UNIX
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <cerrno>
+#include <cstring>
 #include <unistd.h>
 #endif
 
@@ -42,6 +45,18 @@ int main(int argc, char **argv)
     socklen_t length = sizeof(accepting);
     const bool isListening = ::getsockopt(int(listener), SOL_SOCKET, SO_ACCEPTCONN,
                                           &accepting, &length) == 0 && accepting == 1;
+    sockaddr_in address{};
+    socklen_t addressSize = sizeof(address);
+    if (!check(::getsockname(int(listener), reinterpret_cast<sockaddr *>(&address), &addressSize) == 0,
+               "loopback listener must have an endpoint")) return 1;
+    const auto port = ntohs(address.sin_port);
+    const auto secondReceiver = PrivilegedSocketTransfer::createReceiver(path, &error);
+    if (!check(secondReceiver >= 0, "second receiver must be created")) return 1;
+    const bool bound = PrivilegedSocketTransfer::bindAndSend("127.0.0.1", port, path, &error);
+    PrivilegedSocketTransfer::closeReceiver(secondReceiver, path);
+    if (!check(!bound && error.contains(QStringLiteral("127.0.0.1:%1").arg(port))
+                   && error.contains(QString::fromLocal8Bit(std::strerror(EADDRINUSE))),
+               "busy loopback port must report its address, port and real bind error")) return 1;
     ::close(int(listener));
     if (!check(isListening, "transferred descriptor must be a listening socket")) return 1;
     if (!check(!QFile::exists(path), "socket path must be cleaned")) return 1;

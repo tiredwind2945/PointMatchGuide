@@ -20,7 +20,7 @@ public:
     // Save exactly one section; current SCD path is always read from project_file.
     static QString save(const QString &directory, const Iec104Config &client,
                         const Protocol61850Config &server, bool serverSection);
-    // Saves both sections atomically. includeServer requires the current SCD to match.
+    // Saves unified settings atomically. Without includeServer, only 104 and shared SNTP settings are updated.
     static QString saveUnified(const QString &directory, const Iec104Config &client,
                                const Protocol61850Config &server, bool includeServer);
 };

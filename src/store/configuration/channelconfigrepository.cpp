@@ -151,6 +151,15 @@ QString ChannelConfigRepository::saveUnified(const QString &directory, const Iec
                 copy.scdFile = scd;
             }
             ChannelConfigStore configs; configs.setDatabase(db);
+            if (error.isEmpty() && !includeServer) {
+                // The shared SNTP controls are used in 104-only mode. Keep all 61850-specific
+                // data as stored, including malformed receiver JSON.
+                auto stored = configs.loadProtocol61850Config(1, &error);
+                stored.timeSync = copy.timeSync;
+                stored.sntpServer = copy.sntpServer;
+                stored.sntpInterface = copy.sntpInterface;
+                copy = stored;
+            }
             if (error.isEmpty()) configs.saveIec104Config(1, client, &error);
             if (error.isEmpty()) configs.saveProtocol61850Config(1, copy, &error);
             if (error.isEmpty() && !db.commit()) error = db.lastError().text();

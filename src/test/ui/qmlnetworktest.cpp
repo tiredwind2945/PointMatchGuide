@@ -2893,6 +2893,78 @@ private slots:
         QCOMPARE(sync.value("interface").toString(), sharedCard);
         QCOMPARE(sync.value("serverIp").toString(), QString("198.51.100.21"));
     }
+    void establish104LocalDestination_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("direct");
+        QTest::addColumn<bool>("loopback");
+        QTest::newRow("switch-self") << QString("station_remote_check") << false << false;
+        QTest::newRow("direct-self") << QString("station_remote_check") << true << false;
+        QTest::newRow("switch-loopback") << QString("master_station_simulation") << false << true;
+    }
+    void establish104LocalDestination()
+    {
+        QFETCH(QString, mode); QFETCH(bool, direct); QFETCH(bool, loopback);
+        ProjectFixture fixture; QVERIFY(configure(fixture));
+        QSqlQuery query(fixture.db); query.prepare("UPDATE project SET point_match_mode=?");
+        query.addBindValue(mode); QVERIFY(query.exec());
+
+        const auto localIp = NetworkTestFixture::localAddress(); QVERIFY(!localIp.isEmpty());
+        QList<QJsonObject> requests;
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, NetworkTestFixture::factory(&requests));
+        WorkflowState workflow;
+        imports.openProject(QUrl::fromLocalFile(fixture.directory.path())); auto *n = network(imports);
+        QTRY_VERIFY(n->ready() && !n->busy());
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        QVERIFY(showNetworkPage(window, workflow));
+
+        const auto channel = deviceForIndex(n, "channelIndex", 0); QVERIFY(!channel.isEmpty());
+        if (direct) {
+            auto *access = findVisible(window->contentItem(), "btn_network_access_direct_new");
+            QVERIFY(access && access->isEnabled()); QVERIFY(QMetaObject::invokeMethod(access, "clicked"));
+            QTRY_VERIFY(n->fields().value("directLink").toBool());
+            n->setDeviceField(channel, "clientCard", "test104");
+        } else {
+            n->setField("clientCard", "test104");
+        }
+        QTcpServer peer;
+        if (loopback) {
+            n->setField("sync", false);
+            QVERIFY(peer.listen(QHostAddress::LocalHost, 0));
+            n->setField("port104", peer.serverPort());
+        }
+        QVERIFY(setDeviceChannel(n, 0, true, loopback ? QStringLiteral("127.0.0.1") : localIp));
+        auto *establish = findVisible(window->contentItem(), "btn_network_establish");
+        QVERIFY(establish && establish->isEnabled());
+        QSignalSpy invalid(n, &NetworkPageState::configurationInvalid);
+        const auto saved = fixture.rows("SELECT * FROM iec104_config");
+        QVERIFY(QMetaObject::invokeMethod(establish, "clicked"));
+        if (!loopback) {
+            QCOMPARE(invalid.size(), 1); QVERIFY(!invalid.first().first().toBool());
+            auto *dialog = window->findChild<QObject *>("dlg_network_invalid_configuration"); QVERIFY(dialog);
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            const auto detail = dialog->property("message").toString();
+            if (direct) {
+                QCOMPARE(detail, QString("104 远端 IP 与本机 IP 必须不同且属于同一网段。"));
+            } else {
+                QVERIFY(detail.contains(QString("104 通道 1：对端 IP %1 与本机 IP 相同").arg(localIp)));
+                QVERIFY(detail.contains("127.0.0.1"));
+            }
+            QVERIFY(requests.isEmpty()); QCOMPARE(fixture.rows("SELECT * FROM iec104_config"), saved);
+            return;
+        }
+        QTRY_VERIFY(peer.hasPendingConnections());
+        QCOMPARE(invalid.size(), 0); QCOMPARE(requests.size(), 1);
+        auto *socket = peer.nextPendingConnection(); QVERIFY(socket);
+        QTRY_VERIFY(socket->bytesAvailable() >= 6);
+        QCOMPARE(socket->read(6), QByteArray::fromHex("680407000000"));
+        socket->write(QByteArray::fromHex("68040b000000")); socket->flush();
+        QTRY_VERIFY(n->currentClient() && n->currentClient()->isConnected());
+        n->finishStopServices();
+    }
     void invalid104Destination_data()
     {
         QTest::addColumn<QString>("ip");
@@ -3902,14 +3974,75 @@ private slots:
             QVERIFY(ChannelConfigRepository::saveUnified(f.directory.path(), snapshot.client, snapshot.server, server).isEmpty());
             snapshot = ChannelConfigRepository::read(f.directory.path()); QVERIFY(snapshot.error.isEmpty());
         }
-        auto corruptServer = snapshot.server; corruptServer.receiverNetworkJson = "invalid receiver configuration";
         ChannelConfigStore configs; configs.setDatabase(f.db); QString saveError;
-        QVERIFY2(configs.saveProtocol61850Config(1, corruptServer, &saveError), qPrintable(saveError));
-        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(imports.hasProject() && !imports.busy() && !n->busy());
-        QVERIFY(!n->ready()); QVERIFY(n->message().contains("接收方配置损坏"));
-        workflow.setCurrentPage(2); QTRY_COMPARE(feedback->property("text").toString(), n->message());
-        if (client) QCOMPARE(n->clientMessage(), n->message()); else QVERIFY(n->clientMessage().isEmpty());
-        if (server) QCOMPARE(n->serverMessage(), n->message()); else QVERIFY(n->serverMessage().isEmpty());
+        auto savedServer = snapshot.server;
+        savedServer.receiverNetworkJson.clear();
+        savedServer.sntpServer = "192.0.2.249";
+        QVERIFY2(configs.saveProtocol61850Config(1, savedServer, &saveError), qPrintable(saveError));
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(n->ready() && !n->busy() && !n->parametersFrozen());
+        const auto emptyFields = n->fields();
+        const auto emptyDevices = n->devices();
+        const auto emptyReceivers = n->receivers();
+        QCOMPARE(emptyFields.value("sntpIp").toString(), savedServer.sntpServer);
+        imports.closeProject();
+
+        // Both invalid text and well-formed but unsupported JSON behave just like no receiver JSON.
+        for (const auto &badJson : {QStringLiteral("invalid receiver configuration"), QStringLiteral(R"({"version":999,"mode":"direct","receivers":[]})")}) {
+            savedServer.receiverNetworkJson = badJson;
+            QVERIFY2(configs.saveProtocol61850Config(1, savedServer, &saveError), qPrintable(saveError));
+            imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+            QTRY_VERIFY(n->ready() && !n->busy() && !n->parametersFrozen());
+            QCOMPARE(n->fields(), emptyFields);
+            QCOMPARE(n->devices(), emptyDevices);
+            QCOMPARE(n->receivers(), emptyReceivers);
+            QVERIFY(n->message().isEmpty()); QVERIFY(n->clientMessage().isEmpty()); QVERIFY(n->serverMessage().isEmpty());
+            QCOMPARE(configs.loadProtocol61850Config(1).receiverNetworkJson, badJson);
+            if (badJson.startsWith(QLatin1String("invalid"))) imports.closeProject();
+        }
+        QVERIFY(showNetworkPage(window, workflow));
+        auto *establish = findVisible(window->contentItem(), "btn_network_establish"); QVERIFY(establish);
+        QVERIFY(!find(window->contentItem(), "btn_network_receiver_repair"));
+        if (server) {
+            fillServer(n);
+            n->setField("sync", false);
+            n->setField("netcard", client ? "test104" : "test61850");
+            n->setField("ip", "192.0.2.10");
+            n->setField("mask", "255.255.255.0");
+            if (client) QVERIFY(setDeviceChannel(n, 0, true, "192.0.2.25"));
+            for (const auto &ied : n->ieds()) n->selectIed(ied.toMap().value("name").toString(), false);
+            QVERIFY(establish->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(establish, "clicked"));
+            QCOMPARE(n->serverMessage(), QString("当前 IED 模拟范围为空，请恢复工程范围。"));
+            QVERIFY(!n->startupInProgress()); QVERIFY(!n->activeServer());
+            QCOMPARE(configs.loadProtocol61850Config(1).receiverNetworkJson, savedServer.receiverNetworkJson);
+            if (client) {
+                // The combined startup uses only the fixture launcher; it cannot configure a real adapter.
+                n->toggleAllIeds();
+                if (n->receivers().size() > 1) QVERIFY(setDeviceReceiver(n, 1, "ip", "192.0.2.23"));
+                QVERIFY(QMetaObject::invokeMethod(establish, "clicked"));
+                QTRY_VERIFY2(configs.loadProtocol61850Config(1).receiverNetworkJson != savedServer.receiverNetworkJson, qPrintable(n->startupDetail()));
+                QTRY_VERIFY(!n->busy() && !n->startupInProgress());
+                Iec61850ReceiverConfig repaired;
+                QVERIFY(Iec61850ReceiverConfigPolicy::decode(configs.loadProtocol61850Config(1).receiverNetworkJson, &repaired));
+            }
+        } else {
+            QVERIFY(n->serverMessage().isEmpty());
+            QTcpServer loopback; QVERIFY(loopback.listen(QHostAddress::LocalHost, 0));
+            NetworkTestFixture::selectSeparateCards(n);
+            n->setField("sync", false);
+            n->setField("port104", loopback.serverPort()); QVERIFY(setDeviceChannel(n, 0, true, "127.0.0.1"));
+            QVERIFY(establish->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(establish, "clicked"));
+            QTRY_VERIFY(loopback.hasPendingConnections());
+            auto *peer = loopback.nextPendingConnection(); QVERIFY(peer); QTRY_VERIFY(peer->bytesAvailable() >= 6);
+            QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+            peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
+            QTRY_VERIFY(n->servicesReady());
+            n->finishStopServices(); QTRY_VERIFY(!n->active104());
+        }
+        if (!client || !server)
+            QCOMPARE(configs.loadProtocol61850Config(1).receiverNetworkJson, savedServer.receiverNetworkJson);
         imports.closeProject(); QVERIFY(n->message().isEmpty()); QVERIFY(warnings.isEmpty());
     }
     void qmlPage()

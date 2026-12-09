@@ -58,7 +58,31 @@ ColumnLayout {
     function labelForRole(role) {
         return role === "backend" ? "监控后台" : role === "master" ? "主站对点模块" : "远动机"
     }
-    function openSettings(tab) { settings.openDraft(); if (tab !== undefined) settings.tab = tab }
+    function openSettings(tab, field) {
+        settings.openDraft()
+        if (tab !== undefined) settings.tab = tab
+        if (field) Qt.callLater(function() {
+            const input = findField(settings.contentItem, field)
+            if (input && input.enabled && input.visible) input.forceActiveFocus(Qt.OtherFocusReason)
+        })
+    }
+    function findField(root, name) {
+        if (!root || root.objectName === name) return root
+        for (const child of root.children || []) {
+            const input = findField(child, name)
+            if (input) return input
+        }
+        return null
+    }
+    function revealAdvancedField(name) {
+        if (/^le_network_(shared|uplink)_(mask|gateway)/.test(name))
+            networkSection.expanded = true
+        const advanced = /^le_network_device_uplink_(mask|gateway)_(\d+)$/.exec(name)
+        if (advanced && deviceRows[Number(advanced[2])]) {
+            const id = deviceRows[Number(advanced[2])].id
+            if (!devicesGrid.advanced104ById[id]) devicesGrid.toggleAdvanced104(id)
+        }
+    }
 
     component Input: Ui.Field {
         id: inputControl
@@ -480,7 +504,7 @@ ColumnLayout {
                                         return panel.canEdit || (panel.network.editingFailedConfiguration && !panel.network.busy
                                             && !panel.network.startupInProgress && !panel.network.parametersFrozen
                                             && !panel.network.preview && panel.network.canOperate && panel.network.ready
-                                            && channel && !channel.connected && panel.network.canEditChannel(deviceCard.device.channelIndex))
+                                            && !!channel && !channel.connected && panel.network.canEditChannel(deviceCard.device.channelIndex))
                                     } title: panel.master ? "主站对点模块 IP" : panel.station ? "远动机上行 IP" : "远动机 IP"; inputName: "le_network_device_104_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "ip104"; value: deviceCard.device.ip104 || ""; kind: "104" }
                                     LabeledCard { visible: panel.f.directLink; title: "本机网卡"; inputName: "cmb_network_device_uplink_card_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientCard"; value: deviceCard.device.clientCard || "" }
                                     LabeledInput { visible: panel.f.directLink; title: "本机 IP"; inputName: "le_network_device_uplink_ip_" + deviceCard.index; deviceId: deviceCard.device.id; fieldKey: "clientIp"; value: deviceCard.device.clientIp || ""; kind: "clientIp" }

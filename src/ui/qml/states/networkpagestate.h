@@ -43,6 +43,8 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool startupInProgress READ startupInProgress NOTIFY changed)
     Q_PROPERTY(bool cancelingStartup READ cancelingStartup NOTIFY changed)
     Q_PROPERTY(bool stoppingServices READ stoppingServices NOTIFY changed)
+    Q_PROPERTY(QString failedConfigurationTarget READ failedConfigurationTarget NOTIFY changed)
+    Q_PROPERTY(QString invalidConfigurationTarget READ invalidConfigurationTarget NOTIFY changed)
     Q_PROPERTY(bool startupFailed READ startupFailed NOTIFY changed)
     Q_PROPERTY(bool editingFailedConfiguration READ editingFailedConfiguration NOTIFY changed)
     Q_PROPERTY(QString startupStatus READ startupStatus NOTIFY changed)
@@ -106,6 +108,8 @@ public:
     bool cancelingStartup() const { return m_cancelingStartup; }
     bool stoppingServices() const { return m_stoppingServices; }
     bool startupFailed() const;
+    QString failedConfigurationTarget() const;
+    QString invalidConfigurationTarget() const { return m_invalidConfigurationTarget; }
     bool editingFailedConfiguration() const { return m_editFailedConfiguration; }
     QString startupStatus() const;
     QString startupDetail() const;
@@ -243,10 +247,12 @@ private:
     void settleChannelOperation();
     bool clientChannelsReady() const;
     bool clientsConnecting() const;
-    QString validate104() const;
+    QString validate104();
+    QString channelConfigurationTarget(int channel) const;
     QString networkCardConflict() const;
     QString prepareServer();
     void launchServer(qintptr socket);
+    void reportMmsStartupFailure(const QString &detail);
     void applySnapshot(const ChannelConfigSnapshot &snapshot);
     bool editable(bool serverSection) const;
     void setMessage(bool serverSection, const QString &message);
@@ -301,6 +307,8 @@ private:
     bool m_lastFrozen=false;
     enum class StartupStage { Idle, Network104, Server, Clients };
     StartupStage m_startupStage = StartupStage::Idle;
+    QString m_failedConfigurationTarget;
+    QString m_invalidConfigurationTarget;
     bool m_startupFailed = false;
     bool m_cancelingStartup = false, m_stoppingServices = false, m_stopDispatchFinished = false;
     bool m_masterReconnectEligible = false;
@@ -316,6 +324,8 @@ private:
     QString m_startupDetail = QStringLiteral("配置自动保存，全部就绪后进入数据模拟。");
     bool m_serverStartupFailed = false;
     bool m_serverStartupPending = false;
+    QString m_serverStartupErrorDetail;
+    bool m_serverStartupFailureReported = false;
     bool m_serverStarting = false;
     bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
     int m_channelCount = 1;

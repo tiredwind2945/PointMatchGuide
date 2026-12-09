@@ -120,9 +120,11 @@ bool bindAndSend(const QString &ip, quint16 port, const QString &socketPath, QSt
     if (listener < 0
         || ::bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0
         || ::listen(listener, 64) < 0) {
+        // Preserve the socket failure before notifying the parent and closing handles.
+        setSystemError(errorMsg, QStringLiteral("绑定 61850 监听地址 %1:%2").arg(ip).arg(port));
         const char failed = 1; ::send(transfer, &failed, 1, 0);
         if (listener >= 0) ::close(listener);
-        ::close(transfer); setSystemError(errorMsg, QStringLiteral("绑定61850端口")); return false;
+        ::close(transfer); return false;
     }
     char status = 0; iovec io{&status, 1};
     char control[CMSG_SPACE(sizeof(int))]{}; msghdr message{};
