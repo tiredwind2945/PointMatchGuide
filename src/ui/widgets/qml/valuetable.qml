@@ -241,7 +241,7 @@ ColumnLayout {
                 anchors.leftMargin: parent.hasStatusIcon ? 36 : 8
                 anchors.rightMargin: parent.hasAvailabilityMark ? availabilityBadge.width + 16 : 8
                 visible: column !== panel.choiceColumn || choices.length === 0
-                text: display; elide: Text.ElideRight
+                text: display ?? ""; elide: Text.ElideRight
                 font.bold: selected
                 color: tone === "success" ? panel.colors.themeColor("#a6f0cc", "#176236", "#88d9ae")
                     : tone === "failure" ? panel.colors.themeColor("#ffc5ce", "#a3293b", "#ffb8c2")

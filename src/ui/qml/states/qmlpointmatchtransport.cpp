@@ -213,7 +213,7 @@ QVariantList QmlPointMatchTransport::stationReceiverSnapshot() const
 QString QmlPointMatchTransport::stationReceiverIssue(const QVariantList &snapshot) const
 {
     bool remote = false, backend = false;
-    QStringList issues;
+    QStringList issues, missingReceivers;
     for (const auto &value : snapshot) {
         const auto device = value.toMap();
         const auto role = device.value("role").toString();
@@ -221,7 +221,15 @@ QString QmlPointMatchTransport::stationReceiverIssue(const QVariantList &snapsho
         const auto name = device.value("name").toString();
         const auto sessions = device.value("sessions").toList();
         if (sessions.isEmpty()) {
-            issues.append(QStringLiteral("%1 的 61850 MMS 未接入").arg(name));
+            QStringList expected;
+            for (const auto &key : {QStringLiteral("ip"), QStringLiteral("ipB")}) {
+                const auto address = device.value(key).toString();
+                if (!address.isEmpty())
+                    expected.append(QStringLiteral("%1 网 %2").arg(key == "ip" ? "A" : "B", address));
+            }
+            missingReceivers.append(QStringLiteral("%1 的 61850 MMS 未接入（%2）").arg(name,
+                expected.isEmpty() ? QStringLiteral("未配置源 IP")
+                                   : QStringLiteral("期望源 IP：") + expected.join(QStringLiteral("、"))));
             continue;
         }
         for (const auto &entry : sessions) {
@@ -242,6 +250,38 @@ QString QmlPointMatchTransport::stationReceiverIssue(const QVariantList &snapsho
                 break;
             }
         }
+    }
+    if (!missingReceivers.isEmpty()) {
+        QString observation;
+        if (m_sessions.isEmpty()) {
+            observation = QStringLiteral("当前没有 61850 客户端接入");
+        } else {
+            QSet<quint64> matched;
+            for (const auto &device : snapshot)
+                for (const auto &entry : device.toMap().value("sessions").toList())
+                    matched.insert(entry.toMap().value("id").toString().toULongLong());
+            QStringList other, unmatched;
+            for (const auto &s : m_sessions) {
+                const auto source = QStringLiteral("%1 %2").arg(
+                    s.networkLeg.isEmpty() ? QStringLiteral("未知网侧") : s.networkLeg + QStringLiteral(" 网"),
+                    s.remoteIp.isEmpty() ? QStringLiteral("未知源 IP") : s.remoteIp);
+                (matched.contains(s.associationId) ? other : unmatched).append(source);
+            }
+            auto summary = [](QStringList sources) {
+                sources.removeDuplicates(); sources.sort();
+                const auto limit = 3;
+                return sources.mid(0, limit).join(QStringLiteral("、"))
+                    + (sources.size() > limit ? QStringLiteral(" 等 %1 个来源").arg(sources.size()) : QString());
+            };
+            if (!unmatched.isEmpty())
+                observation = QStringLiteral("另有未匹配的 MMS 来源：%1，请核对源 IP 和网侧").arg(summary(unmatched));
+            if (!other.isEmpty()) {
+                if (!observation.isEmpty()) observation += QStringLiteral("；");
+                observation += QStringLiteral("其他已匹配设备的来源：%1").arg(summary(other));
+            }
+        }
+        issues.append(missingReceivers);
+        issues.append(observation);
     }
     if (!remote) issues.append(QStringLiteral("未启用远动机 61850 接收设备"));
     if (!backend) issues.append(QStringLiteral("未启用监控后台 61850 接收设备"));

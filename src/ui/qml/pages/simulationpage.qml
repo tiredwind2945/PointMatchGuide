@@ -120,7 +120,8 @@ Column {
                         {protocol: "61850", interactive: true, actionDescription: "打开通信诊断", status: page.imports.network.serverConnectionStatus,
                          tone: page.imports.network.serverConnectionPhase,
                          details: "IEC 61850 · " + page.imports.network.serverStatus
-                            + "\nMMS 会话：" + page.imports.network.sessions.length,
+                            + "\nMMS 会话：" + page.imports.network.sessions.length
+                            + "\n已连接表示存在会话；自动任务还要逐台核对远动机和监控后台的源 IP 与网侧。",
                          objectName: "grp_simulation_connection_61850"}
                     ]
                 }

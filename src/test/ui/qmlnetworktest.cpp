@@ -2008,6 +2008,7 @@ private slots:
         QTRY_VERIFY(n.server() && n.server()->state() == Server::Running);
         QCOMPARE(n.accessServiceState(), QString("running"));
         QmlPointMatchTransport adapter(&n);
+        QVERIFY(adapter.stationReceiverIssue(adapter.stationReceiverSnapshot()).contains("当前没有 61850 客户端接入"));
         QSignalSpy networkUpdates(&adapter, &PointMatchTransport::updateFinished);
         const QString implicitA = "Gate.LD0.IED1.netErr";
         const QString explicitA = "Gate.LD0.IED1.netAErr";
@@ -2544,7 +2545,17 @@ private slots:
         auto backendSession = first; backendSession.associationId = 91; backendSession.remoteIp = "203.0.113.30";
         auto remoteSession = first; remoteSession.associationId = 92; remoteSession.remoteIp = "203.0.113.31";
         QVERIFY(associationEvent("associationConnected", backendSession));
-        QVERIFY(adapter.stationReceiverIssue(adapter.stationReceiverSnapshot()).contains("远动机"));
+        auto unconfigured = first; unconfigured.associationId = 930; unconfigured.remoteIp = "203.0.113.99";
+        unconfigured.networkLeg = "B";
+        QVERIFY(associationEvent("associationConnected", unconfigured));
+        const auto missingRemote = adapter.stationReceiverIssue(adapter.stationReceiverSnapshot());
+        QVERIFY(missingRemote.contains("远动机"));
+        QVERIFY(missingRemote.contains("期望源 IP：A 网 203.0.113.31"));
+        QVERIFY(missingRemote.contains("未匹配的 MMS 来源："));
+        QVERIFY(missingRemote.section("未匹配的 MMS 来源：", 1).section("，", 0, 0).contains("B 网 203.0.113.99"));
+        QVERIFY(!missingRemote.section("未匹配的 MMS 来源：", 1).section("，", 0, 0).contains("203.0.113.30"));
+        QVERIFY(missingRemote.section("其他已匹配设备的来源：", 1).contains("A 网 203.0.113.30"));
+        QVERIFY(associationEvent("associationDisconnected", unconfigured));
         QVERIFY(associationEvent("associationConnected", remoteSession));
         const auto frozenReceivers = adapter.stationReceiverSnapshot();
         QVERIFY(adapter.stationReceiverIssue(frozenReceivers).isEmpty());

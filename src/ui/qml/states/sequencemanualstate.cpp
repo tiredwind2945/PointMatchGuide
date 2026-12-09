@@ -50,16 +50,21 @@ QString mappingStatusText(int pointType, const RcdPointRecord& rcd, const PointM
         return QStringLiteral("类型不匹配");
     return usesChild ? QStringLiteral("合成信号 → 子信号") : QStringLiteral("RCD → SCD 已关联");
 }
-QString readinessText(PointMatchReadiness r)
+QString readinessText(PointMatchReadiness r, const SequenceForwardingItem &item)
 {
+    if (r == PointMatchReadiness::Ready) return {};
+    const auto gate = gatewayNetworkTarget(item.scdReference);
+    const auto ied = gate.isValid() ? gate.iedName : item.iedName;
+    const auto target = ied.isEmpty() ? QString() : QStringLiteral("（%1%2）").arg(ied,
+        gate.isValid() && !gate.networkLeg.isEmpty() ? QStringLiteral(" · %1 网").arg(gate.networkLeg) : QString());
     switch (r)
     {
     case PointMatchReadiness::ServerStopped:
         return QStringLiteral("IEC 61850 Server 未启动");
     case PointMatchReadiness::ClientDisconnected:
-        return QStringLiteral("IEC 61850 Client 全部断开");
+        return QStringLiteral("当前没有 61850 客户端接入，无法向目标 IED 发送") + target;
     case PointMatchReadiness::IedDisconnected:
-        return QStringLiteral("目标 IED 未连接");
+        return QStringLiteral("目标 IED 未连接") + target;
     case PointMatchReadiness::ReferenceUnavailable:
         return QStringLiteral("Reference 不可用");
     case PointMatchReadiness::PointStopped:
@@ -483,7 +488,7 @@ void SequenceManualState::updateRow(int id)
             if (m_blocked.contains(id))
             {
                 const auto readiness = m_engine.pointReadiness(current.scdReference, p.pointType);
-                row.cells[10] = readinessText(readiness);
+                row.cells[10] = readinessText(readiness, current);
                 if (readiness == PointMatchReadiness::Ready)
                     m_blocked.remove(id);
             }
@@ -495,7 +500,7 @@ void SequenceManualState::updateRow(int id)
                     && m_transport->hasRequiredReportReceivers())))
             {
                 row.availability = "WAITING";
-                row.availabilityReason = readinessText(readiness);
+                row.availabilityReason = readinessText(readiness, current);
             }
         }
         row.choice = -1;
@@ -747,8 +752,11 @@ void SequenceManualState::completeWrite()
 }
 void SequenceManualState::start()
 {
-    if (!canStart())
+    if (!canStart()) {
+        m_message = startHint();
+        emit changed();
         return;
+    }
     if (!m_imports->accounts()->authorize(this, "START_SEQUENCE_FORWARDING",
             QStringLiteral("开始遥信/遥测手动转发批次"), [this] { start(); }))
         return;
@@ -848,7 +856,7 @@ void SequenceManualState::send(int row, int column)
         m_message = QStringLiteral("%1 · RCD %2 · %3：%4")
                         .arg(presentation.cells.value(1))
                         .arg(m_currentItem.pointNo)
-                        .arg(m_currentItem.scdReference, readinessText(readiness));
+                        .arg(m_currentItem.scdReference, readinessText(readiness, m_currentItem));
         emit changed();
         return;
     }
@@ -878,7 +886,8 @@ void SequenceManualState::send(int row, int column)
     }
     if (!m_engine.canStart({ m_currentItem }, executionConfig()))
     {
-        m_message = QStringLiteral("单点前置条件不满足，未发送。");
+        const auto reason = readinessText(m_engine.pointReadiness(m_currentItem.scdReference, m_currentItem.pointType), m_currentItem);
+        m_message = reason.isEmpty() ? QStringLiteral("单点前置条件不满足，未发送。") : reason + QStringLiteral("，未发送。");
         emit changed();
         return;
     }
@@ -895,7 +904,8 @@ void SequenceManualState::dispatch()
     if (!m_engine.start({ m_currentItem }, executionConfig()))
     {
         m_currentResult.status = "FAILED";
-        m_currentResult.reason = QStringLiteral("派发前通信状态变化，未提交写入");
+        const auto reason = readinessText(m_engine.pointReadiness(m_currentItem.scdReference, m_currentItem.pointType), m_currentItem);
+        m_currentResult.reason = reason.isEmpty() ? QStringLiteral("派发前通信状态变化，未提交写入") : reason + QStringLiteral("，未发送。");
         m_currentResult.finishedAt = QDateTime::currentDateTime();
         SequenceManualWrite r;
         r.kind = SequenceManualWrite::Save;

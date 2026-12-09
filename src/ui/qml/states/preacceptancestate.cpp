@@ -12,6 +12,20 @@
 #include <QtConcurrentRun>
 namespace
 {
+QStringList offlineChannels(const QVariantList& channels)
+{
+    QStringList offline;
+    for (const auto& value : channels) {
+        const auto channel = value.toMap();
+        if (channel.value("connected").toBool()) continue;
+        const auto endpoint = channel.value("endpoint").toString().section('/', 0, 0);
+        auto label = QStringLiteral("通道 %1").arg(channel.value("channel").toInt() + 1);
+        if (!endpoint.isEmpty() && endpoint != QStringLiteral("当前通道"))
+            label += QStringLiteral("（%1）").arg(endpoint);
+        offline.append(label);
+    }
+    return offline;
+}
 QString stateName(const QString& s)
 {
     if (s == "PASS")
@@ -42,7 +56,10 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
         [this]
         {
             if (!channelsReady() && (active() || m_starting)) {
-                m_alert = QStringLiteral("参与验收通道断线，本轮已中断；已保存记录可在报告查看，重连后可选择原批次继验。");
+                const auto offline = offlineChannels(m_transport->acceptanceChannels());
+                const auto cause = offline.isEmpty() ? QStringLiteral("参与验收的 104 通道与本轮记录不一致")
+                    : QStringLiteral("参与验收通道断线：%1").arg(offline.join(QStringLiteral("、")));
+                m_alert = cause + QStringLiteral("，本轮已中断；已保存记录可在报告查看，重连后可选择原批次继验。");
                 requestFinish("INTERRUPTED");
             }
             emit changed();
@@ -152,8 +169,12 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
                 m_selected = 0;
                 populate(m_run.points);
                 for (auto key : m_confirmed.keys()) update(key);
-                if (!channelsReady()) { m_stopping = true; m_finishState = "INTERRUPTED"; }
-                m_message = m_request.resume ? QStringLiteral("已恢复原批次；已有结论保留，请重新同步发点后继续确认。")
+                if (!channelsReady()) {
+                    m_stopping = true; m_finishState = "INTERRUPTED";
+                    const auto offline = offlineChannels(m_transport->acceptanceChannels());
+                    m_message = offline.isEmpty() ? QStringLiteral("创建预验收期间 104 通道配置发生变化，本轮已中断。")
+                        : QStringLiteral("创建预验收期间 104 通道断开：%1，本轮已中断。").arg(offline.join(QStringLiteral("、")));
+                } else m_message = m_request.resume ? QStringLiteral("已恢复原批次；已有结论保留，请重新同步发点后继续确认。")
                                              : QStringLiteral("预验收已开始，请现场发点并人工确认。");
             }
             for (const auto& c : m_request.confirmations)
@@ -241,10 +262,11 @@ QString PreAcceptanceState::startHint() const
     if (channels.isEmpty())
         return QStringLiteral("通信未就绪：未配置启用的 104 通道。请在“通道建立”页面完成配置。");
     if (!m_transport->is104Connected() || !channelsReady()) {
-        int connected = 0;
-        for (const auto& channel : channels) connected += channel.toMap().value("connected").toBool();
-        return QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。")
-            .arg(connected > 0 ? QStringLiteral("104 通道未全部连接") : QStringLiteral("104 通道未连接"));
+        const auto offline = offlineChannels(channels);
+        const auto summary = offline.size() == channels.size()
+            ? QStringLiteral("104 通道未连接") : QStringLiteral("104 通道未全部连接");
+        return QStringLiteral("通信未就绪：%1。请在“通道建立”页面检查%2。").arg(summary,
+            offline.isEmpty() ? QStringLiteral("当前 104 通道") : offline.join(QStringLiteral("、")));
     }
     return QStringLiteral("全部启用通道在线后开始，共同冻结主站点表与验收依据；接收和命令回执不自动判为通过。");
 }
@@ -499,8 +521,11 @@ void PreAcceptanceState::resume(int runId)
 }
 void PreAcceptanceState::startRun(int runId)
 {
-    if (!canStart())
+    if (!canStart()) {
+        m_message = startHint();
+        emit changed();
         return;
+    }
     auto* monitor = qobject_cast<MasterStationMonitor*>(m_imports->masterMonitor());
     auto* commands = qobject_cast<MasterStationCommandState*>(monitor->commands());
     if (commands->busy() || commands->prepared() || commands->awaitingConfirmation())

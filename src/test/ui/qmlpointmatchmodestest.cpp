@@ -54,6 +54,7 @@ public:
     QStringList requestedReferences;
     QSet<QString> unavailableReferences;
     QSet<QString> unavailableChannels;
+    QSet<QString> disconnectedSendTargets;
     QSet<QString> disconnectedIeds;
     bool overrideChannels = false;
     QVariantList channelOverrides;
@@ -103,7 +104,8 @@ public:
             return PointMatchReadiness::Ready;
         if (unavailableReferences.contains(ref))
             return PointMatchReadiness::ReferenceUnavailable;
-        return receiver ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected;
+        if (!receiver) return PointMatchReadiness::ClientDisconnected;
+        return disconnectedSendTargets.contains(ref) ? PointMatchReadiness::IedDisconnected : PointMatchReadiness::Ready;
     }
     quint64 requestUpdate(const QString& reference, int, const QVariant& v, const QDateTime&, quint8 = 0) override
     {
@@ -332,6 +334,14 @@ private slots:
         transport.accept = false;
         if (forwarding) {
             sequence->start(); QTRY_VERIFY(sequence->active() && !sequence->sending());
+            // A targeted send reports the mapped IED without guessing an A/B leg.
+            transport.disconnectedSendTargets.insert(reference);
+            const auto targetIed = model->data(model->index(0, 8)).toString();
+            QVERIFY(!targetIed.isEmpty());
+            sequence->send(0, 1);
+            QVERIFY(sequence->message().contains("目标 IED 未连接（" + targetIed + "）"));
+            QCOMPARE(transport.writes, 0);
+            transport.disconnectedSendTargets.clear();
             // A rejected write follows a successful read of the live YX value.
             transport.accept = true; sequence->send(0, 1); transport.accept = false;
             QTRY_COMPARE(transport.writes, 1); QTRY_VERIFY(!sequence->sending());
@@ -540,11 +550,18 @@ private slots:
         if(channels>=0){
             transport.overrideChannels=true;
             for(int channel=0;channel<channels;++channel)
-                transport.channelOverrides.append(QVariantMap{{"channel",channel},{"endpoint",QString::number(channel)},{"connected",channel==0}});
+                transport.channelOverrides.append(QVariantMap{{"channel",channel},{"endpoint",QString("192.0.2.%1:2404/1").arg(channel+10)},{"connected",channel==0}});
         }
         emit transport.channelStateChanged();
         QCOMPARE(state->property("canStart").toBool(),allowed);
         QVERIFY(state->property("startHint").toString().contains(expected));
+        if (mode == "master_station_simulation" && channels == 2) {
+            const auto hint = state->property("startHint").toString();
+            QVERIFY(hint.contains("通道 2（192.0.2.11:2404）"));
+            QVERIFY(!hint.contains("192.0.2.10"));
+            QVERIFY(QMetaObject::invokeMethod(state, "start"));
+            QCOMPARE(state->property("message").toString(), hint);
+        }
         QVERIFY(!state->property("startHint").toString().contains(absent));
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
         engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});
@@ -3433,6 +3450,8 @@ private slots:
         QCOMPARE(panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(),
             (QVariantMap{{"8", true}, {"11", true}, {"12", true}}));
         QVERIFY(table->setProperty("contentY", 0));
+        // No peer yet: creating the manual batch is still allowed.
+        transport.receiver = false; emit transport.channelStateChanged();
         QVERIFY(clickButton(window, start));
         QTRY_VERIFY(state->active() && !state->sending());
         QVERIFY(!panel->property("editable").toBool());
@@ -3446,6 +3465,13 @@ private slots:
                 cell->mapToScene(QPointF(cell->width() / 2, cell->height() / 2)).toPoint());
             return true;
         };
+        QVERIFY(sendName());
+        const auto targetIed = state->table()->data(state->table()->index(0, 8)).toString();
+        QVERIFY(!targetIed.isEmpty());
+        QTRY_VERIFY(state->message().contains("当前没有 61850 客户端接入"));
+        QVERIFY(state->message().contains(targetIed));
+        QCOMPARE(transport.writes, 0);
+        transport.receiver = true; emit transport.channelStateChanged();
         QVERIFY(sendName());
         QTRY_COMPARE(transport.writes, 1);
         QTRY_VERIFY(!state->sending());
