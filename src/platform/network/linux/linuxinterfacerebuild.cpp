@@ -151,16 +151,50 @@ QString setDeviceAutoconnect(const Runner &run, const QString &name, bool enable
     const auto error = call(run, "nmcli", {"device", "set", name, "autoconnect", enabled ? "yes" : "no"});
     return error.isEmpty() ? QString() : QStringLiteral("无法设置网卡 %1 的自动连接状态：%2").arg(name, error);
 }
-QString requireInactiveDevice(const Runner &run, const QString &name)
+QString requireNoActiveConnection(const Runner &run, const QString &name)
 {
     QString uuid;
-    auto error = profileUuid(run, name, &uuid, true);
+    const auto error = profileUuid(run, name, &uuid, true);
     if (!error.isEmpty()) return error;
-    if (!uuid.isEmpty()) return QStringLiteral("清理期间检测到活动连接，未激活新配置。");
+    return uuid.isEmpty() ? QString() : QStringLiteral("清理期间检测到活动连接，未激活新配置。");
+}
+QString requireInactiveDevice(const Runner &run, const QString &name)
+{
+    auto error = requireNoActiveConnection(run, name);
+    if (!error.isEmpty()) return error;
     bool enabled = false;
     error = readDeviceAutoconnect(run, name, &enabled);
     if (error.isEmpty() && enabled) return QStringLiteral("清理期间网卡的自动连接被重新启用，未激活新配置。");
     return error;
+}
+QString pauseDeviceAutoconnect(const Runner &run, const QString &name)
+{
+    bool enabled = false;
+    auto error = readDeviceAutoconnect(run, name, &enabled);
+    if (!error.isEmpty() || !enabled) return error;
+    if (setDeviceAutoconnect(run, name, false).isEmpty()) {
+        error = readDeviceAutoconnect(run, name, &enabled);
+        if (!error.isEmpty() || !enabled) return error;
+    }
+    // Older nmcli versions can report success even when the D-Bus property write failed.
+    QByteArray output;
+    error = call(run, "nmcli", {"-g", "GENERAL.DBUS-PATH", "device", "show", name}, &output);
+    if (!error.isEmpty()) return error;
+    const auto path = QString::fromUtf8(output).trimmed();
+    static const QRegularExpression devicePath(QStringLiteral("^/org/freedesktop/NetworkManager/Devices/[0-9]+$"));
+    if (!devicePath.match(path).hasMatch()) return QStringLiteral("无法定位网卡的 NetworkManager 设备。");
+    error = call(run, "busctl", {"--system", "--timeout=5s", "--allow-interactive-authorization=no", "set-property",
+        "org.freedesktop.NetworkManager", path, "org.freedesktop.NetworkManager.Device", "Autoconnect", "b", "false"});
+    if (!error.isEmpty()) return QStringLiteral("NetworkManager 未能暂停网卡自动连接：%1").arg(error);
+    error = readDeviceAutoconnect(run, name, &enabled);
+    if (error.isEmpty() && enabled) return QStringLiteral("无法确认 NetworkManager 已暂停网卡自动连接。");
+    return error;
+}
+QString keepReplacementInactive(const Runner &run, const QString &name)
+{
+    auto error = requireNoActiveConnection(run, name);
+    if (error.isEmpty()) error = pauseDeviceAutoconnect(run, name);
+    return error.isEmpty() ? requireNoActiveConnection(run, name) : error;
 }
 QString idleEthernet(const Runner &run, const QString &name)
 {
@@ -809,7 +843,10 @@ QString prepare(const Runner &run, const Target &target, const QJsonObject &snap
 QString verifyCleared(const Runner &run, const Target &target, const QJsonObject &snapshot)
 {
     auto error = checkIdentity(run, target, snapshot, IdentityCheck::Device);
-    if (error.isEmpty()) error = requireInactiveDevice(run, target.interfaceName);
+    if (error.isEmpty()) {
+        error = snapshot.value("replaceIpv4").toBool() ? keepReplacementInactive(run, target.interfaceName)
+                                                       : requireInactiveDevice(run, target.interfaceName);
+    }
     QByteArray output;
     if (error.isEmpty()) error = call(run, "ip", {"-j", "-4", "address", "show", "dev", target.interfaceName}, &output);
     if (!error.isEmpty()) return error;
@@ -1219,11 +1256,13 @@ QString clearReplacement(const Runner &run, const Target &target, const Ipv4Repl
     QString path;
     if (error.isEmpty() && !replacement.activeUuid.isEmpty())
         error = activeConnectionPath(run, target.interfaceName, replacement.activeUuid, &path);
-    if (error.isEmpty()) error = setDeviceAutoconnect(run, target.interfaceName, false);
+    // Keep the explicit device pause when the new activation clears the manual-disconnect block.
+    if (error.isEmpty() && !path.isEmpty()) error = pauseDeviceAutoconnect(run, target.interfaceName);
+    // Device disconnect blocks automatic reactivation as part of deactivation.
     if (error.isEmpty() && !path.isEmpty())
-        error = call(run, "nmcli", {"--wait", "15", "connection", "down", "apath", path});
+        error = call(run, "nmcli", {"--wait", "15", "device", "disconnect", target.interfaceName});
     if (error.isEmpty()) error = checkIdentity(run, target, replacement.context, IdentityCheck::Device);
-    if (error.isEmpty()) error = requireInactiveDevice(run, target.interfaceName);
+    if (error.isEmpty()) error = keepReplacementInactive(run, target.interfaceName);
     if (!error.isEmpty()) return error;
 
     const auto cleared = clearedIpv4Profile();
@@ -1252,7 +1291,7 @@ QString applyReplacement(const Runner &run, const Target &target, const Ipv4Repl
 {
     const auto &context = replacement.context;
     auto error = checkIdentity(run, target, context, IdentityCheck::Device);
-    if (error.isEmpty()) error = requireInactiveDevice(run, target.interfaceName);
+    if (error.isEmpty()) error = keepReplacementInactive(run, target.interfaceName);
     if (!error.isEmpty()) return error;
     const auto uuid = context.value("uuid").toString();
     const auto profile = targetProfile(target, context);
@@ -1270,11 +1309,9 @@ QString applyReplacement(const Runner &run, const Target &target, const Ipv4Repl
         if (error.isEmpty()) error = checkExclusiveConnection(run, target.interfaceName, uuid);
         if (error.isEmpty()) error = setProfile(run, uuid, profile);
     }
-    if (error.isEmpty()) error = requireInactiveDevice(run, target.interfaceName);
+    if (error.isEmpty()) error = keepReplacementInactive(run, target.interfaceName);
     if (error.isEmpty()) error = activateTarget(run, target, context);
-    bool autoconnect = false;
-    if (error.isEmpty()) error = readDeviceAutoconnect(run, target.interfaceName, &autoconnect);
-    if (error.isEmpty() && autoconnect) error = setDeviceAutoconnect(run, target.interfaceName, false);
+    if (error.isEmpty()) error = pauseDeviceAutoconnect(run, target.interfaceName);
     return error;
 }
 }
@@ -1453,7 +1490,7 @@ QString LinuxInterfaceRebuild::partitionLegacyState(const QJsonObject &input, co
 LinuxInterfaceRebuild::Runner LinuxInterfaceRebuild::systemRunner()
 {
     return [](const QString &program, const QStringList &args, const QByteArray &input) -> Result {
-        if (program != "nmcli" && program != "ip" && program != "sysctl" && program != "journalctl")
+        if (program != "nmcli" && program != "ip" && program != "sysctl" && program != "journalctl" && program != "busctl")
             return {false, {}, QStringLiteral("不支持的网络程序。")};
         const auto path = QStandardPaths::findExecutable(program, {"/usr/sbin", "/sbin", "/usr/bin", "/bin"});
         if (path.isEmpty()) return {false, {}, QStringLiteral("找不到系统网络工具：") + program};

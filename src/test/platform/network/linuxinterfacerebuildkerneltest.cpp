@@ -76,15 +76,17 @@ struct NamespaceNetwork {
                 for (int i = 4; i + 1 < args.size(); i += 2) profile[args.at(i)] = args.at(i + 1);
                 return {true, {}, {}};
             }
-            if (args.contains("up") || args.contains("down")) {
+            const bool disconnect = args.contains("device") && args.contains("disconnect");
+            if (args.contains("up") || args.contains("down") || disconnect) {
                 for (const auto &rule : activeRules) {
                     const auto result = ip(QStringList{"-4", "rule", "del"} + rule.split(' '));
                     if (!result.ok) return result;
                 }
                 activeRules.clear();
             }
-            if (args.contains("down")) {
+            if (args.contains("down") || disconnect) {
                 active = false;
+                if (disconnect) deviceAutoconnect = false;
                 return {true, {}, {}};
             }
             if (args.contains("up")) {

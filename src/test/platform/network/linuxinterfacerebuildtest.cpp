@@ -68,6 +68,7 @@ struct Fake {
                     return {true, active ? uuid.toUtf8() + "\n/org/freedesktop/NetworkManager/ActiveConnection/1\n"
                                          : QByteArray("\n\n"), {}};
                 if (args.contains("GENERAL.AUTOCONNECT")) return {true, deviceAutoconnect ? "yes" : "no", {}};
+                if (args.contains("GENERAL.DBUS-PATH")) return {true, "/org/freedesktop/NetworkManager/Devices/3\n", {}};
                 if (args.value(0) == "device" && args.value(1) == "set" && args.contains("autoconnect")) {
                     deviceAutoconnect = args.last() == "yes";
                     return {true, {}, {}};
@@ -103,6 +104,10 @@ struct Fake {
                     active = false;
                 }
                 if (args.contains("down")) active = false;
+                if (args.contains("device") && args.contains("disconnect")) {
+                    active = false;
+                    deviceAutoconnect = false;
+                }
                 if (args.contains("up")) {
                     active = true;
                     deviceAutoconnect = true;
@@ -249,6 +254,8 @@ private slots:
     void replacementClearsSavedConfigAndNeverRollsBack_data();
     void replacementClearsSavedConfigAndNeverRollsBack();
     void replacementLeavesUnselectedAndSharedSavedProfilesAlone();
+    void replacementPausesAutoconnect_data();
+    void replacementPausesAutoconnect();
     void activationConflictDiagnostics_data();
     void activationConflictDiagnostics();
     void routeOnlyActiveProfile_data();
@@ -559,6 +566,67 @@ void LinuxInterfaceRebuildTest::replacementLeavesUnselectedAndSharedSavedProfile
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QVERIFY(!wroteOtherProfile);
     for (const auto &command : fake.calls) QVERIFY(!command.contains("dev eth9"));
+}
+void LinuxInterfaceRebuildTest::replacementPausesAutoconnect_data()
+{
+    QTest::addColumn<bool>("initiallyActive");
+    QTest::addColumn<bool>("reEnabledAfterWrite");
+    QTest::addColumn<bool>("propertyDenied");
+    QTest::newRow("device-disconnect-blocks-autoactivation") << true << false << false;
+    QTest::newRow("nmcli-succeeds-without-setting-property") << false << false << false;
+    QTest::newRow("reestablish-block-before-new-activation") << true << true << false;
+    QTest::newRow("dbus-rejects-property-write") << false << false << true;
+}
+void LinuxInterfaceRebuildTest::replacementPausesAutoconnect()
+{
+    QFETCH(bool, initiallyActive);
+    QFETCH(bool, reEnabledAfterWrite);
+    QFETCH(bool, propertyDenied);
+    Fake fake;
+    fake.active = initiallyActive;
+    QVector<NetworkInterfaceRebuild::Target> targets;
+    QVERIFY(NetworkInterfaceRebuild::targetsForStatic104(
+        {{"eth0", "192.0.2.100", "255.255.255.0", "192.0.2.1"}}, &targets).isEmpty());
+    const auto run = fake.runner();
+    bool flushedWithoutPause = false;
+    bool activatedWithoutPause = false;
+    bool disconnected = false;
+    int propertyWrites = 0;
+    const auto error = LinuxInterfaceRebuild::replaceIpv4(targets, [&](const QString &program, const QStringList &args,
+                                                                      const QByteArray &input) -> LinuxInterfaceRebuild::Result {
+        if (program == "nmcli" && args.contains("device") && args.contains("set"))
+            return {true, {}, {}}; // Older nmcli can silently ignore an unsuccessful property write.
+        if (program == "busctl") {
+            ++propertyWrites;
+            if (args.mid(4) != QStringList({"org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager/Devices/3",
+                    "org.freedesktop.NetworkManager.Device", "Autoconnect", "b", "false"}))
+                return {false, {}, QStringLiteral("unexpected property write")};
+            if (propertyDenied) return {false, {}, QStringLiteral("Access denied")};
+            fake.deviceAutoconnect = false;
+            return {true, {}, {}};
+        }
+        if (program == "nmcli" && args.contains("disconnect")) disconnected = true;
+        if (program == "ip" && args.contains("flush") && (fake.active || fake.deviceAutoconnect))
+            flushedWithoutPause = true;
+        if (program == "nmcli" && args.contains("up") && (fake.active || fake.deviceAutoconnect))
+            activatedWithoutPause = true;
+        const auto result = run(program, args, input);
+        if (program == "nmcli" && args.contains("modify") && args.contains("manual") && reEnabledAfterWrite)
+            fake.deviceAutoconnect = true;
+        return result;
+    });
+    if (propertyDenied) {
+        QVERIFY2(error.contains("未能暂停网卡自动连接") && error.contains("Access denied"), qPrintable(error));
+        QVERIFY(!fake.kernelAddressesCleared && !fake.kernelRoutesCleared && !fake.active);
+        QCOMPARE(fake.profile.value("ipv4.method"), QString("auto"));
+        QCOMPARE(propertyWrites, 1);
+    } else {
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(fake.active && !fake.deviceAutoconnect);
+        QCOMPARE(propertyWrites, reEnabledAfterWrite ? 3 : 2);
+    }
+    QCOMPARE(disconnected, initiallyActive);
+    QVERIFY(!flushedWithoutPause && !activatedWithoutPause);
 }
 void LinuxInterfaceRebuildTest::activationConflictDiagnostics_data()
 {
