@@ -12,6 +12,88 @@
 
 五步工作流操作见[用户手册](docs/user/使用说明书.md)，交互演示见[网页原型](prototypes/README.md)。
 
+以下截图来自原生 Qt/QML 客户端，使用离线示例工程与合成点表；画面不是现场接线或联调结果。点击图片可查看原图。
+
+### 共享工作流
+
+**数据导入**：在这里核对工程文件与点位数量。
+
+[![数据导入（离线示例工程）](docs/screenshots/02-data-import.png)](docs/screenshots/02-data-import.png)
+
+<details>
+<summary>工程管理与模式选择</summary>
+
+在工程管理中选择工程；新建时选择工作模式，后续的通道配置和任务工作台随之变化。
+
+[![工程管理（离线示例工程）](docs/screenshots/01-project-management.png)](docs/screenshots/01-project-management.png)
+
+[![工程模式选择（离线示例工程）](docs/screenshots/13-mode-picker.png)](docs/screenshots/13-mode-picker.png)
+
+</details>
+
+<details>
+<summary>静态校验与查看报告</summary>
+
+**静态校验**：检查导入文件和点表间的一致性。
+
+[![静态校验（离线示例工程）](docs/screenshots/03-validation.png)](docs/screenshots/03-validation.png)
+
+**查看报告**：检查任务统计与逐点验收记录。下图用于说明报告布局，不代表执行过真实对点任务。
+
+[![查看报告（离线示例工程）](docs/screenshots/12-report.png)](docs/screenshots/12-report.png)
+
+</details>
+
+### 四种模式的通道与任务
+
+每组先展示**通道建立**，再展示该模式的**数据模拟**工作台。
+
+<details>
+<summary>站内远动校核</summary>
+
+模拟站内 IED 和调度主站，核对远动转发及后台记录。
+
+[![站内远动校核：通道建立（离线示例工程）](docs/screenshots/05-network-station-remote.png)](docs/screenshots/05-network-station-remote.png)
+
+[![站内远动校核：数据模拟（离线示例工程）](docs/screenshots/09-task-station-remote.png)](docs/screenshots/09-task-station-remote.png)
+
+</details>
+
+<details>
+<summary>主站模拟预验收</summary>
+
+模拟调度主站接收 104 上送，按点核对厂站侧信号。
+
+[![主站模拟预验收：通道建立（离线示例工程）](docs/screenshots/06-network-master-simulation.png)](docs/screenshots/06-network-master-simulation.png)
+
+[![主站模拟预验收：数据模拟（离线示例工程）](docs/screenshots/10-task-master-simulation.png)](docs/screenshots/10-task-master-simulation.png)
+
+</details>
+
+<details>
+<summary>主厂站自动对点</summary>
+
+接收主站侧 104 数据，通过点表映射更新本地 IEC 61850 模型。
+
+[![主厂站自动对点：通道建立（离线示例工程）](docs/screenshots/04-network-master-station.png)](docs/screenshots/04-network-master-station.png)
+
+[![主厂站自动对点：数据模拟（离线示例工程）](docs/screenshots/08-task-master-station.png)](docs/screenshots/08-task-master-station.png)
+
+</details>
+
+<details>
+<summary>顺序转发模式</summary>
+
+按 RCD 中的同类点序模拟遥信或遥测，不要求 104 闭环。
+
+[![顺序转发模式：通道建立（离线示例工程）](docs/screenshots/07-network-sequence.png)](docs/screenshots/07-network-sequence.png)
+
+[![顺序转发模式：数据模拟（离线示例工程）](docs/screenshots/11-task-sequence.png)](docs/screenshots/11-task-sequence.png)
+
+</details>
+
+### 页面说明
+
 数据导入页集中管理 SCD、RCD、主站点表和 CIME 文件，并展示各类点位数量及导入状态。
 
 静态校验页汇总工程文件状态、单文件校验结果和跨文件一致性检查结果。
