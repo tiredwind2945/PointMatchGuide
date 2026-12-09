@@ -79,6 +79,9 @@ public:
     QObject *mmsLogs() { return &m_mmsLogs; }
     bool parametersFrozen() const;
     QVariantList sessions() const;
+    const QHash<quint64, PowerComm::Iec61850::AssociationInfo> &masterReceiverSessions() const
+    { return m_masterReceiverSessions; }
+    QString masterReceiverIssue() const;
     QVariantList mmsDiagnosticSessions() const;
     QVariantList mmsTriageScenes() const;
     Q_INVOKABLE QVariantMap mmsTriage(const QString &ied, const QString &leg, const QString &logSession, const QString &sceneKey) const;
@@ -203,6 +206,8 @@ signals:
 private:
     void archiveMmsSession(quint64 associationId, bool disconnectObserved);
     bool acceptsMmsEvents() const;
+    bool hasConnectedMmsReceiver() const;
+    QStringList masterReceiverAddresses(const QString &leg) const;
     void logMmsEvent(const PowerComm::Iec61850::AssociationInfo &association,
                      const QString &category, const QString &label, const QString &summary,
                      const QString &detail = {}, const QString &severity = QStringLiteral("info"),
@@ -284,6 +289,7 @@ private:
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
     QMap<quint64,QVariantMap> m_sessions;
+    QHash<quint64, PowerComm::Iec61850::AssociationInfo> m_masterReceiverSessions;
     QVariantList m_mmsSessionHistory;
     QDateTime m_mmsObservedAt;
     QHash<quint64,QHash<QString,bool>> m_reportControls;

@@ -1,8 +1,10 @@
 #include "test/projectdata/qmlimportfixture.h"
 #include "test/ui/networktestfixture.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 #include "store/configuration/channelconfigstore.h"
 #include "platform/network/common/receivernetworkhelper.h"
 #include "platform/privilege/privilegedsockettransfer.h"
+#include "ui/qml/states/masterstationpointmatchstate.h"
 #include "ui/qml/states/qmlpointmatchtransport.h"
 #include <QSet>
 #include <QJsonArray>
@@ -465,48 +467,118 @@ private slots:
         ProjectFixture fixture; QVERIFY(configure(fixture, "master_station_point_match"));
         QSqlQuery query(fixture.db);
         QVERIFY(query.exec("UPDATE ied SET ip='192.0.2.'||(id+10),ip_b='198.51.100.'||(id+10)"));
-        NetworkInterfaceInfo shared; shared.name = "shared0"; shared.ip = "192.0.2.10";
-        shared.netmask = "255.255.255.0";
+        MasterStationPointMatchStore taskStore;
+        taskStore.setDatabase(fixture.db);
+        QVERIFY(taskStore.createTables());
+        const auto scdId = fixture.scalar("SELECT id FROM scd_point ORDER BY id LIMIT 1").toInt();
+        const auto reference = fixture.scalar("SELECT reference FROM scd_point WHERE id=" + QString::number(scdId)).toString();
+        PointTableStore points; points.setDatabase(fixture.db);
+        const int rcdId = points.saveRcdPoint(1, 1, 7, PointType::YX, "遥信", "", "", reference, 0, true, "");
+        const int masterId = points.saveMasterPoint(1, 101, "主站遥信", "", PointType::YX, 7, 1, 1);
+        MappingStore mapping; mapping.setDatabase(fixture.db);
+        QVERIFY(rcdId > 0 && masterId > 0 && mapping.savePointMapping(1, scdId, rcdId, masterId, 0, 1, "AUTO") > 0);
+        ProjectStore files; files.setDatabase(fixture.db);
+        QVERIFY(files.saveProjectFile(2, "1", "points.rcd", fixture.rcd()) > 0);
+        QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", fixture.master()) > 0);
+
+        const auto local = NetworkTestFixture::localAddress();
+        QVERIFY(!local.isEmpty());
+        NetworkInterfaceInfo shared; shared.name = "shared0"; shared.ip = local;
+        shared.netmask = "255.255.255.255";
+        QTcpServer peer104; QVERIFY(peer104.listen(QHostAddress::LocalHost, 0));
         QString socketError;
-        ImportPageState imports;
-        NetworkPageState state(&imports, [] { return ManagedNetworkRecoverySnapshot{}; },
-            [&](QProcess *process, const QString &path) {
-                QFile file(path);
-                if (file.open(QIODevice::ReadOnly)) {
-                    const auto socketPath = QJsonDocument::fromJson(file.readAll()).object().value("socket").toString();
-                    PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &socketError);
-                } else socketError = file.errorString();
-                process->start(socketError.isEmpty() ? "/bin/true" : "/bin/false", {});
-            }, [=] { return QVector<NetworkInterfaceInfo>{shared}; });
+        ImportPageState imports(nullptr, nullptr, nullptr, nullptr, nullptr, [&](ImportPageState *owner) {
+            return new NetworkPageState(owner, [] { return ManagedNetworkRecoverySnapshot{}; },
+                [&](QProcess *process, const QString &path) {
+                    QFile file(path);
+                    if (file.open(QIODevice::ReadOnly)) {
+                        const auto socketPath = QJsonDocument::fromJson(file.readAll()).object().value("socket").toString();
+                        if (!socketPath.isEmpty())
+                            PrivilegedSocketTransfer::bindAndSend("127.0.0.1", 0, socketPath, &socketError);
+                    } else socketError = file.errorString();
+                    process->start(socketError.isEmpty() ? "/bin/true" : "/bin/false", {});
+                }, [shared] { return QVector<NetworkInterfaceInfo>{shared}; });
+        });
+        auto &state = *qobject_cast<NetworkPageState *>(imports.network());
+        auto &task = *qobject_cast<MasterStationPointMatchState *>(imports.masterPointMatch());
         imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));
         QTRY_VERIFY(state.ready() && !state.parametersFrozen());
         state.setField("netcard", shared.name);
         state.setField("dual", true);
         state.setField("ipB", "198.51.100.10");
+        state.setField("port104", peer104.serverPort());
+        state.setField("sync", false);
+        state.setDeviceField(state.devices().first().toMap().value("id").toString(), "ip104", "127.0.0.1");
         const auto remote = state.devices().last().toMap().value("id").toString();
         state.setDeviceField(remote, "ip", "192.0.2.21");
         state.setDeviceField(remote, "ipB", "198.51.100.21");
+        using PowerComm::Iec61850::AssociationInfo;
+        using Server = PowerComm::Iec61850::Iec61850Server;
+        const AssociationInfo a{11, "192.0.2.21", "192.0.2.11", "IED1", "A", "S1"};
+        const AssociationInfo b{12, "198.51.100.21", "198.51.100.11", "IED1", "B", "S1"};
+        const AssociationInfo secondIed{15, a.remoteIp, "192.0.2.12", "IED2", "A", "S1"};
         QmlPointMatchTransport adapter(&state);
+        connect(&state, &NetworkPageState::serverAvailable, &state, [&] {
+            auto *server = state.server();
+            connect(server, &Server::stateChanged, &state, [&, server](Server::ServerState serverState) {
+                if (serverState != Server::Starting) return;
+                // The MMS worker can deliver Association events before the Running notification.
+                QVERIFY(!server->isRunning());
+                server->associationConnected(a);
+                server->associationConnected(secondIed);
+                QVERIFY(!adapter.hasRequiredReportReceivers());
+            });
+        });
         state.startServer(); QTRY_VERIFY(!state.busy()); QVERIFY2(!state.preview().isEmpty(), qPrintable(state.message()));
         state.confirmNetwork(true); QTRY_VERIFY(!state.busy());
         QVERIFY2(socketError.isEmpty(), qPrintable(socketError));
         QTRY_VERIFY2(adapter.is61850ServerRunning(), qPrintable(state.serverMessage()));
-        using PowerComm::Iec61850::AssociationInfo;
-        const AssociationInfo a{11, "192.0.2.21", "192.0.2.11", "IED1", "A", "S1"};
-        const AssociationInfo b{12, "198.51.100.21", "198.51.100.11", "IED1", "B", "S1"};
+        QCOMPARE(state.sessions().size(), 2);
+        QCOMPARE(adapter.mmsSessionSnapshot().size(), 2);
+        QCOMPARE(state.serverConnectionStatus(), QString("远动机已接入"));
+        QVERIFY(adapter.is61850PointChannelReady("Gate.LD0.IED1.netAErr", PointType::YX));
+        QVERIFY(adapter.is61850PointChannelReady("Gate.LD0.IED2.netAErr", PointType::YX));
+        state.connect104();
+        QTRY_VERIFY(peer104.hasPendingConnections());
+        auto *peer = peer104.nextPendingConnection();
+        QTRY_VERIFY(peer->bytesAvailable() >= 6);
+        QCOMPARE(peer->read(6), QByteArray::fromHex("680407000000"));
+        peer->write(QByteArray::fromHex("68040b000000"));
+        QTRY_VERIFY(adapter.is104Connected());
+
         auto monitor = a; monitor.associationId = 13; monitor.remoteIp = "192.0.2.42";
         auto wrongLeg = b; wrongLeg.associationId = 14; wrongLeg.remoteIp = a.remoteIp;
         auto *server = state.server(); QVERIFY(server);
+        QTRY_VERIFY(task.canStart());
+        server->associationDisconnected(secondIed);
+        QVERIFY(task.canStart());
+        server->associationDisconnected(a);
+        QVERIFY(!task.canStart());
+        QVERIFY(task.startHint().contains("61850 接收方未接入"));
         server->associationConnected(monitor);
         server->associationConnected(wrongLeg);
         QCOMPARE(state.sessions().size(), 2);
         QVERIFY(!adapter.hasRequiredReportReceivers());
         QVERIFY(adapter.mmsSessionSnapshot().isEmpty());
+        QCOMPARE(state.serverConnectionStatus(), QString("远动机未接入"));
+        QCOMPARE(state.serverConnectionPhase(), QString("neutral"));
+        QVERIFY(!task.canStart());
+        const auto hint = task.startHint();
+        QVERIFY(hint.contains("A 网 192.0.2.21"));
+        QVERIFY(hint.contains("B 网 198.51.100.21"));
+        QVERIFY(hint.contains("A 网 192.0.2.42"));
+        QVERIFY(hint.contains("B 网 192.0.2.21"));
         server->associationConnected(a);
+        QTRY_VERIFY(task.canStart());
         server->associationConnected(b);
         QVERIFY(adapter.hasRequiredReportReceivers());
         const auto participating = adapter.mmsSessionSnapshot();
         QCOMPARE(participating.size(), 2);
+        QCOMPARE(state.serverConnectionStatus(), QString("远动机已接入"));
+        QCOMPARE(state.serverConnectionPhase(), QString("connected"));
+        QmlPointMatchTransport lateAdapter(&state);
+        QVERIFY(lateAdapter.hasRequiredReportReceivers());
+        QCOMPARE(lateAdapter.mmsSessionSnapshot().size(), 2);
         QVERIFY(adapter.is61850PointChannelReady("Gate.LD0.IED1.netAErr", 1));
         QVERIFY(!adapter.is61850PointChannelReady("Gate.LD0.IED2.netAErr", 1));
         server->associationDisconnected(monitor);
@@ -514,11 +586,20 @@ private slots:
         server->associationDisconnected(a);
         QCOMPARE(adapter.mmsSessionSnapshot().size(), 1);
         QCOMPARE(adapter.mmsSessionSnapshot().first().toMap().value("leg").toString(), QString("B"));
+        QVERIFY(task.canStart());
+        task.start();
+        QTRY_VERIFY(task.running());
         auto replaced = b; replaced.remoteIp = monitor.remoteIp;
         server->associationConnected(replaced);
         QVERIFY(!adapter.hasRequiredReportReceivers());
         QVERIFY(!adapter.is61850PointChannelReady("Gate.LD0.IED1.netAErr", 1));
+        QTRY_VERIFY(!task.executing());
+        QVERIFY(!task.canStart());
+        QCOMPARE(state.serverConnectionStatus(), QString("远动机未接入"));
+        server->associationConnected(b);
+        QVERIFY(task.canStart());
         state.finishStopServices(); QTRY_VERIFY(!state.activeServer());
+        QVERIFY(adapter.mmsSessionSnapshot().isEmpty());
     }
 #endif
     void directSntpOrder_data()

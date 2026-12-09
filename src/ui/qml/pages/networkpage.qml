@@ -533,8 +533,11 @@ ColumnLayout {
                     RowLayout {
                         id: serverStatusGroup
                         objectName: "grp_network_61850_status"
+                        readonly property bool receiverConnected: page.network.serverConnectionPhase === "connected"
+                        readonly property bool serviceRunning: page.network.activeServer
+                            && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed"
                         readonly property color statusColor: page.networkFailureDetail.length > 0 && !page.network.activeServer ? page.colors.muted
-                            : page.network.activeServer && page.network.serverConnectionPhase !== "pending" && page.network.serverConnectionPhase !== "failed" ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
+                            : (page.masterMatch ? receiverConnected : serviceRunning) ? page.colors.themeColor("#4ce3a0", "#117d5c", "#69d9a1")
                             : page.network.serverConnectionPhase === "failed" ? page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                             : page.network.serverStarting ? page.colors.accent : page.colors.muted
                         visible: page.network.serverSupported; spacing: 10
@@ -542,7 +545,12 @@ ColumnLayout {
                         RowLayout {
                             spacing: 6
                             Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: serverStatusGroup.statusColor; Accessible.ignored: true }
-                            Label { objectName: "lbl_network_server_status"; text: page.networkFailureDetail.length > 0 && !page.network.activeServer ? "未启动" : page.network.serverStatus; color: serverStatusGroup.statusColor; font.pixelSize: 12 }
+                            Label {
+                                objectName: "lbl_network_server_status"
+                                text: page.networkFailureDetail.length > 0 && !page.network.activeServer ? "未启动"
+                                    : page.masterMatch ? page.network.serverConnectionStatus : page.network.serverStatus
+                                color: serverStatusGroup.statusColor; font.pixelSize: 12
+                            }
                         }
                         ToolbarAction {
                             id: sessionsButton; objectName: "btn_network_sessions"

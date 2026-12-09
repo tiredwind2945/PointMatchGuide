@@ -128,15 +128,13 @@ void QmlPointMatchTransport::bindServer()
         emit updateFinished(id,outcome);
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationConnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
-        if (m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
-            && !isConfiguredMasterReceiver(a)) {
-            // A refresh can replace a previously participating association's identity.
-            if (m_sessions.remove(a.associationId)) emit channelStateChanged();
+        if (m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch))
             return;
-        }
         m_sessions.insert(a.associationId, a); emit channelStateChanged();
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationDisconnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
+        if (m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch))
+            return;
         if (!m_sessions.contains(a.associationId)) return;
         const auto existing = m_sessions.value(a.associationId);
         if ((!a.remoteIp.isEmpty() && a.remoteIp != existing.remoteIp)
@@ -152,18 +150,10 @@ void QmlPointMatchTransport::bindServer()
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::writeRequested, this, &QmlPointMatchTransport::onMmsWrite);
 }
-bool QmlPointMatchTransport::isConfiguredMasterReceiver(const PowerComm::Iec61850::AssociationInfo &session) const
+const QHash<quint64, PowerComm::Iec61850::AssociationInfo> &QmlPointMatchTransport::reportSessions() const
 {
-    const bool legB = session.networkLeg == QLatin1String("B");
-    const bool enabledLeg = session.networkLeg == QLatin1String("A")
-        || (legB && m_network->fields().value("dual").toBool());
-    if (session.remoteIp.isEmpty() || !enabledLeg) return false;
-    for (const auto &entry : m_network->receivers()) {
-        const auto receiver = entry.toMap();
-        if (receiver.value("role") == QLatin1String("remote") && receiver.value("enabled").toBool()
-            && receiver.value(legB ? "ipB" : "ip").toString() == session.remoteIp) return true;
-    }
-    return false;
+    return m_network->projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        ? m_network->masterReceiverSessions() : m_sessions;
 }
 void QmlPointMatchTransport::setPoints(const QVector<PointMappingRecord> &points)
 {
@@ -178,12 +168,12 @@ void QmlPointMatchTransport::setPoints(const QVector<PointMappingRecord> &points
 bool QmlPointMatchTransport::is104Connected() const { auto *c = m_network->currentClient(); return c && c->isConnected(); }
 int QmlPointMatchTransport::commonAddress() const { return m_network->fields().value("asdu").toInt(); }
 bool QmlPointMatchTransport::is61850ServerRunning() const { auto *s = m_network->server(); return s && s->isRunning(); }
-int QmlPointMatchTransport::clientCount() const { return m_sessions.size(); }
-bool QmlPointMatchTransport::hasRequiredReportReceivers() const { return is61850ServerRunning() && !m_sessions.isEmpty(); }
+int QmlPointMatchTransport::clientCount() const { return reportSessions().size(); }
+bool QmlPointMatchTransport::hasRequiredReportReceivers() const { return is61850ServerRunning() && !reportSessions().isEmpty(); }
 QVariantList QmlPointMatchTransport::mmsSessionSnapshot() const
 {
     QVariantList result;
-    for (const auto &session : m_sessions)
+    for (const auto &session : reportSessions())
         result.append(QVariantMap{{"id", QString::number(session.associationId)},
                                   {"ied", session.iedName}, {"leg", session.networkLeg}});
     return result;
@@ -262,7 +252,7 @@ bool QmlPointMatchTransport::is61850PointChannelReady(const QString &ref, int) c
     const auto gate = gatewayNetworkTarget(ref);
     if (!gate.isValid() && !m_points.contains(ref)) return false;
     const auto iedName = gate.isValid() ? gate.iedName : m_points.value(ref).iedName;
-    for (const auto &a : m_sessions) if (a.iedName == iedName) return true;
+    for (const auto &a : reportSessions()) if (a.iedName == iedName) return true;
     return false;
 }
 bool QmlPointMatchTransport::is61850PointReady(const QString &ref, int type) const

@@ -889,6 +889,11 @@ bool NetworkPageState::servicesReady() const
     }
     return !policy.channel61850 || (m_server && m_server->isRunning() && !m_serverStartupFailed);
 }
+bool NetworkPageState::hasConnectedMmsReceiver() const
+{
+    return projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        ? !m_masterReceiverSessions.isEmpty() : !m_sessions.isEmpty();
+}
 QString NetworkPageState::serverConnectionStatus() const
 {
     if (m_network.busy() && !m_restore) return QStringLiteral("启动中");
@@ -897,7 +902,9 @@ QString NetworkPageState::serverConnectionStatus() const
         case Server61850::Starting: return QStringLiteral("启动中");
         case Server61850::Stopping: return QStringLiteral("停止中");
         case Server61850::Running:
-            return m_sessions.isEmpty() ? QStringLiteral("未连接") : QStringLiteral("已连接");
+            if (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch))
+                return hasConnectedMmsReceiver() ? QStringLiteral("远动机已接入") : QStringLiteral("远动机未接入");
+            return hasConnectedMmsReceiver() ? QStringLiteral("已连接") : QStringLiteral("未连接");
         case Server61850::Stopped: break;
         }
     }
@@ -911,7 +918,7 @@ QString NetworkPageState::serverConnectionPhase() const
         if (state == Server61850::Starting || state == Server61850::Stopping)
             return QStringLiteral("pending");
         if (state == Server61850::Running)
-            return m_sessions.isEmpty() ? QStringLiteral("neutral") : QStringLiteral("connected");
+            return hasConnectedMmsReceiver() ? QStringLiteral("connected") : QStringLiteral("neutral");
     }
     return m_serverStartupFailed ? QStringLiteral("failed") : QStringLiteral("neutral");
 }
@@ -1192,6 +1199,7 @@ void NetworkPageState::reload()
     if (directory != m_mmsProjectDirectory) {
         m_mmsProjectDirectory = directory;
         m_mmsRunDirectory.clear();
+        m_masterReceiverSessions.clear();
         m_mmsLogs.resetProjectHistory();
         m_mmsSessionHistory.clear();
         m_mmsObservedAt = {};
@@ -1988,6 +1996,8 @@ void NetworkPageState::launchServer(qintptr socket)
             m_serverStatus = state == Server61850::Running ? QStringLiteral("服务端运行中")
                 : state == Server61850::Starting ? QStringLiteral("服务端启动中…")
                 : state == Server61850::Stopping ? QStringLiteral("服务端停止中…") : QStringLiteral("服务端已停止");
+            if (state == Server61850::Stopping || state == Server61850::Stopped)
+                m_masterReceiverSessions.clear();
             if (state == Server61850::Stopped) {
                 for (const auto id : m_sessions.keys()) { logMmsReportSummary(id); archiveMmsSession(id, false); }
                 m_network.stopTimeSync(); m_sessions.clear(); m_reportControls.clear(); emit sessionsChanged();
@@ -2016,6 +2026,15 @@ void NetworkPageState::launchServer(qintptr socket)
                 : QUuid::createUuid().toString(QUuid::WithoutBraces);
             if (refreshed && !sameIdentity) { archiveMmsSession(a.associationId, false); m_reportControls.remove(a.associationId); }
             m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"localIp",a.localIp},{"logSession",logSession},{"connectedAt",sameIdentity ? previous.value("connectedAt") : QDateTime::currentDateTime().toString(Qt::ISODate)},{"updatedAt",QDateTime::currentDateTime()},{"statisticsSegment",QUuid::createUuid().toString(QUuid::WithoutBraces)},{"submitted",qulonglong(0)},{"last",""},{"lastAt",""}};
+            if (projectMode() == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
+                // MMS can accept an association before the service reports Running.
+                const auto state = m_server->state();
+                if ((state == Server61850::Starting || state == Server61850::Running)
+                    && masterReceiverAddresses(a.networkLeg).contains(a.remoteIp))
+                    m_masterReceiverSessions.insert(a.associationId, a);
+                else
+                    m_masterReceiverSessions.remove(a.associationId);
+            }
             logMmsEvent(a, QStringLiteral("association"), QStringLiteral("接入"),
                         refreshed ? QStringLiteral("接收方接入状态已刷新") : QStringLiteral("接收方已接入"),
                         refreshed ? QStringLiteral("Report 提交统计段已重置。") : QString(),
@@ -2090,6 +2109,7 @@ void NetworkPageState::launchServer(qintptr socket)
                         QStringLiteral("断开原因及主动方未由公共接口提供。"), QStringLiteral("info"), {}, {},
                         {{QStringLiteral("eventKind"), QStringLiteral("associationDisconnected")}});
             archiveMmsSession(a.associationId, true);
+            m_masterReceiverSessions.remove(a.associationId);
             m_sessions.remove(a.associationId); m_reportControls.remove(a.associationId); emit sessionsChanged(); emit changed();
         });
         connect(m_server,&Server61850::reportControlStateChanged,this,[this](const auto &r){

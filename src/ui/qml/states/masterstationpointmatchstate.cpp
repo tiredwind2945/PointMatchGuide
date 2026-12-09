@@ -377,7 +377,8 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (!m_imports->accounts()->canOperate()) return QStringLiteral("当前账号没有操作权限。");
     if (m_imports->accounts()->locked()) return QStringLiteral("正在处理账号授权，请等待完成。");
     if (m_engine.hasUnsettledUpdate()) return QStringLiteral("上轮 61850 更新结果尚未返回，请等待协议收尾并核对现场状态。");
-    if (qobject_cast<NetworkPageState*>(m_imports->network())->stoppingServices())
+    const auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
+    if (network->stoppingServices())
         return QStringLiteral("正在停止通信服务，请等待结束后重新建立通道。");
     if (busy() || m_imports->busy()
         || qobject_cast<ReportPageState*>(m_imports->report())->exporting())
@@ -396,8 +397,10 @@ QString MasterStationPointMatchState::startBlockReason(bool forResume) const
     if (!m_transport->is104Connected()) missing.append(QStringLiteral("104 通道未连接"));
     if (!m_transport->is61850ServerRunning()) missing.append(QStringLiteral("61850 服务未启动"));
     else if (!m_transport->hasRequiredReportReceivers()
-        && !canStartWithDisabledCommunication(forResume))
-        missing.append(QStringLiteral("61850 接收方未接入"));
+        && !canStartWithDisabledCommunication(forResume)) {
+        const auto issue = m_protocol ? network->masterReceiverIssue() : QString();
+        missing.append(issue.isEmpty() ? QStringLiteral("61850 接收方未接入") : issue);
+    }
     return missing.isEmpty() ? QString()
         : QStringLiteral("通信未就绪：%1。请在“通道建立”页面完成连接。").arg(missing.join(QStringLiteral("；")));
 }
