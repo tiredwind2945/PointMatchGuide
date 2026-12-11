@@ -81,13 +81,30 @@ if linux_bundled_dependency libpcre2-8.so.0 /usr/lib/x86_64-linux-gnu/libpcre2-8
 fi
 echo 'PASS: 系统 XCB/XKB、cursor helper 链及 PCRE2-16 以实体文件随包部署'
 
+icu_libraries=(libicuuc.so.66 libicui18n.so.66 libicudata.so.66)
+ldd_output=''
+for name in "${icu_libraries[@]}"; do
+    printf 'ICU runtime %s\n' "$name" > "$test_root/source libs/$name.1"
+    ln -s "$name.1" "$test_root/source libs/$name"
+    ldd_output+="$name => $system_fixture/$name (0x1234)"$'\n'
+done
+collect_application_runtime "$test_root/pointmatchguide" "$test_root/bundle" ''
+ldd_output=''
+for name in "${icu_libraries[@]}"; do
+    cmp "$test_root/source libs/$name.1" "$test_root/bundle/$name"
+    test ! -L "$test_root/bundle/$name"
+    ldd_output+="$name => $test_root/bundle/$name (0x1234)"$'\n'
+done
+validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle"
+echo 'PASS: 系统 ICU uc、i18n 和 data 按 SONAME 以实体文件随包部署'
+
 expect_failure() {
     if collect_runtime_dependencies "$test_root/pointmatchguide" "$test_root/bundle" "${1:-}" > "$test_root/error" 2>&1; then
         echo "FAIL: $2" >&2; exit 1
     fi
     echo "PASS: $2"
 }
-for name in libxcb-cursor.so.0 libxcb-image.so.0 libxkbcommon-x11.so.0; do
+for name in libxcb-cursor.so.0 libxcb-image.so.0 libxkbcommon-x11.so.0 "${icu_libraries[@]}"; do
     ldd_output="$name => not found"; expect_failure '' "$name 缺失停止"
     ldd_output="$name => /usr/lib/pmg-test-missing/$name (0x1234)"
     expect_failure '' "$name 系统目录中的文件缺失停止"
@@ -100,7 +117,10 @@ done
 printf 'conflicting XCB runtime\n' > "$test_root/source libs/libxcb-cursor.so.0.1"
 ldd_output="libxcb-cursor.so.0 => $system_fixture/libxcb-cursor.so.0 (0x1234)"
 expect_failure '' '拒绝同名 XCB cursor 库内容冲突'
-echo 'PASS: XCB/XKB 缺失、冲突和系统依赖泄漏均阻止发布'
+printf 'conflicting ICU runtime\n' > "$test_root/source libs/libicuuc.so.66.1"
+ldd_output="libicuuc.so.66 => $system_fixture/libicuuc.so.66 (0x1234)"
+expect_failure '' '拒绝同名 ICU 库内容冲突'
+echo 'PASS: XCB/XKB 与 ICU 缺失、冲突和系统依赖泄漏均阻止发布'
 ldd_output='libFixture.so.3 => not found'; expect_failure '' '缺失依赖停止'
 ldd_output='libQXlsxQt6.so.1 => /usr/lib/pmg-test-missing/libQXlsxQt6.so.1 (0x1234)'; expect_failure '' '系统目录中的产品库仍需部署'
 ldd_output='libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x1234)

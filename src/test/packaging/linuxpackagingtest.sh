@@ -85,7 +85,7 @@ for name in libFcitxQt6DBusAddons.so.1 libFcitx5Qt6DBusAddons.so.1; do
     printf 'Qt6 Fcitx runtime %s\n' "$name" > "$FIXTURE_QT/lib/$name"
 done
 for name in libstdc++.so.6 libgcc_s.so.1; do printf 'C++ runtime %s\n' "$name" > "$FIXTURE_QT/lib/$name"; done
-for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0; do
+for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0 libicuuc.so.66 libicui18n.so.66 libicudata.so.66; do
     printf 'system XCB/XKB runtime %s\n' "$name" > "$SYSTEM_LIBS/$name"
 done
 for name in libfcitx-utils.so.0 libFcitx5Utils.so.2; do
@@ -96,6 +96,7 @@ cat > "$TOOLS/ldd" <<'LDD'
 set -euo pipefail
 case "${FAKE_LDD_MODE:-}" in
 missing) echo 'libQt6Core.so.6 => not found'; exit 0 ;;
+icu-missing) echo 'libicuuc.so.66 => not found'; exit 0 ;;
 runtime) echo 'libQt7Core.so.7 => /usr/lib/libQt7Core.so.7 (0x1234)'; exit 0 ;;
 failed) exit 1 ;;
 esac
@@ -108,7 +109,7 @@ if [[ "$1" == */libfcitxplatforminputcontextplugin.so || "$1" == */libfcitx5plat
         fcitx-qt5) echo 'libQt5Core.so.5 => /usr/lib/libQt5Core.so.5 (0x1234)'; exit 0 ;;
     esac
 fi
-names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6 libstdc++.so.6 libgcc_s.so.1 libpcre2-16.so.0)
+names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6 libstdc++.so.6 libgcc_s.so.1 libpcre2-16.so.0 libicuuc.so.66 libicui18n.so.66 libicudata.so.66)
 case "$1" in *qmlfixtureplugin.so) names+=(libQt6QuickDialogs2QuickImpl.so.6 libFixturePrivate.so.1);; *qsvg*.so) names+=(libQt6Svg.so.6);; *qsqlite.so) names+=(libQt6Sql.so.6);; esac
 case "$1" in *libqxcb.so|*libxcb-cursor.so.0|*libxkbcommon-x11.so.0) names+=(libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0);; esac
 case "$1" in
@@ -131,6 +132,10 @@ for name in "${names[@]}"; do
             fi ;;
         libfcitx-utils.so.0|libFcitx5Utils.so.2)
             if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = fcitx-leak ]; then
+                resolved="/usr/lib/../..$FAKE_SYSTEM_LIB_ROOT/$name"
+            fi ;;
+        libicu*.so*)
+            if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = icu-leak ]; then
                 resolved="/usr/lib/../..$FAKE_SYSTEM_LIB_ROOT/$name"
             fi ;;
         *) if [ -z "$resolved" ] || [ "${FAKE_LDD_MODE:-}" = leak ]; then resolved="$FAKE_QT_ROOT/lib/$name"; fi ;;
@@ -211,11 +216,11 @@ write_cache
 test ! -e "$FIXTURE_REPO/3rdparty"
 if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
 for file in bin/pointmatchguide bin/qt.conf bin/libstdc++.so.6 bin/libgcc_s.so.1 bin/libQt6QuickDialogs2QuickImpl.so.6 bin/libFixturePrivate.so.1 bin/libQt6Svg.so.6 bin/libQt6Sql.so.6 bin/plugins/platforms/libqxcb.so bin/plugins/sqldrivers/libqsqlite.so bin/qml/QtQuick/Controls/Basic/qmldir bin/qml/QtQuick/Dialogs/libqmlfixtureplugin.so; do test -f "$PRODUCT/$file"; done
-for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0; do
+for name in libxcb.so.1 libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1 libxcb-render-util.so.0 libxcb-render.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libpcre2-16.so.0 libicuuc.so.66 libicui18n.so.66 libicudata.so.66; do
     cmp "$SYSTEM_LIBS/$name" "$PRODUCT/bin/$name"
     test ! -L "$PRODUCT/bin/$name"
 done
-echo 'PASS: 完整目录包含系统 XCB cursor、helper 链、XKB 及 PCRE2-16 运行库'
+echo 'PASS: 完整目录包含系统 XCB cursor、helper 链、XKB、PCRE2-16 及 ICU 运行库'
 test "$(cat "$PRODUCT/input-method")" = ibus
 test -d "$PRODUCT/etc"
 test ! -e "$PRODUCT/licenses"
@@ -279,6 +284,8 @@ FAKE_LDD_MODE=failed expect_failure 'ldd 工具失败停止' --dir
 FAKE_LDD_MODE=leak expect_failure '拒绝开发机 RUNPATH 泄漏' --dir
 FAKE_LDD_MODE=xcb-missing expect_failure 'Qt XCB cursor 缺失时停止发布' --dir
 FAKE_LDD_MODE=xcb-leak expect_failure 'XCB/XKB 运行库不能由系统路径掩盖包内缺失' --dir
+FAKE_LDD_MODE=icu-missing expect_failure 'ICU 运行库缺失时停止发布' --dir
+FAKE_LDD_MODE=icu-leak expect_failure 'ICU 运行库不能由系统路径掩盖包内缺失' --dir
 FAKE_FIND_FAILED=1 expect_failure '依赖枚举工具失败停止' --dir
 FAKE_ABI_MODE=high expect_failure 'QML 插件超出 Ubuntu20 glibc 基线停止' --dir
 FAKE_ABI_MODE=failed expect_failure 'ABI 检查工具失败停止' --dir

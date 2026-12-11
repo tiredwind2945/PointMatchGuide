@@ -264,7 +264,7 @@ docker build -f packaging/ciimage.dockerfile \
 
 准备镜像需要访问 Ubuntu 软件源。已有其他完整 Qt 6 Runner 时可在 GitLab CI/CD Variables 覆盖 `BUILD_RUNNER_TAG`、`BUILD_IMAGE`、`QT_ROOT` 与 `QT_VERSION`；SDK 必须具备前置条件中的模块和工具，且 SDK 与程序均须满足 Ubuntu 20.04 x86_64 / glibc 2.31 基线。高版本 glibc 编译的 Qt 库不能通过仅打包 C++ 运行库兼容旧系统，须使用低基线 SDK 重新编译。
 
-`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，仅检出 Core 与 Foundation，并在 GitLab 支持时按需下载文件内容。`main` 推送时先拉取 `POWERCOMM_FRAMEWORK_MAIN_REF` 指向的框架 `main` 分支最新提交，再配置、编译和打包；构建日志记录实际检出的提交 SHA。正式版本标签仍使用 `POWERCOMM_FRAMEWORK_REF` 固定提交 `5245703eaf05ee72c8adc520247323c260e00636`，避免标签发布依赖随分支变动。该提交包含产品所需的日志批次订阅及存储状态接口、大型 SCD 解析内存优化、IEC 61850 异步更新的工作线程分派修复，以及后台历史事件源证据和非变位计数接口。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。仅显式构建 `pointmatchguide`；默认按 Runner 可用 CPU 数并行编译。安装 ccache 的构建镜像会通过 GitLab Cache 复用编译结果，缓存按 Qt 版本和 GCC 10 隔离；ccache 根据源码和编译器内容校验命中，不会复用已改变依赖的旧对象。首次构建仍需填充缓存。旧镜像缺少 ccache 时构建会继续执行并提示重建镜像。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
+`packaging/cibuild.sh` 将 PowerCommFramework 检出到任务私有 `.build/ci-framework`，仅检出 Core 与 Foundation，并在 GitLab 支持时按需下载文件内容。`main` 推送时先拉取 `POWERCOMM_FRAMEWORK_MAIN_REF` 指向的框架 `main` 分支最新提交，再配置、编译和打包；构建日志记录实际检出的提交 SHA。正式版本标签仍使用 `POWERCOMM_FRAMEWORK_REF` 固定提交 `5245703eaf05ee72c8adc520247323c260e00636`，避免标签发布依赖随分支变动。该提交包含产品所需的日志批次订阅及存储状态接口、大型 SCD 解析内存优化、IEC 61850 异步更新的工作线程分派修复，以及后台历史事件源证据和非变位计数接口。构建中间文件与程序输出均在 `.build/ci-*`，不占用本机构建产物。仅显式构建 `pointmatchguide`；默认按 Runner 可用 CPU 数并行编译。安装 ccache 的构建镜像会通过 GitLab Cache 复用编译结果，缓存按 Qt 版本和 GCC 10 隔离；ccache 根据源码和编译器内容校验命中，不会复用已改变依赖的旧对象。首次构建仍需填充缓存。旧镜像缺少 ccache 时构建会继续执行并提示重建镜像。构建前自动执行 `linuxpackagingdependencies`、`linuxqmlpackaging`、`linuxreleasepipeline`、`linuxpackagingabi` 四项回归。打包时部署 C++ 运行库、Qt 实际依赖的 ICU 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 依赖，最终依赖校验要求从包内解析，不能由构建机预装库掩盖缺失。全部 ELF 的 glibc 要求不得高于 2.31，C++ 符号版本均须由包内运行库提供。构建完成后使用 Xvfb 启动实际 `.run`，确认 QML 主窗口显示并正常关闭；任一步失败均阻止上传。
 
 新增框架公共接口时，须先将实现、测试和契约推送到框架 `main`，再发布调用这些接口的产品代码。
 
@@ -369,7 +369,7 @@ bash packaging/package_linux.sh --dir
 
 Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖。默认输入法策略 `auto` 部署同一 SDK 中已有的 IBus / Compose 和 Fcitx / Fcitx5 插件，默认仍优先 IBus、其次 Compose；桌面设置的 `QT_IM_MODULE=fcitx` 可使用包内 Fcitx 插件。`--input-method=fcitx` 要求所选 SDK 已安装匹配的 Qt 6 插件，并将 Fcitx 设为默认。
 
-Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 库，包括 `libxcb-cursor.so.0` 及其传递依赖；Qt Core 使用的 PCRE2 16 位运行库也随包提供。目标机不必另装这些库。系统 glibc、X11 服务和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
+Linux 包以 Ubuntu 20.04 x86_64 / glibc 2.31 为基线，随包提供 C++ 运行库及 Qt XCB 所需的 `libxcb*`、`libxkbcommon*` 库，包括 `libxcb-cursor.so.0` 及其传递依赖；Qt Core 使用的 PCRE2 16 位运行库及 Qt 实际依赖的 ICU 运行库（按 SONAME 收集 uc、i18n、data 等组件）也随包提供。目标机不必另装这些库。系统 glibc、X11 服务和图形驱动仍由目标机提供。打包时的 ABI 检查会拒绝超出基线的主程序或插件，不能用新系统编译产物替代低基线构建。流水线额外执行 `packaging/linuxsmoketest.sh <发布包.run>`，需要 Xvfb、X11 工具和 xdotool。
 
 通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
 

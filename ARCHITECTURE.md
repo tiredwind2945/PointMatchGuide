@@ -633,7 +633,8 @@ CI 镜像从上游源码构建与所选 Qt SDK 匹配的 Fcitx5 Qt 输入法插�
 依赖不完整时停止打包，已存在的发布产物保留。
 Linux 发布兼容基线为 Ubuntu 20.04 x86_64 / glibc 2.31。打包层随包部署 C++ 运行库，
 以及所选 Qt XCB 插件实际依赖的 `libxcb*`、`libxkbcommon*` 库（含 cursor 和传递依赖），
-并部署 Qt Core 使用的 PCRE2 16 位运行库；
+并部署 Qt Core 使用的 PCRE2 16 位运行库及 Qt 实际依赖的 ICU 运行库，
+按 SONAME 收集所需的 uc、i18n、data 等 ICU 组件；
 这些库即使位于构建机系统目录也必须收集，发布校验要求从包内解析，避免系统预装掩盖漏包。
 检查主程序和所有共享库（含 QML/平台插件）的 ELF 版本需求：glibc 不得超出基线，
 GLIBCXX、CXXABI 和 GCC 符号版本须由包内运行库提供；不部署 glibc 或替换系统动态加载器。
