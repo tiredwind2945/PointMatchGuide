@@ -761,7 +761,6 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        window->resize(1440, 900);
         QVERIFY(QTest::qWaitForWindowExposed(window));
         std::function<QObject *(QObject *, const QString &)> find = [&](QObject *object, const QString &name) -> QObject * {
             if (object->objectName() == name) return object;
@@ -772,8 +771,12 @@ private slots:
         };
         auto *manager = find(window, "dlg_project_manager");
         QVERIFY(manager);
+        auto *modeTitle = find(window, "lbl_project_mode_selection");
+        QVERIFY(modeTitle);
+        QVERIFY(!modeTitle->property("visible").toBool());
         QTRY_VERIFY(!projects->busy() && !imports.busy());
         QVERIFY(QMetaObject::invokeMethod(manager, "showNew"));
+        QTRY_VERIFY(modeTitle->property("visible").toBool());
         auto *picker = find(window, "grp_new_project_modes");
         auto *communication = find(window, "dlg_project_mode_diagram");
         auto *close = find(window, "btn_close_project_mode_diagram");
@@ -853,9 +856,12 @@ private slots:
                 QTest::qWait(50);
                 QVERIFY(window->grabWindow().save(capture + "/cards-" + QString::number(theme) + ".png"));
             }
-            QVERIFY(QMetaObject::invokeMethod(find(window, "btn_confirm_project_mode"), "clicked"));
-            QCOMPARE(manager->property("creationStep").toInt(), 1);
-            QVERIFY(!find(window, "grp_new_project_materials"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(find(window, "btn_confirm_project_mode"), "clicked"));
+        QCOMPARE(manager->property("creationStep").toInt(), 1);
+        QVERIFY(!modeTitle->property("visible").toBool());
+        QVERIFY(!find(window, "grp_new_project_materials"));
+        if (!capture.isEmpty()) {
             QTest::qWait(50);
             QVERIFY(window->grabWindow().save(capture + "/information.png"));
         }

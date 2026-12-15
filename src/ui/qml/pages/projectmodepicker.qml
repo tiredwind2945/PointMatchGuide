@@ -38,9 +38,6 @@ ColumnLayout {
         ColumnLayout {
             width: Math.min(cardScroll.availableWidth, 1256)
             x: Math.max(0, (cardScroll.availableWidth - width) / 2)
-            spacing: 20
-            Label { text: "选择工作模式"; font.pixelSize: 28; font.bold: true; color: picker.colors.ink }
-            Label { Layout.fillWidth: true; text: "从现场任务出发，选择适合的发点与核对方式。"; wrapMode: Text.Wrap; color: picker.colors.muted }
             GridLayout {
                 id: modeGrid
                 Layout.fillWidth: true

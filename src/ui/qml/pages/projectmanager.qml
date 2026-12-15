@@ -90,7 +90,16 @@ Dialog {
         color: dialog.colors.surface
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 24; spacing: 16
-            Label { text: dialog.title; color: dialog.colors.ink; font.pixelSize: 32; font.bold: true; Layout.fillWidth: true }
+            Label { text: dialog.title; color: dialog.colors.ink; font.pixelSize: 32; font.bold: true }
+            Label {
+                objectName: "lbl_project_mode_selection"
+                visible: dialog.selectedTab === 1 && dialog.creationStep === 0
+                text: "选择工作模式"
+                color: dialog.colors.ink
+                font.pixelSize: 24
+                font.bold: true
+            }
+            Item { Layout.fillWidth: true }
             Ui.Button { colors: dialog.colors; objectName: "btn_project_documentation"; text: "使用说明"; flat: true; onClicked: dialog.documentationRequested() }
             Action { text: dialog.selectedTab === 1 ? "返回最近工程" : "新建工程"; icon.source: dialog.selectedTab === 0 ? "qrc:/qml/assets/plus.svg" : ""; outlined: true; enabled: !dialog.projects.creating && dialog.imports.accounts.canOperate; onClicked: { if (dialog.selectedTab === 0) dialog.showNew(); else { dialog.projects.clearScd(); dialog.selectedTab = 0 } } }
             Action { objectName: "btn_project_browse"; text: "打开已有工程"; icon.source: "qrc:/qml/assets/folderopen.svg"; outlined: true; enabled: !dialog.projects.creating && !dialog.imports.busy; onClicked: existingFolder.open() }
