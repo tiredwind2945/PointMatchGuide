@@ -395,7 +395,14 @@ ColumnLayout {
                         }
                     }
                 }
-                Label { visible: panel.server; Layout.fillWidth: true; text: panel.f.directLink ? "为每台设备选择独立的下行网卡并填写设备地址；建立通道会替换下行网卡原有的 IPv4 地址和路由。" : "分别填写设备的通信地址。"; color: panel.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Label {
+                    visible: panel.server && !panel.f.directLink
+                    Layout.fillWidth: true
+                    text: "分别填写设备的通信地址。"
+                    color: panel.colors.muted
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
             }
             GridLayout {
                 id: devicesGrid
@@ -421,14 +428,16 @@ ColumnLayout {
                         readonly property bool requiredDevice: (panel.master || panel.station || panel.simulation)
                             && roleCount === 1 && !!device.enabled
                         readonly property bool advanced104: !!devicesGrid.advanced104ById[device.id]
+                        readonly property int bottomPadding: panel.station && panel.f.directLink && has104 && !advanced104 ? 8 : 20
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
                         Layout.preferredWidth: devicesGrid.columns === 1 ? devicesGrid.width
                             : panel.station ? (devicesGrid.width - devicesGrid.columnSpacing) * (index % 2 === 0 ? 1.6 / 2.6 : 1 / 2.6)
                             : (devicesGrid.width - devicesGrid.columnSpacing) / 2
-                        implicitHeight: deviceContent.implicitHeight + 40
+                        implicitHeight: deviceContent.implicitHeight + deviceContent.anchors.margins + bottomPadding
                         radius: 10; color: panel.colors.surface; border.color: panel.colors.edge
                         ColumnLayout {
                             id: deviceContent; anchors.fill: parent; anchors.margins: 20; spacing: 14
+                            anchors.bottomMargin: deviceCard.bottomPadding
                             GridLayout {
                                 Layout.fillWidth: true; columns: width >= 400 ? 2 : 1
                                 columnSpacing: 8; rowSpacing: 8
