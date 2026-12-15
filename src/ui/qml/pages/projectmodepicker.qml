@@ -42,6 +42,7 @@ ColumnLayout {
                 id: modeGrid
                 Layout.fillWidth: true
                 columns: width < 700 ? 1 : 2
+                uniformCellHeights: true
                 columnSpacing: 20
                 rowSpacing: 20
                 Repeater {
@@ -53,12 +54,13 @@ ColumnLayout {
                         required property int index
                         objectName: "rdo_project_mode_" + index
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         Layout.preferredWidth: 1
                         implicitHeight: cardContent.implicitHeight + topPadding + bottomPadding
                         leftPadding: 23
                         rightPadding: 23
-                        topPadding: 22
-                        bottomPadding: 16
+                        topPadding: 18
+                        bottomPadding: 14
                         checkable: true
                         autoExclusive: true
                         checked: picker.currentIndex === index
@@ -81,7 +83,7 @@ ColumnLayout {
                         }
                         contentItem: ColumnLayout {
                             id: cardContent
-                            spacing: 16
+                            spacing: 14
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 14
@@ -107,7 +109,7 @@ ColumnLayout {
                                     Rectangle { anchors.centerIn: parent; width: 9; height: 9; radius: 5; color: picker.colors.accent; visible: card.checked }
                                 }
                             }
-                            Label { Layout.fillWidth: true; Layout.minimumHeight: 48; text: card.modelData.description; wrapMode: Text.Wrap; font.pixelSize: 14; lineHeight: 1.5; color: picker.colors.muted }
+                            Label { Layout.fillWidth: true; Layout.minimumHeight: 40; text: card.modelData.description; wrapMode: Text.Wrap; font.pixelSize: 14; lineHeight: 1.5; color: picker.colors.muted }
                             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: picker.colors.edge }
                             RowLayout {
                                 Layout.fillWidth: true

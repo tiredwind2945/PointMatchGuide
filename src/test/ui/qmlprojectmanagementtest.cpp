@@ -777,7 +777,7 @@ private slots:
         QTRY_VERIFY(!projects->busy() && !imports.busy());
         QVERIFY(QMetaObject::invokeMethod(manager, "showNew"));
         QTRY_VERIFY(modeTitle->property("visible").toBool());
-        auto *picker = find(window, "grp_new_project_modes");
+        auto *picker = qobject_cast<QQuickItem *>(find(window, "grp_new_project_modes"));
         auto *communication = find(window, "dlg_project_mode_diagram");
         auto *close = find(window, "btn_close_project_mode_diagram");
         QVERIFY(picker); QVERIFY(communication); QVERIFY(close);
@@ -791,6 +791,9 @@ private slots:
             auto *card = qobject_cast<QQuickItem *>(find(window, "rdo_project_mode_" + QString::number(index)));
             QVERIFY(card);
             QTRY_VERIFY(card->width() > 0 && card->height() > 0);
+            const QRectF pickerBounds(0, 0, picker->width(), picker->height());
+            const QRectF cardBounds = card->mapRectToItem(picker, QRectF(0, 0, card->width(), card->height()));
+            QVERIFY(pickerBounds.contains(cardBounds));
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, card->mapToScene(QPointF(32, 32)).toPoint());
             QCOMPARE(picker->property("currentIndex").toInt(), index);
             QCOMPARE(manager->property("creationStep").toInt(), 0);
