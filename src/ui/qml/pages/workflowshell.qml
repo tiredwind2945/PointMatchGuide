@@ -15,7 +15,7 @@ ApplicationWindow {
     Binding { target: LogUi.Theme; property: "mode"; value: window.standard ? "standard" : window.dark ? "dark" : "light" }
     Binding { target: LogUi.Theme; property: "hostColors"; value: window }
     readonly property int defaultWindowWidth: 1280
-    readonly property int defaultWindowHeight: 800
+    readonly property int defaultWindowHeight: 788
     width: defaultWindowWidth
     height: defaultWindowHeight
     minimumWidth: defaultWindowWidth
